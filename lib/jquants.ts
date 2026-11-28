@@ -222,7 +222,10 @@ export function isLikelyJQuantsCorporateActionBoundary(input: {
   ) / 86_400_000
   if (!Number.isFinite(gapDays) || gapDays <= 0 || gapDays > 10) return false
 
-  const priceRatio = currentClose / previousClose
+  return isCorporateActionLikeRatio(currentClose / previousClose)
+}
+
+function isCorporateActionLikeRatio(priceRatio: number): boolean {
   const nearestFactor = JQUANTS_CORPORATE_ACTION_BOUNDARY_FACTORS.reduce((best, candidate) => (
     Math.abs(Math.log(priceRatio / candidate)) < Math.abs(Math.log(priceRatio / best))
       ? candidate
@@ -230,6 +233,35 @@ export function isLikelyJQuantsCorporateActionBoundary(input: {
   ))
 
   return Math.abs(Math.log(priceRatio / nearestFactor)) <= Math.log(1.12)
+}
+
+export type JQuantsLegacyAdjustmentDecision =
+  | { action: 'write' }
+  | { action: 'adjust'; factor: number }
+  | { action: 'hold'; reason: 'factor_unknown' | 'values_do_not_connect' }
+
+// A full-history refetch only returns the contract range, so the rows before it stay as stored.
+// Decide before writing: adjust them with a confirmed factor, write as is when no split-like step
+// would remain at the contract boundary, and otherwise hold the ticker (write nothing).
+export function decideJQuantsLegacyAdjustment(input: {
+  adjustmentFactor: number | null | undefined
+  adjustedProviderStartClose: number | null | undefined
+  existingProviderStartClose: number | null | undefined
+  legacyLastClose: number | null | undefined
+}): JQuantsLegacyAdjustmentDecision {
+  const legacyClose = input.legacyLastClose
+  if (legacyClose === null || legacyClose === undefined) return { action: 'write' }
+  if (shouldApplyJQuantsLegacyAdjustment(input)) return { action: 'adjust', factor: input.adjustmentFactor! }
+  const adjustedClose = input.adjustedProviderStartClose
+  if (Number.isFinite(legacyClose) && legacyClose > 0 && typeof adjustedClose === 'number'
+    && Number.isFinite(adjustedClose) && adjustedClose > 0
+    && !isCorporateActionLikeRatio(adjustedClose / legacyClose)) {
+    return { action: 'write' }
+  }
+  return {
+    action: 'hold',
+    reason: hasJQuantsCorporateAction(input.adjustmentFactor) ? 'values_do_not_connect' : 'factor_unknown',
+  }
 }
 
 export function shouldApplyJQuantsLegacyAdjustment(input: {
