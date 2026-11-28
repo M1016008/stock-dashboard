@@ -74,22 +74,46 @@ const decide = (adjustmentFactor: number | null, adjustedProviderStartClose: num
   existingProviderStartClose: number | null, legacyLastClose: number | null) => decideJQuantsLegacyAdjustment({
   adjustmentFactor, adjustedProviderStartClose, existingProviderStartClose, legacyLastClose,
 })
+const hold = (reason: 'factor_unknown' | 'values_do_not_connect') => ({ action: 'hold', reason })
 // No rows before the contract range (listed later): nothing to adjust.
 assert.deepEqual(decide(null, 268, null, null), { action: 'write' })
 assert.deepEqual(decide(0.1, 268, 2680, null), { action: 'write' })
-// Confirmed factor and the values connect: adjust the rows before the range.
+// Confirmed factor: the refetch rescales the stored first day of the range by exactly the factor.
 assert.deepEqual(decide(0.1, 268, 2680, 2670), { action: 'adjust', factor: 0.1 })
-// A boundary candidate that is not a split: no split-like step remains, so write as is.
-assert.deepEqual(decide(null, 268, 270, 266), { action: 'write' })
-// Already adjusted by an earlier run: the boundary stays continuous.
+// A boundary candidate that is not a split: the refetch returns the stored values, so write as is.
+assert.deepEqual(decide(null, 268, 268, 266), { action: 'write' })
+// Already adjusted by an earlier run: nothing rescales and the boundary is continuous.
 assert.deepEqual(decide(0.1, 268, 268, 267), { action: 'write' })
-// Factor unknown and a split-like step would remain: hold the ticker.
-assert.deepEqual(decide(null, 268, 2680, 2670), { action: 'hold', reason: 'factor_unknown' })
-assert.deepEqual(decide(1, 268, 2680, 2670), { action: 'hold', reason: 'factor_unknown' })
-// Factor known but the observed step does not match it (0.5 vs 0.1): hold.
-assert.deepEqual(decide(0.5, 268, 2680, 2670), { action: 'hold', reason: 'values_do_not_connect' })
-// Unusable reference prices with legacy rows present: hold rather than guess.
-assert.deepEqual(decide(null, 268, null, 0), { action: 'hold', reason: 'factor_unknown' })
-assert.deepEqual(decide(null, 0, null, 2670), { action: 'hold', reason: 'factor_unknown' })
+// An earlier refetch left the older rows unadjusted (large factor, unambiguous): adjust them now.
+assert.deepEqual(decide(0.1, 268, 268, 2670), { action: 'adjust', factor: 0.1 })
+// Factor unknown and the refetch rescales the range: hold the ticker.
+assert.deepEqual(decide(null, 268, 2680, 2670), hold('factor_unknown'))
+assert.deepEqual(decide(1, 268, 2680, 2670), hold('factor_unknown'))
+// Factor known but the rescale does not match it (0.5 vs 0.1): hold.
+assert.deepEqual(decide(0.5, 268, 2680, 2670), hold('values_do_not_connect'))
+// Unusable prices with older rows present, or no stored first day to compare: hold rather than guess.
+assert.deepEqual(decide(null, 268, null, 0), hold('factor_unknown'))
+assert.deepEqual(decide(null, 0, null, 2670), hold('factor_unknown'))
+assert.deepEqual(decide(null, 268, null, 266), hold('factor_unknown'))
+
+// Small splits, a reverse split, and a large move on the split day must never be written as is.
+// Stored: 2016-11-09 (last row before the range) 1,000 and 2016-11-10 (first day of the range) 1,010.
+// A refetch after a split of 1:s returns the whole range divided by s; J-Quants' factor is 1/s.
+for (const shares of [1.1, 1.2, 1.25, 1.5, 0.1]) {
+  const factor = 1 / shares
+  const fresh = 1_010 * factor
+  assert.deepEqual(decide(factor, fresh, 1_010, 1_000), { action: 'adjust', factor }, `1:${shares} known`)
+  assert.deepEqual(decide(null, fresh, 1_010, 1_000), hold('factor_unknown'), `1:${shares} unknown`)
+  // An earlier refetch already wrote the rescaled range but left the older rows: never write as is
+  // while the factor is known (small factors cannot be told from a one-day move, so hold them).
+  const leftover = decide(factor, fresh, fresh, 1_000)
+  assert.notDeepEqual(leftover, { action: 'write' }, `1:${shares} leftover`)
+}
+// A 1:1.1 split on a day the market also fell 8%: the decision only reads the range boundary
+// (2016-11-09/10), so the split-day move does not change it.
+const splitDayClose = 1_000 * 0.92 / 1.1
+assert.ok(splitDayClose < 1_000)
+assert.deepEqual(decide(1 / 1.1, 1_010 / 1.1, 1_010, 1_000), { action: 'adjust', factor: 1 / 1.1 })
+assert.deepEqual(decide(null, 1_010 / 1.1, 1_010, 1_000), hold('factor_unknown'))
 
 console.log('J-Quants adjustment detection tests passed')
