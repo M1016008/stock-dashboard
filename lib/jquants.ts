@@ -256,46 +256,62 @@ export function shouldApplyJQuantsLegacyAdjustment(input: {
 export type JQuantsLegacyAdjustmentDecision =
   | { action: 'write' }
   | { action: 'adjust'; factor: number }
-  | { action: 'hold'; reason: 'factor_unknown' | 'values_do_not_connect' }
+  | { action: 'hold'; reason: 'factor_unknown' | 'values_do_not_connect' | 'too_few_overlapping_days' }
 
-// Thresholds (log distances). The same-date comparison uses the stored and refetched close of the
-// first day of the contract range: market moves cannot enter it, only a rescale by a corporate action.
-const SAME_DATE_UNCHANGED = Math.log(1.005) // rounding of adjusted prices only; a 1:1.1 split is 9.1%
-const SAME_DATE_FACTOR_MATCH = Math.log(1.03) // a pure rescale equals the factor up to rounding
-const ADJACENT_DAY_MOVE = Math.log(1.35) // widest one-day move across the boundary (as shouldApply)
+// Thresholds (log distances) and windows. The overlap compares the stored and refetched close of the
+// same dates at the start of the refetched range: market moves cannot enter it, only a rescale by a
+// corporate action. The median over many days outvotes a suspended day or one broken stored value.
+export const JQUANTS_REFETCH_OVERLAP_DAYS = 20 // about a month of trading days from the range start
+export const JQUANTS_REFETCH_MIN_OVERLAP_DAYS = 10 // fewer matched days: hold rather than guess
+export const JQUANTS_REFETCH_BOUNDARY_DAYS = 5 // days on each side of the range start for the step
+const UNCHANGED = Math.log(1.005) // rounding of adjusted prices only; a 1:1.1 split is 9.1%
+const FACTOR_MATCH = Math.log(1.03) // a pure rescale equals the factor up to rounding
+const ADJACENT_DAY_MOVE = Math.log(1.35) // widest move across the boundary (as shouldApply)
 const BOUNDARY_FACTOR_MATCH = Math.log(1.12) // as isLikelyJQuantsCorporateActionBoundary
 const logDistance = (a: number, b: number) => Math.abs(Math.log(a / b))
 const positive = (value: number | null | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2
+}
 
 // A full-history refetch only returns the contract range, so the rows before it stay as stored.
 // Decide before writing: adjust them with a confirmed factor, write as is only when the refetch
 // does not rescale the stored range, and otherwise hold the ticker (write nothing).
 export function decideJQuantsLegacyAdjustment(input: {
   adjustmentFactor: number | null | undefined
-  adjustedProviderStartClose: number | null | undefined
-  existingProviderStartClose: number | null | undefined
-  legacyLastClose: number | null | undefined
+  freshRows: readonly { date: string; close: number }[] // the refetched range, oldest first
+  storedCloses: ReadonlyMap<string, number> // stored closes for the first overlap days of freshRows
+  legacyCloses: readonly number[] // stored closes just before the range start, newest first
 }): JQuantsLegacyAdjustmentDecision {
-  const { adjustedProviderStartClose: fresh, existingProviderStartClose: stored, legacyLastClose: legacy } = input
-  if (legacy === null || legacy === undefined) return { action: 'write' }
+  if (input.legacyCloses.length === 0) return { action: 'write' }
   const factor = hasJQuantsCorporateAction(input.adjustmentFactor) && input.adjustmentFactor! > 0
     ? input.adjustmentFactor!
     : null
-  const hold = { action: 'hold', reason: factor ? 'values_do_not_connect' : 'factor_unknown' } as const
-  if (!positive(fresh) || !positive(legacy)) return hold
-  if (positive(stored)) {
-    const sameDate = fresh / stored
-    if (factor && logDistance(sameDate, factor) <= SAME_DATE_FACTOR_MATCH) return { action: 'adjust', factor }
-    if (logDistance(sameDate, 1) > SAME_DATE_UNCHANGED) return hold
-  }
+  const hold = (reason: 'factor_unknown' | 'values_do_not_connect' | 'too_few_overlapping_days') =>
+    ({ action: 'hold', reason }) as const
+  const mismatch = hold(factor ? 'values_do_not_connect' : 'factor_unknown')
+  const head = input.freshRows.slice(0, JQUANTS_REFETCH_OVERLAP_DAYS)
+  const ratios = head.flatMap((row) => {
+    const stored = input.storedCloses.get(row.date)
+    return positive(row.close) && positive(stored) ? [row.close / stored] : []
+  })
+  if (ratios.length < JQUANTS_REFETCH_MIN_OVERLAP_DAYS) return hold('too_few_overlapping_days')
+  const rescale = median(ratios)
+  if (factor && logDistance(rescale, factor) <= FACTOR_MATCH) return { action: 'adjust', factor }
+  if (logDistance(rescale, 1) > UNCHANGED) return mismatch
   // The stored range is not rescaled now: an earlier refetch may have left the older rows unadjusted.
-  const boundary = fresh / legacy
+  const before = input.legacyCloses.slice(0, JQUANTS_REFETCH_BOUNDARY_DAYS).filter(positive)
+  const after = head.slice(0, JQUANTS_REFETCH_BOUNDARY_DAYS).map((row) => row.close).filter(positive)
+  if (before.length === 0 || after.length === 0) return mismatch
+  const boundary = median(after) / median(before)
   if (factor && logDistance(boundary, factor) <= BOUNDARY_FACTOR_MATCH && logDistance(boundary, 1) > ADJACENT_DAY_MOVE) {
     return { action: 'adjust', factor }
   }
   const closerToFactor = factor !== null && logDistance(boundary, factor) < logDistance(boundary, 1)
-  return positive(stored) && logDistance(boundary, 1) <= ADJACENT_DAY_MOVE && !closerToFactor ? { action: 'write' } : hold
+  return logDistance(boundary, 1) <= ADJACENT_DAY_MOVE && !closerToFactor ? { action: 'write' } : mismatch
 }
 
 /** その日に売買のあった全銘柄の日足を、API の行のまま返す (調整前・調整後の両方の値)。 */
