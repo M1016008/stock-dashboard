@@ -504,6 +504,11 @@ async function runFullHistory(
       FORWARD_EXTREMA_ACTIVE_ONLY: baseline && !requestedExtremaRecalcDays ? '0' : '1',
       FORWARD_EXTREMA_PROGRESS_EVERY: env.FORWARD_EXTREMA_PROGRESS_EVERY ?? '25',
       FORWARD_EXTREMA_RESUME: env.FORWARD_EXTREMA_RESUME ?? '1',
+      // Opt-in (us-rebuild plist): build the secondary indexes once after the full rewrite. The child skips the
+      // schema ensure so a resumed run does not first rebuild the indexes it is about to drop.
+      ...(env.US_ML_FORWARD_EXTREMA_DEFER_INDEXES === '1'
+        ? { FORWARD_EXTREMA_DEFER_SECONDARY_INDEXES: '1', SKIP_SCHEMA_ENSURE: '1' }
+        : {}),
     })
   }
   if (env.US_ML_SKIP_ML_FEATURES === '1') {

@@ -42,6 +42,16 @@ const ACTIVE_ONLY = process.env.FORWARD_EXTREMA_ACTIVE_ONLY === '1'
 const WRITE_MODEL_LABELS = process.env.FORWARD_EXTREMA_WRITE_MODEL_LABELS !== '0'
 const INCREMENTAL_UPSERT = process.env.FORWARD_EXTREMA_INCREMENTAL_UPSERT === '1'
 const RESUME_ENABLED = process.env.FORWARD_EXTREMA_RESUME === '1'
+// A full rewrite deletes and re-inserts every row, so each secondary index (all date-first) is rewritten
+// at scattered pages. On an isolated shadow DB only, drop them for the rewrite and build them once at the end.
+const DEFER_INDEXES = process.env.FORWARD_EXTREMA_DEFER_SECONDARY_INDEXES === '1'
+  && RECENT_DAYS === 0 && !END_DATE && !INCREMENTAL_UPSERT && !WRITE_MODEL_LABELS
+  && (!START_DATE || START_DATE <= '1900-01-01')
+  && localDbPath.endsWith('.building')
+// Test only: fail after this many write batches to exercise the interrupted-run path.
+const TEST_FAIL_AFTER_BATCHES = process.env.NODE_ENV === 'test'
+  ? Number(process.env.FORWARD_EXTREMA_TEST_FAIL_AFTER_BATCHES ?? 0)
+  : 0
 const CHECKPOINT_VERSION = 2
 
 type Checkpoint = {
@@ -572,6 +582,70 @@ async function refreshCoverageDates(
   ])
 }
 
+type SecondaryIndex = { name: string; sql: string }
+
+// The definitions are kept beside the checkpoint before dropping, so an interrupted run rebuilds the same indexes.
+function deferredIndexFile(): string {
+  const key = createHash('sha256').update(path.resolve(localDbPath)).digest('hex').slice(0, 16)
+  return path.join(checkpointDirectory(), `forward-extrema-deferred-indexes-${key}.json`)
+}
+
+const INDEX_SQL = /^CREATE (UNIQUE )?INDEX (IF NOT EXISTS )?"?([A-Za-z0-9_]+)"? ON "?forward_extrema"? ?\([^;]*\)$/i
+
+function validIndex(value: unknown): value is SecondaryIndex {
+  const index = value as SecondaryIndex
+  const match = typeof index?.sql === 'string' ? INDEX_SQL.exec(index.sql.trim()) : null
+  return typeof index?.name === 'string' && match != null && match[3] === index.name
+}
+
+async function dropSecondaryIndexes(): Promise<SecondaryIndex[]> {
+  const live = await execAll<SecondaryIndex>(
+    `SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'forward_extrema' AND sql IS NOT NULL ORDER BY name`,
+  )
+  let saved: SecondaryIndex[] = []
+  try {
+    const parsed = JSON.parse(await fs.readFile(deferredIndexFile(), 'utf8')) as { dbPath?: unknown; indexes?: unknown }
+    if (parsed.dbPath !== path.resolve(localDbPath) || !Array.isArray(parsed.indexes) || !parsed.indexes.every(validIndex)) {
+      throw new Error(`forward_extrema deferred index file is not valid for this DB: ${deferredIndexFile()}`)
+    }
+    saved = parsed.indexes
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+  if (!live.every(validIndex)) throw new Error('forward_extrema has a secondary index this tool does not rebuild')
+  const byName = new Map([...saved, ...live].map((index) => [index.name, index]))
+  const indexes = [...byName.values()]
+  if (indexes.length === 0) throw new Error('forward_extrema has no secondary index to defer and no saved definitions')
+  await fs.mkdir(checkpointDirectory(), { recursive: true })
+  const temporary = `${deferredIndexFile()}.${process.pid}.tmp`
+  const handle = await fs.open(temporary, 'w', 0o600)
+  try {
+    await handle.writeFile(`${JSON.stringify({ dbPath: path.resolve(localDbPath), indexes })}\n`, 'utf8')
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+  await fs.rename(temporary, deferredIndexFile())
+  for (const index of live) await execRun(`DROP INDEX IF EXISTS "${index.name.replace(/"/g, '""')}"`)
+  console.log(`forward_extrema deferred ${indexes.length} secondary indexes (dropped ${live.length} now)`)
+  return indexes
+}
+
+async function rebuildSecondaryIndexes(indexes: SecondaryIndex[]): Promise<void> {
+  for (const index of indexes) {
+    const startedAt = Date.now()
+    await execRun(index.sql.replace(/^CREATE (UNIQUE )?INDEX (?!IF NOT EXISTS)/i, 'CREATE $1INDEX IF NOT EXISTS '))
+    console.log(`forward_extrema rebuilt index ${index.name} in ${((Date.now() - startedAt) / 60000).toFixed(1)}m`)
+  }
+  const normalize = (sql: string) => sql.replace(/IF NOT EXISTS /i, '').replace(/\s+/g, ' ').trim()
+  const present = new Map((await execAll<SecondaryIndex>(
+    `SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'forward_extrema' AND sql IS NOT NULL`,
+  )).map((row) => [row.name, normalize(row.sql)]))
+  const wrong = indexes.filter((index) => present.get(index.name) !== normalize(index.sql)).map((index) => index.name)
+  if (wrong.length > 0) throw new Error(`forward_extrema secondary indexes missing or different after rebuild: ${wrong.join(',')}`)
+  await fs.rm(deferredIndexFile(), { force: true })
+}
+
 async function main() {
   const codes = await tickers()
   const latest = await execGet<{ date: string | null }>('SELECT MAX(date) AS date FROM ohlcv_daily')
@@ -592,6 +666,10 @@ async function main() {
   if (checkpoint) {
     console.log(`forward_extrema resumed at ${resumeIndex}/${codes.length}; prior_rows=${total}`)
   }
+  if (process.env.FORWARD_EXTREMA_DEFER_SECONDARY_INDEXES === '1' && !DEFER_INDEXES) {
+    console.log('forward_extrema deferred indexes not applied (only for a full rewrite of a .building shadow DB)')
+  }
+  const deferredIndexes = DEFER_INDEXES ? await dropSecondaryIndexes() : []
 
   try {
     for (let batchStart = resumeIndex; batchStart < codes.length; batchStart += WRITE_BATCH_TICKERS) {
@@ -643,8 +721,12 @@ async function main() {
         }
       }
       if (requestedSignal) throw new Error(`interrupted by ${requestedSignal}`)
+      if (TEST_FAIL_AFTER_BATCHES > 0 && batchEnd >= TEST_FAIL_AFTER_BATCHES * WRITE_BATCH_TICKERS) {
+        throw new Error('test failpoint: interrupted after a checkpointed write batch')
+      }
     }
 
+    if (DEFER_INDEXES) await rebuildSecondaryIndexes(deferredIndexes)
     await refreshCoverageDates(HORIZONS, incrementalCoverageDates)
     await finishBatchRun(runId, 'success', completed, total)
     await removeCheckpoint(checkpointFile)

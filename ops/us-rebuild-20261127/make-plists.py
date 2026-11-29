@@ -7,6 +7,8 @@ REL = '/Users/yoshio/dev/stock-dashboard-release-7df6c23'
 WT = '/Users/yoshio/dev/stock-dashboard/.claude/worktrees/us-rebuild-ebd9fe7'
 LOGS = '/Users/yoshio/Library/Logs/StockBoard'
 TMP = '/Volumes/OWC Express 1M2 80G/stockboard-data/us/.us-rebuild-20261127-tmp'
+# Where the files are written/compared (defaults to OUT; the paths inside the plists always use OUT and WT).
+OUT_DIR = os.environ.get('US_REBUILD_PLIST_OUT_DIR', OUT)
 w = plistlib.load(open(SRC, 'rb'))
 cmd = w['ProgramArguments'][2]
 assert cmd.count(f'cd "{REL}"') == 1 and cmd.endswith(' && npm run batch:weekly-optimize')
@@ -30,11 +32,19 @@ mismatch = []
 def emit(obj, name):
     data = plistlib.dumps(obj)
     if CHECK:
-        if open(f'{OUT}/{name}', 'rb').read() != data:
+        if open(f'{OUT_DIR}/{name}', 'rb').read() != data:
             mismatch.append(name)
     else:
-        open(f'{OUT}/{name}', 'wb').write(data)
+        open(f'{OUT_DIR}/{name}', 'wb').write(data)
 emit(r, 'com.stockboard.us-rebuild-20261127.plist')
+# Resume after a stop with the faster forward_extrema rewrite (2026-11-29): a larger SQLite page cache,
+# secondary indexes built once at the end, and the first run's full-baseline decisions repeated.
+fast = dict(r, ProgramArguments=['/bin/zsh', '-lc', cmd.replace(
+    ' && npm run batch:weekly-optimize',
+    ' && export STOCKBOARD_DB_CACHE_MB=256 && export US_ML_FORWARD_EXTREMA_DEFER_INDEXES=1'
+    ' && export US_FOUNDATION_RESUME_FULL_BASELINE=1 && npm run batch:weekly-optimize')])
+assert fast['ProgramArguments'][2].count('US_ML_FORWARD_EXTREMA_DEFER_INDEXES=1') == 1
+emit(fast, 'com.stockboard.us-rebuild-20261127-fast.plist')
 d = {
     'Label': 'com.stockboard.us-rebuild-watchdog-20261127',
     # Through /bin/zsh -lc like the other StockBoard jobs (the same launchd/TCC path that already reaches the OWC).
