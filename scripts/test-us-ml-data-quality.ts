@@ -537,9 +537,75 @@ async function testSimilarityStrictGate(): Promise<void> {
   verify.close()
 }
 
+// FORWARD_RETURNS_RECENT_DAYS recomputes only the recent price dates: rows before the window are left as they are,
+// rows inside it equal a full recomputation, and rows whose future bars arrived since the last run are filled in.
+async function testForwardReturnsRecentWindow(): Promise<void> {
+  const dateAt = (index: number) => new Date(Date.UTC(2026, 0, 5 + index)).toISOString().slice(0, 10)
+  const open = async (name: string) => {
+    const client = createClient({ url: `file:${path.join(temporaryDirectory, name)}` })
+    await executeAll(client, [
+      `CREATE TABLE batch_runs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, job_type TEXT NOT NULL, started_at INTEGER NOT NULL, finished_at INTEGER,
+        status TEXT NOT NULL, total_tickers INTEGER, succeeded INTEGER DEFAULT 0, failed INTEGER DEFAULT 0,
+        rows_inserted INTEGER DEFAULT 0, error_summary TEXT
+      )`,
+      'CREATE TABLE ohlcv_daily (ticker TEXT NOT NULL, date TEXT NOT NULL, close REAL NOT NULL, PRIMARY KEY (ticker, date))',
+      `CREATE TABLE forward_returns (
+        ticker TEXT NOT NULL, date TEXT NOT NULL, horizon_days INTEGER NOT NULL, return_pct REAL NOT NULL,
+        return_category TEXT NOT NULL, end_date TEXT NOT NULL, PRIMARY KEY (ticker, date, horizon_days)
+      )`,
+    ])
+    return client
+  }
+  const insertBars = async (client: Client, from: number, to: number) => client.batch(
+    Array.from({ length: to - from }, (_, offset) => from + offset).flatMap((index) => ['AAA', 'BBB'].map((ticker) => ({
+      sql: 'INSERT INTO ohlcv_daily (ticker, date, close) VALUES (?, ?, ?)',
+      args: [ticker, dateAt(index), 100 + index + (ticker === 'BBB' ? Math.sin(index) * 3 : 0)],
+    }))),
+    'write',
+  )
+  const run = (name: string, extra: Record<string, string> = {}) => {
+    const result = runScript('scripts/batch-forward-returns.ts', path.join(temporaryDirectory, name), {
+      TICKERS: 'AAA,BBB', FORWARD_RETURN_HORIZONS: '3,5', ...extra,
+    })
+    assert.equal(result.status, 0, commandOutput(result))
+    return result.stdout
+  }
+  const rows = async (client: Client) => (await client.execute(
+    'SELECT ticker, date, horizon_days, return_pct, end_date FROM forward_returns ORDER BY ticker, date, horizon_days',
+  )).rows.map((row) => JSON.stringify(row))
+  const isMarker = (row: string) => row.includes('"AAA"') && row.includes(`"date":"${dateAt(2)}"`) && row.includes('"horizon_days":3,')
+
+  const recent = await open('forward-returns-recent.db')
+  await insertBars(recent, 0, 30)
+  run('forward-returns-recent.db')
+  // A marker on an old row: the recent run must not touch rows before its window.
+  await recent.execute({
+    sql: `UPDATE forward_returns SET return_pct = 12345 WHERE ticker = 'AAA' AND date = ? AND horizon_days = 3`,
+    args: [dateAt(2)],
+  })
+  await insertBars(recent, 30, 34)
+  assert.match(run('forward-returns-recent.db', { FORWARD_RETURNS_RECENT_DAYS: '10' }), new RegExp(`recent=10 \\(from ${dateAt(24)}\\)`))
+  const got = await rows(recent)
+  recent.close()
+
+  const full = await open('forward-returns-full.db')
+  await insertBars(full, 0, 34)
+  run('forward-returns-full.db')
+  const expected = await rows(full)
+  full.close()
+
+  assert.ok(got.find(isMarker)?.includes('12345'), 'rows before the recent window are left as they are')
+  assert.deepEqual(got.filter((row) => !isMarker(row)), expected.filter((row) => !isMarker(row)))
+  // Rows whose future bars arrived after the first run are now present (the last bars have none yet).
+  assert.ok(got.some((row) => row.includes(`"date":"${dateAt(30)}"`) && row.includes('"horizon_days":3,')))
+  assert.ok(!got.some((row) => row.includes(`"date":"${dateAt(31)}"`) && row.includes('"horizon_days":3,')))
+}
+
 async function main(): Promise<void> {
   try {
     await testForwardReturnContinuity()
+    await testForwardReturnsRecentWindow()
     await testEmptyExtremaCleanup()
     await testOrphanCleanup()
     await testSimilarityStrictGate()

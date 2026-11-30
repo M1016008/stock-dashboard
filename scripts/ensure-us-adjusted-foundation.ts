@@ -711,7 +711,10 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
         process.env.US_FOUNDATION_EXTREMA_WRITE_BATCH_TICKERS ?? '100',
       ML_FEATURE_HEALTH_STRICT: '1',
       ML_ACCURACY_STRICT: '1',
-      US_ML_SKIP_FORWARD_RETURNS: derivedBaselineExists ? '1' : '0',
+      // Never skip: with a derived baseline, recompute the recent bars so rows whose future bars have
+      // arrived since the last run are filled in ('0' = whole history for the first baseline).
+      US_ML_SKIP_FORWARD_RETURNS: '0',
+      US_ML_FORWARD_RETURNS_RECENT_DAYS: derivedRecentDays,
       US_ML_SKIP_FORWARD_EXTREMA: process.env.US_FOUNDATION_SKIP_FORWARD_EXTREMA ?? '0',
       US_ML_SKIP_ML_FEATURES: '0',
       US_ML_SKIP_ML_LABELS: '0',
