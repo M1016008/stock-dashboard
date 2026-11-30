@@ -484,6 +484,8 @@ async function runFullHistory(
     await runNpm('batch:forward-returns:ml', env, {
       FORWARD_RETURN_HORIZONS: env.US_ML_FORWARD_RETURN_HORIZONS ?? horizons,
       FORWARD_RETURNS_TICKER_CHUNK_SIZE: env.FORWARD_RETURNS_TICKER_CHUNK_SIZE ?? '250',
+      // Recompute only the recent bars once a full baseline exists ('0' = whole history).
+      FORWARD_RETURNS_RECENT_DAYS: env.US_ML_FORWARD_RETURNS_RECENT_DAYS ?? (baseline ? '0' : weeklyRecentDays),
     })
   }
   if (env.US_ML_SKIP_FORWARD_EXTREMA === '1') {
