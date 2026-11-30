@@ -58,6 +58,10 @@ emit(d, 'com.stockboard.us-rebuild-watchdog-20261127.plist')
 d['ProgramArguments'][2] = d['ProgramArguments'][2].replace(' 202612022200 ', ' 202612042200 ')
 assert '202612042200' in d['ProgramArguments'][2]
 emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext.plist')
+# Second extension (U-EXT2, 2026-11-30 draft): the same watchdog with the deadline moved to Sunday 12/6 22:00.
+d['ProgramArguments'][2] = d['ProgramArguments'][2].replace(' 202612042200 ', ' 202612062200 ')
+assert '202612062200' in d['ProgramArguments'][2]
+emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext2.plist')
 if CHECK:
     print('PLISTS_MATCH' if not mismatch else 'PLISTS_DIFFER ' + ' '.join(mismatch))
     sys.exit(1 if mismatch else 0)
