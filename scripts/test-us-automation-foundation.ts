@@ -433,6 +433,7 @@ assert.match(usMlHealthSource, /maxActiveTickerDate\('ml_short_labels'\)/)
 assert.match(usMlHealthSource, /qualityOk: violatingActiveCount === 0/)
 
 const usMlJob = read('scripts/run-us-ml-job.ts')
+assert.match(usMlJob, /FORWARD_RETURNS_RECENT_DAYS: env\.US_ML_FORWARD_RETURNS_RECENT_DAYS \?\? \(baseline \? '0' : weeklyRecentDays\)/)
 assert.match(usMlJob, /STOCKBOARD_SOURCE_DB_PATH:/)
 assert.match(usMlJob, /process\.env\.STOCKBOARD_DB_PATH\?\.trim\(\)/)
 

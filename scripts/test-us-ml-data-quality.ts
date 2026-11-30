@@ -566,7 +566,7 @@ async function testForwardReturnsRecentWindow(): Promise<void> {
   )
   const run = (name: string, extra: Record<string, string> = {}) => {
     const result = runScript('scripts/batch-forward-returns.ts', path.join(temporaryDirectory, name), {
-      TICKERS: 'AAA,BBB', FORWARD_RETURN_HORIZONS: '3,5', ...extra,
+      TICKERS: 'AAA,BBB', FORWARD_RETURN_HORIZONS: '3,5', FORWARD_RETURNS_RECENT_DAYS: '', FORWARD_RETURNS_TICKER_CHUNK_SIZE: '', ...extra,
     })
     assert.equal(result.status, 0, commandOutput(result))
     return result.stdout
@@ -585,7 +585,11 @@ async function testForwardReturnsRecentWindow(): Promise<void> {
     args: [dateAt(2)],
   })
   await insertBars(recent, 30, 34)
-  assert.match(run('forward-returns-recent.db', { FORWARD_RETURNS_RECENT_DAYS: '10' }), new RegExp(`recent=10 \\(from ${dateAt(24)}\\)`))
+  // Ticker chunks (one ticker per chunk) take the same windowed path.
+  assert.match(
+    run('forward-returns-recent.db', { FORWARD_RETURNS_RECENT_DAYS: '10', FORWARD_RETURNS_TICKER_CHUNK_SIZE: '1' }),
+    new RegExp(`recent=10 \\(from ${dateAt(24)}\\)`),
+  )
   const got = await rows(recent)
   recent.close()
 
@@ -600,6 +604,12 @@ async function testForwardReturnsRecentWindow(): Promise<void> {
   // Rows whose future bars arrived after the first run are now present (the last bars have none yet).
   assert.ok(got.some((row) => row.includes(`"date":"${dateAt(30)}"`) && row.includes('"horizon_days":3,')))
   assert.ok(!got.some((row) => row.includes(`"date":"${dateAt(31)}"`) && row.includes('"horizon_days":3,')))
+
+  // A window longer than the price history recomputes the whole history (the marker is overwritten).
+  assert.match(run('forward-returns-full.db', { FORWARD_RETURNS_RECENT_DAYS: '1000' }), /recent=all/)
+  const again = createClient({ url: `file:${path.join(temporaryDirectory, 'forward-returns-full.db')}` })
+  assert.deepEqual(await rows(again), expected)
+  again.close()
 }
 
 async function main(): Promise<void> {
