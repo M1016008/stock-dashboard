@@ -660,11 +660,18 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     analyticsMetadataValue(adjustedShadowDbPath, 'derived_price_date'),
   ])
   if (derivedBasis !== US_ADJUSTED_PRICE_BASIS || derivedPriceDate !== priceDate) {
-    const [extremaBaselineExists, derivedBaselineExists, physicsLabelBaselineExists] = await Promise.all([
-      adjustedForwardExtremaBaselineExists(adjustedShadowDbPath),
-      reusableAdjustedDerivedBaselineExists(adjustedShadowDbPath),
-      reusablePhysicsLabelBaselineExists(adjustedShadowDbPath),
-    ])
+    // A resumed one-time full-history baseline (us-rebuild 2026-11-29, opt-in) must repeat the first run's
+    // decisions: a partly rewritten shadow already has rows in these tables, which the probes below would read
+    // as a finished baseline and switch the rest of the run to recent/incremental mode.
+    const resumeFullBaseline = process.env.US_FOUNDATION_RESUME_FULL_BASELINE === '1'
+    const [extremaBaselineExists, derivedBaselineExists, physicsLabelBaselineExists] = resumeFullBaseline
+      ? [false, false, false]
+      : await Promise.all([
+        adjustedForwardExtremaBaselineExists(adjustedShadowDbPath),
+        reusableAdjustedDerivedBaselineExists(adjustedShadowDbPath),
+        reusablePhysicsLabelBaselineExists(adjustedShadowDbPath),
+      ])
+    if (resumeFullBaseline) console.log('US adjusted foundation: resuming the one-time full-history baseline')
     const extremaRecalcDays = extremaBaselineExists
       ? (process.env.US_FOUNDATION_EXTREMA_RECALC_DAYS ?? '201')
       : '0'
