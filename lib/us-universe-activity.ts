@@ -1,3 +1,5 @@
+import { pinnedIsoDate } from '@/lib/pinned-date'
+
 export const US_UNIVERSE_ACTIVE_WINDOW_DAYS = 14
 
 export function usUniverseActivityCutoff(reference = new Date()): string {
@@ -30,12 +32,5 @@ export function shouldReconcileUsUniverse(options: {
 
 // A fixed cutoff for the health check (US_UNIVERSE_ACTIVITY_CUTOFF, us-rebuild opt-in): null when unset.
 export function pinnedUsUniverseActivityCutoff(raw: string | null | undefined): string | null {
-  const pinned = raw?.trim()
-  if (!pinned) return null
-  const parsed = new Date(`${pinned}T00:00:00Z`)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(pinned) || Number.isNaN(parsed.getTime())
-    || parsed.toISOString().slice(0, 10) !== pinned) {
-    throw new Error(`US_UNIVERSE_ACTIVITY_CUTOFF must be a YYYY-MM-DD date: ${pinned}`)
-  }
-  return pinned
+  return pinnedIsoDate(raw, 'US_UNIVERSE_ACTIVITY_CUTOFF')
 }

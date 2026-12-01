@@ -641,14 +641,21 @@ async function runFullHistory(
       ML_SIMILARITY_EVAL_STRICT: '1',
     })
   }
+  // us-rebuild opt-in for the one-time baseline only (US only, so the JP stage of the same runner and later weekly
+  // replays keep clock-dated evaluations and never replace the pinned rows).
+  const evaluationDate = baseline && env.US_ML_EVALUATION_DATE?.trim()
+    ? { ML_EVALUATION_DATE: env.US_ML_EVALUATION_DATE.trim() }
+    : {}
   await runNpm('batch:ml-rl-policy', env, {
     ML_RL_HORIZONS: horizons,
     ML_RL_RECENT_DAYS: env.US_ML_RL_RECENT_DAYS ?? weeklyRecentDays,
     ML_RL_START_DATE: startDate,
     ML_RL_SQL_AGG: '1',
     ML_RL_PAGE_DATES: env.US_ML_RL_PAGE_DATES ?? '100',
+    ...evaluationDate,
   })
   await runNpm('batch:ml-physics-status-evaluate', env, {
+    ...evaluationDate,
     ML_PHYSICS_STATUS_HORIZONS: horizons,
     ML_PHYSICS_STATUS_RECENT_DAYS: env.US_ML_STATUS_RECENT_DAYS ?? weeklyRecentDays,
     ML_PHYSICS_STATUS_START_DATE: startDate,

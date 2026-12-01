@@ -5,6 +5,7 @@
 // 直接混ぜない offline calibration として扱う。
 
 import { execAll, execBatch, execGet, execRun } from '@/lib/db/client'
+import { pinnedIsoDate } from '@/lib/pinned-date'
 import { ML_PHYSICS_FEATURE_SET, type PhysicsFeatureProfile } from '@/lib/backtest/ml-physics'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
 import { analyzePhysicsProfile, type PhysicsStatus } from '@/lib/ml/physics-analysis'
@@ -814,7 +815,10 @@ async function main(): Promise<void> {
   const cacheStartDate = [...startDates.values()]
     .filter((value): value is string => value != null)
     .sort()[0] ?? START_DATE
-  const evaluationDate = new Date().toISOString().slice(0, 10)
+  // us-rebuild opt-in: date the evaluations at the frozen price date so the shadow's pre-promotion check finds
+  // an evaluation at or before its latest price date (the shadow has no earlier evaluations).
+  const evaluationDate = pinnedIsoDate(process.env.ML_EVALUATION_DATE, 'ML_EVALUATION_DATE')
+    ?? new Date().toISOString().slice(0, 10)
   const statements: Array<{ sql: string; args: Array<string | number | null> }> = []
   if (SKIP_STATUS_CACHE) {
     console.log(`physics status cache skipped: ML_PHYSICS_STATUS_SKIP_CACHE=1, feature_set=${ML_PHYSICS_FEATURE_SET}`)

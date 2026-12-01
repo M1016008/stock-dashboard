@@ -56,11 +56,14 @@ fast2 = dict(fast, ProgramArguments=['/bin/zsh', '-lc', fast['ProgramArguments']
 assert fast2['ProgramArguments'][2].count('US_FOUNDATION_DB_HEARTBEAT_MINUTES=0') == 1
 emit(fast2, 'com.stockboard.us-rebuild-20261127-fast2.plist')
 # Restart after the 2026-12-02 stop: prices stay at 2026-11-27 while the clock moves on, so the analytics
-# validation must expect that date instead of the latest US trading day from the clock.
+# validation must expect that date instead of the latest US trading day from the clock, and the US RL-policy and
+# physics-status evaluations are dated 2026-11-27 so the pre-promotion check finds one at or before that date.
 fast3 = dict(fast2, ProgramArguments=['/bin/zsh', '-lc', fast2['ProgramArguments'][2].replace(
     ' && npm run batch:weekly-optimize',
-    ' && export US_ANALYTICS_EXPECTED_DATE=2026-11-27 && npm run batch:weekly-optimize')])
+    ' && export US_ANALYTICS_EXPECTED_DATE=2026-11-27 && export US_ML_EVALUATION_DATE=2026-11-27'
+    ' && npm run batch:weekly-optimize')])
 assert fast3['ProgramArguments'][2].count('US_ANALYTICS_EXPECTED_DATE=2026-11-27') == 1
+assert fast3['ProgramArguments'][2].count('US_ML_EVALUATION_DATE=2026-11-27') == 1
 emit(fast3, 'com.stockboard.us-rebuild-20261127-fast3.plist')
 d = {
     'Label': 'com.stockboard.us-rebuild-watchdog-20261127',

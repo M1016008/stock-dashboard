@@ -5,6 +5,7 @@
 // 未来情報を最新候補生成へ直接混ぜない。
 
 import { execAll, execBatch, execGet, execRun } from '@/lib/db/client'
+import { pinnedIsoDate } from '@/lib/pinned-date'
 import { ML_PHYSICS_DEFAULT_HORIZON_LIST, ML_PHYSICS_FEATURE_SET, type PhysicsFeatureProfile } from '@/lib/backtest/ml-physics'
 
 type Action = 'long_entry' | 'short_entry' | 'wait'
@@ -979,7 +980,10 @@ async function main() {
     return
   }
   await ensurePolicyCacheTables()
-  const evaluationDate = new Date().toISOString().slice(0, 10)
+  // us-rebuild opt-in: date the evaluations at the frozen price date so the shadow's pre-promotion check finds
+  // an evaluation at or before its latest price date (the shadow has no earlier evaluations).
+  const evaluationDate = pinnedIsoDate(process.env.ML_EVALUATION_DATE, 'ML_EVALUATION_DATE')
+    ?? new Date().toISOString().slice(0, 10)
   const horizonPlaceholders = HORIZONS.map(() => '?').join(', ')
   const policyNames = ['physics_rule_policy_v1', 'oracle_upper_bound', 'always_wait']
   const policyPlaceholders = policyNames.map(() => '?').join(', ')

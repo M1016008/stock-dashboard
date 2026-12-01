@@ -20,6 +20,7 @@ import {
   usUniverseActivityCutoff,
 } from '@/lib/us-universe-activity'
 import { usFoundationLockSettings } from '@/lib/us-foundation-lock-settings'
+import { pinnedIsoDate } from '@/lib/pinned-date'
 
 const adjusted = toAdjustedUsOhlcv({
   date: '2026-01-02',
@@ -495,10 +496,31 @@ for (const opt of [
 // The 2026-12-02 restart plist adds only the pinned analytics expected date (prices stay at 2026-11-27).
 const rebuildFast3Plist = read('ops/us-rebuild-20261127/com.stockboard.us-rebuild-20261127-fast3.plist')
 assert.equal(
-  rebuildFast3Plist.replace('export US_ANALYTICS_EXPECTED_DATE=2026-11-27 &amp;&amp; ', ''),
+  rebuildFast3Plist.replace(
+    'export US_ANALYTICS_EXPECTED_DATE=2026-11-27 &amp;&amp; export US_ML_EVALUATION_DATE=2026-11-27 &amp;&amp; ', ''),
   rebuildFast2Plist,
 )
 assert.match(read('scripts/validate-us-analytics-db.ts'), /process\.env\.US_ANALYTICS_EXPECTED_DATE\?\.trim\(\) \|\| expectedLatestUsTradingDate\(\)/)
+// The evaluation-date pin reaches only the US RL-policy and physics-status evaluations (not the JP stage).
+assert.equal(pinnedIsoDate(undefined, 'X'), null)
+assert.equal(pinnedIsoDate(' 2026-11-27 ', 'X'), '2026-11-27')
+for (const bad of ['2026-02-30', '2026-11-27T00:00', '27/11/2026']) {
+  assert.throws(() => pinnedIsoDate(bad, 'ML_EVALUATION_DATE'), /ML_EVALUATION_DATE must be a YYYY-MM-DD date/)
+}
+for (const evaluator of ['scripts/batch-ml-rl-policy.ts', 'scripts/batch-ml-physics-status-evaluate.ts']) {
+  assert.match(read(evaluator), /const evaluationDate = pinnedIsoDate\(process\.env\.ML_EVALUATION_DATE, 'ML_EVALUATION_DATE'\)\n\s+\?\? new Date\(\)\.toISOString\(\)\.slice\(0, 10\)/)
+}
+const usMlJobSource = read('scripts/run-us-ml-job.ts')
+assert.match(usMlJobSource, /const evaluationDate = baseline && env\.US_ML_EVALUATION_DATE\?\.trim\(\)\n\s+\? \{ ML_EVALUATION_DATE: env\.US_ML_EVALUATION_DATE\.trim\(\) \}\n\s+: \{\}/)
+assert.equal(usMlJobSource.split('...evaluationDate,').length, 3)
+// Only these files may read or pass the pins, so no other stage (JP included) picks them up.
+const pinConsumers = (name: string) => ['scripts', 'lib'].flatMap((dir) => fs.readdirSync(dir, { recursive: true })
+  .map(String).filter((file) => /\.tsx?$/.test(file)).map((file) => path.join(dir, file)))
+  .filter((file) => file !== 'scripts/test-us-automation-foundation.ts' && read(file).includes(name)).sort()
+assert.deepEqual(pinConsumers('ML_EVALUATION_DATE'), [
+  'scripts/batch-ml-physics-status-evaluate.ts', 'scripts/batch-ml-rl-policy.ts', 'scripts/run-us-ml-job.ts',
+])
+assert.deepEqual(pinConsumers('US_ANALYTICS_EXPECTED_DATE'), ['scripts/validate-us-analytics-db.ts'])
 const watchdogExt3Plist = read('ops/us-rebuild-20261127/com.stockboard.us-rebuild-watchdog-20261127-ext3.plist')
 assert.equal(
   watchdogExt3Plist.replace(' 202612082200 ', ' 202612062200 '),
