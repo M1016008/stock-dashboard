@@ -15,9 +15,11 @@ import {
 } from '@/lib/us-symbol-quality'
 import {
   isUsUniverseActive,
+  pinnedUsUniverseActivityCutoff,
   shouldReconcileUsUniverse,
   usUniverseActivityCutoff,
 } from '@/lib/us-universe-activity'
+import { usFoundationLockSettings } from '@/lib/us-foundation-lock-settings'
 
 const adjusted = toAdjustedUsOhlcv({
   date: '2026-01-02',
@@ -68,6 +70,40 @@ assert.match(usTestSymbolExclusionSql('s.ticker'), /ATEST/)
 assert.match(usInvestableSymbolSql('s.ticker'), /A-Z0-9/)
 assert.equal(usUniverseActivityCutoff(new Date('2026-10-14T00:00:00Z')), '2026-09-30')
 assert.equal(usUniverseActivityCutoff(new Date('2026-10-14T12:00:00Z')), '2026-10-01')
+assert.equal(pinnedUsUniverseActivityCutoff(undefined), null)
+assert.equal(pinnedUsUniverseActivityCutoff('  '), null)
+assert.equal(pinnedUsUniverseActivityCutoff(' 2026-11-15 '), '2026-11-15')
+for (const bad of ['2026-02-30', '2026-11-5', '20261115', '2026-11-15T00:00:00Z', 'yesterday']) {
+  assert.throws(() => pinnedUsUniverseActivityCutoff(bad), /US_UNIVERSE_ACTIVITY_CUTOFF/)
+}
+assert.deepEqual(usFoundationLockSettings({}), { leaseSeconds: 72 * 60 * 60, heartbeatMs: 60_000 })
+assert.deepEqual(
+  usFoundationLockSettings({ US_FOUNDATION_DB_HEARTBEAT_MINUTES: '0', US_FOUNDATION_LOCK_LEASE_HOURS: '240' }),
+  { leaseSeconds: 240 * 60 * 60, heartbeatMs: null },
+)
+assert.deepEqual(
+  usFoundationLockSettings({ US_FOUNDATION_DB_HEARTBEAT_MINUTES: '30', US_FOUNDATION_LOCK_LEASE_HOURS: '2' }),
+  { leaseSeconds: 2 * 60 * 60, heartbeatMs: 30 * 60_000 },
+)
+assert.deepEqual(
+  usFoundationLockSettings({ US_FOUNDATION_DB_HEARTBEAT_MINUTES: '1440', US_FOUNDATION_LOCK_LEASE_HOURS: '720' }),
+  { leaseSeconds: 720 * 60 * 60, heartbeatMs: 1440 * 60_000 },
+)
+// No timed heartbeat with the default 72 h lease would let the lease lapse under a multi-day run.
+assert.throws(() => usFoundationLockSettings({ US_FOUNDATION_DB_HEARTBEAT_MINUTES: '0' }), /needs US_FOUNDATION_LOCK_LEASE_HOURS/)
+for (const env of [
+  { US_FOUNDATION_LOCK_LEASE_HOURS: '0' },
+  { US_FOUNDATION_LOCK_LEASE_HOURS: '721' },
+  { US_FOUNDATION_LOCK_LEASE_HOURS: '1.5' },
+  { US_FOUNDATION_LOCK_LEASE_HOURS: 'x' },
+  { US_FOUNDATION_DB_HEARTBEAT_MINUTES: '-1' },
+  { US_FOUNDATION_DB_HEARTBEAT_MINUTES: '60', US_FOUNDATION_LOCK_LEASE_HOURS: '1' },
+  // Above setInterval's 2^31-1 ms limit Node would fire every 1 ms instead.
+  { US_FOUNDATION_DB_HEARTBEAT_MINUTES: '40000', US_FOUNDATION_LOCK_LEASE_HOURS: '720' },
+  { US_FOUNDATION_DB_HEARTBEAT_MINUTES: '1441', US_FOUNDATION_LOCK_LEASE_HOURS: '720' },
+]) {
+  assert.throws(() => usFoundationLockSettings(env), /US_FOUNDATION_(LOCK_LEASE_HOURS|DB_HEARTBEAT_MINUTES)/)
+}
 assert.equal(isUsUniverseActive('2026-10-01', '2026-10-01'), true)
 assert.equal(isUsUniverseActive('2026-09-30', '2026-10-01'), false)
 assert.equal(shouldReconcileUsUniverse({ targeted: false, limit: 0, failed: 0 }), true)
@@ -353,7 +389,19 @@ assert.match(adjustedFoundation, /reusableAdjustedDerivedBaselineExists/)
 assert.match(adjustedFoundation, /US_FOUNDATION_DERIVED_RECENT_DAYS/)
 assert.match(adjustedFoundation, /US_FOUNDATION_PMS_NORMALIZE_RECENT_DAYS/)
 assert.match(adjustedFoundation, /US_PMS_RECENT_DAYS: derivedRecentDays/)
-assert.match(adjustedFoundation, /US_ML_SKIP_FORWARD_RETURNS: derivedBaselineExists \? '1' : '0'/)
+assert.match(
+  adjustedFoundation,
+  /US_ML_SKIP_FORWARD_RETURNS:\s*derivedBaselineExists \|\| process\.env\.US_FOUNDATION_SKIP_FORWARD_RETURNS === '1' \? '1' : '0'/,
+)
+assert.match(adjustedFoundation, /const lockSettings = usFoundationLockSettings\(process\.env\)/)
+assert.match(adjustedFoundation, /'us_adjusted_foundation',\s*lockSettings\.leaseSeconds,/)
+assert.match(adjustedFoundation, /if \(lockSettings\.heartbeatMs == null\) \{[\s\S]{0,200}periodic DB heartbeat off[\s\S]{0,120}\} else \{\s*heartbeat = setInterval\(/)
+assert.match(adjustedFoundation, /\}, lockSettings\.heartbeatMs\)/)
+// The settings are read before the foundation process lock is taken, so a bad value cannot leave it held.
+assert.ok(
+  adjustedFoundation.indexOf('usFoundationLockSettings(process.env)')
+    < adjustedFoundation.indexOf('const processLock = acquireFoundationProcessLock()'),
+)
 
 const usPmsFull = read('scripts/run-us-physical-momentum-full.ts')
 assert.match(usPmsFull, /US_PMS_NORMALIZE_RECENT_DAYS/)
@@ -426,6 +474,20 @@ const usMlHealthSource = read('scripts/check-us-ml-health.ts')
 assert.match(usMlHealthSource, /us_ticker_universe_symbol_quality/)
 assert.match(usMlHealthSource, /us_source_universe_activity/)
 assert.match(usMlHealthSource, /usUniverseActivityCutoff/)
+assert.match(usMlHealthSource, /const activityCutoff = healthActivityCutoff\(\)/)
+assert.match(usMlHealthSource, /pinnedUsUniverseActivityCutoff\(process\.env\.US_UNIVERSE_ACTIVITY_CUTOFF\)/)
+assert.match(usMlHealthSource, /activityCutoffPinned:/)
+assert.match(usMlHealthSource, /\[activityCutoff, activityCutoff\]/)
+// The restart plist (2026-12-01 draft) carries exactly these opt-ins on top of the fast plist.
+const rebuildFast2Plist = read('ops/us-rebuild-20261127/com.stockboard.us-rebuild-20261127-fast2.plist')
+for (const opt of [
+  'US_FOUNDATION_DB_HEARTBEAT_MINUTES=0',
+  'US_FOUNDATION_LOCK_LEASE_HOURS=240',
+  'US_FOUNDATION_SKIP_FORWARD_RETURNS=1',
+  'US_FOUNDATION_SKIP_FORWARD_EXTREMA=1',
+  'US_UNIVERSE_ACTIVITY_CUTOFF=2026-11-15',
+  'US_FOUNDATION_RESUME_FULL_BASELINE=1',
+]) assert.equal(rebuildFast2Plist.split(`export ${opt} `).length, 2, opt)
 assert.match(usMlHealthSource, /STOCKBOARD_SOURCE_DB_PATH/)
 assert.match(usMlHealthSource, /maxActiveTickerDate\('ml_short_labels'\)/)
 assert.match(usMlHealthSource, /qualityOk: violatingActiveCount === 0/)

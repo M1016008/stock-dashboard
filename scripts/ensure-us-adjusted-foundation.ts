@@ -16,6 +16,7 @@ import { assertWritableTargetPath } from '@/lib/storage/external-storage-guard'
 import { MA_SEQUENCE_VERSION } from '@/lib/ml/ma-sequence'
 import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
+import { usFoundationLockSettings } from '@/lib/us-foundation-lock-settings'
 import { and, eq } from 'drizzle-orm'
 
 const usAnalyticsDbPath = resolveConfiguredStoragePath(path.resolve(
@@ -718,7 +719,10 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
         process.env.US_FOUNDATION_EXTREMA_WRITE_BATCH_TICKERS ?? '100',
       ML_FEATURE_HEALTH_STRICT: '1',
       ML_ACCURACY_STRICT: '1',
-      US_ML_SKIP_FORWARD_RETURNS: derivedBaselineExists ? '1' : '0',
+      // US_FOUNDATION_SKIP_FORWARD_RETURNS (us-rebuild plist, opt-in): a resumed baseline whose forward_returns
+      // already finished in this shadow (11/30 00:36, 224,193,311 rows) need not rewrite them again.
+      US_ML_SKIP_FORWARD_RETURNS:
+        derivedBaselineExists || process.env.US_FOUNDATION_SKIP_FORWARD_RETURNS === '1' ? '1' : '0',
       US_ML_SKIP_FORWARD_EXTREMA: process.env.US_FOUNDATION_SKIP_FORWARD_EXTREMA ?? '0',
       US_ML_SKIP_ML_FEATURES: '0',
       US_ML_SKIP_ML_LABELS: '0',
@@ -768,6 +772,7 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
 }
 
 async function main(): Promise<void> {
+  const lockSettings = usFoundationLockSettings(process.env)
   assertWritableTargetPath(adjustedShadowDbPath, 'us-adjusted-shadow')
   assertWritableTargetPath(adjustedAnalogShadowDbPath, 'us-adjusted-analog-shadow')
   await ensureReady()
@@ -808,7 +813,7 @@ async function main(): Promise<void> {
   process.on('SIGTERM', releaseOnSignal)
   const lock = await acquireUsStockboardUpdateLock(
     'us_adjusted_foundation',
-    72 * 60 * 60,
+    lockSettings.leaseSeconds,
   )
   if (!lock) {
     processLock.release()
@@ -856,14 +861,20 @@ async function main(): Promise<void> {
         () => updateFoundationRun(foundationRun.id, stage, details),
       )
     }
-    heartbeat = setInterval(() => {
-      void enqueueStatusWrite(async () => {
-        await lock.heartbeat()
-        await updateFoundationRun(foundationRun.id, currentStage, { heartbeatOnly: true })
-      }).catch((error) => {
-        console.warn(`US adjusted foundation heartbeat failed: ${error instanceof Error ? error.message : String(error)}`)
-      })
-    }, 60 * 1_000)
+    if (lockSettings.heartbeatMs == null) {
+      console.log(
+        `US adjusted foundation: periodic DB heartbeat off; lock lease ${lockSettings.leaseSeconds / 3600} h`,
+      )
+    } else {
+      heartbeat = setInterval(() => {
+        void enqueueStatusWrite(async () => {
+          await lock.heartbeat()
+          await updateFoundationRun(foundationRun.id, currentStage, { heartbeatOnly: true })
+        }).catch((error) => {
+          console.warn(`US adjusted foundation heartbeat failed: ${error instanceof Error ? error.message : String(error)}`)
+        })
+      }, lockSettings.heartbeatMs)
+    }
     try {
       if (!sourceCurrent) {
         let sourceSnapshotLock: UpdateLockHandle | null = null

@@ -45,6 +45,16 @@ fast = dict(r, ProgramArguments=['/bin/zsh', '-lc', cmd.replace(
     ' && export US_FOUNDATION_RESUME_FULL_BASELINE=1 && npm run batch:weekly-optimize')])
 assert fast['ProgramArguments'][2].count('US_ML_FORWARD_EXTREMA_DEFER_INDEXES=1') == 1
 emit(fast, 'com.stockboard.us-rebuild-20261127-fast.plist')
+# Restart after the 2026-11-30 stop (draft 2026-12-01): no timed writes to the shared source DB (the JP daily
+# update failed on them), a lease covering the run, forward_returns/forward_extrema kept (both finished in this
+# shadow), and the universe health check pinned to the cutoff of the last universe sync (2026-11-28 run).
+fast2 = dict(fast, ProgramArguments=['/bin/zsh', '-lc', fast['ProgramArguments'][2].replace(
+    ' && npm run batch:weekly-optimize',
+    ' && export US_FOUNDATION_DB_HEARTBEAT_MINUTES=0 && export US_FOUNDATION_LOCK_LEASE_HOURS=240'
+    ' && export US_FOUNDATION_SKIP_FORWARD_RETURNS=1 && export US_FOUNDATION_SKIP_FORWARD_EXTREMA=1'
+    ' && export US_UNIVERSE_ACTIVITY_CUTOFF=2026-11-15 && npm run batch:weekly-optimize')])
+assert fast2['ProgramArguments'][2].count('US_FOUNDATION_DB_HEARTBEAT_MINUTES=0') == 1
+emit(fast2, 'com.stockboard.us-rebuild-20261127-fast2.plist')
 d = {
     'Label': 'com.stockboard.us-rebuild-watchdog-20261127',
     # Through /bin/zsh -lc like the other StockBoard jobs (the same launchd/TCC path that already reaches the OWC).

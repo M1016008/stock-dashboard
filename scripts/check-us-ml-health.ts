@@ -11,7 +11,7 @@ import path from 'path'
 import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { ML_PRIMARY_HORIZONS } from '@/lib/backtest/ml-horizons'
 import { usInvestableSymbolSql } from '@/lib/us-symbol-quality'
-import { usUniverseActivityCutoff } from '@/lib/us-universe-activity'
+import { pinnedUsUniverseActivityCutoff, usUniverseActivityCutoff } from '@/lib/us-universe-activity'
 
 const stockboardDbPath = process.env.STOCKBOARD_DB_PATH?.trim()
 const stockboardDbLooksUs = stockboardDbPath != null && /stockboard-us\.db$/i.test(stockboardDbPath)
@@ -41,6 +41,16 @@ const client: Client = openExistingGuardedClient(dbPath, 'us-ml-health')
 const sourceClient: Client | null = sourceDbPath
   ? openExistingGuardedClient(path.resolve(sourceDbPath), 'us-ml-health-source')
   : null
+
+// Opt-in for the 2026-11-27 rebuild (us-rebuild plist): the US daily update, and the universe sync inside it,
+// is paused for the whole rebuild, so a wall-clock cutoff moves past tickers that the last sync rightly kept
+// active (2026-11-30: 5). US_UNIVERSE_ACTIVITY_CUTOFF pins the check to the cutoff that last sync used.
+function healthActivityCutoff(): string {
+  const pinned = pinnedUsUniverseActivityCutoff(process.env.US_UNIVERSE_ACTIVITY_CUTOFF)
+  if (!pinned) return usUniverseActivityCutoff()
+  console.log(`us ml health: universe activity cutoff pinned to ${pinned} (wall clock: ${usUniverseActivityCutoff()})`)
+  return pinned
+}
 
 function profileQuery(sql: string, startedAt: number): void {
   if (!PROFILE_QUERIES) return
@@ -147,7 +157,7 @@ async function main() {
   const latestSnapshotDate = await maxDate('daily_snapshots')
   const snapshotLatestCount = await countRows('daily_snapshots', 'date', latestSnapshotDate)
   const checks: HealthRow[] = []
-  const activityCutoff = usUniverseActivityCutoff()
+  const activityCutoff = healthActivityCutoff()
   const analyticsUniverseQuality = await get<{
     activeCount: number
     nonInvestableActiveCount: number
@@ -214,6 +224,7 @@ async function main() {
         qualityOk: violatingActiveCount === 0,
         universeScope: 'current_active',
         activityCutoff,
+        activityCutoffPinned: pinnedUsUniverseActivityCutoff(process.env.US_UNIVERSE_ACTIVITY_CUTOFF) != null,
         activeCount: Number(sourceUniverseActivity?.activeCount ?? 0),
         staleActiveCount: Number(sourceUniverseActivity?.staleActiveCount ?? 0),
         nonInvestableActiveCount: Number(sourceUniverseActivity?.nonInvestableActiveCount ?? 0),
