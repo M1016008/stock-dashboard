@@ -384,14 +384,18 @@ assert.match(adjustedFoundation, /seeded shadow from current adjusted analytics 
 assert.match(adjustedFoundation, /adjustedForwardExtremaBaselineExists/)
 assert.match(adjustedFoundation, /US_FOUNDATION_EXTREMA_RECALC_DAYS/)
 assert.match(adjustedFoundation, /US_FOUNDATION_EXTREMA_WRITE_BATCH_TICKERS \?\? '100'/)
-assert.match(adjustedFoundation, /US_FOUNDATION_SKIP_FORWARD_EXTREMA \?\? '0'/)
+assert.match(adjustedFoundation, /US_ML_SKIP_FORWARD_EXTREMA: keepForwardExtrema \? '1' : '0'/)
+assert.match(adjustedFoundation, /const seeded = await seedAdjustedAnalyticsShadow\(\)/)
+assert.match(adjustedFoundation, /if \(await resumableAdjustedShadowExists\(\)\) \{\s*pricesUntouchedThisRun = !seeded/)
+assert.match(adjustedFoundation, /keepForwardReturns = process\.env\.US_FOUNDATION_SKIP_FORWARD_RETURNS === '1' && pricesUntouchedThisRun/)
+assert.match(adjustedFoundation, /keepForwardExtrema = process\.env\.US_FOUNDATION_SKIP_FORWARD_EXTREMA === '1' && pricesUntouchedThisRun/)
 assert.match(adjustedFoundation, /reusableAdjustedDerivedBaselineExists/)
 assert.match(adjustedFoundation, /US_FOUNDATION_DERIVED_RECENT_DAYS/)
 assert.match(adjustedFoundation, /US_FOUNDATION_PMS_NORMALIZE_RECENT_DAYS/)
 assert.match(adjustedFoundation, /US_PMS_RECENT_DAYS: derivedRecentDays/)
 assert.match(
   adjustedFoundation,
-  /US_ML_SKIP_FORWARD_RETURNS:\s*derivedBaselineExists \|\| process\.env\.US_FOUNDATION_SKIP_FORWARD_RETURNS === '1' \? '1' : '0'/,
+  /US_ML_SKIP_FORWARD_RETURNS: derivedBaselineExists \|\| keepForwardReturns \? '1' : '0'/,
 )
 assert.match(adjustedFoundation, /const lockSettings = usFoundationLockSettings\(process\.env\)/)
 assert.match(adjustedFoundation, /'us_adjusted_foundation',\s*lockSettings\.leaseSeconds,/)

@@ -638,8 +638,12 @@ async function promoteAdjustedAnalogShadow(): Promise<string> {
 }
 
 async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<void>): Promise<void> {
-  await seedAdjustedAnalyticsShadow()
+  const seeded = await seedAdjustedAnalyticsShadow()
+  // Prices in the shadow were neither seeded nor copied by this run: only then may the opt-in skips below
+  // keep forward labels that an earlier run of this same shadow already finished.
+  let pricesUntouchedThisRun = false
   if (await resumableAdjustedShadowExists()) {
+    pricesUntouchedThisRun = !seeded
     console.log(`US adjusted foundation: resuming validated shadow generation ${adjustedShadowDbPath}`)
   } else {
     await onStage('analytics_copy')
@@ -673,6 +677,15 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
         reusablePhysicsLabelBaselineExists(adjustedShadowDbPath),
       ])
     if (resumeFullBaseline) console.log('US adjusted foundation: resuming the one-time full-history baseline')
+    const keepForwardReturns = process.env.US_FOUNDATION_SKIP_FORWARD_RETURNS === '1' && pricesUntouchedThisRun
+    const keepForwardExtrema = process.env.US_FOUNDATION_SKIP_FORWARD_EXTREMA === '1' && pricesUntouchedThisRun
+    for (const [name, requested, kept] of [
+      ['forward_returns', process.env.US_FOUNDATION_SKIP_FORWARD_RETURNS === '1', keepForwardReturns],
+      ['forward_extrema', process.env.US_FOUNDATION_SKIP_FORWARD_EXTREMA === '1', keepForwardExtrema],
+    ] as const) {
+      if (kept) console.log(`US adjusted foundation: keeping the finished ${name} of this shadow (prices untouched this run)`)
+      else if (requested) console.log(`US adjusted foundation: ignoring the opt-in skip of ${name}: this run seeded or copied prices`)
+    }
     const extremaRecalcDays = extremaBaselineExists
       ? (process.env.US_FOUNDATION_EXTREMA_RECALC_DAYS ?? '201')
       : '0'
@@ -719,11 +732,11 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
         process.env.US_FOUNDATION_EXTREMA_WRITE_BATCH_TICKERS ?? '100',
       ML_FEATURE_HEALTH_STRICT: '1',
       ML_ACCURACY_STRICT: '1',
-      // US_FOUNDATION_SKIP_FORWARD_RETURNS (us-rebuild plist, opt-in): a resumed baseline whose forward_returns
-      // already finished in this shadow (11/30 00:36, 224,193,311 rows) need not rewrite them again.
-      US_ML_SKIP_FORWARD_RETURNS:
-        derivedBaselineExists || process.env.US_FOUNDATION_SKIP_FORWARD_RETURNS === '1' ? '1' : '0',
-      US_ML_SKIP_FORWARD_EXTREMA: process.env.US_FOUNDATION_SKIP_FORWARD_EXTREMA ?? '0',
+      // US_FOUNDATION_SKIP_FORWARD_RETURNS / _EXTREMA (us-rebuild plist, opt-in): a resumed baseline whose forward
+      // labels already finished in this shadow (11/30: 224,193,311 rows each) need not rewrite them, as long as
+      // this run did not seed or copy prices into the shadow.
+      US_ML_SKIP_FORWARD_RETURNS: derivedBaselineExists || keepForwardReturns ? '1' : '0',
+      US_ML_SKIP_FORWARD_EXTREMA: keepForwardExtrema ? '1' : '0',
       US_ML_SKIP_ML_FEATURES: '0',
       US_ML_SKIP_ML_LABELS: '0',
       US_ML_SKIP_ML_TRAIN: '0',
