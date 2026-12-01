@@ -737,6 +737,10 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
       // this run did not seed or copy prices into the shadow.
       US_ML_SKIP_FORWARD_RETURNS: derivedBaselineExists || keepForwardReturns ? '1' : '0',
       US_ML_SKIP_FORWARD_EXTREMA: keepForwardExtrema ? '1' : '0',
+      // US_FOUNDATION_EVALUATION_DATE (us-rebuild plist, opt-in): this shadow has no earlier RL-policy or
+      // physics-status evaluations, so its baseline dates them at the frozen price date for the pre-promotion check.
+      // Only this shadow call receives it; any other full-history run stays clock-dated.
+      US_ML_EVALUATION_DATE: process.env.US_FOUNDATION_EVALUATION_DATE?.trim() ?? '',
       US_ML_SKIP_ML_FEATURES: '0',
       US_ML_SKIP_ML_LABELS: '0',
       US_ML_SKIP_ML_TRAIN: '0',

@@ -497,7 +497,7 @@ for (const opt of [
 const rebuildFast3Plist = read('ops/us-rebuild-20261127/com.stockboard.us-rebuild-20261127-fast3.plist')
 assert.equal(
   rebuildFast3Plist.replace(
-    'export US_ANALYTICS_EXPECTED_DATE=2026-11-27 &amp;&amp; export US_ML_EVALUATION_DATE=2026-11-27 &amp;&amp; ', ''),
+    'export US_ANALYTICS_EXPECTED_DATE=2026-11-27 &amp;&amp; export US_FOUNDATION_EVALUATION_DATE=2026-11-27 &amp;&amp; ', ''),
   rebuildFast2Plist,
 )
 assert.match(read('scripts/validate-us-analytics-db.ts'), /process\.env\.US_ANALYTICS_EXPECTED_DATE\?\.trim\(\) \|\| expectedLatestUsTradingDate\(\)/)
@@ -516,11 +516,17 @@ assert.equal(usMlJobSource.split('...evaluationDate,').length, 3)
 // Only these files may read or pass the pins, so no other stage (JP included) picks them up.
 const pinConsumers = (name: string) => ['scripts', 'lib'].flatMap((dir) => fs.readdirSync(dir, { recursive: true })
   .map(String).filter((file) => /\.tsx?$/.test(file)).map((file) => path.join(dir, file)))
-  .filter((file) => file !== 'scripts/test-us-automation-foundation.ts' && read(file).includes(name)).sort()
+  .filter((file) => file !== 'scripts/test-us-automation-foundation.ts'
+    && new RegExp(`(?<![A-Z_])${name}(?![A-Z_])`).test(read(file))).sort()
 assert.deepEqual(pinConsumers('ML_EVALUATION_DATE'), [
   'scripts/batch-ml-physics-status-evaluate.ts', 'scripts/batch-ml-rl-policy.ts', 'scripts/run-us-ml-job.ts',
 ])
+assert.deepEqual(pinConsumers('US_ML_EVALUATION_DATE'), ['scripts/ensure-us-adjusted-foundation.ts', 'scripts/run-us-ml-job.ts'])
+assert.deepEqual(pinConsumers('US_FOUNDATION_EVALUATION_DATE'), ['scripts/ensure-us-adjusted-foundation.ts'])
 assert.deepEqual(pinConsumers('US_ANALYTICS_EXPECTED_DATE'), ['scripts/validate-us-analytics-db.ts'])
+// The foundation hands the pin only to its shadow baseline call, and clears any inherited value there.
+assert.match(read('scripts/ensure-us-adjusted-foundation.ts'), /US_ML_EVALUATION_DATE: process\.env\.US_FOUNDATION_EVALUATION_DATE\?\.trim\(\) \?\? '',/)
+assert.equal(read('scripts/ensure-us-adjusted-foundation.ts').split('US_ML_EVALUATION_DATE:').length, 2)
 const watchdogExt3Plist = read('ops/us-rebuild-20261127/com.stockboard.us-rebuild-watchdog-20261127-ext3.plist')
 assert.equal(
   watchdogExt3Plist.replace(' 202612082200 ', ' 202612062200 '),
