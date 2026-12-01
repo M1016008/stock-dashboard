@@ -492,6 +492,18 @@ for (const opt of [
   'US_UNIVERSE_ACTIVITY_CUTOFF=2026-11-15',
   'US_FOUNDATION_RESUME_FULL_BASELINE=1',
 ]) assert.equal(rebuildFast2Plist.split(`export ${opt} `).length, 2, opt)
+// The 2026-12-02 restart plist adds only the pinned analytics expected date (prices stay at 2026-11-27).
+const rebuildFast3Plist = read('ops/us-rebuild-20261127/com.stockboard.us-rebuild-20261127-fast3.plist')
+assert.equal(
+  rebuildFast3Plist.replace('export US_ANALYTICS_EXPECTED_DATE=2026-11-27 &amp;&amp; ', ''),
+  rebuildFast2Plist,
+)
+assert.match(read('scripts/validate-us-analytics-db.ts'), /process\.env\.US_ANALYTICS_EXPECTED_DATE\?\.trim\(\) \|\| expectedLatestUsTradingDate\(\)/)
+const watchdogExt3Plist = read('ops/us-rebuild-20261127/com.stockboard.us-rebuild-watchdog-20261127-ext3.plist')
+assert.equal(
+  watchdogExt3Plist.replace(' 202612082200 ', ' 202612062200 '),
+  read('ops/us-rebuild-20261127/com.stockboard.us-rebuild-watchdog-20261127-ext2.plist'),
+)
 assert.match(usMlHealthSource, /STOCKBOARD_SOURCE_DB_PATH/)
 assert.match(usMlHealthSource, /maxActiveTickerDate\('ml_short_labels'\)/)
 assert.match(usMlHealthSource, /qualityOk: violatingActiveCount === 0/)

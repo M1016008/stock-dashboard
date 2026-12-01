@@ -55,6 +55,13 @@ fast2 = dict(fast, ProgramArguments=['/bin/zsh', '-lc', fast['ProgramArguments']
     ' && export US_UNIVERSE_ACTIVITY_CUTOFF=2026-11-15 && npm run batch:weekly-optimize')])
 assert fast2['ProgramArguments'][2].count('US_FOUNDATION_DB_HEARTBEAT_MINUTES=0') == 1
 emit(fast2, 'com.stockboard.us-rebuild-20261127-fast2.plist')
+# Restart after the 2026-12-02 stop: prices stay at 2026-11-27 while the clock moves on, so the analytics
+# validation must expect that date instead of the latest US trading day from the clock.
+fast3 = dict(fast2, ProgramArguments=['/bin/zsh', '-lc', fast2['ProgramArguments'][2].replace(
+    ' && npm run batch:weekly-optimize',
+    ' && export US_ANALYTICS_EXPECTED_DATE=2026-11-27 && npm run batch:weekly-optimize')])
+assert fast3['ProgramArguments'][2].count('US_ANALYTICS_EXPECTED_DATE=2026-11-27') == 1
+emit(fast3, 'com.stockboard.us-rebuild-20261127-fast3.plist')
 d = {
     'Label': 'com.stockboard.us-rebuild-watchdog-20261127',
     # Through /bin/zsh -lc like the other StockBoard jobs (the same launchd/TCC path that already reaches the OWC).
@@ -72,6 +79,10 @@ emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext.plist')
 d['ProgramArguments'][2] = d['ProgramArguments'][2].replace(' 202612042200 ', ' 202612062200 ')
 assert '202612062200' in d['ProgramArguments'][2]
 emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext2.plist')
+# Third extension (U2-FAST3, 2026-12-02): the deadline moved to Tuesday 12/8 22:00 for the late case.
+d['ProgramArguments'][2] = d['ProgramArguments'][2].replace(' 202612062200 ', ' 202612082200 ')
+assert '202612082200' in d['ProgramArguments'][2]
+emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext3.plist')
 if CHECK:
     print('PLISTS_MATCH' if not mismatch else 'PLISTS_DIFFER ' + ' '.join(mismatch))
     sys.exit(1 if mismatch else 0)
