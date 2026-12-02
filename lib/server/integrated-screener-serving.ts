@@ -20,6 +20,10 @@ const BUILD_WRITE_CHUNK = 80
 const RESULT_CACHE_TTL_MS = 60_000
 const SERVING_METADATA_CACHE_LIMIT = 64
 const CERTIFIED_PIT_SOURCE_PREFIX = 'pit-v1:'
+const SCREENING_METRIC_SQL = [
+  'eps_growth', 'revenue_cagr_3y', 'revenue_cagr_5y', 'roe', 'roa', 'standard_fcf', 'fcf_yield', 'net_debt', 'roic',
+  'per', 'forward_per', 'pbr', 'psr', 'ev_ebitda', 'dividend_yield', 'payout_ratio', 'revenue_growth',
+].map((metric) => `'${metric}'`).join(',')
 const responseCache = new Map<string, { expiresAt: number; value: IntegratedScreeningResponse }>()
 const globalForIntegratedScreener = global as typeof globalThis & {
   integratedScreenerBuildSingleflight?: KeyedSingleflight
@@ -224,6 +228,10 @@ async function readScreeningSourceStateUncached(
   mutationVersion: number,
 ): Promise<ScreeningSourceState> {
   const cutoff = `${asOf}T23:59:59+09:00`
+  // Each generation covers only the rows the build reads (the latest date, or each ticker's latest row), so the
+  // check uses indexes instead of scanning whole histories. Facts and forecasts have no usable index; every import
+  // of them also writes financial_disclosures with the same imported_at, and derived facts are rewritten together
+  // with the metrics, so the disclosure and metric generations stand in for them.
   const row = await execGet<Record<string, unknown>>(`
     SELECT
       (SELECT MAX(date) FROM daily_snapshots WHERE date <= ?) AS snapshot_date,
@@ -232,15 +240,23 @@ async function readScreeningSourceStateUncached(
         WHERE date = (SELECT MAX(date) FROM daily_snapshots WHERE date <= ?)) AS snapshot_generation,
       (SELECT MAX(calculated_at) FROM valuation_daily_serving
         WHERE valuation_date = (SELECT MAX(valuation_date) FROM valuation_daily_serving WHERE valuation_date <= ?)) AS valuation_generation,
-      (SELECT MAX(computed_at) FROM calculated_financial_metrics WHERE as_of <= ?) AS metric_generation,
-      (SELECT MAX(imported_at) FROM normalized_financial_facts WHERE published_at <= ?) AS fact_generation,
-      (SELECT MAX(imported_at) FROM financial_forecast_snapshots WHERE published_at <= ?) AS forecast_generation,
+      (SELECT MAX(m.computed_at) FROM ticker_universe u
+        JOIN calculated_financial_metrics m ON m.ticker = u.ticker AND m.metric IN (${SCREENING_METRIC_SQL})
+          AND m.as_of = (SELECT MAX(m2.as_of) FROM calculated_financial_metrics m2
+            WHERE m2.ticker = u.ticker AND m2.metric = m.metric AND m2.as_of <= ?)
+        WHERE u.active = 1) AS metric_generation,
+      (SELECT MAX(imported_at) FROM financial_disclosures WHERE published_at <= ?) AS disclosure_generation,
       (SELECT MAX(updated_at) FROM stock_classification) AS classification_generation,
       (SELECT MAX(COALESCE(shares_updated_at, added_at)) FROM ticker_universe) AS universe_generation,
-      (SELECT MAX(updated_at) FROM physical_momentum_metrics WHERE market = 'JP' AND date <= ?) AS momentum_generation,
-      (SELECT MAX(imported_at) FROM weekly_margin_interest WHERE date <= ?) AS margin_generation,
-      (SELECT MAX(computed_at) FROM sector_structure_daily WHERE taxonomy = '33' AND date <= ?) AS sector_generation
-  `, [asOf, asOf, asOf, asOf, asOf, cutoff, cutoff, asOf, asOf, asOf])
+      (SELECT MAX(updated_at) FROM physical_momentum_metrics
+        WHERE market = 'JP' AND date = (SELECT MAX(date) FROM daily_snapshots WHERE date <= ?)) AS momentum_generation,
+      (SELECT MAX(m.imported_at) FROM ticker_universe u
+        JOIN weekly_margin_interest m ON m.ticker = u.ticker AND m.date = (
+          SELECT MAX(m2.date) FROM weekly_margin_interest m2 WHERE m2.ticker = u.ticker AND m2.date <= ?)
+        WHERE u.active = 1) AS margin_generation,
+      (SELECT MAX(computed_at) FROM sector_structure_daily WHERE taxonomy = '33'
+        AND date = (SELECT MAX(date) FROM sector_structure_daily WHERE taxonomy = '33' AND date <= ?)) AS sector_generation
+  `, [asOf, asOf, asOf, asOf, asOf, cutoff, asOf, asOf, asOf])
   const snapshotDate = asString(row?.snapshot_date)
   const valuationDate = asString(row?.valuation_date)
   if (!snapshotDate) throw new Error(`No daily snapshot is available on or before ${asOf}`)
@@ -254,8 +270,7 @@ async function readScreeningSourceStateUncached(
     snapshotGeneration: row?.snapshot_generation ?? null,
     valuationGeneration: row?.valuation_generation ?? null,
     metricGeneration: row?.metric_generation ?? null,
-    factGeneration: row?.fact_generation ?? null,
-    forecastGeneration: row?.forecast_generation ?? null,
+    disclosureGeneration: row?.disclosure_generation ?? null,
     classificationGeneration: row?.classification_generation ?? null,
     universeGeneration: row?.universe_generation ?? null,
     momentumGeneration: row?.momentum_generation ?? null,
@@ -425,10 +440,7 @@ async function loadLatestMetrics(asOf: string): Promise<MetricRow[]> {
       SELECT ticker, metric, value,
              ROW_NUMBER() OVER (PARTITION BY ticker, metric ORDER BY as_of DESC, computed_at DESC, value_id DESC) AS rn
       FROM calculated_financial_metrics
-      WHERE as_of <= ? AND (metric <> 'ev_ebitda' OR definition_version = ?) AND metric IN (
-        'eps_growth','revenue_cagr_3y','revenue_cagr_5y','roe','roa','standard_fcf','fcf_yield','net_debt','roic',
-        'per','forward_per','pbr','psr','ev_ebitda','dividend_yield','payout_ratio','revenue_growth'
-      )
+      WHERE as_of <= ? AND (metric <> 'ev_ebitda' OR definition_version = ?) AND metric IN (${SCREENING_METRIC_SQL})
     )
     SELECT ticker, metric, value FROM ranked WHERE rn = 1
   `, [asOf, METRIC_DEFINITION_REGISTRY.ev_ebitda.version])
