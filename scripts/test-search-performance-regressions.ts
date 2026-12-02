@@ -274,6 +274,29 @@ async function testIntegratedScreener(asOf: string): Promise<{
   const externallyRefreshed = await queryIntegratedScreener({ asOf, sort: 'marketCap', limit: 3 })
   assert.equal(externallyRefreshed.cacheHit, false, 'external SQLite commits must invalidate the source watermark cache')
   assert.equal(externallyRefreshed.rows.find((row) => row.ticker === '1003')?.majorCategory, 'External Alpha')
+  // The watermark reads only the rows the build reads: each write below must change the source version,
+  // and a write to history the build does not read must not.
+  const olderDate = (await execGet<{ date: string }>(
+    'SELECT MAX(date) AS date FROM daily_snapshots WHERE date < ?', [asOf],
+  ))!.date
+  const metricColumns = `value_id, ticker, as_of, metric, value, unit, consolidation_scope, accounting_standard,
+    definition_version, derivation_method, input_fact_ids_json, computed_at`
+  const watermarkWrites: Array<[string, string, Array<string | number>, boolean]> = [
+    ['momentum on the snapshot date', "INSERT INTO physical_momentum_metrics(market, symbol, date, updated_at) VALUES ('JP', '1003', ?, 500)", [asOf], true],
+    ['momentum on an older date', "INSERT INTO physical_momentum_metrics(market, symbol, date, updated_at) VALUES ('JP', '1002', ?, 900)", [olderDate], false],
+    ['margin at a ticker latest date', "INSERT INTO weekly_margin_interest(ticker, date, long_margin, imported_at) VALUES ('1003', ?, 1, 500)", [olderDate], true],
+    ['margin under a newer row', "INSERT INTO weekly_margin_interest(ticker, date, long_margin, imported_at) VALUES ('1003', '2000-01-07', 1, 900)", [], false],
+    ['metric at the latest as_of', `INSERT INTO calculated_financial_metrics(${metricColumns}) VALUES ('m-new', '1003', ?, 'roe', 1, 'pct', 'c', 'JGAAP', 'v1', 'd', '[]', 500)`, [asOf], true],
+    ['metric under a newer as_of', `INSERT INTO calculated_financial_metrics(${metricColumns}) VALUES ('m-old', '1003', '2000-01-07', 'roe', 1, 'pct', 'c', 'JGAAP', 'v1', 'd', '[]', 900)`, [], false],
+    ['financial disclosure import', `INSERT INTO financial_disclosures(event_id, ticker, published_at, source, disclosure_id, accounting_standard, correction_status, imported_at)
+      VALUES ('e-new', '1003', ?, 'jquants', 'd-new', 'JGAAP', 'original', 500)`, [`${olderDate}T15:00:00+09:00`], true],
+  ]
+  for (const [label, sql, args, changes] of watermarkWrites) {
+    const before = (await buildScreeningServingDate(asOf)).sourceVersion
+    await execRun(sql, args)
+    const after = (await buildScreeningServingDate(asOf)).sourceVersion
+    assert.equal(after !== before, changes, `${label} must ${changes ? '' : 'not '}change the screener source version`)
+  }
   const generation = await execGet<{ source_version: string; row_count: number }>(`
     SELECT source_version, row_count FROM stock_screening_serving_dates WHERE as_of=?
   `, [asOf])
