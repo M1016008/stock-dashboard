@@ -111,7 +111,6 @@ async function buildDirection(
     .sort((a, b) => b.score - a.score)
     .slice(0, LIMIT)
 
-  if (serving) await execRun(`DELETE FROM serving_ml_candidates WHERE as_of_date = ? AND direction = ?`, [date, direction])
   await execRun(
     `
     INSERT OR REPLACE INTO ml_prediction_runs
@@ -130,7 +129,15 @@ async function buildDirection(
       'success',
     ],
   )
-  await execBatch(ranked.flatMap((item, index) => {
+  // Replace the whole date/horizon/direction set in one batch (one transaction), so a rerun or a weekly rollback
+  // does not leave tickers chosen only by an earlier model next to the new ranking.
+  await execBatch([
+    ...(serving ? [{ sql: `DELETE FROM serving_ml_candidates WHERE as_of_date = ? AND direction = ?`, args: [date, direction] }] : []),
+    {
+      sql: `DELETE FROM ml_predictions WHERE as_of_date = ? AND horizon_days = ? AND direction = ?`,
+      args: [date, horizon, direction],
+    },
+    ...ranked.flatMap((item, index) => {
     const explanation = buildCandidateExplanation(item.profile, direction, item.score)
     const vector = featureVector(item.profile)
     const featureJson = JSON.stringify({ ...item.profile, vector, featureNames: ML_FEATURE_NAMES })
@@ -182,7 +189,8 @@ async function buildDirection(
         ],
       },
     ]
-  }))
+  }),
+  ])
   return ranked.length
 }
 

@@ -7,7 +7,7 @@ import {
   type MlDirection,
   type MlFeatureProfile,
 } from '@/lib/backtest/ml'
-import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
+import { JP_CLASSIC_CANDIDATE_HORIZONS, isMlPrimaryHorizon } from '@/lib/backtest/ml-horizons'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -215,10 +215,14 @@ export async function GET(request: NextRequest) {
     const direction = boundedDirection(searchParams.get('direction'))
     const limit = Math.min(50, Math.max(1, Number(searchParams.get('limit') ?? 12)))
     const servingHorizon: number = JP_CLASSIC_CANDIDATE_HORIZONS[0]
-    const requestedHorizon = Number(searchParams.get('horizon') ?? searchParams.get('horizonDays') ?? servingHorizon)
-    const horizon = (JP_CLASSIC_CANDIDATE_HORIZONS as readonly number[]).includes(requestedHorizon) ? requestedHorizon : servingHorizon
+    const horizon = Number(searchParams.get('horizon') ?? searchParams.get('horizonDays') ?? servingHorizon)
+    if (!isMlPrimaryHorizon(horizon)) {
+      return NextResponse.json({ error: 'invalid_horizon', message: `horizon must be one of the ML horizons` }, { status: 400 })
+    }
     const requestedDate = searchParams.get('date')?.trim() || null
-    if (horizon !== servingHorizon) {
+    // serving_ml_candidates has no horizon column and keeps rows from before the 40 -> 20 day change, so only the
+    // latest serving-horizon request reads it; any other horizon or a past date reads the horizon-bearing record.
+    const respondFromRecord = async () => {
       const [predictionDate, evaluations] = await Promise.all([
         requestedDate ?? latestPredictionDate(horizon),
         modelEvaluations(horizon),
@@ -236,6 +240,7 @@ export async function GET(request: NextRequest) {
         notice: candidates.length === 0 ? `${horizon}営業日のML候補はまだ記録されていません。` : undefined,
       })
     }
+    if (horizon !== servingHorizon || requestedDate) return respondFromRecord()
     const [servingDate, featureDate, evaluations] = await Promise.all([
       requestedDate ?? latestServingDate(),
       requestedDate ?? latestFeatureDate(),
@@ -243,6 +248,9 @@ export async function GET(request: NextRequest) {
     ])
     if (servingDate) {
       const candidates = await servingCandidates(servingDate, direction, limit)
+      // Until the first daily run after the change, the serving table still holds 40-day rows; do not label them 20.
+      const modelHorizon = (modelName: string | null) => Number(/_h(\d+)_/.exec(modelName ?? '')?.[1] ?? servingHorizon)
+      if (candidates.some((candidate) => modelHorizon(candidate.modelName) !== servingHorizon)) return respondFromRecord()
       if (candidates.length > 0) {
         const stale = !requestedDate && featureDate != null && featureDate > servingDate
         return NextResponse.json({

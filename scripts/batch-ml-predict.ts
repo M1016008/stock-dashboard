@@ -71,7 +71,10 @@ async function main() {
         'success',
       ],
     )
-    await execBatch(directionRows.map((row) => ({
+    // Replace the whole set for this date/horizon/direction so rows from an earlier ranking do not remain.
+    await execBatch([
+      { sql: `DELETE FROM ml_predictions WHERE as_of_date = ? AND horizon_days = ? AND direction = ?`, args: [date, HORIZON, direction] },
+      ...directionRows.map((row) => ({
       sql: `
         INSERT OR REPLACE INTO ml_predictions
           (as_of_date, horizon_days, direction, ticker, run_id, rank, score,
@@ -91,7 +94,8 @@ async function main() {
         row.reason_json,
         row.explanation_json,
       ],
-    })))
+    })),
+    ])
   }
   console.log(`ml predictions persisted: date=${date}, horizon=${HORIZON}, rows=${rows.length}`)
 }

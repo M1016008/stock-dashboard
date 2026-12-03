@@ -14,13 +14,14 @@ export function isMlPrimaryHorizon(value: number): value is MlPrimaryHorizon {
 export const JP_CLASSIC_CANDIDATE_HORIZONS = [20, 10] as const
 export const US_CLASSIC_CANDIDATE_HORIZONS = [40] as const
 
-export function classicCandidateHorizons(env: NodeJS.ProcessEnv = process.env): number[] {
-  const explicit = (env.ML_CANDIDATE_HORIZONS ?? env.ML_CANDIDATE_HORIZON ?? env.ML_PREDICT_HORIZON ?? '')
+// Overrides are per market, so a setting meant for one market is never inherited by the other's job
+// (run-us-ml-job copies the host environment). The old single-horizon variables are no longer read.
+export function classicCandidateHorizons(env: Record<string, string | undefined> = process.env): number[] {
+  const us = env.STOCKBOARD_DB_ROLE === 'us-analytics'
+  const explicit = ((us ? env.US_ML_CANDIDATE_HORIZONS : env.JP_ML_CANDIDATE_HORIZONS) ?? '')
     .split(',')
     .map((value) => Number(value.trim()))
     .filter((value) => Number.isInteger(value) && value > 0)
   if (explicit.length > 0) return Array.from(new Set(explicit))
-  return env.STOCKBOARD_DB_ROLE === 'us-analytics'
-    ? [...US_CLASSIC_CANDIDATE_HORIZONS]
-    : [...JP_CLASSIC_CANDIDATE_HORIZONS]
+  return us ? [...US_CLASSIC_CANDIDATE_HORIZONS] : [...JP_CLASSIC_CANDIDATE_HORIZONS]
 }
