@@ -44,6 +44,14 @@ try {
   const production = path.join(directory, 'stockboard-us.db')
   for (const sql of SCHEMA) sqlite(production, sql)
   assert.throws(() => deferPhysicsDateIndexes(production, checkpoints), /only deferred on a \.building shadow DB/)
+  // A symlink or a hard link named .building could be the production DB: refused, nothing dropped.
+  const symlinked = path.join(directory, 'alias.building')
+  fs.symlinkSync(production, symlinked)
+  assert.throws(() => deferPhysicsDateIndexes(symlinked, checkpoints), /plain \.building file/)
+  const hardlinked = path.join(directory, 'hard.building')
+  fs.linkSync(production, hardlinked)
+  assert.throws(() => deferPhysicsDateIndexes(hardlinked, checkpoints), /plain \.building file/)
+  assert.equal(indexNames(production).length, 4, 'the production-like DB keeps all its indexes')
 
   // Defer: the two date-first indexes are dropped, the ticker-first ones stay, the definitions are saved first.
   const deferred = deferPhysicsDateIndexes(dbPath, checkpoints)
@@ -57,8 +65,15 @@ try {
   assert.deepEqual(again.map((index) => index.name).sort(), [...PHYSICS_DATE_FIRST_INDEXES].sort())
   assert.deepEqual(indexNames(dbPath), ['ml_feature_vectors_v2_feature_ticker_date_idx', 'ml_feature_vectors_v2_ticker_date_idx'])
 
+  // Interrupted while rebuilding (the first index already built): a restart keeps it instead of dropping it again.
+  sqlite(dbPath, 'CREATE INDEX ml_feature_vectors_v2_date_idx ON ml_feature_vectors_v2(feature_set, date)')
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), phase: 'rebuilding' }))
+  const resumed = deferPhysicsDateIndexes(dbPath, checkpoints)
+  assert.equal(resumed.length, 2)
+  assert.ok(indexNames(dbPath).includes('ml_feature_vectors_v2_date_idx'), 'an index rebuilt before the interruption is kept')
+
   // Rebuild: the same definitions come back and the saved file is removed.
-  rebuildPhysicsDateIndexes(dbPath, checkpoints, again)
+  rebuildPhysicsDateIndexes(dbPath, checkpoints, resumed)
   const after = sqlite(dbPath, "SELECT name || '|' || sql FROM sqlite_master WHERE type = 'index' AND name IN ('ml_feature_vectors_v2_date_idx','ml_feature_vectors_v2_date_only_idx') ORDER BY name")
   assert.equal(after, before)
   assert.equal(fs.existsSync(file), false)

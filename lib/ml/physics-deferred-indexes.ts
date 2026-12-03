@@ -48,40 +48,74 @@ export function deferredPhysicsIndexFile(checkpointDirectory: string, dbPath: st
   return path.join(checkpointDirectory, `us-ml-physics-deferred-indexes-${key}.json`)
 }
 
-export function deferPhysicsDateIndexes(dbPath: string, checkpointDirectory: string): IndexDefinition[] {
+type Phase = 'deferred' | 'rebuilding'
+
+// Only a real, single-linked `.building` file: a symlink or a hard link named `.building` could be another DB.
+function assertShadowFile(dbPath: string): void {
   if (!dbPath.endsWith('.building')) throw new Error('physics date-first indexes are only deferred on a .building shadow DB')
-  const file = deferredPhysicsIndexFile(checkpointDirectory, dbPath)
-  let saved: IndexDefinition[] = []
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { dbPath?: unknown; indexes?: unknown }
-    if (parsed.dbPath !== path.resolve(dbPath) || !Array.isArray(parsed.indexes) || !parsed.indexes.every(validIndex)) {
-      throw new Error(`physics deferred index file is not valid for this DB: ${file}`)
-    }
-    saved = parsed.indexes
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  const stat = fs.lstatSync(dbPath)
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1
+    || fs.realpathSync(dbPath) !== path.join(fs.realpathSync(path.dirname(dbPath)), path.basename(dbPath))) {
+    throw new Error(`physics date-first indexes are only deferred on a plain .building file: ${dbPath}`)
   }
-  const live = liveIndexes(dbPath)
-  if (!live.every(validIndex)) throw new Error('ml_feature_vectors_v2 has a date-first index this tool does not rebuild')
-  const indexes = [...new Map([...saved, ...live].map((index) => [index.name, index])).values()]
-  if (indexes.length === 0) throw new Error('ml_feature_vectors_v2 has no date-first index to defer and no saved definitions')
-  // Save the definitions before dropping, so an interrupted run (or a restart) rebuilds exactly these indexes.
-  fs.mkdirSync(checkpointDirectory, { recursive: true })
+}
+
+function writeMarker(file: string, dbPath: string, indexes: IndexDefinition[], phase: Phase): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
   const temporary = `${file}.${process.pid}.tmp`
   const handle = fs.openSync(temporary, 'w', 0o600)
   try {
-    fs.writeFileSync(handle, `${JSON.stringify({ dbPath: path.resolve(dbPath), indexes })}\n`, 'utf8')
+    fs.writeFileSync(handle, `${JSON.stringify({ dbPath: path.resolve(dbPath), phase, indexes })}\n`, 'utf8')
     fs.fsyncSync(handle)
   } finally {
     fs.closeSync(handle)
   }
   fs.renameSync(temporary, file)
+}
+
+function readMarker(file: string, dbPath: string): { phase: Phase; indexes: IndexDefinition[] } | null {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { dbPath?: unknown; phase?: unknown; indexes?: unknown }
+    if (
+      parsed.dbPath !== path.resolve(dbPath)
+      || (parsed.phase !== 'deferred' && parsed.phase !== 'rebuilding')
+      || !Array.isArray(parsed.indexes)
+      || !parsed.indexes.every(validIndex)
+    ) {
+      throw new Error(`physics deferred index file is not valid for this DB: ${file}`)
+    }
+    return { phase: parsed.phase, indexes: parsed.indexes }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+export function deferPhysicsDateIndexes(dbPath: string, checkpointDirectory: string): IndexDefinition[] {
+  assertShadowFile(dbPath)
+  const file = deferredPhysicsIndexFile(checkpointDirectory, dbPath)
+  const marker = readMarker(file, dbPath)
+  // A restart after every chunk was written (interrupted while rebuilding): keep the indexes already rebuilt.
+  if (marker?.phase === 'rebuilding') {
+    console.log(`ml_feature_vectors_v2 date-first indexes are being rebuilt; keeping the live ones (${marker.indexes.length} saved)`)
+    return marker.indexes
+  }
+  const saved = marker?.indexes ?? []
+  const live = liveIndexes(dbPath)
+  if (!live.every(validIndex)) throw new Error('ml_feature_vectors_v2 has a date-first index this tool does not rebuild')
+  const indexes = [...new Map([...saved, ...live].map((index) => [index.name, index])).values()]
+  if (indexes.length === 0) throw new Error('ml_feature_vectors_v2 has no date-first index to defer and no saved definitions')
+  // Save the definitions before dropping, so an interrupted run (or a restart) rebuilds exactly these indexes.
+  writeMarker(file, dbPath, indexes, 'deferred')
   for (const index of live) sqlite(dbPath, `DROP INDEX IF EXISTS "${index.name}"`)
   console.log(`ml_feature_vectors_v2 deferred ${indexes.length} date-first indexes (dropped ${live.length} now)`)
   return indexes
 }
 
 export function rebuildPhysicsDateIndexes(dbPath: string, checkpointDirectory: string, indexes: IndexDefinition[]): void {
+  assertShadowFile(dbPath)
+  // From here on a restart must not drop what is already rebuilt (CREATE INDEX IF NOT EXISTS skips those).
+  writeMarker(deferredPhysicsIndexFile(checkpointDirectory, dbPath), dbPath, indexes, 'rebuilding')
   for (const index of indexes) {
     const name = String((index as { name?: unknown }).name)
     if (!validIndex(index)) throw new Error(`refusing to rebuild an unexpected index definition: ${name}`)
