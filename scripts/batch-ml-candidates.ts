@@ -13,6 +13,7 @@ import {
   type MlDirection,
   type MlFeatureProfile,
 } from '@/lib/backtest/ml'
+import { classicCandidateHorizons } from '@/lib/backtest/ml-horizons'
 
 type FeatureRow = {
   ticker: string
@@ -32,7 +33,7 @@ type ModelRow = {
 }
 
 const LIMIT = Number(process.env.ML_CANDIDATE_LIMIT ?? 80)
-const HORIZON = Number(process.env.ML_CANDIDATE_HORIZON ?? 40)
+const HORIZONS = classicCandidateHorizons()
 
 function parseJson<T>(value: string | null | undefined, fallback: T): T {
   try {
@@ -57,7 +58,7 @@ async function latestDate(): Promise<string | null> {
   return (await execGet<{ date: string | null }>(`SELECT MAX(date) AS date FROM ml_feature_vectors`))?.date ?? null
 }
 
-async function models(): Promise<Map<MlDirection, ModelRow>> {
+async function models(horizon: number): Promise<Map<MlDirection, ModelRow>> {
   const rows = await execAll<ModelRow>(
     `
     SELECT model_name, direction, horizon_days, weights_json, intercept
@@ -66,7 +67,7 @@ async function models(): Promise<Map<MlDirection, ModelRow>> {
       AND model_type = 'logistic_regression_v1'
     ORDER BY trained_at DESC
     `,
-    [HORIZON],
+    [horizon],
   )
   const map = new Map<MlDirection, ModelRow>()
   for (const row of rows) {
@@ -89,8 +90,17 @@ async function features(date: string): Promise<FeatureRow[]> {
   )
 }
 
-async function buildDirection(date: string, direction: MlDirection, rows: FeatureRow[], model: ModelRow | undefined): Promise<number> {
-  const runId = `${date}:${HORIZON}:${direction}:${model?.model_name ?? 'heuristic_fallback'}`
+// Only the first horizon fills serving_ml_candidates (the screens' read model); every horizon is recorded in
+// ml_predictions so batch-ml-outcomes can check it after the horizon has passed.
+async function buildDirection(
+  date: string,
+  direction: MlDirection,
+  rows: FeatureRow[],
+  model: ModelRow | undefined,
+  horizon: number,
+  serving: boolean,
+): Promise<number> {
+  const runId = `${date}:${horizon}:${direction}:${model?.model_name ?? 'heuristic_fallback'}`
   const ranked = rows
     .map((row) => {
       const profile = parseJson<MlFeatureProfile | null>(row.feature_json, null)
@@ -101,7 +111,7 @@ async function buildDirection(date: string, direction: MlDirection, rows: Featur
     .sort((a, b) => b.score - a.score)
     .slice(0, LIMIT)
 
-  await execRun(`DELETE FROM serving_ml_candidates WHERE as_of_date = ? AND direction = ?`, [date, direction])
+  if (serving) await execRun(`DELETE FROM serving_ml_candidates WHERE as_of_date = ? AND direction = ?`, [date, direction])
   await execRun(
     `
     INSERT OR REPLACE INTO ml_prediction_runs
@@ -111,7 +121,7 @@ async function buildDirection(date: string, direction: MlDirection, rows: Featur
     [
       runId,
       date,
-      HORIZON,
+      horizon,
       direction,
       model?.model_name ?? 'heuristic_fallback',
       model ? 'logistic_regression_v1' : 'heuristic_fallback',
@@ -129,7 +139,7 @@ async function buildDirection(date: string, direction: MlDirection, rows: Featur
     const score = Number(item.score.toFixed(6))
     const rank = index + 1
     return [
-      {
+      ...(serving ? [{
         sql: `
           INSERT OR REPLACE INTO serving_ml_candidates
             (as_of_date, direction, rank, ticker, name, sector_large, candidate_score,
@@ -149,7 +159,7 @@ async function buildDirection(date: string, direction: MlDirection, rows: Featur
           reasonJson,
           explanationJson,
         ],
-      },
+      }] : []),
       {
         sql: `
           INSERT OR REPLACE INTO ml_predictions
@@ -159,7 +169,7 @@ async function buildDirection(date: string, direction: MlDirection, rows: Featur
         `,
         args: [
           date,
-          HORIZON,
+          horizon,
           direction,
           item.row.ticker,
           runId,
@@ -182,10 +192,16 @@ async function main() {
     console.log('ml candidates: ml_feature_vectors is empty')
     return
   }
-  const [modelMap, rows] = await Promise.all([models(), features(date)])
-  const up = await buildDirection(date, 'up', rows, modelMap.get('up'))
-  const down = await buildDirection(date, 'down', rows, modelMap.get('down'))
-  console.log(`ml candidates ${date}: up=${up}, down=${down}, rows=${rows.length}, horizon=${HORIZON}`)
+  const rows = await features(date)
+  for (const [index, horizon] of HORIZONS.entries()) {
+    const modelMap = await models(horizon)
+    for (const direction of ['up', 'down'] as const) {
+      if (!modelMap.has(direction)) console.warn(`ml candidates ${date}: no ${direction} model for horizon=${horizon}; using heuristic_fallback`)
+    }
+    const up = await buildDirection(date, 'up', rows, modelMap.get('up'), horizon, index === 0)
+    const down = await buildDirection(date, 'down', rows, modelMap.get('down'), horizon, index === 0)
+    console.log(`ml candidates ${date}: up=${up}, down=${down}, rows=${rows.length}, horizon=${horizon}${index === 0 ? ' (serving)' : ''}`)
+  }
 }
 
 main().then(() => {

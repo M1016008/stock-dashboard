@@ -1,0 +1,147 @@
+// Classic candidate horizons (JP 20 days serving + 10 days recorded, US 40) and the outcome check, on a throwaway DB.
+import { createClient } from '@libsql/client'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { ensureSchema } from '@/lib/db/migrate'
+import { ML_FEATURE_NAMES, featureVector, type MlFeatureProfile } from '@/lib/backtest/ml'
+import { classicCandidateHorizons } from '@/lib/backtest/ml-horizons'
+
+assert.deepEqual(classicCandidateHorizons({}), [20, 10])
+assert.deepEqual(classicCandidateHorizons({ STOCKBOARD_DB_ROLE: 'us-analytics' }), [40])
+assert.deepEqual(classicCandidateHorizons({ ML_CANDIDATE_HORIZON: '40' }), [40], 'the old single-horizon setting still works')
+assert.deepEqual(classicCandidateHorizons({ ML_CANDIDATE_HORIZONS: '10, 20,10' }), [10, 20])
+
+const fastServing = fs.readFileSync(path.join(process.cwd(), 'scripts/run-ml-serving-fast.ts'), 'utf8')
+assert.ok(
+  fastServing.indexOf("await runRequired('batch:ml-predict')") < fastServing.indexOf("await runRequired('batch:ml-outcomes')"),
+  'the daily serving chain must check outcomes after recording predictions',
+)
+
+const DATE = '2026-06-01'
+const OLD_DATES = ['2026-01-05', '2026-01-06', '2026-01-07']
+
+function profile(ticker: string, close: number, slope: number): MlFeatureProfile {
+  const four = (value: number | null) => ({ sma5: value, sma25: value, sma75: value, sma200: value })
+  return {
+    ticker,
+    date: DATE,
+    close,
+    stageCode: '1',
+    prevStageCode: '1',
+    maOrder: 'sma5 > sma25 > sma75 > sma200',
+    sma: four(close * 0.98),
+    slopes5: four(slope),
+    slopes10: four(slope),
+    gaps: { sma5To25Pct: slope, sma25To75Pct: slope, sma75To200Pct: slope },
+    pricePosition: four(2),
+    daysHeldAboveSma5: 3,
+    recentHighDate: DATE,
+    recentHigh: close,
+    distanceToRecentHighPct: 0,
+    brokeRecentHigh: false,
+  }
+}
+
+function runScript(script: string, dbPath: string, extra: Record<string, string> = {}): string {
+  const result = spawnSync(path.join(process.cwd(), 'node_modules/.bin/tsx'), [script], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    // A minimal environment: only the throwaway DB is reachable (no .env file, no Turso, no Production path).
+    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', USE_LOCAL_DB: '1', STOCKBOARD_DB_PATH: dbPath, ...extra },
+  })
+  assert.equal(result.status, 0, `${script} failed:\n${result.stdout}\n${result.stderr}`)
+  return `${result.stdout}${result.stderr}`
+}
+
+async function main(): Promise<void> {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stockboard-ml-classic-'))
+  const dbPath = path.join(directory, 'test.db')
+  const client = createClient({ url: `file:${dbPath}` })
+  try {
+    await ensureSchema(client)
+    const tickers: Array<[string, number, number]> = [['1111', 100, 2], ['2222', 200, -2], ['3333', 300, 0.5]]
+    for (const [ticker, close, slope] of tickers) {
+      const item = profile(ticker, close, slope)
+      await client.execute({
+        sql: 'INSERT INTO ml_feature_vectors (ticker, date, feature_json, vector_json) VALUES (?, ?, ?, ?)',
+        args: [ticker, DATE, JSON.stringify(item), JSON.stringify(featureVector(item))],
+      })
+      await client.execute({ sql: 'INSERT INTO ticker_universe (ticker, name, active) VALUES (?, ?, 1)', args: [ticker, `name-${ticker}`] })
+    }
+    const weights = JSON.stringify(ML_FEATURE_NAMES.map((_, index) => (index % 3 === 0 ? 0.3 : -0.1)))
+    for (const horizon of [10, 20, 40]) {
+      for (const direction of ['up', 'down']) {
+        await client.execute({
+          sql: `INSERT INTO ml_models (model_name, model_type, direction, horizon_days, feature_names_json, weights_json, intercept, metrics_json, trained_at)
+                VALUES (?, 'logistic_regression_v1', ?, ?, '[]', ?, 0, '{}', 1)`,
+          args: [`ma_stage_${direction}_h${horizon}_test`, direction, horizon, weights],
+        })
+      }
+    }
+
+    // JP default: serving = 20 days, ml_predictions = 20 and 10 days, nothing for 40.
+    const log = runScript('scripts/batch-ml-candidates.ts', dbPath)
+    assert.match(log, /horizon=20 \(serving\)/)
+    assert.match(log, /horizon=10\b/)
+    const serving = await client.execute('SELECT DISTINCT model_name FROM serving_ml_candidates')
+    assert.deepEqual(serving.rows.map((row) => String(row.model_name)).sort(), ['ma_stage_down_h20_test', 'ma_stage_up_h20_test'])
+    const horizons = await client.execute('SELECT horizon_days, COUNT(*) AS n FROM ml_predictions GROUP BY horizon_days ORDER BY horizon_days')
+    assert.deepEqual(horizons.rows.map((row) => [Number(row.horizon_days), Number(row.n)]), [[10, 6], [20, 6]])
+
+    // The resync records serving rows as 20 days, and skips rows left from another horizon.
+    await client.execute(`DELETE FROM ml_predictions`)
+    await client.execute({
+      sql: `INSERT INTO serving_ml_candidates (as_of_date, direction, rank, ticker, candidate_score, model_name, feature_json, reason_json, explanation_json)
+            VALUES (?, 'up', 99, '9999', 0.1, 'ma_stage_up_h40_old', '{}', '{}', '{}')`,
+      args: [DATE],
+    })
+    const predictLog = runScript('scripts/batch-ml-predict.ts', dbPath)
+    assert.match(predictLog, /skipped 1 rows whose model horizon is not 20/)
+    const recorded = await client.execute('SELECT horizon_days, COUNT(*) AS n, SUM(ticker = \'9999\') AS old FROM ml_predictions GROUP BY horizon_days')
+    assert.deepEqual(recorded.rows.map((row) => [Number(row.horizon_days), Number(row.n), Number(row.old)]), [[20, 6, 0]])
+
+    // Outcomes: only predictions whose forward_extrema row exists (horizon passed) are judged, and old predictions that
+    // can never be judged do not block newer ones even when they fill the LIMIT.
+    for (const date of OLD_DATES) {
+      await client.execute({
+        sql: `INSERT INTO ml_predictions (as_of_date, horizon_days, direction, ticker, run_id, rank, score, model_name, feature_json, reason_json, explanation_json)
+              VALUES (?, 20, 'down', 'DELISTED', 'old', 1, 0.5, 'm', '{}', '{}', '{}')`,
+        args: [date],
+      })
+    }
+    await client.execute({
+      sql: `INSERT INTO forward_extrema (ticker, date, horizon_days, return_pct, end_date, max_return_pct, min_return_pct, days_to_max, days_to_min)
+            VALUES ('2222', ?, 20, -6, '2026-06-29', 1, -7.5, 3, 12)`,
+      args: [DATE],
+    })
+    const outcomeLog = runScript('scripts/batch-ml-outcomes.ts', dbPath, { ML_OUTCOME_LIMIT: '2' })
+    assert.match(outcomeLog, /ml outcomes synced: pending=2, inserted=2/)
+    const outcomes = await client.execute('SELECT ticker, direction, hit_label, miss_label FROM ml_prediction_outcomes ORDER BY direction')
+    assert.deepEqual(
+      outcomes.rows.map((row) => [String(row.ticker), String(row.direction), Number(row.hit_label), Number(row.miss_label)]),
+      [['2222', 'down', 1, 0], ['2222', 'up', 0, 1]],
+    )
+    const again = runScript('scripts/batch-ml-outcomes.ts', dbPath)
+    assert.match(again, /pending=0, inserted=0/, 'judged predictions are not judged twice')
+
+    // US analytics keeps its 40-day serving candidates.
+    await client.execute('DELETE FROM serving_ml_candidates')
+    await client.execute('DELETE FROM ml_predictions')
+    runScript('scripts/batch-ml-candidates.ts', dbPath, { STOCKBOARD_DB_ROLE: 'us-analytics', US_ANALYTICS_DB_PATH: dbPath })
+    const us = await client.execute('SELECT DISTINCT horizon_days FROM ml_predictions')
+    assert.deepEqual(us.rows.map((row) => Number(row.horizon_days)), [40])
+
+    console.log('ml classic candidates: ok')
+  } finally {
+    client.close()
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exit(1)
+})

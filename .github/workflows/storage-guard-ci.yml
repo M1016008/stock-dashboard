@@ -95,6 +95,9 @@ jobs:
       - name: US automation contract
         run: npx tsx scripts/test-us-automation-foundation.ts
 
+      - name: JP classic ML candidates and outcome checks
+        run: npm run test:ml-classic-candidates
+
       - name: US and JP parity contracts
         run: npm run test:us-parity:targeted
 

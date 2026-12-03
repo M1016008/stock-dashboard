@@ -7,6 +7,7 @@ import {
   type MlDirection,
   type MlFeatureProfile,
 } from '@/lib/backtest/ml'
+import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 30
@@ -85,6 +86,33 @@ async function latestServingDate(): Promise<string | null> {
   return (await execGet<{ date: string | null }>(`SELECT MAX(as_of_date) AS date FROM serving_ml_candidates`))?.date ?? null
 }
 
+async function latestPredictionDate(horizon: number): Promise<string | null> {
+  return (await execGet<{ date: string | null }>(
+    `SELECT MAX(as_of_date) AS date FROM ml_predictions WHERE horizon_days = ?`,
+    [horizon],
+  ))?.date ?? null
+}
+
+// Horizons other than the serving one are read from the prediction record written by batch-ml-candidates.
+async function recordedCandidates(date: string, horizon: number, direction: MlDirection | 'both', limit: number) {
+  const directionFilter = direction === 'both' ? '' : 'AND p.direction = ?'
+  const rows = await execAll<CandidateRow>(
+    `
+    SELECT p.as_of_date, p.direction, p.rank, p.ticker, u.name,
+           COALESCE(u.sector17_name, sm.sector_large) AS sector_large,
+           p.score AS candidate_score, p.model_name, p.feature_json, p.reason_json, p.explanation_json
+    FROM ml_predictions p
+    LEFT JOIN ticker_universe u ON u.ticker = p.ticker
+    LEFT JOIN sector_master sm ON sm.ticker = p.ticker
+    WHERE p.as_of_date = ? AND p.horizon_days = ? ${directionFilter}
+      AND p.rank <= ?
+    ORDER BY p.direction, p.rank
+    `,
+    direction === 'both' ? [date, horizon, limit] : [date, horizon, direction, limit],
+  )
+  return rows.map(rowToCandidate)
+}
+
 async function latestFeatureDate(): Promise<string | null> {
   return (await execGet<{ date: string | null }>(`SELECT MAX(date) AS date FROM ml_feature_vectors`))?.date ?? null
 }
@@ -131,10 +159,11 @@ async function servingCandidates(date: string, direction: MlDirection | 'both', 
     FROM serving_ml_candidates c
     LEFT JOIN ticker_universe u ON u.ticker = c.ticker
     WHERE ${where.replaceAll('as_of_date', 'c.as_of_date').replaceAll('direction', 'c.direction')}
+      AND c.rank <= ?
     ORDER BY c.direction, c.rank
-    LIMIT ?
     `,
-    [...args, direction === 'both' ? limit * 2 : limit],
+    // rank <= limit per direction: a plain LIMIT returned only the 'down' rows when direction was 'both'.
+    [...args, limit],
   )
   return rows.map(rowToCandidate)
 }
@@ -185,8 +214,28 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const direction = boundedDirection(searchParams.get('direction'))
     const limit = Math.min(50, Math.max(1, Number(searchParams.get('limit') ?? 12)))
-    const horizon = Math.max(1, Number(searchParams.get('horizon') ?? searchParams.get('horizonDays') ?? 40))
+    const servingHorizon: number = JP_CLASSIC_CANDIDATE_HORIZONS[0]
+    const requestedHorizon = Number(searchParams.get('horizon') ?? searchParams.get('horizonDays') ?? servingHorizon)
+    const horizon = (JP_CLASSIC_CANDIDATE_HORIZONS as readonly number[]).includes(requestedHorizon) ? requestedHorizon : servingHorizon
     const requestedDate = searchParams.get('date')?.trim() || null
+    if (horizon !== servingHorizon) {
+      const [predictionDate, evaluations] = await Promise.all([
+        requestedDate ?? latestPredictionDate(horizon),
+        modelEvaluations(horizon),
+      ])
+      const candidates = predictionDate ? await recordedCandidates(predictionDate, horizon, direction, limit) : []
+      return NextResponse.json({
+        asOfDate: predictionDate,
+        latestFeatureDate: predictionDate,
+        stale: false,
+        direction,
+        horizonDays: horizon,
+        source: 'ml_predictions',
+        modelEvaluations: evaluations,
+        candidates,
+        notice: candidates.length === 0 ? `${horizon}営業日のML候補はまだ記録されていません。` : undefined,
+      })
+    }
     const [servingDate, featureDate, evaluations] = await Promise.all([
       requestedDate ?? latestServingDate(),
       requestedDate ?? latestFeatureDate(),

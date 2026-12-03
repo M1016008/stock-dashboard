@@ -4,6 +4,7 @@
 // batch-ml-candidates は同時保存するため、このスクリプトは再同期・復旧用。
 
 import { execAll, execBatch, execGet, execRun } from '@/lib/db/client'
+import { classicCandidateHorizons } from '@/lib/backtest/ml-horizons'
 
 type CandidateRow = {
   as_of_date: string
@@ -17,7 +18,8 @@ type CandidateRow = {
   explanation_json: string
 }
 
-const HORIZON = Number(process.env.ML_CANDIDATE_HORIZON ?? process.env.ML_PREDICT_HORIZON ?? 40)
+// serving_ml_candidates holds the first (serving) horizon only; batch-ml-candidates records the others directly.
+const HORIZON = classicCandidateHorizons()[0]
 const DATE = process.env.ML_PREDICT_DATE?.trim() || null
 
 async function latestCandidateDate(): Promise<string | null> {
@@ -40,8 +42,13 @@ async function main() {
     `,
     [date],
   )
+  // Rows written for another horizon (for example 40-day rows left from before the horizon change) are not
+  // re-labelled as the serving horizon.
+  const modelHorizon = (modelName: string | null) => Number(/_h(\d+)_/.exec(modelName ?? '')?.[1] ?? HORIZON)
+  const skipped = rows.filter((row) => modelHorizon(row.model_name) !== HORIZON).length
+  if (skipped > 0) console.warn(`ml predict: skipped ${skipped} rows whose model horizon is not ${HORIZON}`)
   for (const direction of ['up', 'down']) {
-    const directionRows = rows.filter((row) => row.direction === direction)
+    const directionRows = rows.filter((row) => row.direction === direction && modelHorizon(row.model_name) === HORIZON)
     if (directionRows.length === 0) continue
     const modelName = directionRows[0]?.model_name ?? 'heuristic_fallback'
     const runId = `${date}:${HORIZON}:${direction}:${modelName}`

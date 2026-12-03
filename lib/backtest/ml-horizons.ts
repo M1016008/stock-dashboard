@@ -7,3 +7,20 @@ export const ML_PRIMARY_HORIZON_LIST = ML_PRIMARY_HORIZONS.join(',')
 export function isMlPrimaryHorizon(value: number): value is MlPrimaryHorizon {
   return ML_PRIMARY_HORIZONS.includes(value as MlPrimaryHorizon)
 }
+
+// Classic (logistic_regression_v1) candidate horizons. The first one fills serving_ml_candidates and every one is
+// recorded in ml_predictions for later outcome checks. JP shows 20 days first and 10 days next to it (owner decision
+// 2026-12-03); the US analytics DB keeps its 40-day candidates until decided separately.
+export const JP_CLASSIC_CANDIDATE_HORIZONS = [20, 10] as const
+export const US_CLASSIC_CANDIDATE_HORIZONS = [40] as const
+
+export function classicCandidateHorizons(env: NodeJS.ProcessEnv = process.env): number[] {
+  const explicit = (env.ML_CANDIDATE_HORIZONS ?? env.ML_CANDIDATE_HORIZON ?? env.ML_PREDICT_HORIZON ?? '')
+    .split(',')
+    .map((value) => Number(value.trim()))
+    .filter((value) => Number.isInteger(value) && value > 0)
+  if (explicit.length > 0) return Array.from(new Set(explicit))
+  return env.STOCKBOARD_DB_ROLE === 'us-analytics'
+    ? [...US_CLASSIC_CANDIDATE_HORIZONS]
+    : [...JP_CLASSIC_CANDIDATE_HORIZONS]
+}
