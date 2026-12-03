@@ -16,6 +16,7 @@ import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-g
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { guardForDatabase, requiresExternalStorageGuard } from '@/lib/storage/external-storage-guard'
 import { sqliteCliReadArgs } from '@/lib/storage/sqlite-cli-read'
+import { deferPhysicsDateIndexes, rebuildPhysicsDateIndexes } from '@/lib/ml/physics-deferred-indexes'
 
 const DEFAULT_US_ANALYTICS_DB = '/Volumes/OWC Express 1M2 80G/stockboard-data/us/stockboard-us.db'
 const US_ML_LOCK_PATH = path.join(
@@ -563,7 +564,23 @@ async function runFullHistory(
   if (env.US_ML_SKIP_PHYSICS_FEATURES === '1') {
     console.log('US ML full-history: skipping ml-physics-features by US_ML_SKIP_PHYSICS_FEATURES=1')
   } else {
-    await runFeatureJobInTickerChunks('batch:ml-physics-features', env, {
+    // Opt-in (us-rebuild plist): a full-history rewrite of the .building shadow writes the date-first indexes of
+    // ml_feature_vectors_v2 at scattered pages; drop them for the chunks and build them once afterwards. The chunk
+    // children skip the schema ensure (through env, not the overrides, so the chunk checkpoint signature is unchanged
+    // and a restart continues from the completed chunks).
+    const physicsDbPath = env.STOCKBOARD_DB_PATH?.trim() ?? ''
+    const deferPhysicsIndexes = env.US_ML_PHYSICS_DEFER_DATE_INDEXES === '1'
+      && baseline
+      && physicsFeatureRecentDays === '0'
+      && !env.US_ML_PHYSICS_TICKER_START?.trim()
+      && !env.US_ML_PHYSICS_TICKER_END?.trim()
+      && physicsDbPath.endsWith('.building')
+      && path.resolve(env.US_ANALYTICS_DB_PATH?.trim() || physicsDbPath) === path.resolve(physicsDbPath)
+    if (env.US_ML_PHYSICS_DEFER_DATE_INDEXES === '1' && !deferPhysicsIndexes) {
+      console.log('US ML full-history: physics date-first indexes not deferred (only for a full baseline rewrite of a .building shadow DB)')
+    }
+    const deferredPhysicsIndexes = deferPhysicsIndexes ? deferPhysicsDateIndexes(physicsDbPath, checkpointDirectory(env)) : []
+    await runFeatureJobInTickerChunks('batch:ml-physics-features', deferPhysicsIndexes ? { ...env, SKIP_SCHEMA_ENSURE: '1' } : env, {
       ML_PHYSICS_RECENT_DAYS: physicsFeatureRecentDays,
       ML_PHYSICS_MIN_HISTORY_DAYS: env.US_ML_PHYSICS_MIN_HISTORY_DAYS ?? '1',
       ML_PHYSICS_START_DATE: startDate,
@@ -577,6 +594,7 @@ async function runFullHistory(
       targetEndEnv: 'ML_PHYSICS_TICKER_END',
       includeInactive: baseline && physicsFeatureRecentDays === '0',
     })
+    if (deferPhysicsIndexes) rebuildPhysicsDateIndexes(physicsDbPath, checkpointDirectory(env), deferredPhysicsIndexes)
   }
   if (env.US_ML_SKIP_SHORT_LABELS === '1') {
     console.log('US ML full-history: skipping ml-short-labels by US_ML_SKIP_SHORT_LABELS=1')
