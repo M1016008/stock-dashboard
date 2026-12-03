@@ -220,6 +220,8 @@ async function main(): Promise<void> {
   await fillMissingModelFeatures(priceDate)
   await runRequired('batch:ml-candidates')
   await runRequired('batch:ml-predict')
+  // Check recorded predictions whose horizon has passed (forward_extrema is refreshed by update-latest before this).
+  await runRequired('batch:ml-outcomes')
   await fillMissingPhysicsFeatures(priceDate)
   await runRequired('batch:ml-physics-candidates', {
     ML_PHYSICS_HORIZONS: process.env.ML_PHYSICS_HORIZONS ?? ML_PRIMARY_HORIZON_LIST,

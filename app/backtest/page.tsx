@@ -22,6 +22,7 @@ import { MarginBadges } from '@/components/ui/MarginBadges'
 import { StageDots } from '@/components/ui/StageDots'
 import { BacktestHighlightChart, type HighlightChartPoint } from '@/components/charts/BacktestHighlightChart'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
+import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
 
 type DateOption = {
   date: string
@@ -433,6 +434,7 @@ export default function BacktestPage() {
   const [latestSignals, setLatestSignals] = useState<LatestSignal[]>([])
   const [signalStats, setSignalStats] = useState<SignalStat[]>([])
   const [candidateMode, setCandidateMode] = useState<'both' | 'up' | 'down'>('both')
+  const [candidateHorizon, setCandidateHorizon] = useState<number>(JP_CLASSIC_CANDIDATE_HORIZONS[0])
   const [mlCandidates, setMlCandidates] = useState<MlCandidate[]>([])
   const [mlCandidateNotice, setMlCandidateNotice] = useState('')
   const [currentSimilars, setCurrentSimilars] = useState<CurrentSimilarInsight[]>([])
@@ -565,7 +567,7 @@ export default function BacktestPage() {
 
   useEffect(() => {
     let cancelled = false
-    fetch(`/api/backtest/ml-candidates?direction=${candidateMode}&limit=10`, { cache: 'no-store' })
+    fetch(`/api/backtest/ml-candidates?direction=${candidateMode}&horizon=${candidateHorizon}&limit=10`, { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (cancelled) return
@@ -579,14 +581,14 @@ export default function BacktestPage() {
         }
       })
     return () => { cancelled = true }
-  }, [candidateMode])
+  }, [candidateMode, candidateHorizon])
 
   useEffect(() => {
     let cancelled = false
     Promise.all([
       fetch('/api/ml/current-similars?limit=12', { cache: 'no-store' }).then((res) => res.json()),
       fetch(`/api/ml/sector-rankings?direction=${candidateMode}&limit=12`, { cache: 'no-store' }).then((res) => res.json()),
-      fetch(`/api/ml/performance?direction=${candidateMode}&sectorType=all&limit=12`, { cache: 'no-store' }).then((res) => res.json()),
+      fetch(`/api/ml/performance?direction=${candidateMode}&sectorType=all&limit=80`, { cache: 'no-store' }).then((res) => res.json()),
       fetch('/api/ml/model-status', { cache: 'no-store' }).then((res) => res.json()),
     ])
       .then(([similarData, sectorData, performanceData, statusData]) => {
@@ -1087,9 +1089,14 @@ export default function BacktestPage() {
               <div className="bt-card-head compact">
                 <div>
                   <h2>現在のMA候補</h2>
-                  <p>{mlCandidateNotice || '最新日の6ステージ・MA形状'}</p>
+                  <p>{mlCandidateNotice || `最新日の6ステージ・MA形状 / ${candidateHorizon}営業日`}</p>
                 </div>
                 <Search size={17} />
+              </div>
+              <div className="bt-candidate-toggle side" aria-label="候補の期間">
+                {JP_CLASSIC_CANDIDATE_HORIZONS.map((horizon) => (
+                  <button type="button" key={horizon} data-active={candidateHorizon === horizon} onClick={() => setCandidateHorizon(horizon)}>{horizon}日</button>
+                ))}
               </div>
               <div className="bt-candidate-toggle side" aria-label="候補方向">
                 <button type="button" data-active={candidateMode === 'both'} onClick={() => setCandidateMode('both')}>両方</button>
@@ -1097,7 +1104,10 @@ export default function BacktestPage() {
                 <button type="button" data-active={candidateMode === 'down'} onClick={() => setCandidateMode('down')}>下落</button>
               </div>
               <div className="bt-rank-list">
-                {mlCandidates.slice(0, 8).map((item) => (
+                {(candidateMode === 'both'
+                  ? [...mlCandidates.filter((item) => item.direction === 'up').slice(0, 4), ...mlCandidates.filter((item) => item.direction === 'down').slice(0, 4)]
+                  : mlCandidates.slice(0, 8)
+                ).map((item) => (
                   <div className="bt-rank" key={`${item.direction}-${item.ticker}`}>
                     <span className="bt-rank-no">{item.rank}</span>
                     <div>
@@ -1169,15 +1179,20 @@ export default function BacktestPage() {
             <section className="sb-card bt-side-card">
               <div className="bt-card-head compact">
                 <div>
-                  <h2>MLモデル成績</h2>
-                  <p>学習モデルが過去データ上で抽出した候補群</p>
+                  <h2>MLモデル成績 <span className="bt-tags" style={{ display: 'inline-flex', marginLeft: 6, verticalAlign: 'middle' }}><span>参考・精度検証中</span></span></h2>
+                  <p>過去の検証データで、上位20件の当たりの割合と、何も選ばないとき（全体）の割合を比べます</p>
                 </div>
                 <Sigma size={17} />
               </div>
               <div className="bt-rank-list">
-                {mlPerformance.filter((item) => item.sectorType === 'all').slice(0, 6).map((item, index) => {
-                  const mainRate = item.direction === 'up' ? item.upRate : item.downRate
+                {mlPerformance
+                  .filter((item) => item.sectorType === 'all' && (JP_CLASSIC_CANDIDATE_HORIZONS as readonly number[]).includes(item.horizonDays))
+                  .sort((a, b) => JP_CLASSIC_CANDIDATE_HORIZONS.indexOf(a.horizonDays as 20 | 10) - JP_CLASSIC_CANDIDATE_HORIZONS.indexOf(b.horizonDays as 20 | 10))
+                  .slice(0, 8)
+                  .map((item, index) => {
+                  const baseRate = item.direction === 'up' ? item.upRate : item.downRate
                   const precision = item.payload?.precisionAt20
+                  const lift = precision == null || baseRate == null ? null : Math.round((precision - baseRate) * 100)
                   return (
                     <div className="bt-rank" key={`${item.asOfDate}-${item.direction}-${item.horizonDays}-${item.sectorName}-${item.payload?.modelName ?? index}`}>
                       <span className="bt-rank-no">{item.horizonDays}</span>
@@ -1186,14 +1201,14 @@ export default function BacktestPage() {
                           {item.direction === 'up' ? '上昇候補' : '下落警戒'} / {item.horizonDays}営業日
                         </strong>
                         <p>
-                          N={item.sampleCount.toLocaleString()}
+                          上位20 {precision == null ? '-' : `${Math.round(precision * 100)}%`}
                           {' / '}
-                          {precision == null
-                            ? `中央値 ${fmtPct(item.medianReturnPct)}`
-                            : `上位20的中 ${Math.round(precision * 100)}%`}
+                          全体 {baseRate == null ? '-' : `${Math.round(baseRate * 100)}%`}
+                          {' / '}
+                          N={item.sampleCount.toLocaleString()}
                         </p>
                       </div>
-                      <strong>{mainRate == null ? (precision == null ? '-' : `${Math.round(precision * 100)}%`) : `${Math.round(mainRate * 100)}%`}</strong>
+                      <strong>{lift == null ? '-' : `${lift >= 0 ? '+' : ''}${lift}pt`}</strong>
                     </div>
                   )
                 })}

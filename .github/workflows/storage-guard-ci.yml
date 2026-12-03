@@ -41,6 +41,10 @@ on:
       - 'scripts/audit-us-jp-parity.ts'
       - 'scripts/build-us-jp-parity-board.ts'
       - 'scripts/test-us-automation-foundation.ts'
+      - 'lib/backtest/ml-horizons.ts'
+      - 'scripts/batch-ml-*.ts'
+      - 'scripts/run-ml-serving-fast.ts'
+      - 'scripts/test-ml-classic-candidates.ts'
       - 'docs/us-stockboard-parity-*'
       - 'types/stock.ts'
       - 'package.json'
@@ -94,6 +98,9 @@ jobs:
 
       - name: US automation contract
         run: npx tsx scripts/test-us-automation-foundation.ts
+
+      - name: JP classic ML candidates and outcome checks
+        run: npm run test:ml-classic-candidates
 
       - name: US and JP parity contracts
         run: npm run test:us-parity:targeted
