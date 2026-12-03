@@ -53,7 +53,7 @@
     "com.stockboard.web-health",
     "com.stockboard.dev-capacity-monitor"
   ],
-  "runbookSha256": "275bd72b607b1c9917da34f17579a2814d324756f2acf7ddfa2ae0e17414e669",
+  "runbookSha256": "edcd161d85ed226ba278c2751559e9afb1a4c6650524d9ea274e3dad96cb5baf",
   "priorManifestPath": "/Volumes/StockBoard Backup/stockboard-weekly-backups/stockboard-weekly-20261117-clone-v2/COMPLETE.manifest.json",
   "priorManifestSha256": "6669a4d038ed7bcf649fc29fe2607b6618df6b6b67590ea0f95f25f9f583d106",
   "sqliteVersion": "3.54.1",

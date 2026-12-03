@@ -90,8 +90,9 @@ failure leaves the candidate unpublished.
 
 ## Existing generation
 
-The existing `ACQUIRED_WITH_LIMITATIONS` generation is immutable. It may be an
-APFS clone seed, but it is never promoted or relabeled as verified. The new
+The prior generation pinned in the plan (`VERIFIED`, or the October
+`ACQUIRED_WITH_LIMITATIONS` acquisition for the first runs) is immutable. It may be an
+APFS clone seed, but it is never modified, promoted or relabeled. The new
 candidate has to independently pass every current verification gate. Failed or
 interrupted candidates remain unpublished and do not alter the prior generation.
 
@@ -304,7 +305,7 @@ taskpolicy -b npx tsx scripts/check-backup-integrity-by-table.ts --generation=<g
 
 - exact source and destination physical serials, volume UUIDs, mounts, and JP/US
   database paths;
-- exact prior-generation ID and its `ACQUIRED_WITH_LIMITATIONS` status;
+- exact prior-generation ID and its status (`VERIFIED` or `ACQUIRED_WITH_LIMITATIONS`);
 - pinned SQLite/sqlite3_rsync version and tool archive digest;
 - one run ID, start deadline, finish deadline, writer-hold maximum, candidate
   growth cap, absolute WAL cap, and zero WAL-growth cap;
