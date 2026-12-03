@@ -100,7 +100,9 @@ async function buildDirection(
   horizon: number,
   serving: boolean,
 ): Promise<number> {
-  const runId = `${date}:${horizon}:${direction}:${model?.model_name ?? 'heuristic_fallback'}`
+  // The heuristic name carries the horizon too, so every serving row says which horizon it belongs to.
+  const fallbackName = `heuristic_fallback_h${horizon}`
+  const runId = `${date}:${horizon}:${direction}:${model?.model_name ?? fallbackName}`
   const ranked = rows
     .map((row) => {
       const profile = parseJson<MlFeatureProfile | null>(row.feature_json, null)
@@ -122,7 +124,7 @@ async function buildDirection(
       date,
       horizon,
       direction,
-      model?.model_name ?? 'heuristic_fallback',
+      model?.model_name ?? fallbackName,
       model ? 'logistic_regression_v1' : 'heuristic_fallback',
       ranked.length,
       'batch-ml-candidates',
@@ -161,7 +163,7 @@ async function buildDirection(
           item.row.name,
           item.row.sector_large,
           score,
-          model?.model_name ?? 'heuristic_fallback',
+          model?.model_name ?? fallbackName,
           featureJson,
           reasonJson,
           explanationJson,
@@ -182,7 +184,7 @@ async function buildDirection(
           runId,
           rank,
           score,
-          model?.model_name ?? 'heuristic_fallback',
+          model?.model_name ?? fallbackName,
           featureJson,
           reasonJson,
           explanationJson,

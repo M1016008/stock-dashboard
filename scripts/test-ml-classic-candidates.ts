@@ -114,12 +114,13 @@ async function main(): Promise<void> {
     await client.execute(`DELETE FROM ml_predictions`)
     await client.execute({
       sql: `INSERT INTO serving_ml_candidates (as_of_date, direction, rank, ticker, candidate_score, model_name, feature_json, reason_json, explanation_json)
-            VALUES (?, 'up', 99, '9999', 0.1, 'ma_stage_up_h40_old', '{}', '{}', '{}')`,
-      args: [DATE],
+            VALUES (?, 'up', 99, '9999', 0.1, 'ma_stage_up_h40_old', '{}', '{}', '{}'),
+                   (?, 'down', 99, '8888', 0.1, 'heuristic_fallback', '{}', '{}', '{}')`,
+      args: [DATE, DATE],
     })
     const predictLog = runScript('scripts/batch-ml-predict.ts')
-    assert.match(predictLog, /skipped 1 rows whose model horizon is not 20/)
-    const recorded = await client.execute('SELECT horizon_days, COUNT(*) AS n, SUM(ticker = \'9999\') AS old FROM ml_predictions GROUP BY horizon_days')
+    assert.match(predictLog, /skipped 2 rows whose model horizon is not 20/, 'a 40-day row and a horizon-less heuristic row are not recorded as 20')
+    const recorded = await client.execute('SELECT horizon_days, COUNT(*) AS n, SUM(ticker IN (\'9999\', \'8888\')) AS old FROM ml_predictions GROUP BY horizon_days')
     assert.deepEqual(recorded.rows.map((row) => [Number(row.horizon_days), Number(row.n), Number(row.old)]), [[20, 6, 0]])
 
     // Outcomes: only predictions whose forward_extrema row exists (horizon passed) are judged, and old predictions that
@@ -145,6 +146,17 @@ async function main(): Promise<void> {
     )
     const again = runScript('scripts/batch-ml-outcomes.ts')
     assert.match(again, /pending=0, inserted=0/, 'judged predictions are not judged twice')
+
+    // A direction with nothing valid left in serving still clears its recorded set.
+    await client.execute(`DELETE FROM serving_ml_candidates WHERE direction = 'down'`)
+    await client.execute({
+      sql: `INSERT INTO ml_predictions (as_of_date, horizon_days, direction, ticker, run_id, rank, score, model_name, feature_json, reason_json, explanation_json)
+            VALUES (?, 20, 'down', 'ZZZZ', 'old', 9, 0.5, 'm', '{}', '{}', '{}')`,
+      args: [DATE],
+    })
+    runScript('scripts/batch-ml-predict.ts')
+    const cleared = await client.execute({ sql: `SELECT COUNT(*) AS n FROM ml_predictions WHERE as_of_date = ? AND horizon_days = 20 AND direction = 'down'`, args: [DATE] })
+    assert.equal(Number(cleared.rows[0]?.n), 0)
 
     // API: 10 days and past dates come from the horizon-bearing record; 40-day serving rows are never labelled 20.
     runScript('scripts/batch-ml-candidates.ts')

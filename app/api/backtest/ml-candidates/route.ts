@@ -249,7 +249,7 @@ export async function GET(request: NextRequest) {
     if (servingDate) {
       const candidates = await servingCandidates(servingDate, direction, limit)
       // Until the first daily run after the change, the serving table still holds 40-day rows; do not label them 20.
-      const modelHorizon = (modelName: string | null) => Number(/_h(\d+)_/.exec(modelName ?? '')?.[1] ?? servingHorizon)
+      const modelHorizon = (modelName: string | null) => Number(/_h(\d+)(?:_|$)/.exec(modelName ?? '')?.[1] ?? Number.NaN)
       if (candidates.some((candidate) => modelHorizon(candidate.modelName) !== servingHorizon)) return respondFromRecord()
       if (candidates.length > 0) {
         const stale = !requestedDate && featureDate != null && featureDate > servingDate
