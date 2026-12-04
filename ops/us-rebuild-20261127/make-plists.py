@@ -7,8 +7,11 @@ REL = '/Users/yoshio/dev/stock-dashboard-release-7df6c23'
 WT = '/Users/yoshio/dev/stock-dashboard/.claude/worktrees/us-rebuild-ebd9fe7'
 LOGS = '/Users/yoshio/Library/Logs/StockBoard'
 TMP = '/Volumes/OWC Express 1M2 80G/stockboard-data/us/.us-rebuild-20261127-tmp'
-# Where the files are written/compared (defaults to OUT; the paths inside the plists always use OUT and WT).
-OUT_DIR = os.environ.get('US_REBUILD_PLIST_OUT_DIR', OUT)
+# Where the files are written/compared (the paths inside the plists always use OUT and WT). --check compares with OUT
+# by default; writing needs US_REBUILD_PLIST_OUT_DIR, so a run can never rewrite the running rebuild's copy by accident.
+OUT_DIR = os.environ.get('US_REBUILD_PLIST_OUT_DIR', OUT if '--check' in sys.argv else '')
+if not OUT_DIR:
+    sys.exit('set US_REBUILD_PLIST_OUT_DIR to write the plists (OUT is the running rebuild worktree)')
 w = plistlib.load(open(SRC, 'rb'))
 cmd = w['ProgramArguments'][2]
 assert cmd.count(f'cd "{REL}"') == 1 and cmd.endswith(' && npm run batch:weekly-optimize')
@@ -65,6 +68,16 @@ fast3 = dict(fast2, ProgramArguments=['/bin/zsh', '-lc', fast2['ProgramArguments
 assert fast3['ProgramArguments'][2].count('US_ANALYTICS_EXPECTED_DATE=2026-11-27') == 1
 assert fast3['ProgramArguments'][2].count('US_FOUNDATION_EVALUATION_DATE=2026-11-27') == 1
 emit(fast3, 'com.stockboard.us-rebuild-20261127-fast3.plist')
+# Restart option prepared 2026-12-04 (owner decides on 12/5): the physics vector rewrite drops its two date-first
+# indexes and builds them once afterwards, and the Classic labels and training that already finished in this shadow
+# are kept when the shadow proves it (lib/ml/us-rebuild-finished-steps.ts); otherwise they are redone as before.
+fast4 = dict(fast3, ProgramArguments=['/bin/zsh', '-lc', fast3['ProgramArguments'][2].replace(
+    ' && npm run batch:weekly-optimize',
+    ' && export US_ML_PHYSICS_DEFER_DATE_INDEXES=1 && export US_FOUNDATION_SKIP_ML_LABELS=1'
+    ' && export US_FOUNDATION_SKIP_ML_TRAIN=1 && npm run batch:weekly-optimize')])
+assert fast4['ProgramArguments'][2].count('US_ML_PHYSICS_DEFER_DATE_INDEXES=1') == 1
+assert fast4['ProgramArguments'][2].count('US_FOUNDATION_SKIP_ML_TRAIN=1') == 1
+emit(fast4, 'com.stockboard.us-rebuild-20261127-fast4.plist')
 d = {
     'Label': 'com.stockboard.us-rebuild-watchdog-20261127',
     # Through /bin/zsh -lc like the other StockBoard jobs (the same launchd/TCC path that already reaches the OWC).
