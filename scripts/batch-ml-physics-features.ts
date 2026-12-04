@@ -3,6 +3,7 @@
 // 1〜2週間のチャート形状判断向けに、SMAの速度・加速度・距離変化を特徴量化する。
 
 import { execAll, execBatch, execRun } from '@/lib/db/client'
+import { physicsSectorContextQuery, physicsSectorNames } from '@/lib/ml/physics-sector-context'
 import {
   ML_PHYSICS_FEATURE_SET,
   ML_PHYSICS_VERSION,
@@ -572,16 +573,24 @@ async function tickerMeta(): Promise<Map<string, TickerMeta>> {
   }]))
 }
 
-async function loadContextMaps(): Promise<ContextMaps> {
+// Only the sectors of this run's tickers are loaded (lib/ml/physics-sector-context.ts): the same lookups as the whole
+// table, which no longer fits in the heap once the context features hold the full history (2026-12-05 US rebuild).
+async function loadContextMaps(codes: string[], metaByTicker: Map<string, TickerMeta>): Promise<ContextMaps> {
   const marketRows = await execAll<MarketContextRow>(
     `SELECT date, market_return_5, market_return_20, market_above_sma25_rate FROM ml_market_context_features`,
   )
-  const sectorRows = await execAll<SectorContextRow>(
-    `SELECT date, sector_type, sector_name, return_5, return_20, rank_pct FROM ml_sector_context_features`,
+  const names = physicsSectorNames(codes, metaByTicker)
+  const query = physicsSectorContextQuery(names)
+  const sector = new Map<string, SectorContextRow>()
+  for (const row of await execAll<SectorContextRow>(query.sql, query.args)) {
+    sector.set(`${row.date}\t${row.sector_type}\t${row.sector_name}`, row)
+  }
+  console.log(
+    `ml physics context: market_rows=${marketRows.length}, sector_rows=${sector.size}, sectors17=${names.sector17.length}, sectors33=${names.sector33.length}`,
   )
   return {
     market: new Map(marketRows.map((row) => [row.date, row])),
-    sector: new Map(sectorRows.map((row) => [`${row.date}\t${row.sector_type}\t${row.sector_name}`, row])),
+    sector,
   }
 }
 
@@ -931,7 +940,8 @@ async function buildTicker(ticker: string, contexts: ContextMaps, meta: TickerMe
 
 async function main() {
   await execRun(`DELETE FROM ml_feature_vectors_v2 WHERE feature_set = ? AND 1 = 0`, [ML_PHYSICS_FEATURE_SET])
-  const [codes, contexts, metaByTicker] = await Promise.all([tickers(), loadContextMaps(), tickerMeta()])
+  const [codes, metaByTicker] = await Promise.all([tickers(), tickerMeta()])
+  const contexts = await loadContextMaps(codes, metaByTicker)
   let featureCount = 0
   const started = Date.now()
   console.log(

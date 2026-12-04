@@ -78,6 +78,14 @@ fast4 = dict(fast3, ProgramArguments=['/bin/zsh', '-lc', fast3['ProgramArguments
 assert fast4['ProgramArguments'][2].count('US_ML_PHYSICS_DEFER_DATE_INDEXES=1') == 1
 assert fast4['ProgramArguments'][2].count('US_FOUNDATION_SKIP_ML_TRAIN=1') == 1
 emit(fast4, 'com.stockboard.us-rebuild-20261127-fast4.plist')
+# Restart after the 12/5 0:26 physics out-of-memory stop (owner approved A+B, 2026-12-05): fast4 plus a larger heap
+# for every node process of the rebuild (the physics job also loads only the sectors it needs, scripts change).
+fast5 = dict(fast4, ProgramArguments=['/bin/zsh', '-lc', fast4['ProgramArguments'][2].replace(
+    ' && npm run batch:weekly-optimize',
+    ' && export NODE_OPTIONS=--max-old-space-size=8192 && npm run batch:weekly-optimize')])
+assert fast5['ProgramArguments'][2].count('NODE_OPTIONS=') == 1
+assert fast5['ProgramArguments'][2].count('US_ML_PHYSICS_DEFER_DATE_INDEXES=1') == 1
+emit(fast5, 'com.stockboard.us-rebuild-20261127-fast5.plist')
 d = {
     'Label': 'com.stockboard.us-rebuild-watchdog-20261127',
     # Through /bin/zsh -lc like the other StockBoard jobs (the same launchd/TCC path that already reaches the OWC).
@@ -99,6 +107,10 @@ emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext2.plist')
 d['ProgramArguments'][2] = d['ProgramArguments'][2].replace(' 202612062200 ', ' 202612082200 ')
 assert '202612082200' in d['ProgramArguments'][2]
 emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext3.plist')
+# Fourth extension (U2-FAST5, 2026-12-05): the deadline moved to Saturday 12/12 12:00 after the physics restart.
+d['ProgramArguments'][2] = d['ProgramArguments'][2].replace(' 202612082200 ', ' 202612121200 ')
+assert '202612121200' in d['ProgramArguments'][2]
+emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext4.plist')
 if CHECK:
     print('PLISTS_MATCH' if not mismatch else 'PLISTS_DIFFER ' + ' '.join(mismatch))
     sys.exit(1 if mismatch else 0)
