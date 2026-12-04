@@ -581,12 +581,13 @@ async function loadContextMaps(codes: string[], metaByTicker: Map<string, Ticker
   )
   const names = physicsSectorNames(codes, metaByTicker)
   const query = physicsSectorContextQuery(names)
+  const sectorStartedAt = Date.now()
   const sector = new Map<string, SectorContextRow>()
   for (const row of await execAll<SectorContextRow>(query.sql, query.args)) {
     sector.set(`${row.date}\t${row.sector_type}\t${row.sector_name}`, row)
   }
   console.log(
-    `ml physics context: market_rows=${marketRows.length}, sector_rows=${sector.size}, sectors17=${names.sector17.length}, sectors33=${names.sector33.length}`,
+    `ml physics context: market_rows=${marketRows.length}, sector_rows=${sector.size}, sectors17=${names.sector17.length}, sectors33=${names.sector33.length}, sector_read_s=${((Date.now() - sectorStartedAt) / 1000).toFixed(1)}`,
   )
   return {
     market: new Map(marketRows.map((row) => [row.date, row])),

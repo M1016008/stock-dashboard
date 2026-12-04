@@ -258,6 +258,7 @@
     "test:ml-horizons": "tsx scripts/test-ml-horizons.ts",
     "test:us-rebuild-finished-steps": "tsx scripts/test-us-rebuild-finished-steps.ts",
     "test:ml-physics-sector-context": "tsx scripts/test-ml-physics-sector-context.ts",
+    "test:us-rebuild-fast5": "tsx scripts/test-us-rebuild-fast5.ts",
     "test:us-ml-physics-deferred-indexes": "tsx scripts/test-us-ml-physics-deferred-indexes.ts",
     "test:forward-extrema": "tsx scripts/test-forward-extrema.ts",
     "test:forward-extrema-deferred-indexes": "tsx scripts/test-forward-extrema-deferred-indexes.ts",

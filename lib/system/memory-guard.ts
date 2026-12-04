@@ -163,3 +163,16 @@ export function withMemoryGuardEnv<T extends EnvMap>(env: T, defaultMaxOldSpaceM
     NODE_OPTIONS: `${existing} --max-old-space-size=${maxOldSpaceMb}`.trim(),
   } as T
 }
+
+// US_ML_PHYSICS_MAX_OLD_SPACE_MB (us-rebuild plist, opt-in): replaces the inherited --max-old-space-size for the
+// physics feature children (2026-12-05: the full-history sector context did not fit in the default 3 GB).
+export function withPhysicsHeap<T extends EnvMap>(env: T): T {
+  const raw = env.US_ML_PHYSICS_MAX_OLD_SPACE_MB?.trim()
+  if (!raw) return env
+  const megabytes = Number(raw)
+  if (!Number.isInteger(megabytes) || megabytes < 1024 || megabytes > 12288) {
+    throw new Error(`US_ML_PHYSICS_MAX_OLD_SPACE_MB must be an integer between 1024 and 12288: ${raw}`)
+  }
+  const rest = (env.NODE_OPTIONS ?? '').replace(/--max-old-space-size(=|\s+)\d+/g, '').replace(/\s+/g, ' ').trim()
+  return { ...env, NODE_OPTIONS: `${rest} --max-old-space-size=${megabytes}`.trim() } as T
+}

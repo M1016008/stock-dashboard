@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { exactForwardExtremaRecomputeBars } from '@/lib/backtest/forward-extrema'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
-import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
+import { waitForMemoryHeadroom, withMemoryGuardEnv, withPhysicsHeap } from '@/lib/system/memory-guard'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { guardForDatabase, requiresExternalStorageGuard } from '@/lib/storage/external-storage-guard'
 import { sqliteCliReadArgs } from '@/lib/storage/sqlite-cli-read'
@@ -187,10 +187,12 @@ function chunkCheckpointSignature(
   const dbPath = env.STOCKBOARD_DB_PATH
   if (!dbPath) throw new Error('STOCKBOARD_DB_PATH is required to checkpoint US ML feature jobs')
   const latestDate = sqliteText(dbPath, 'SELECT MAX(date) FROM ohlcv_daily')
-  const implementationHash = createHash('sha256')
-    .update(fs.readFileSync(checkpointScriptPath(script)))
-    .digest('hex')
-    .slice(0, 16)
+  const implementation = createHash('sha256').update(fs.readFileSync(checkpointScriptPath(script)))
+  // The physics job's sector-context loading lives in a helper (2026-12-05); a change there must also restart chunks.
+  if (script === 'batch:ml-physics-features') {
+    implementation.update(fs.readFileSync(path.join(process.cwd(), 'lib', 'ml', 'physics-sector-context.ts')))
+  }
+  const implementationHash = implementation.digest('hex').slice(0, 16)
   return createHash('sha256').update(JSON.stringify({
     version: CHUNK_CHECKPOINT_VERSION,
     script,
@@ -580,7 +582,10 @@ async function runFullHistory(
       console.log('US ML full-history: physics date-first indexes not deferred (only for a full baseline rewrite of a .building shadow DB)')
     }
     const deferredPhysicsIndexes = deferPhysicsIndexes ? deferPhysicsDateIndexes(physicsDbPath, checkpointDirectory(env)) : []
-    await runFeatureJobInTickerChunks('batch:ml-physics-features', deferPhysicsIndexes ? { ...env, SKIP_SCHEMA_ENSURE: '1' } : env, {
+    // Opt-in (us-rebuild plist): a larger heap for the physics chunk children only, through env (not the overrides,
+    // so the chunk checkpoint signature is unchanged); every other step keeps the memory guard's default.
+    const physicsEnv = withPhysicsHeap(deferPhysicsIndexes ? { ...env, SKIP_SCHEMA_ENSURE: '1' } : env)
+    await runFeatureJobInTickerChunks('batch:ml-physics-features', physicsEnv, {
       ML_PHYSICS_RECENT_DAYS: physicsFeatureRecentDays,
       ML_PHYSICS_MIN_HISTORY_DAYS: env.US_ML_PHYSICS_MIN_HISTORY_DAYS ?? '1',
       ML_PHYSICS_START_DATE: startDate,
