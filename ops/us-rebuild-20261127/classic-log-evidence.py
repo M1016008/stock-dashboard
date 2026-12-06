@@ -59,8 +59,11 @@ def check(lines, version, pages, labels_end):
     # pages/pages, then the 14 model lines (counted over the whole log above).
     train = find(r'^ml train: version=%s, mode=all_paged, label_source=extrema, .*start=1900-01-01, end=auto, horizons=%s$'
                  % (re.escape(version), H), run, first)
+    launcher = find(r'^> stock-dashboard@\S+ batch:ml-train$', synced[0], train[0]) if len(synced) == 1 and len(train) == 1 else []
     if len(train) != 1 or len(synced) != 1 or train[0] < synced[0]:
         reasons.append('train: not one full-history training start (version %s) after the label sync' % version)
+    elif len(launcher) != 1:
+        reasons.append('train: %d npm launches of batch:ml-train between the label sync and the training start, not 1' % len(launcher))
     else:
         epoch = find(r'^ml train multi epoch=3/3: page=%d/%d, ' % (pages, pages), train[0], first)
         evaluate = find(r'^ml train multi evaluate: page=%d/%d, ' % (pages, pages), train[0], first)
@@ -82,8 +85,7 @@ def check(lines, version, pages, labels_end):
             reasons.append('later: line %d starts labels or training again' % (i + 1))
         if re.match(r'batch:ml-features chunk \d+/\d+: ', line) and not line.endswith('(checkpoint complete, skipped)'):
             reasons.append('later: line %d runs a feature chunk after the label step' % (i + 1))
-        launches_train = len(synced) == 1 and len(train) == 1 and synced[0] < i < train[0] and line.endswith(' batch:ml-train')
-        if re.match(r'^> stock-dashboard@\S+ batch:ml-(features|labels|train)$', line) and not launches_train:
+        if re.match(r'^> stock-dashboard@\S+ batch:ml-(features|labels|train)$', line) and not (len(launcher) == 1 and i == launcher[0]):
             reasons.append('later: line %d runs %s after the label step' % (i + 1, line.split()[-1]))
     return reasons
 

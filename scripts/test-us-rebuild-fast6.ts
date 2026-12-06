@@ -108,6 +108,8 @@ try {
     ['labels rerun later', [...good, 'ml labels start: again'], /starts labels or training again/],
     ['training rerun later', [...good, 'ml train: version=2'], /starts labels or training again/],
     ['feature chunk ran later', replaced('batch:ml-features chunk 2/2: C..D (checkpoint complete, skipped)', 'batch:ml-features chunk 2/2: C..D'), /runs a feature chunk after the label step/],
+    ['training not launched through npm', without(/batch:ml-train$/), /0 npm launches of batch:ml-train/],
+    ['training launched twice', (() => { const i = good.indexOf('> stock-dashboard@0.1.0 batch:ml-train'); return [...good.slice(0, i), good[i], ...good.slice(i)] })(), /2 npm launches of batch:ml-train/],
     ['labels changed only', good.map((l) => l.replace('changed_only=off', 'changed_only=on')), /labels: not one/],
     ['labels with a start date', good.map((l) => l.replace('tickers=all, start=-,', 'tickers=all, start=2020-01-01,')), /labels: not one/],
     ['a label chunk twice', (() => { const i = good.findIndex((l) => l.startsWith('ml labels chunk 1 done')); return [...good.slice(0, i + 1), good[i], ...good.slice(i + 1)] })(), /not 1\.\.2 once each in order/],
