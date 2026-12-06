@@ -5,6 +5,19 @@ import { ML_PRIMARY_HORIZONS } from '@/lib/backtest/ml-horizons'
 
 export type FinishedClassicSteps = { labels: boolean; train: boolean; reasons: string[] }
 
+// US_FOUNDATION_CLASSIC_PROOF (us-rebuild fast6 plist, 2026-12-07): 'rebuild-log' takes the Classic labels and
+// training as finished on the evidence of the rebuild log, which the restart block checks before it loads the plist
+// (labels synced over all chunks, training 823/823 with one set of 14 models, candidates started, all in one run),
+// instead of the shadow query below: its random reads over every forward_extrema key ran past 30 hours on 2026-12-05/06.
+export type ClassicProofSource = 'shadow' | 'rebuild-log'
+
+export function classicProofSource(env: Record<string, string | undefined>): ClassicProofSource {
+  const raw = env.US_FOUNDATION_CLASSIC_PROOF?.trim()
+  if (!raw) return 'shadow'
+  if (raw === 'rebuild-log') return 'rebuild-log'
+  throw new Error(`US_FOUNDATION_CLASSIC_PROOF must be unset or rebuild-log: ${raw}`)
+}
+
 // The 14 models of one full-history run are written in one batch after the evaluate pass (scripts/batch-ml-train.ts),
 // named ma_stage_<direction>_h<horizon>_<version> with one version per run.
 const SAME_RUN_SECONDS = 2

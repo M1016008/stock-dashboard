@@ -88,6 +88,15 @@ assert fast5['ProgramArguments'][2].count('US_ML_PHYSICS_MAX_OLD_SPACE_MB=8192')
 assert 'NODE_OPTIONS' not in fast5['ProgramArguments'][2]
 assert fast5['ProgramArguments'][2].count('US_ML_PHYSICS_DEFER_DATE_INDEXES=1') == 1
 emit(fast5, 'com.stockboard.us-rebuild-20261127-fast5.plist')
+# Restart prepared 2026-12-06 night (owner: stop at 12/7 07:30 if the shadow proof has not finished): fast5 plus the
+# Classic labels/training taken as finished from the rebuild log, which the restart block checks (U2-FAST6), instead of
+# the shadow proof that ran past 30 hours.
+fast6 = dict(fast5, ProgramArguments=['/bin/zsh', '-lc', fast5['ProgramArguments'][2].replace(
+    ' && npm run batch:weekly-optimize',
+    ' && export US_FOUNDATION_CLASSIC_PROOF=rebuild-log && npm run batch:weekly-optimize')])
+assert fast6['ProgramArguments'][2].count('US_FOUNDATION_CLASSIC_PROOF=rebuild-log') == 1
+assert fast6['ProgramArguments'][2].count('US_FOUNDATION_SKIP_ML_LABELS=1') == 1
+emit(fast6, 'com.stockboard.us-rebuild-20261127-fast6.plist')
 d = {
     'Label': 'com.stockboard.us-rebuild-watchdog-20261127',
     # Through /bin/zsh -lc like the other StockBoard jobs (the same launchd/TCC path that already reaches the OWC).

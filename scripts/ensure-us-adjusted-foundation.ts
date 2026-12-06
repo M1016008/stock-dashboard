@@ -17,7 +17,7 @@ import { MA_SEQUENCE_VERSION } from '@/lib/ml/ma-sequence'
 import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { usFoundationLockSettings } from '@/lib/us-foundation-lock-settings'
-import { finishedClassicSteps } from '@/lib/ml/us-rebuild-finished-steps'
+import { classicProofSource, finishedClassicSteps } from '@/lib/ml/us-rebuild-finished-steps'
 import { and, eq } from 'drizzle-orm'
 
 const usAnalyticsDbPath = resolveConfiguredStoragePath(path.resolve(
@@ -692,9 +692,14 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     // touch prices and the shadow proves it (lib/ml/us-rebuild-finished-steps.ts). Training is kept only with labels.
     const labelsSkipRequested = process.env.US_FOUNDATION_SKIP_ML_LABELS === '1'
     const trainSkipRequested = process.env.US_FOUNDATION_SKIP_ML_TRAIN === '1'
+    const classicProof = classicProofSource(process.env)
     let keepClassicLabels = false
     let keepClassicTrain = false
-    if ((labelsSkipRequested || trainSkipRequested) && pricesUntouchedThisRun && keepForwardExtrema) {
+    if ((labelsSkipRequested || trainSkipRequested) && pricesUntouchedThisRun && keepForwardExtrema && classicProof === 'rebuild-log') {
+      keepClassicLabels = labelsSkipRequested
+      keepClassicTrain = trainSkipRequested && keepClassicLabels
+      console.log('US adjusted foundation: Classic labels/training taken as finished from the rebuild log (US_FOUNDATION_CLASSIC_PROOF=rebuild-log, checked by the restart block)')
+    } else if ((labelsSkipRequested || trainSkipRequested) && pricesUntouchedThisRun && keepForwardExtrema) {
       const client = openExistingGuardedClient(adjustedShadowDbPath, 'us-adjusted-foundation')
       try {
         const proof = await finishedClassicSteps(client, '1900-01-01')
@@ -707,8 +712,9 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     } else if (labelsSkipRequested || trainSkipRequested) {
       console.log('US adjusted foundation: ignoring the opt-in skip of Classic labels/training: prices or forward_extrema were rebuilt this run')
     }
-    if (keepClassicLabels) console.log('US adjusted foundation: keeping the finished Classic labels of this shadow (proven)')
-    if (keepClassicTrain) console.log('US adjusted foundation: keeping the finished Classic training of this shadow (proven)')
+    const provenBy = classicProof === 'rebuild-log' ? 'proven by the rebuild log' : 'proven'
+    if (keepClassicLabels) console.log(`US adjusted foundation: keeping the finished Classic labels of this shadow (${provenBy})`)
+    if (keepClassicTrain) console.log(`US adjusted foundation: keeping the finished Classic training of this shadow (${provenBy})`)
     const extremaRecalcDays = extremaBaselineExists
       ? (process.env.US_FOUNDATION_EXTREMA_RECALC_DAYS ?? '201')
       : '0'
