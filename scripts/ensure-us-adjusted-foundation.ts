@@ -17,7 +17,7 @@ import { MA_SEQUENCE_VERSION } from '@/lib/ml/ma-sequence'
 import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { usFoundationLockSettings } from '@/lib/us-foundation-lock-settings'
-import { classicProofSource, finishedClassicSteps } from '@/lib/ml/us-rebuild-finished-steps'
+import { classicProofSource, classicSkipPlan, finishedClassicSteps, keptClassicSteps } from '@/lib/ml/us-rebuild-finished-steps'
 import { and, eq } from 'drizzle-orm'
 
 const usAnalyticsDbPath = resolveConfiguredStoragePath(path.resolve(
@@ -693,23 +693,28 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     const labelsSkipRequested = process.env.US_FOUNDATION_SKIP_ML_LABELS === '1'
     const trainSkipRequested = process.env.US_FOUNDATION_SKIP_ML_TRAIN === '1'
     const classicProof = classicProofSource(process.env)
+    const classicPlan = classicSkipPlan({
+      labelsRequested: labelsSkipRequested,
+      trainRequested: trainSkipRequested,
+      pricesUntouched: pricesUntouchedThisRun,
+      keepExtrema: keepForwardExtrema,
+      source: classicProof,
+    })
     let keepClassicLabels = false
     let keepClassicTrain = false
-    if ((labelsSkipRequested || trainSkipRequested) && pricesUntouchedThisRun && keepForwardExtrema && classicProof === 'rebuild-log') {
-      keepClassicLabels = labelsSkipRequested
-      keepClassicTrain = trainSkipRequested && keepClassicLabels
+    if (classicPlan === 'rebuild-log') {
+      ;({ labels: keepClassicLabels, train: keepClassicTrain } = keptClassicSteps(labelsSkipRequested, trainSkipRequested, { labels: true, train: true }))
       console.log('US adjusted foundation: Classic labels/training taken as finished from the rebuild log (US_FOUNDATION_CLASSIC_PROOF=rebuild-log, checked by the restart block)')
-    } else if ((labelsSkipRequested || trainSkipRequested) && pricesUntouchedThisRun && keepForwardExtrema) {
+    } else if (classicPlan === 'shadow-proof') {
       const client = openExistingGuardedClient(adjustedShadowDbPath, 'us-adjusted-foundation')
       try {
         const proof = await finishedClassicSteps(client, '1900-01-01')
-        keepClassicLabels = labelsSkipRequested && proof.labels
-        keepClassicTrain = trainSkipRequested && keepClassicLabels && proof.train
+        ;({ labels: keepClassicLabels, train: keepClassicTrain } = keptClassicSteps(labelsSkipRequested, trainSkipRequested, proof))
         if (proof.reasons.length > 0) console.log(`US adjusted foundation: Classic steps not proven finished: ${proof.reasons.join('; ')}`)
       } finally {
         client.close()
       }
-    } else if (labelsSkipRequested || trainSkipRequested) {
+    } else if (classicPlan === 'ignored') {
       console.log('US adjusted foundation: ignoring the opt-in skip of Classic labels/training: prices or forward_extrema were rebuilt this run')
     }
     const provenBy = classicProof === 'rebuild-log' ? 'proven by the rebuild log' : 'proven'

@@ -18,6 +18,32 @@ export function classicProofSource(env: Record<string, string | undefined>): Cla
   throw new Error(`US_FOUNDATION_CLASSIC_PROOF must be unset or rebuild-log: ${raw}`)
 }
 
+// What the foundation does with the opt-in skip of the Classic labels/training: nothing asked ('redo'), asked but this
+// run touched prices or forward_extrema ('ignored'), or keep them on the rebuild log or on the shadow proof.
+export type ClassicSkipPlan = 'redo' | 'ignored' | 'rebuild-log' | 'shadow-proof'
+
+export function classicSkipPlan(options: {
+  labelsRequested: boolean
+  trainRequested: boolean
+  pricesUntouched: boolean
+  keepExtrema: boolean
+  source: ClassicProofSource
+}): ClassicSkipPlan {
+  if (!options.labelsRequested && !options.trainRequested) return 'redo'
+  if (!options.pricesUntouched || !options.keepExtrema) return 'ignored'
+  return options.source === 'rebuild-log' ? 'rebuild-log' : 'shadow-proof'
+}
+
+// Training is kept only together with the labels.
+export function keptClassicSteps(
+  labelsRequested: boolean,
+  trainRequested: boolean,
+  finished: { labels: boolean; train: boolean },
+): { labels: boolean; train: boolean } {
+  const labels = labelsRequested && finished.labels
+  return { labels, train: trainRequested && labels && finished.train }
+}
+
 // The 14 models of one full-history run are written in one batch after the evaluate pass (scripts/batch-ml-train.ts),
 // named ma_stage_<direction>_h<horizon>_<version> with one version per run.
 const SAME_RUN_SECONDS = 2

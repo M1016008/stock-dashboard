@@ -125,8 +125,10 @@ async function main(): Promise<void> {
 
     // The foundation keeps training only together with labels, and only when prices and forward_extrema were kept.
     const foundation = fs.readFileSync(path.join(process.cwd(), 'scripts/ensure-us-adjusted-foundation.ts'), 'utf8')
-    assert.ok(foundation.includes('keepClassicTrain = trainSkipRequested && keepClassicLabels && proof.train'))
-    assert.ok(foundation.includes('pricesUntouchedThisRun && keepForwardExtrema'))
+    // Training kept only with the labels, only when this run left prices and forward_extrema alone (fast6 split the
+    // decision into classicSkipPlan / keptClassicSteps, tested in scripts/test-us-rebuild-fast6.ts).
+    assert.ok(foundation.includes('keptClassicSteps(labelsSkipRequested, trainSkipRequested, proof)'))
+    assert.ok(foundation.includes('pricesUntouched: pricesUntouchedThisRun,\n      keepExtrema: keepForwardExtrema,'))
     assert.ok(foundation.includes("US_ML_SKIP_ML_LABELS: keepClassicLabels ? '1' : '0'"))
     assert.ok(foundation.includes("US_ML_SKIP_ML_TRAIN: keepClassicTrain ? '1' : '0'"))
     // The label step writes the source the proof looks for; the model names carry one version per run.

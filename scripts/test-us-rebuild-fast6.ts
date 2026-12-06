@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { classicProofSource } from '@/lib/ml/us-rebuild-finished-steps'
+import { classicProofSource, classicSkipPlan, keptClassicSteps } from '@/lib/ml/us-rebuild-finished-steps'
 
 const OPS = path.join(process.cwd(), 'ops', 'us-rebuild-20261127')
 
@@ -22,12 +22,35 @@ for (const bad of ['1', 'log', 'Rebuild-Log']) {
   assert.throws(() => classicProofSource({ US_FOUNDATION_CLASSIC_PROOF: bad }), /unset or rebuild-log/)
 }
 
-// The foundation keeps the same preconditions (prices untouched, forward_extrema kept) and the shadow proof otherwise.
+// The decision: rebuild-log only with a skip asked, prices untouched and forward_extrema kept; otherwise as before.
+for (const labelsRequested of [false, true]) {
+  for (const trainRequested of [false, true]) {
+    for (const pricesUntouched of [false, true]) {
+      for (const keepExtrema of [false, true]) {
+        for (const source of ['shadow', 'rebuild-log'] as const) {
+          const plan = classicSkipPlan({ labelsRequested, trainRequested, pricesUntouched, keepExtrema, source })
+          const expected = !labelsRequested && !trainRequested ? 'redo'
+            : !pricesUntouched || !keepExtrema ? 'ignored'
+            : source === 'rebuild-log' ? 'rebuild-log' : 'shadow-proof'
+          assert.equal(plan, expected, JSON.stringify({ labelsRequested, trainRequested, pricesUntouched, keepExtrema, source }))
+        }
+      }
+    }
+  }
+}
+// Training is kept only with the labels, and only what was asked and finished.
+assert.deepEqual(keptClassicSteps(true, true, { labels: true, train: true }), { labels: true, train: true })
+assert.deepEqual(keptClassicSteps(false, true, { labels: true, train: true }), { labels: false, train: false })
+assert.deepEqual(keptClassicSteps(true, false, { labels: true, train: true }), { labels: true, train: false })
+assert.deepEqual(keptClassicSteps(true, true, { labels: false, train: true }), { labels: false, train: false })
+assert.deepEqual(keptClassicSteps(true, true, { labels: true, train: false }), { labels: true, train: false })
+// The foundation uses them: the shadow proof is still the only other way to keep the steps.
 const foundation = fs.readFileSync(path.join(process.cwd(), 'scripts/ensure-us-adjusted-foundation.ts'), 'utf8')
-assert.ok(foundation.includes("if ((labelsSkipRequested || trainSkipRequested) && pricesUntouchedThisRun && keepForwardExtrema && classicProof === 'rebuild-log') {"))
-assert.ok(foundation.includes('keepClassicTrain = trainSkipRequested && keepClassicLabels\n'))
-assert.ok(foundation.includes("} else if ((labelsSkipRequested || trainSkipRequested) && pricesUntouchedThisRun && keepForwardExtrema) {"))
-assert.ok(foundation.includes("const proof = await finishedClassicSteps(client, '1900-01-01')"))
+assert.ok(foundation.includes('pricesUntouched: pricesUntouchedThisRun,\n      keepExtrema: keepForwardExtrema,\n      source: classicProof,'))
+assert.ok(foundation.includes("keptClassicSteps(labelsSkipRequested, trainSkipRequested, { labels: true, train: true })"))
+assert.ok(foundation.includes("} else if (classicPlan === 'shadow-proof') {"))
+assert.ok(foundation.includes('keptClassicSteps(labelsSkipRequested, trainSkipRequested, proof)'))
+assert.equal(foundation.match(/keepClassic(Labels|Train) = (?!false)/g)?.length ?? 0, 0)
 
 // fast6 = fast5 + one export.
 const fast5 = command('com.stockboard.us-rebuild-20261127-fast5.plist')
@@ -46,6 +69,7 @@ function run(features: string[] = ['batch:ml-features chunk 1/2: A..B (checkpoin
     `ml labels chunk 1 done: ${H}, start=1962-01-02, end=1963-01-01`,
     `ml labels chunk 2 done: ${H}, start=2025-12-17, end=2026-11-19`,
     `ml labels synced: ${H}, start=-, end=-, recent_days=-, chunks=2`,
+    '> stock-dashboard@0.1.0 batch:ml-train',
     `ml train: version=202612040644, mode=all_paged, label_source=extrema, limit=all, per_year=5000, page_dates=20, start=1900-01-01, end=auto, ${H}`,
     'ml train multi epoch=3/3: page=823/823, rows=[5:1]',
     'ml train multi evaluate: page=823/823, rows=[5:1]',
@@ -70,7 +94,7 @@ try {
   const without = (pattern: RegExp) => good.filter((line) => !pattern.test(line))
   const replaced = (from: string, to: string) => good.map((line) => (line === from ? to : line))
   const bad: Array<[string, string[], RegExp]> = [
-    ['a label chunk missing', without(/^ml labels chunk 1 done/), /chunks done 1 of 2/],
+    ['a label chunk missing', without(/^ml labels chunk 1 done/), /chunks done 2, not 1\.\.2 once each in order/],
     ['labels not synced', without(/^ml labels synced/), /labels: not one/],
     ['labels incremental', good.map((l) => l.replace('incremental_upsert=off', 'incremental_upsert=on')), /labels: not one/],
     ['labels end early', good.map((l) => l.replace('end=2026-11-19', 'end=2026-10-19')), /last chunk ends 2026-10-19/],
@@ -81,9 +105,19 @@ try {
     ['other version', good.map((l) => l.replace('version=202612040644', 'version=202612040645')), /not one full-history training start/],
     ['no candidates', without(/batch:ml-candidates$/), /candidates step did not start/],
     ['candidates only in the next run', [...without(/^> stock-dashboard@0\.1\.0 batch:ml-candidates$|^ml candidates /), ...next.slice(0, 1), '> stock-dashboard@0.1.0 batch:ml-candidates', 'ml candidates 2026-11-27: up=1'], /candidates step did not start/],
-    ['labels rerun later', [...good, 'ml labels start: again'], /reruns labels or training/],
-    ['training rerun later', [...good, 'ml train: version=2'], /reruns labels or training/],
+    ['labels rerun later', [...good, 'ml labels start: again'], /starts labels or training again/],
+    ['training rerun later', [...good, 'ml train: version=2'], /starts labels or training again/],
     ['feature chunk ran later', replaced('batch:ml-features chunk 2/2: C..D (checkpoint complete, skipped)', 'batch:ml-features chunk 2/2: C..D'), /runs a feature chunk after the label step/],
+    ['labels changed only', good.map((l) => l.replace('changed_only=off', 'changed_only=on')), /labels: not one/],
+    ['labels with a start date', good.map((l) => l.replace('tickers=all, start=-,', 'tickers=all, start=2020-01-01,')), /labels: not one/],
+    ['a label chunk twice', (() => { const i = good.findIndex((l) => l.startsWith('ml labels chunk 1 done')); return [...good.slice(0, i + 1), good[i], ...good.slice(i + 1)] })(), /not 1\.\.2 once each in order/],
+    ['label chunks out of order', (() => { const a = good.findIndex((l) => l.startsWith('ml labels chunk 1 done')); const g = [...good]; [g[a], g[a + 1]] = [g[a + 1], g[a]]; return g })(), /not 1\.\.2 once each in order/],
+    ['labels started again in the run', (() => { const i = good.findIndex((l) => l.startsWith('ml train multi epoch')); return [...good.slice(0, i), good.find((l) => l.startsWith('ml labels start:'))!, ...good.slice(i)] })(), /starts labels or training again/],
+    ['training started again in the run', (() => { const i = good.findIndex((l) => l.startsWith('ml train multi evaluate')); return [...good.slice(0, i), 'ml train: version=202612040700, mode=all_paged', ...good.slice(i)] })(), /starts labels or training again/],
+    ['features run directly later', [...good, '> stock-dashboard@0.1.0 batch:ml-features'], /runs batch:ml-features after the label step/],
+    ['labels run directly later', [...good, '> stock-dashboard@0.1.0 batch:ml-labels'], /runs batch:ml-labels after the label step/],
+    ['the shadow proof said not proven', [...good, 'US adjusted foundation: Classic steps not proven finished: labels:h5:1/2 keys'], /already holds the shadow proof result/],
+    ['the shadow proof said proven', [...good, 'US adjusted foundation: keeping the finished Classic labels of this shadow (proven)'], /already holds the shadow proof result/],
     ['models split across runs', (() => { const i = good.indexOf(models[7]); return [...good.slice(0, i), '[weekly-optimization] START other', ...good.slice(i)] })(), /not all in one run/],
   ]
   for (const [name, lines, reason] of bad) {
