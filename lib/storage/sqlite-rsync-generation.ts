@@ -348,13 +348,6 @@ export async function runMonitoredSqliteRsync(args: {
     throw new Error(`${label}_FAILED:${result.code}:${result.signal}:${stderr.trim() || stdout.trim()}`)
   }
   if (args.plainCopy) {
-    // The hard floors hold after the last sample too: check them once more before any verification.
-    const available = args.readDestinationFreeBytes?.() ?? freeBytes(args.limits.destinationMount)
-    if (available < args.limits.destinationReserveBytes) throw new Error('DESTINATION_RESERVE_BREACHED')
-    if (Math.max(0, args.limits.destinationFreeBytesAtStart - available) > args.limits.maximumCandidateGrowthBytes) {
-      throw new Error('CANDIDATE_GROWTH_LIMIT_EXCEEDED')
-    }
-    args.extraCheck?.()
     // cp keeps the snapshot's mode and does not flush: make the candidate a private regular file, prove it is
     // complete, and write it (and its directory entry) to the device before it is verified and published.
     const fd = fs.openSync(args.candidateDatabasePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
@@ -365,8 +358,20 @@ export async function runMonitoredSqliteRsync(args: {
       fs.fchmodSync(fd, 0o600)
       fs.fsyncSync(fd)
     } finally { fs.closeSync(fd) }
-    const directory = fs.openSync(path.dirname(args.candidateDatabasePath), fs.constants.O_RDONLY)
-    try { fs.fsyncSync(directory) } finally { fs.closeSync(directory) }
+    // The new directories up to the generation's parent, so the run's name survives a crash too.
+    const generationRoot = path.dirname(path.dirname(args.candidateDatabasePath))
+    for (const directory of [path.dirname(args.candidateDatabasePath), generationRoot, path.dirname(generationRoot)]) {
+      const descriptor = fs.openSync(directory, fs.constants.O_RDONLY)
+      try { fs.fsyncSync(descriptor) } finally { fs.closeSync(descriptor) }
+    }
+    // The hard floors hold after the last sample and the flush too: check them once more before verification.
+    if (Date.now() >= args.limits.deadlineMs) throw new Error('SNAPSHOT_COPY_DEADLINE_EXCEEDED')
+    const available = args.readDestinationFreeBytes?.() ?? freeBytes(args.limits.destinationMount)
+    if (available < args.limits.destinationReserveBytes) throw new Error('DESTINATION_RESERVE_BREACHED')
+    if (Math.max(0, args.limits.destinationFreeBytesAtStart - available) > args.limits.maximumCandidateGrowthBytes) {
+      throw new Error('CANDIDATE_GROWTH_LIMIT_EXCEEDED')
+    }
+    args.extraCheck?.()
   }
   // Sample once more after exit: a source write after the last one-second sample must still fail the run.
   const finalStat = fs.lstatSync(args.sourceDatabasePath)
