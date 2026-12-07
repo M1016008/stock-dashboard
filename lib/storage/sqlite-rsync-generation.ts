@@ -348,14 +348,25 @@ export async function runMonitoredSqliteRsync(args: {
     throw new Error(`${label}_FAILED:${result.code}:${result.signal}:${stderr.trim() || stdout.trim()}`)
   }
   if (args.plainCopy) {
-    // cp keeps the snapshot's mode; make the candidate a private regular file and prove it is complete.
+    // The hard floors hold after the last sample too: check them once more before any verification.
+    const available = args.readDestinationFreeBytes?.() ?? freeBytes(args.limits.destinationMount)
+    if (available < args.limits.destinationReserveBytes) throw new Error('DESTINATION_RESERVE_BREACHED')
+    if (Math.max(0, args.limits.destinationFreeBytesAtStart - available) > args.limits.maximumCandidateGrowthBytes) {
+      throw new Error('CANDIDATE_GROWTH_LIMIT_EXCEEDED')
+    }
+    args.extraCheck?.()
+    // cp keeps the snapshot's mode and does not flush: make the candidate a private regular file, prove it is
+    // complete, and write it (and its directory entry) to the device before it is verified and published.
     const fd = fs.openSync(args.candidateDatabasePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
     try {
       const stat = fs.fstatSync(fd)
       if (!stat.isFile()) throw new Error('CANDIDATE_DATABASE_NOT_REGULAR_FILE')
       if (stat.size !== args.limits.sourceDatabaseSizeAtStart) throw new Error('SNAPSHOT_COPY_SIZE_MISMATCH')
       fs.fchmodSync(fd, 0o600)
+      fs.fsyncSync(fd)
     } finally { fs.closeSync(fd) }
+    const directory = fs.openSync(path.dirname(args.candidateDatabasePath), fs.constants.O_RDONLY)
+    try { fs.fsyncSync(directory) } finally { fs.closeSync(directory) }
   }
   // Sample once more after exit: a source write after the last one-second sample must still fail the run.
   const finalStat = fs.lstatSync(args.sourceDatabasePath)
@@ -453,6 +464,8 @@ export async function verifyReplica(args: {
   check?: () => void
   /** Receives the check result and, on a mismatch, where the two files differ (for the run log). */
   report?: (event: Record<string, unknown>) => void
+  /** Full copy: the candidate is a plain copy, so every byte (header included) must equal the snapshot's. */
+  exactIdentity?: boolean
 }): Promise<ReplicaVerification> {
   assertWithin(args.candidateRoot, args.candidateDatabasePath)
   assertWithin(args.candidateRoot, args.restoreDatabasePath)
@@ -484,7 +497,8 @@ export async function verifyReplica(args: {
   // blocks again; byte identity plus a read-only reopen proves the restore path.
   const snapshot = fileDigests(args.snapshotDatabasePath, args.deadlineMs, args.check)
   const candidate = fileDigests(args.candidateDatabasePath, args.deadlineMs, args.check)
-  if (candidate.sqliteContentSha256 !== snapshot.sqliteContentSha256) {
+  if (candidate.sqliteContentSha256 !== snapshot.sqliteContentSha256
+    || (args.exactIdentity === true && candidate.sha256 !== snapshot.sha256)) {
     args.report?.({
       replicaDiffers: {
         snapshotContentSha256: snapshot.sqliteContentSha256,

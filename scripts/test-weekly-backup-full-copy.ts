@@ -17,12 +17,15 @@ import {
   type WeeklyBackupObservation,
   type WeeklyBackupPlan,
 } from '@/lib/storage/weekly-backup-policy'
-import { fileSha256, publishVerifiedGeneration, runMonitoredSqliteRsync } from '@/lib/storage/sqlite-rsync-generation'
+import { execFileSync } from 'node:child_process'
+import { fileSha256, publishVerifiedGeneration, runMonitoredSqliteRsync, verifyReplica } from '@/lib/storage/sqlite-rsync-generation'
 import { runWeeklyBackupGeneration, type WeeklyBackupRunnerArguments } from '@/lib/storage/weekly-backup-runner'
 import type { ApprovedWriterIdentity, WriterHoldDriver, WriterRuntimeIdentity } from '@/lib/storage/weekly-writer-hold'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stockboard-weekly-full-copy-'))
 const sha = (value: string) => createHash('sha256').update(value).digest('hex')
+// The pinned SQLite 3.54.1 shell (as in test-weekly-backup-generation.ts).
+const SQLITE = process.env.SQLITE3_BIN || '/tmp/stockboard-sqlite-tools-3540100/sqlite3'
 
 async function main(): Promise<void> {
   // The plans written before 2026-12-07 have no acquisitionMode, so their approved hashes do not change.
@@ -144,7 +147,7 @@ async function main(): Promise<void> {
       })
       return { stagingDirectory, files, lockHeldMs: 100 }
     },
-    checkpointSnapshotClone: async () => undefined,
+    checkpointSnapshotClone: async ({ databasePath }) => { events.push(`checkpoint:${path.basename(databasePath)}`) },
     runMonitoredSqliteRsync: async (copyArgs) => {
       events.push(`copy:${copyArgs.plainCopy}:${copyArgs.monitorSourceWal}:${path.relative(plan.stagingRoot, copyArgs.sourceDatabasePath)}`)
       assert.equal(fs.existsSync(copyArgs.candidateDatabasePath), false)
@@ -152,7 +155,8 @@ async function main(): Promise<void> {
       fs.copyFileSync(copyArgs.sourceDatabasePath, copyArgs.candidateDatabasePath)
       return { elapsedMs: 1, sourceWalGrowthBytes: 0, stderr: '' }
     },
-    verifyReplica: async ({ candidateDatabasePath, restoreDatabasePath, snapshotDatabasePath }) => {
+    verifyReplica: async ({ candidateDatabasePath, restoreDatabasePath, snapshotDatabasePath, exactIdentity }) => {
+      events.push(`verify:exact=${exactIdentity}`)
       fs.mkdirSync(path.dirname(restoreDatabasePath), { recursive: true })
       fs.copyFileSync(candidateDatabasePath, restoreDatabasePath)
       return {
@@ -175,12 +179,34 @@ async function main(): Promise<void> {
     observePostflight: async () => ({ dailySchedulesUnchanged: true, webHealthy: true, analogHealthy: true }),
     operations,
   })
-  assert.deepEqual(events, ['copy:true:false:weekly-full-copy-fixture/JP/jp.db', 'copy:true:false:weekly-full-copy-fixture/US/us.db'])
+  // Each clone is checkpointed before it is copied; verification compares every byte.
+  assert.deepEqual(events, ['checkpoint:jp.db', 'copy:true:false:weekly-full-copy-fixture/JP/jp.db',
+    'checkpoint:us.db', 'copy:true:false:weekly-full-copy-fixture/US/us.db', 'verify:exact=true', 'verify:exact=true'])
   const manifest = JSON.parse(fs.readFileSync(result.manifestPath, 'utf8'))
   assert.equal(manifest.status, 'VERIFIED')
   assert.equal(manifest.acquisitionMode, 'full-copy')
   assert.equal(manifest.priorGeneration, null)
   assert.equal(fs.readFileSync(path.join(result.generationRoot, 'US', 'stockboard-us.db'), 'utf8'), 'US-current\n')
+
+  // A copy that fails (or is stopped) leaves an unpublished candidate: no manifest, the snapshot clones removed.
+  const failing = { ...structuredClone(plan), runId: 'weekly-full-copy-failing' }
+  await assert.rejects(() => runWeeklyBackupGeneration({
+    plan: failing, expectedPlanSha256: weeklyBackupPlanSha256(failing), observation: { ...observation, now: new Date().toISOString() },
+    runbookPath, approvedWriters, writerDriver, assertRuntimeIdentity: () => undefined,
+    observeDynamicGate: async () => {
+      const { existingCandidatePath: _a, existingCompleteManifest: _b, ...dynamic } = observation
+      return { ...dynamic, now: new Date().toISOString() }
+    },
+    readDestinationFreeBytes: () => 1_990_000_000_000, readSourceFreeBytes: () => 1_300_000_000_000,
+    observePostflight: async () => ({ dailySchedulesUnchanged: true, webHealthy: true, analogHealthy: true }),
+    operations: { ...operations, runMonitoredSqliteRsync: async (copyArgs) => {
+      fs.mkdirSync(path.dirname(copyArgs.candidateDatabasePath), { recursive: true })
+      fs.writeFileSync(copyArgs.candidateDatabasePath, 'partial')
+      throw new Error('SNAPSHOT_COPY_FAILED:143:SIGTERM:stopped')
+    } },
+  }), /SNAPSHOT_COPY_FAILED/)
+  assert.equal(fs.existsSync(path.join(plan.destinationRoot, failing.runId, 'COMPLETE.manifest.json')), false)
+  assert.deepEqual(fs.readdirSync(plan.stagingRoot), [])
 
   // The real copy: byte for byte, private mode, a fresh file only, and the same once-a-second limits.
   const snapshot = path.join(root, 'snapshot.db')
@@ -214,6 +240,28 @@ async function main(): Promise<void> {
     /SNAPSHOT_COPY_DEADLINE_EXCEEDED/)
   await assert.rejects(() => copy(path.join(root, 'copy', 'changed'), { limits: limits({ sourceDatabaseSizeAtStart: 1 }) }),
     /SOURCE_DATABASE_CHANGED_DURING_SYNC|SNAPSHOT_COPY_SIZE_MISMATCH/)
+  // Exact identity on a real database: a copy differing only in the header bytes that sqlite3_rsync rewrites
+  // passes the masked comparison but not a full copy's.
+  const sqliteDir = path.join(root, 'sqlite')
+  fs.mkdirSync(sqliteDir)
+  const realSnapshot = path.join(sqliteDir, 'snapshot.db')
+  execFileSync(SQLITE, [realSnapshot, 'CREATE TABLE t(x); INSERT INTO t VALUES (1), (2);'])
+  for (const [exactIdentity, expectFailure] of [[true, true], [false, false]] as const) {
+    const generation = path.join(sqliteDir, `gen-${exactIdentity}`)
+    const realCandidate = path.join(generation, 'JP', 'stockboard.db')
+    fs.mkdirSync(path.dirname(realCandidate), { recursive: true })
+    fs.copyFileSync(realSnapshot, realCandidate)
+    const bytes = fs.readFileSync(realCandidate)
+    bytes[96] ^= 1 // SQLITE_VERSION_NUMBER of the last writer: masked for sqlite3_rsync replicas
+    fs.writeFileSync(realCandidate, bytes)
+    const verify = () => verifyReplica({
+      sqliteBinary: SQLITE, candidateRoot: generation, candidateDatabasePath: realCandidate,
+      restoreDatabasePath: path.join(generation, 'restore-smoke', 'JP', 'stockboard.db'),
+      snapshotDatabasePath: realSnapshot, deadlineMs: Date.now() + 60_000, exactIdentity,
+    })
+    if (expectFailure) await assert.rejects(verify, /REPLICA_DIFFERS_FROM_SNAPSHOT/)
+    else assert.equal((await verify()).quickCheck, 'ok')
+  }
   console.log('weekly backup full copy: ok')
 }
 

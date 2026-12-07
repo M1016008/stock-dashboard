@@ -327,6 +327,7 @@ export async function runWeeklyBackupGeneration(args: WeeklyBackupRunnerArgument
         deadlineMs: verificationDeadlineMs,
         check: assertSourceReserve,
         report: (event) => args.onEvent?.({ market, ...event }),
+        exactIdentity: fullCopy,
       })
       // Taken right after this market's hashes, so a change during the other market's checks is caught.
       verifiedFileSnapshots.push(immutableFileSnapshot(candidatePaths[market]), immutableFileSnapshot(restorePaths[market]))
