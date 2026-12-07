@@ -348,6 +348,17 @@ export async function runMonitoredSqliteRsync(args: {
     throw new Error(`${label}_FAILED:${result.code}:${result.signal}:${stderr.trim() || stdout.trim()}`)
   }
   if (args.plainCopy) {
+    // The hard floors hold after the last sample and after the flush: checked right after cp exits and again below.
+    const assertFloors = () => {
+      if (Date.now() >= args.limits.deadlineMs) throw new Error('SNAPSHOT_COPY_DEADLINE_EXCEEDED')
+      const available = args.readDestinationFreeBytes?.() ?? freeBytes(args.limits.destinationMount)
+      if (available < args.limits.destinationReserveBytes) throw new Error('DESTINATION_RESERVE_BREACHED')
+      if (Math.max(0, args.limits.destinationFreeBytesAtStart - available) > args.limits.maximumCandidateGrowthBytes) {
+        throw new Error('CANDIDATE_GROWTH_LIMIT_EXCEEDED')
+      }
+      args.extraCheck?.()
+    }
+    assertFloors()
     // cp keeps the snapshot's mode and does not flush: make the candidate a private regular file, prove it is
     // complete, and write it (and its directory entry) to the device before it is verified and published.
     const fd = fs.openSync(args.candidateDatabasePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
@@ -364,14 +375,7 @@ export async function runMonitoredSqliteRsync(args: {
       const descriptor = fs.openSync(directory, fs.constants.O_RDONLY)
       try { fs.fsyncSync(descriptor) } finally { fs.closeSync(descriptor) }
     }
-    // The hard floors hold after the last sample and the flush too: check them once more before verification.
-    if (Date.now() >= args.limits.deadlineMs) throw new Error('SNAPSHOT_COPY_DEADLINE_EXCEEDED')
-    const available = args.readDestinationFreeBytes?.() ?? freeBytes(args.limits.destinationMount)
-    if (available < args.limits.destinationReserveBytes) throw new Error('DESTINATION_RESERVE_BREACHED')
-    if (Math.max(0, args.limits.destinationFreeBytesAtStart - available) > args.limits.maximumCandidateGrowthBytes) {
-      throw new Error('CANDIDATE_GROWTH_LIMIT_EXCEEDED')
-    }
-    args.extraCheck?.()
+    assertFloors()
   }
   // Sample once more after exit: a source write after the last one-second sample must still fail the run.
   const finalStat = fs.lstatSync(args.sourceDatabasePath)
