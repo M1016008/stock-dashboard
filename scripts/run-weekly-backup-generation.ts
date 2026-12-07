@@ -64,9 +64,11 @@ const plan = JSON.parse(fs.readFileSync(planPath, 'utf8')) as WeeklyBackupPlan
 validateWeeklyBackupPlan(plan)
 assertWeeklyBackupPlanSha256(plan, expectedPlanSha256)
 // Downstream containment checks are lexical, so no planned path may pass through a symlink.
+// A full copy has no prior generation (its prior fields are null, checked by validateWeeklyBackupPlan).
 for (const planned of [plan.sourceMount, plan.destinationMount, plan.destinationRoot, plan.priorManifestPath,
   plan.sqliteBinaryPath, plan.sqliteRsyncBinaryPath, plan.stagingRoot, plan.cloneBinaryPath,
-  ...MARKETS.flatMap((market) => [plan.sourceDatabasePaths[market], plan.priorDatabasePaths[market]])]) {
+  ...MARKETS.flatMap((market) => [plan.sourceDatabasePaths[market], plan.priorDatabasePaths?.[market] ?? null])]
+  .filter((value): value is string => value !== null)) {
   if (resolveThroughExistingAncestor(planned) !== planned) throw new Error(`PLANNED_PATH_NOT_CANONICAL:${planned}`)
 }
 // The pinned tools run against Production during observation, so verify them before any spawn.
@@ -273,7 +275,7 @@ async function observeDynamic(): Promise<WeeklyBackupDynamicObservation> {
     updateWindowConflict: dailyUpdateWindowConflict(now),
     webHealthy: await healthy(3000),
     analogHealthy: await healthy(3105),
-    priorManifestSha256: fileSha256(plan.priorManifestPath),
+    priorManifestSha256: plan.priorManifestPath === null ? null : fileSha256(plan.priorManifestPath),
     sqliteVersion: run(plan.sqliteBinaryPath, ['--version']).trim().split(/\s+/)[0],
     sqliteBinarySha256: fileSha256(plan.sqliteBinaryPath),
     sqliteRsyncBinarySha256: fileSha256(plan.sqliteRsyncBinaryPath),

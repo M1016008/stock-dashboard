@@ -18,6 +18,7 @@
     "backup:integrity-by-table": "tsx scripts/check-backup-integrity-by-table.ts",
     "test:weekly-backup-generation": "tsx scripts/test-weekly-backup-generation.ts",
     "test:weekly-backup-runner": "tsx scripts/test-weekly-backup-runner.ts",
+    "test:weekly-backup-full-copy": "tsx scripts/test-weekly-backup-full-copy.ts",
     "test:weekly-writer-hold": "tsx scripts/test-weekly-writer-hold.ts",
     "test:locked-sqlite-snapshot": "tsx scripts/test-locked-sqlite-snapshot.ts",
     "test:db-maintenance": "tsx scripts/test-db-maintenance.ts",

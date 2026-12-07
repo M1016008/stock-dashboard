@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import {
+  acquisitionModeOf,
   assertWeeklyBackupDynamicGate,
   assertWeeklyBackupPlanSha256,
   assertWeeklyBackupPreflight,
@@ -129,7 +130,7 @@ function assertApprovedWriterSet(plan: WeeklyBackupPlan, approved: ApprovedWrite
 function assertStaticEvidence(args: WeeklyBackupRunnerArguments): void {
   args.assertRuntimeIdentity()
   if (fileSha256(args.runbookPath) !== args.plan.runbookSha256) throw new Error('RUNBOOK_SHA256_MISMATCH')
-  if (fileSha256(args.plan.priorManifestPath) !== args.plan.priorManifestSha256) {
+  if (args.plan.priorManifestPath !== null && fileSha256(args.plan.priorManifestPath) !== args.plan.priorManifestSha256) {
     throw new Error('PRIOR_GENERATION_MANIFEST_MISMATCH')
   }
   if (fileSha256(args.plan.sqliteBinaryPath) !== args.plan.sqliteBinarySha256
@@ -177,19 +178,22 @@ export async function runWeeklyBackupGeneration(args: WeeklyBackupRunnerArgument
     US: path.join(generationRoot, 'restore-smoke', 'US', 'stockboard-us.db'),
   }
   const seedGrowth = { JP: 0, US: 0 }
-  const priorSnapshots = Object.fromEntries(markets.map((market) => [
+  // A full copy has no prior generation: no seed, and nothing on the destination to keep unchanged.
+  const fullCopy = acquisitionModeOf(args.plan) === 'full-copy'
+  const priorPaths = args.plan.priorDatabasePaths
+  const priorSnapshots = priorPaths === null ? null : Object.fromEntries(markets.map((market) => [
     market,
-    immutableFileSnapshot(args.plan.priorDatabasePaths[market]),
+    immutableFileSnapshot(priorPaths[market]),
   ])) as Record<Market, ImmutableFileSnapshot>
   const readDestinationFreeBytes = args.readDestinationFreeBytes
     ?? (() => freeBytes(args.plan.destinationMount))
   const initialDestinationFreeBytes = readDestinationFreeBytes()
   let priorFreeBytes = initialDestinationFreeBytes
-  for (const market of markets) {
+  for (const market of priorPaths === null ? [] : markets) {
     args.assertRuntimeIdentity()
     operations.cloneReplicaSeed({
-      priorGenerationRoot: path.dirname(args.plan.priorDatabasePaths[market]),
-      priorDatabasePath: args.plan.priorDatabasePaths[market],
+      priorGenerationRoot: path.dirname((priorPaths as Record<Market, string>)[market]),
+      priorDatabasePath: (priorPaths as Record<Market, string>)[market],
       candidateRoot: generationRoot,
       candidateDatabasePath: candidatePaths[market],
     })
@@ -288,6 +292,7 @@ export async function runWeeklyBackupGeneration(args: WeeklyBackupRunnerArgument
         assertRuntimeIdentity: args.assertRuntimeIdentity,
         readDestinationFreeBytes,
         monitorSourceWal: false,
+        plainCopy: fullCopy,
         extraCheck: assertSourceReserve,
         limits: {
           deadlineMs: verificationDeadlineMs,
@@ -350,10 +355,10 @@ export async function runWeeklyBackupGeneration(args: WeeklyBackupRunnerArgument
   if (Date.now() >= mustFinishBeforeMs) throw new Error('EXECUTION_DEADLINE_EXCEEDED')
   // Last checks before publishing (after every await): the prior generation, and the candidate and
   // restore files exactly as they were when their hashes were taken, with no WAL or journal beside them.
-  for (const market of markets) {
-    assertImmutableFileSnapshot(args.plan.priorDatabasePaths[market], priorSnapshots[market])
+  if (priorPaths !== null && priorSnapshots !== null) {
+    for (const market of markets) assertImmutableFileSnapshot(priorPaths[market], priorSnapshots[market])
   }
-  if (fileSha256(args.plan.priorManifestPath) !== args.plan.priorManifestSha256) {
+  if (args.plan.priorManifestPath !== null && fileSha256(args.plan.priorManifestPath) !== args.plan.priorManifestSha256) {
     throw new Error('PRIOR_GENERATION_CHANGED')
   }
   // The restore clones are made after the per-market growth figures, so check the total once more.

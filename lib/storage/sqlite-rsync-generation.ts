@@ -236,12 +236,24 @@ export async function runMonitoredSqliteRsync(args: {
   monitorSourceWal?: boolean
   /** Extra fail-closed condition sampled every second (for example the source volume reserve). */
   extraCheck?: () => void
+  /**
+   * Full copy (2026-12-07): copy the unchanging snapshot clone with /bin/cp into a new candidate file
+   * instead of syncing it into a seed, under the same once-a-second limits. sqliteRsyncBinary is unused.
+   */
+  plainCopy?: boolean
 }): Promise<{ elapsedMs: number; sourceWalGrowthBytes: number; stderr: string }> {
   const monitorWal = args.monitorSourceWal !== false
-  assertRegularFile(args.sqliteRsyncBinary)
-  fs.accessSync(args.sqliteRsyncBinary, fs.constants.X_OK)
+  const label = args.plainCopy ? 'SNAPSHOT_COPY' : 'SQLITE_RSYNC'
+  const binary = args.plainCopy ? '/bin/cp' : args.sqliteRsyncBinary
+  if (args.plainCopy && monitorWal) throw new Error('SNAPSHOT_COPY_REQUIRES_PRIVATE_SNAPSHOT')
+  assertRegularFile(binary)
+  fs.accessSync(binary, fs.constants.X_OK)
   assertRegularFile(args.sourceDatabasePath)
-  assertRegularFile(args.candidateDatabasePath)
+  if (args.plainCopy) {
+    // A fresh file: nothing may be there yet, and only its own directory is created.
+    if (fs.existsSync(args.candidateDatabasePath)) throw new Error('CANDIDATE_DATABASE_ALREADY_EXISTS')
+    fs.mkdirSync(path.dirname(args.candidateDatabasePath), { recursive: true, mode: 0o700 })
+  } else assertRegularFile(args.candidateDatabasePath)
   args.assertRuntimeIdentity()
   // Writers are stopped, so any WAL write (even one reusing the same length) changes its mtime.
   const walMtimeMs = () => (fs.existsSync(args.limits.sourceWalPath) ? fs.lstatSync(args.limits.sourceWalPath).mtimeMs : null)
@@ -250,8 +262,10 @@ export async function runMonitoredSqliteRsync(args: {
   let stderr = ''
   let stdout = ''
   let peakWalGrowthBytes = 0
-  const child = spawn(args.sqliteRsyncBinary,
-    ['--wal-only', '-vv', args.sourceDatabasePath, args.candidateDatabasePath],
+  const child = spawn(binary,
+    args.plainCopy
+      ? [args.sourceDatabasePath, args.candidateDatabasePath]
+      : ['--wal-only', '-vv', args.sourceDatabasePath, args.candidateDatabasePath],
     { stdio: ['ignore', 'pipe', 'pipe'] })
   child.stdout.on('data', (chunk) => { stdout = `${stdout}${String(chunk)}`.slice(-4_000_000) })
   child.stderr.on('data', (chunk) => { stderr = `${stderr}${String(chunk)}`.slice(-4_000_000) })
@@ -273,7 +287,7 @@ export async function runMonitoredSqliteRsync(args: {
   while (child.exitCode === null && child.signalCode === null && spawnError === null) {
     // Check the hold deadline first: the identity probe below can block.
     if (Date.now() >= args.limits.deadlineMs) {
-      monitorError = new Error('SQLITE_RSYNC_DEADLINE_EXCEEDED')
+      monitorError = new Error(`${label}_DEADLINE_EXCEEDED`)
       child.kill('SIGTERM')
       break
     }
@@ -300,7 +314,7 @@ export async function runMonitoredSqliteRsync(args: {
       try { args.onProgress?.(progress); args.extraCheck?.() } catch (error) {
         monitorError = error instanceof Error ? error : new Error(String(error))
       }
-      if (Date.now() >= args.limits.deadlineMs) monitorError = new Error('SQLITE_RSYNC_DEADLINE_EXCEEDED')
+      if (Date.now() >= args.limits.deadlineMs) monitorError = new Error(`${label}_DEADLINE_EXCEEDED`)
       else if (available < args.limits.destinationReserveBytes) monitorError = new Error('DESTINATION_RESERVE_BREACHED')
       else if (candidateGrowth > args.limits.maximumCandidateGrowthBytes) {
         monitorError = new Error('CANDIDATE_GROWTH_LIMIT_EXCEEDED')
@@ -329,9 +343,19 @@ export async function runMonitoredSqliteRsync(args: {
     : await exited
   if (killTimer) clearTimeout(killTimer)
   if (monitorError) throw monitorError
-  if (spawnError !== null) throw new Error(`SQLITE_RSYNC_SPAWN_FAILED:${(spawnError as Error).message}`)
+  if (spawnError !== null) throw new Error(`${label}_SPAWN_FAILED:${(spawnError as Error).message}`)
   if (result.code !== 0) {
-    throw new Error(`SQLITE_RSYNC_FAILED:${result.code}:${result.signal}:${stderr.trim() || stdout.trim()}`)
+    throw new Error(`${label}_FAILED:${result.code}:${result.signal}:${stderr.trim() || stdout.trim()}`)
+  }
+  if (args.plainCopy) {
+    // cp keeps the snapshot's mode; make the candidate a private regular file and prove it is complete.
+    const fd = fs.openSync(args.candidateDatabasePath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+    try {
+      const stat = fs.fstatSync(fd)
+      if (!stat.isFile()) throw new Error('CANDIDATE_DATABASE_NOT_REGULAR_FILE')
+      if (stat.size !== args.limits.sourceDatabaseSizeAtStart) throw new Error('SNAPSHOT_COPY_SIZE_MISMATCH')
+      fs.fchmodSync(fd, 0o600)
+    } finally { fs.closeSync(fd) }
   }
   // Sample once more after exit: a source write after the last one-second sample must still fail the run.
   const finalStat = fs.lstatSync(args.sourceDatabasePath)

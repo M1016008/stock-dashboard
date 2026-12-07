@@ -114,6 +114,35 @@ plan must use current measured free space, WAL size, and a candidate-growth cap
 no larger than the computed budget. A crossed reserve is a hard failure, not a
 reason to remove the prior generation.
 
+## Full copy (`acquisitionMode: "full-copy"`, 2026-12-07)
+
+A plan may say `"acquisitionMode": "full-copy"` with every prior-generation field
+(`priorDatabasePaths`, `priorGenerationId`, `priorGenerationStatus`,
+`priorManifestPath`, `priorManifestSha256`) set to `null`. Plans without the field
+are `seeded-rsync` and keep their approved hashes. In a full copy:
+
+- step 5 (seed clone) is skipped: nothing on SanDisk is read before the hold;
+- step 8 checkpoints the snapshot clone as before, then copies it byte for byte
+  with `/bin/cp` into a new candidate file (it must not exist yet), under the
+  same once-a-second checks (deadline, 150 GB destination reserve,
+  candidate-growth budget, clone size/mtime, volume identity, source reserve).
+  The clone no longer changes, so no SQLite tool is needed for the copy, and
+  nothing collects in a WAL on SanDisk (`sqlite3_rsync` commits a fully new
+  database through a WAL as large as the database);
+- verification (step 9: `quick_check` on the clone, content and file SHA-256
+  of the candidate equal to the clone's, read-only reopen, restore clone and its
+  SHA-256) and the separate table-by-table `integrity_check` are unchanged;
+- step 10 has no prior generation to recheck; the manifest records
+  `"acquisitionMode": "full-copy"` and `"priorGeneration": null`.
+
+Removing the previous generation before a full copy is an owner decision made
+for that run (it is never a reaction to a crossed reserve). The candidate-growth
+budget of a full copy is the JP plus US database size plus headroom, and the
+destination still needs that budget plus the 150 GB reserve free at preflight.
+On a stop during the copy, also stop a surviving copy:
+`pkill -TERM -f "/bin/cp .*weekly-backup-staging"` (then check
+`pgrep -fl "/bin/cp .*weekly-backup-staging"` prints nothing).
+
 ## Source volume (OWC) capacity contract
 
 The clones share every block with Production when they are made. Each block
