@@ -381,7 +381,6 @@ async function loadJpDates(): Promise<DateMap> {
     maxDate(query, 'ml_predictions', 'as_of_date').then((date) => ['mlPrediction', date] as const),
     maxDate(query, 'serving_ml_physics_candidates', 'as_of_date').then((date) => ['mlPhysicsCandidate', date] as const),
     maxDate(query, 'serving_current_similars', 'as_of_date').then((date) => ['mlSimilar', date] as const),
-    maxDate(query, 'ml_rl_policy_evaluations', 'evaluation_date').then((date) => ['mlRlPolicy', date] as const),
   ])
   return Object.fromEntries(entries) as DateMap
 }
@@ -406,7 +405,6 @@ async function loadUsDates(): Promise<DateMap> {
     maxDate(query, 'ml_predictions', 'as_of_date').then((date) => ['mlPrediction', date] as const),
     maxDate(query, 'serving_ml_physics_candidates', 'as_of_date').then((date) => ['mlPhysicsCandidate', date] as const),
     maxDate(query, 'serving_current_similars', 'as_of_date').then((date) => ['mlSimilar', date] as const),
-    maxDate(query, 'ml_rl_policy_evaluations', 'evaluation_date').then((date) => ['mlRlPolicy', date] as const),
   ])
   return Object.fromEntries(entries) as DateMap
 }

@@ -41,8 +41,8 @@ const phases: Phase[] = [
       ML_RECENT_DAYS: '0',
       ML_MIN_HISTORY_DAYS: '1',
       ML_START_DATE: fullStartDate,
-      // Targets are unchanged by calendar-stage correction. Dedicated short-label
-      // and RL-state phases below rebuild their own v2 tables exactly once.
+      // Targets are unchanged by calendar-stage correction. The dedicated short-label
+      // phase below rebuilds its own v2 table exactly once.
       ML_FEATURE_WRITE_LABELS: '0',
       ML_FEATURE_WRITE_RL_STATES: '0',
     },
@@ -92,19 +92,7 @@ const phases: Phase[] = [
       ML_SHORT_HORIZONS: horizons,
       ML_SHORT_LABEL_RECENT_DAYS: '0',
       ML_SHORT_LABEL_START_DATE: fullStartDate,
-      ML_SHORT_WRITE_RL_STATES: '0',
       ML_SHORT_LABEL_DATE_CHUNK_DAYS: '365',
-    },
-  },
-  {
-    name: 'rl_states_full',
-    script: 'batch:ml-short-labels',
-    env: {
-      ML_SHORT_HORIZONS: horizons,
-      ML_SHORT_LABEL_RECENT_DAYS: '0',
-      ML_SHORT_LABEL_START_DATE: fullStartDate,
-      ML_SHORT_SKIP_LABEL_SYNC: '1',
-      ML_SHORT_WRITE_RL_STATES: '1',
     },
   },
   {
@@ -130,11 +118,6 @@ const phases: Phase[] = [
   { name: 'physics_candidates', script: 'batch:ml-physics-candidates', env: { ML_PHYSICS_HORIZONS: horizons } },
   { name: 'insights', script: 'batch:ml-insights' },
   { name: 'similarity', script: 'batch:ml-similarity-evaluate' },
-  {
-    name: 'rl_policy_full',
-    script: 'batch:ml-rl-policy',
-    env: { ML_RL_HORIZONS: horizons, ML_RL_RECENT_DAYS: '0', ML_RL_START_DATE: fullStartDate },
-  },
   { name: 'feature_health', script: 'batch:ml-feature-health' },
   { name: 'accuracy_health', script: 'batch:ml-accuracy-health' },
 ]

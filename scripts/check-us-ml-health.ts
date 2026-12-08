@@ -386,28 +386,6 @@ async function main() {
     payload: { metric: 'distinct base_ticker' },
   })
 
-  const shortLabelDate = await maxActiveTickerDate('ml_short_labels')
-  const rlStateDate = await maxActiveTickerDate('rl_training_states_v2')
-  checks.push({
-    key: 'us_rl_training_states_v2',
-    expectedDate: shortLabelDate,
-    actualDate: rlStateDate,
-    expectedCount: null,
-    actualCount: await countRows('rl_training_states_v2', 'date', rlStateDate),
-    payload: { expectedFrom: 'ml_short_labels.max(date)' },
-  })
-
-  const rlPolicyDataDate = await maxDate('ml_rl_policy_evaluations', 'end_date')
-  const rlPolicyRunDate = await maxDate('ml_rl_policy_evaluations', 'evaluation_date')
-  checks.push({
-    key: 'us_ml_rl_policy_evaluations',
-    expectedDate: rlStateDate,
-    actualDate: rlPolicyDataDate,
-    expectedCount: null,
-    actualCount: await countRows('ml_rl_policy_evaluations', 'end_date', rlPolicyDataDate),
-    payload: { latestEvaluationRunDate: rlPolicyRunDate },
-  })
-
   const physicsStatusRows = await all<{
     horizonDays: number
     runDate: string | null

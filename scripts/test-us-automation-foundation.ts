@@ -180,13 +180,32 @@ assert.match(mlJob, /ML_PIPELINE_ACTION: 'verify-or-adopt'/)
 assert.match(mlJob, /ML_PIPELINE_ACTION: mode === 'full' \|\| mode === 'after-pms' \? 'mark-baseline' : 'mark-delta'/)
 assert.match(read('scripts/manage-ml-pipeline-generation.ts'), /includeCounts: process\.env\.ML_PIPELINE_INCLUDE_COUNTS === '1'/)
 assert.ok(
-  mlJob.indexOf("ML_SHORT_WRITE_RL_STATES: '0'") < mlJob.indexOf("await runNpm('batch:ml-physics-train'"),
+  mlJob.indexOf("await runNpm('batch:ml-short-labels'") >= 0
+    && mlJob.indexOf("await runNpm('batch:ml-short-labels'") < mlJob.indexOf("await runNpm('batch:ml-physics-train'"),
   'physics labels must be generated before physics model training',
 )
-assert.ok(
-  mlJob.indexOf("await runNpm('batch:ml-physics-train'") < mlJob.indexOf("ML_SHORT_SKIP_LABEL_SYNC: '1'"),
-  'RL states must be generated after refreshed physics training and candidates',
-)
+{
+  // US 日次: 状態の評価を更新するときは、その直前にラベルを更新する（前は RL の段が更新していた）。
+  const dailyStatusBlock = mlJob.slice(mlJob.indexOf("if (env.US_ML_DAILY_REFRESH_STATUS === '1') {"))
+  assert.ok(dailyStatusBlock.length > 0)
+  const labelsAt = dailyStatusBlock.indexOf("await runNpm('batch:ml-short-labels'")
+  const statusAt = dailyStatusBlock.indexOf("await runNpm('batch:ml-physics-status-evaluate'")
+  assert.ok(labelsAt >= 0 && statusAt > labelsAt, 'US daily must refresh short labels right before physics status evaluation')
+}
+{
+  // ML の鮮度の見張り: ラベルが forward_extrema に遅れていたら、ラベル → 状態の評価 の順で直す。
+  const mlGuard = read('scripts/guard-ml-freshness.ts')
+  assert.match(mlGuard, /async function shortLabelFreshness\(\)/)
+  assert.match(mlGuard, /FROM forward_extrema WHERE horizon_days = \?/)
+  assert.doesNotMatch(mlGuard, /ml_rl_policy_evaluations|batch:ml-rl-policy/)
+  const labelsRepair = mlGuard.indexOf("actions.push('batch:ml-short-labels')")
+  const statusRepair = mlGuard.indexOf("actions.push('batch:ml-physics-status-evaluate')")
+  assert.ok(labelsRepair >= 0 && statusRepair > labelsRepair)
+  const conditions = mlGuard.match(/if \(hasBad\(checks, \[[^\]]*'ml_short_labels'[^\]]*\]\)\)/g) ?? []
+  assert.equal(conditions.length, 2, 'both the label and the status repair must trigger on stale labels')
+}
+// RL の採点と RL の状態の表は 2026-12 にやめた。
+assert.doesNotMatch(mlJob, /batch:ml-rl-policy|ML_SHORT_WRITE_RL_STATES|ML_SHORT_SKIP_LABEL_SYNC/)
 
 const usPmsRunner = read('scripts/run-us-physical-momentum-full.ts')
 assert.match(usPmsRunner, /US_PMS_CHECKPOINT_ENABLED/)
@@ -222,7 +241,6 @@ assert.match(forwardReturnsBatch, /DELETE FROM forward_returns WHERE horizon_day
 assert.match(forwardReturnsBatch, /forward returns failed for/)
 assert.match(forwardReturnsEngine, /MAX_CONTIGUOUS_BAR_GAP_DAYS/)
 assert.match(shortLabels, /NOT EXISTS \([\s\S]*FROM forward_extrema fe/)
-assert.match(shortLabels, /NOT EXISTS \([\s\S]*FROM ml_short_labels labels/)
 assert.match(shortLabels, /addTickerFilter/)
 assert.match(shortLabels, /tickers=\$\{TICKERS\.length \|\| 'all'\}/)
 assert.match(mlJob, /ML_SIMILARITY_EVAL_HORIZONS: horizons/)
@@ -268,9 +286,9 @@ const mlShortLabels = read('scripts/batch-ml-short-labels.ts')
 assert.match(mlShortLabels, /ON CONFLICT\(ticker, date, horizon_days\) DO UPDATE SET/)
 assert.doesNotMatch(mlShortLabels, /INSERT OR REPLACE INTO ml_short_labels/)
 
-const mlRlPolicy = read('scripts/batch-ml-rl-policy.ts')
-assert.match(mlRlPolicy, /ML_RL_POLICY_CACHE_PAGE_DATES \?\? 60/)
-assert.match(mlRlPolicy, /\.\.\.args, POLICY_CACHE_PAGE_DATES/)
+// RL の採点と RL の状態の表は 2026-12 にやめた。
+assert.ok(!fs.existsSync(path.join(process.cwd(), 'scripts/batch-ml-rl-policy.ts')))
+assert.doesNotMatch(mlShortLabels, /(INTO|FROM) rl_training_states_v2/)
 
 const mlPhysicsStatus = read('scripts/batch-ml-physics-status-evaluate.ts')
 assert.match(mlPhysicsStatus, /ML_PHYSICS_STATUS_CACHE_PAGE_ROWS \?\? 1000/)
@@ -335,10 +353,9 @@ assert.match(analyticsValidation, /transitionAxes/)
 assert.match(analyticsValidation, /servingBacktestDate/)
 assert.match(analyticsValidation, /latestModelEvaluationDate/)
 assert.match(analyticsValidation, /latestPhysicsEvaluationDate/)
-assert.match(analyticsValidation, /latestRlEvaluationDate/)
+assert.doesNotMatch(analyticsValidation, /ml_rl_policy_evaluations/)
 assert.match(analyticsValidation, /latestModelTrainDate/)
 assert.match(analyticsValidation, /latestPhysicsDataDate/)
-assert.match(analyticsValidation, /latestRlDataDate/)
 assert.match(analyticsValidation, /evaluation_date <= \(SELECT MAX\(date\) FROM ohlcv_daily\)/)
 
 const adjustedFoundation = read('scripts/ensure-us-adjusted-foundation.ts')
@@ -429,7 +446,7 @@ assert.match(usMlHealthSource, /us_ticker_universe_symbol_quality/)
 assert.match(usMlHealthSource, /us_source_universe_activity/)
 assert.match(usMlHealthSource, /usUniverseActivityCutoff/)
 assert.match(usMlHealthSource, /STOCKBOARD_SOURCE_DB_PATH/)
-assert.match(usMlHealthSource, /maxActiveTickerDate\('ml_short_labels'\)/)
+assert.match(usMlHealthSource, /maxActiveTickerDate\(\s*'ml_short_labels'/)
 assert.match(usMlHealthSource, /qualityOk: violatingActiveCount === 0/)
 
 const usMlJob = read('scripts/run-us-ml-job.ts')
@@ -445,7 +462,6 @@ for (const evaluatorPath of [
   'scripts/batch-ml-evaluate.ts',
   'scripts/batch-ml-physics-evaluate.ts',
   'scripts/batch-ml-physics-status-evaluate.ts',
-  'scripts/batch-ml-rl-policy.ts',
   'scripts/batch-ml-similarity-evaluate.ts',
 ]) {
   const evaluator = read(evaluatorPath)
@@ -627,7 +643,7 @@ assert.ok(jpDailyMlStaleBlock)
 assert.ok(usDailyStaleBlock)
 assert.doesNotMatch(jpDailyMlStaleBlock, /mlRlPolicy/)
 assert.doesNotMatch(usDailyStaleBlock, /mlRlPolicy/)
-assert.match(dataFreshnessGuard, /maxDate\(query, 'ml_rl_policy_evaluations', 'evaluation_date'\)/)
+assert.doesNotMatch(dataFreshnessGuard, /ml_rl_policy_evaluations/)
 
 const kabutanMaterialNews = read('scripts/batch-kabutan-material-news.ts')
 assert.match(kabutanMaterialNews, /acquireJpStockboardUpdateLock/)

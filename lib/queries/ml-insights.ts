@@ -125,20 +125,6 @@ export type MlModelStatus = {
     metrics: Record<string, unknown>
     trainedAt: number | string | null
   }>
-  rlPolicyEvaluations: Array<{
-    evaluationDate: string
-    policyName: string
-    policyType: string
-    horizonDays: number
-    sampleCount: number
-    winRate: number | null
-    oracleMatchRate: number | null
-    avgReward: number | null
-    medianReward: number | null
-    avgReturnPct: number | null
-    maxDrawdownPct: number | null
-    metrics: Record<string, unknown>
-  }>
   evaluations: MlPerformance[]
 }
 
@@ -748,7 +734,7 @@ export async function getMlObjectiveValidation(params: {
 }
 
 export async function getMlModelStatus(): Promise<MlModelStatus> {
-  const [latestFeatureDate, latestPhysicsFeatureDate, latestPredictionDate, latestEvaluationDate, modelRows, evaluations, healthRows, similarityRows, rlPolicyRows] = await Promise.all([
+  const [latestFeatureDate, latestPhysicsFeatureDate, latestPredictionDate, latestEvaluationDate, modelRows, evaluations, healthRows, similarityRows] = await Promise.all([
     latestColumnDate('ml_feature_vectors', 'date'),
     latestColumnDate('ml_feature_vectors_v2', 'date'),
     latestColumnDate('ml_predictions', 'as_of_date'),
@@ -805,32 +791,6 @@ export async function getMlModelStatus(): Promise<MlModelStatus> {
       ORDER BY e.horizon_days
       `,
     ),
-    execAll<{
-      evaluation_date: string
-      policy_name: string
-      policy_type: string
-      horizon_days: number
-      sample_count: number
-      win_rate: number | null
-      oracle_match_rate: number | null
-      avg_reward: number | null
-      median_reward: number | null
-      avg_return_pct: number | null
-      max_drawdown_pct: number | null
-      metrics_json: string
-    }>(
-      `
-      WITH latest AS (
-        SELECT MAX(evaluation_date) AS evaluation_date FROM ml_rl_policy_evaluations
-      )
-      SELECT e.evaluation_date, e.policy_name, e.policy_type, e.horizon_days, e.sample_count,
-             e.win_rate, e.oracle_match_rate, e.avg_reward, e.median_reward,
-             e.avg_return_pct, e.max_drawdown_pct, e.metrics_json
-      FROM ml_rl_policy_evaluations e
-      INNER JOIN latest l ON l.evaluation_date = e.evaluation_date
-      ORDER BY e.horizon_days ASC, e.policy_name ASC
-      `,
-    ),
   ])
   return {
     latestFeatureDate,
@@ -861,20 +821,6 @@ export async function getMlModelStatus(): Promise<MlModelStatus> {
       horizonDays: Number(row.horizon_days),
       metrics: withoutInSampleAccuracy(parseJson<Record<string, unknown>>(row.metrics_json, {})),
       trainedAt: row.trained_at,
-    })),
-    rlPolicyEvaluations: rlPolicyRows.map((row) => ({
-      evaluationDate: row.evaluation_date,
-      policyName: row.policy_name,
-      policyType: row.policy_type,
-      horizonDays: Number(row.horizon_days),
-      sampleCount: Number(row.sample_count),
-      winRate: row.win_rate == null ? null : Number(row.win_rate),
-      oracleMatchRate: row.oracle_match_rate == null ? null : Number(row.oracle_match_rate),
-      avgReward: row.avg_reward == null ? null : Number(row.avg_reward),
-      medianReward: row.median_reward == null ? null : Number(row.median_reward),
-      avgReturnPct: row.avg_return_pct == null ? null : Number(row.avg_return_pct),
-      maxDrawdownPct: row.max_drawdown_pct == null ? null : Number(row.max_drawdown_pct),
-      metrics: parseJson(row.metrics_json, {}),
     })),
     evaluations: evaluations.rows,
   }
