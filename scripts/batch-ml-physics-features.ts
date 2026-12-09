@@ -3,7 +3,7 @@
 // 1〜2週間のチャート形状判断向けに、SMAの速度・加速度・距離変化を特徴量化する。
 
 import { execAll, execBatch, execRun } from '@/lib/db/client'
-import { physicsSectorContextQuery, physicsSectorNames } from '@/lib/ml/physics-sector-context'
+import { loadPhysicsSectorDates, physicsSectorNames, type PhysicsSectorNames } from '@/lib/ml/physics-sector-context'
 import {
   ML_PHYSICS_FEATURE_SET,
   ML_PHYSICS_VERSION,
@@ -64,6 +64,8 @@ type SectorContextRow = {
 type ContextMaps = {
   market: Map<string, MarketContextRow>
   sector: Map<string, SectorContextRow>
+  sectorNames: PhysicsSectorNames
+  sectorDates: Set<string>
 }
 
 type UpperMaSpec = {
@@ -573,24 +575,22 @@ async function tickerMeta(): Promise<Map<string, TickerMeta>> {
   }]))
 }
 
-// Only the sectors of this run's tickers are loaded (lib/ml/physics-sector-context.ts): the same lookups as the whole
-// table, which no longer fits in the heap once the context features hold the full history (2026-12-05 US rebuild).
+// The sector context is loaded per ticker, only for the sectors of this run's tickers and the dates it writes
+// (lib/ml/physics-sector-context.ts): the same lookups as the whole table, which no longer fits in the heap once the
+// context features hold the full history (2026-12-05 US rebuild).
 async function loadContextMaps(codes: string[], metaByTicker: Map<string, TickerMeta>): Promise<ContextMaps> {
   const marketRows = await execAll<MarketContextRow>(
     `SELECT date, market_return_5, market_return_20, market_above_sma25_rate FROM ml_market_context_features`,
   )
   const names = physicsSectorNames(codes, metaByTicker)
-  const query = physicsSectorContextQuery(names)
-  const sector = new Map<string, SectorContextRow>()
-  for (const row of await execAll<SectorContextRow>(query.sql, query.args)) {
-    sector.set(`${row.date}\t${row.sector_type}\t${row.sector_name}`, row)
-  }
   console.log(
-    `ml physics context: market_rows=${marketRows.length}, sector_rows=${sector.size}, sectors17=${names.sector17.length}, sectors33=${names.sector33.length}`,
+    `ml physics context: market_rows=${marketRows.length}, sectors17=${names.sector17.length}, sectors33=${names.sector33.length}`,
   )
   return {
     market: new Map(marketRows.map((row) => [row.date, row])),
-    sector,
+    sector: new Map<string, SectorContextRow>(),
+    sectorNames: names,
+    sectorDates: new Set<string>(),
   }
 }
 
@@ -766,6 +766,10 @@ async function buildTicker(ticker: string, contexts: ContextMaps, meta: TickerMe
   const startDateIndex = START_DATE ? rows.findIndex((row) => row.date >= START_DATE) : -1
   const firstIndex = Math.max(recentIndex, startDateIndex >= 0 ? startDateIndex : 0)
   const stmts: Array<{ sql: string; args: Array<string | number | null> }> = []
+  const outputDates = rows.slice(firstIndex).map((row) => row.date).filter((date) => !END_DATE || date <= END_DATE)
+  await loadPhysicsSectorDates(
+    (sql, args) => execAll<SectorContextRow>(sql, args), contexts.sectorNames, outputDates, contexts.sectorDates, contexts.sector,
+  )
 
   for (let i = firstIndex; i < rows.length; i += 1) {
     const row = rows[i]
@@ -955,7 +959,7 @@ async function main() {
     featureCount += await buildTicker(ticker, contexts, metaByTicker.get(ticker))
     if ((index + 1) % 100 === 0 || index === codes.length - 1) {
       const elapsed = ((Date.now() - started) / 60000).toFixed(1)
-      console.log(`ml physics ${index + 1}/${codes.length}: features=${featureCount.toLocaleString()} elapsed=${elapsed}m`)
+      console.log(`ml physics ${index + 1}/${codes.length}: features=${featureCount.toLocaleString()} elapsed=${elapsed}m sector_rows=${contexts.sector.size} sector_dates=${contexts.sectorDates.size}`)
     }
   }
 }
