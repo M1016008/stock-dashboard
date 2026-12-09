@@ -735,6 +735,11 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     const rlStartDate = process.env.US_FOUNDATION_RL_START_DATE?.trim() ?? ''
     if (rlStartDate && !/^\d{4}-\d{2}-\d{2}$/.test(rlStartDate)) throw new Error('US_FOUNDATION_RL_START_DATE must be YYYY-MM-DD')
     if (rlStartDate) console.log(`US adjusted foundation: scoring the RL policy from ${rlStartDate} only (US_FOUNDATION_RL_START_DATE)`)
+    // US_FOUNDATION_STATUS_RECENT_DAYS (fast7 plist, opt-in, owner F1+): evaluate the physics statuses over the same recent
+    // window as the weekly run instead of full history (about 5,800 aggregation pages); the weekly run replaces it anyway.
+    const statusRecentDays = process.env.US_FOUNDATION_STATUS_RECENT_DAYS?.trim() ?? ''
+    if (statusRecentDays && !/^[1-9]\d*$/.test(statusRecentDays)) throw new Error('US_FOUNDATION_STATUS_RECENT_DAYS must be a positive integer')
+    if (statusRecentDays) console.log(`US adjusted foundation: evaluating physics statuses over the recent ${statusRecentDays} days (US_FOUNDATION_STATUS_RECENT_DAYS)`)
     const extremaRecalcDays = extremaBaselineExists
       ? (process.env.US_FOUNDATION_EXTREMA_RECALC_DAYS ?? '201')
       : '0'
@@ -775,7 +780,7 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
       ML_PHYSICS_INCREMENTAL_UPSERT: derivedBaselineExists ? '1' : '0',
       US_ML_SHORT_LABEL_RECENT_DAYS: physicsLabelRecentDays,
       US_ML_RL_RECENT_DAYS: physicsLabelRecentDays,
-      US_ML_STATUS_RECENT_DAYS: physicsLabelRecentDays,
+      US_ML_STATUS_RECENT_DAYS: statusRecentDays || physicsLabelRecentDays,
       FORWARD_EXTREMA_RESUME: '1',
       FORWARD_EXTREMA_WRITE_BATCH_TICKERS:
         process.env.US_FOUNDATION_EXTREMA_WRITE_BATCH_TICKERS ?? '100',

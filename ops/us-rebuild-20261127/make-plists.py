@@ -100,13 +100,18 @@ emit(fast6, 'com.stockboard.us-rebuild-20261127-fast6.plist')
 # Restart after the 2026-12-08 21:57 stop (owner chose F1, 2026-12-09): fast6 plus the full-history short labels and
 # RL states taken as finished from the rebuild log (checked by the restart block, U2-FAST7), and the RL policy scored
 # from the last RL-state date only: the pre-promotion check and the US ML health gate need a current evaluation whose
-# end date equals that date, not a full-history one (RL is being retired, PR #153).
+# end date equals that date, not a full-history one (RL is being retired, PR #153). F1+ (owner, 2026-12-09): the physics
+# status evaluation and the walk-forward physics evaluation use the weekly window (420 days; years 2025-2026 trained from
+# 2024-01-01, what the weekly run computes for prices up to 2026-11-27) instead of full history (days of work).
 fast7 = dict(fast6, ProgramArguments=['/bin/zsh', '-lc', fast6['ProgramArguments'][2].replace(
     ' && npm run batch:weekly-optimize',
     ' && export US_FOUNDATION_SKIP_SHORT_LABELS=1 && export US_FOUNDATION_RL_START_DATE=2026-11-19'
+    ' && export US_FOUNDATION_STATUS_RECENT_DAYS=420 && export US_ML_PHYSICS_EVAL_TRAIN_START_DATE=2024-01-01'
+    ' && export US_ML_PHYSICS_EVAL_START_YEAR=2025 && export US_ML_PHYSICS_EVAL_END_YEAR=2026'
     ' && npm run batch:weekly-optimize')])
 assert fast7['ProgramArguments'][2].count('US_FOUNDATION_SKIP_SHORT_LABELS=1') == 1
 assert fast7['ProgramArguments'][2].count('US_FOUNDATION_CLASSIC_PROOF=rebuild-log') == 1
+assert fast7['ProgramArguments'][2].count('US_FOUNDATION_STATUS_RECENT_DAYS=420') == 1
 emit(fast7, 'com.stockboard.us-rebuild-20261127-fast7.plist')
 d = {
     'Label': 'com.stockboard.us-rebuild-watchdog-20261127',

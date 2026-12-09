@@ -14,11 +14,14 @@ function command(plist: string): string {
   return (JSON.parse(json) as { ProgramArguments: string[] }).ProgramArguments[2]
 }
 
-// fast7 = fast6 + two exports.
+// fast7 = fast6 + the F1 exports (short labels/RL states kept, RL scored from 2026-11-19) + the F1+ exports (physics
+// status evaluation over 420 days; walk-forward physics evaluation for 2025-2026 trained from 2024-01-01, the weekly window).
 const fast6 = command('com.stockboard.us-rebuild-20261127-fast6.plist')
 const fast7 = command('com.stockboard.us-rebuild-20261127-fast7.plist')
 assert.equal(fast7, fast6.replace(' && npm run batch:weekly-optimize',
-  ' && export US_FOUNDATION_SKIP_SHORT_LABELS=1 && export US_FOUNDATION_RL_START_DATE=2026-11-19 && npm run batch:weekly-optimize'))
+  ' && export US_FOUNDATION_SKIP_SHORT_LABELS=1 && export US_FOUNDATION_RL_START_DATE=2026-11-19'
+  + ' && export US_FOUNDATION_STATUS_RECENT_DAYS=420 && export US_ML_PHYSICS_EVAL_TRAIN_START_DATE=2024-01-01'
+  + ' && export US_ML_PHYSICS_EVAL_START_YEAR=2025 && export US_ML_PHYSICS_EVAL_END_YEAR=2026 && npm run batch:weekly-optimize'))
 
 // The foundation keeps the short labels only on the rebuild-log path with forward_extrema kept (which already needs
 // prices untouched), and passes the RL start date through; the job uses it only for the RL policy.
@@ -29,7 +32,16 @@ assert.ok(foundation.includes("US_ML_SKIP_SHORT_LABELS: keepShortLabels ? '1' : 
 assert.ok(foundation.includes('US_ML_RL_START_DATE: rlStartDate,'))
 assert.ok(foundation.includes("throw new Error('US_FOUNDATION_RL_START_DATE must be YYYY-MM-DD')"))
 assert.ok(foundation.includes('scoring the RL policy from ${rlStartDate} only (US_FOUNDATION_RL_START_DATE)'))
+// F1+: the foundation forces US_ML_STATUS_RECENT_DAYS, so its opt-in replaces that value only when set.
+assert.ok(foundation.includes("US_ML_STATUS_RECENT_DAYS: statusRecentDays || physicsLabelRecentDays,"))
+assert.ok(foundation.includes("throw new Error('US_FOUNDATION_STATUS_RECENT_DAYS must be a positive integer')"))
+assert.ok(foundation.includes('evaluating physics statuses over the recent ${statusRecentDays} days (US_FOUNDATION_STATUS_RECENT_DAYS)'))
+assert.equal(foundation.match(/US_ML_PHYSICS_EVAL_/g), null)
 const job = fs.readFileSync(path.join(process.cwd(), 'scripts/run-us-ml-job.ts'), 'utf8')
+// The walk-forward window comes from the job's existing settings, which nothing between the plist and the job overrides.
+for (const name of ['TRAIN_START_DATE', 'START_YEAR', 'END_YEAR']) {
+  assert.equal(job.match(new RegExp(`env\\.US_ML_PHYSICS_EVAL_${name} \\?\\? physicsEvalWindow\\.`, 'g'))?.length, 1, name)
+}
 assert.equal(job.match(/US_ML_RL_START_DATE/g)?.length, 1)
 assert.ok(job.includes('ML_RL_START_DATE: env.US_ML_RL_START_DATE?.trim() || startDate,'))
 // One switch skips both the label stage and the RL-state stage (unchanged).
