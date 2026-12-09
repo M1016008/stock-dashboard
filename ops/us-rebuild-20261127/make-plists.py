@@ -97,6 +97,17 @@ fast6 = dict(fast5, ProgramArguments=['/bin/zsh', '-lc', fast5['ProgramArguments
 assert fast6['ProgramArguments'][2].count('US_FOUNDATION_CLASSIC_PROOF=rebuild-log') == 1
 assert fast6['ProgramArguments'][2].count('US_FOUNDATION_SKIP_ML_LABELS=1') == 1
 emit(fast6, 'com.stockboard.us-rebuild-20261127-fast6.plist')
+# Restart after the 2026-12-08 21:57 stop (owner chose F1, 2026-12-09): fast6 plus the full-history short labels and
+# RL states taken as finished from the rebuild log (checked by the restart block, U2-FAST7), and the RL policy scored
+# from the last RL-state date only: the pre-promotion check and the US ML health gate need a current evaluation whose
+# end date equals that date, not a full-history one (RL is being retired, PR #153).
+fast7 = dict(fast6, ProgramArguments=['/bin/zsh', '-lc', fast6['ProgramArguments'][2].replace(
+    ' && npm run batch:weekly-optimize',
+    ' && export US_FOUNDATION_SKIP_SHORT_LABELS=1 && export US_FOUNDATION_RL_START_DATE=2026-11-19'
+    ' && npm run batch:weekly-optimize')])
+assert fast7['ProgramArguments'][2].count('US_FOUNDATION_SKIP_SHORT_LABELS=1') == 1
+assert fast7['ProgramArguments'][2].count('US_FOUNDATION_CLASSIC_PROOF=rebuild-log') == 1
+emit(fast7, 'com.stockboard.us-rebuild-20261127-fast7.plist')
 d = {
     'Label': 'com.stockboard.us-rebuild-watchdog-20261127',
     # Through /bin/zsh -lc like the other StockBoard jobs (the same launchd/TCC path that already reaches the OWC).

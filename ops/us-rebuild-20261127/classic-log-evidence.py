@@ -6,19 +6,28 @@
 # nothing after the label step re-ran a feature chunk, the label step or training; and the shadow proof has not
 # answered yet (no 'not proven' and no '(proven)' line). Otherwise prints CLASSIC_LOG_MISSING with the reasons, exit 1.
 # Usage: python3 -I classic-log-evidence.py <log> <train version> <pages> <last label chunk end date>
+#        [--fast7 <first chunk start> <last chunk end> <label chunks> <RL state chunks>]
+# --fast7 (U2-FAST7, 2026-12-09): the fast6 run's two exact skip lines are accepted, and that same run must also hold
+# the full-history short labels and RL states (check_short), so both are skipped too.
 import re
 import sys
 
 HORIZONS = (5, 10, 20, 40, 60, 90, 200)
 H = '/'.join(str(h) for h in HORIZONS)
 RUN_START = '[weekly-optimization] START us-features-models: npm run batch:us-ml-weekly-efficient'
+FAST6_SKIP_LINES = (
+    'US adjusted foundation: keeping the finished Classic labels of this shadow (proven by the rebuild log)',
+    'US adjusted foundation: keeping the finished Classic training of this shadow (proven by the rebuild log)',
+)
 
 
-def check(lines, version, pages, labels_end):
+def check(lines, version, pages, labels_end, after_fast6=False):
     reasons = []
     # The shadow proof must not have answered: after a result the normal path applies (owner, 2026-12-06), so a
     # 'not proven' (labels/training are redone) or a '(proven)' (fast6 is not used) stops the restart.
     for i, line in enumerate(lines):
+        if after_fast6 and line in FAST6_SKIP_LINES:
+            continue
         if 'Classic steps not proven finished' in line or re.search(r'Classic (labels|training) of this shadow \(proven', line):
             reasons.append('proof: line %d already holds the shadow proof result' % (i + 1))
     results = [(i, m) for i, line in enumerate(lines) if (m := re.match(r'ml train horizon=(\d+) direction=(up|down): rows=', line))]
@@ -90,16 +99,94 @@ def check(lines, version, pages, labels_end):
     return reasons
 
 
+def day_after(date):
+    import datetime
+    return (datetime.date.fromisoformat(date) + datetime.timedelta(days=1)).isoformat()
+
+
+def check_short(lines, first, short_end, label_chunks, rl_chunks):
+    # The whole log holds exactly two short-label runs, both in one us-features-models run that also skipped the
+    # Classic steps from the rebuild log (fast6): the full-history label step (365-day chunks 1..label_chunks,
+    # rl_states=off), then the RL-state step on those labels (skip_labels=1, 90-day chunks 1..rl_chunks); each runs
+    # from first to short_end without gaps. After the label step nothing seeds or copies prices into the shadow or
+    # rewrites forward_extrema (the labels derive from them).
+    reasons = []
+    starts = [i for i, line in enumerate(lines) if line.startswith('ml short labels start:')]
+    head = ('ml short labels start: horizons=%s, tickers=all, start=1900-01-01, requested_start=1900-01-01, '
+            'recent_start=-, end=-, recent_days=-, ' % H)
+    if len(starts) != 2 or lines[starts[0]] != head + 'label_chunk_days=365, rl_chunk_days=90, skip_labels=0, rl_states=off' \
+            or lines[starts[1]] != head + 'label_chunk_days=30, rl_chunk_days=90, skip_labels=1, rl_states=on':
+        return ['short: the log does not hold exactly the full-history label step and then the RL-state step']
+    run = max((i for i, line in enumerate(lines) if line == RUN_START and i < starts[0]), default=None)
+    if run is None:
+        return ['short: no us-features-models run start before the short-label step']
+    end = next((i for i in range(run + 1, len(lines)) if lines[i].startswith('[weekly-optimization] START ')), len(lines))
+    for skip in FAST6_SKIP_LINES:
+        if skip not in lines[run:starts[0]]:
+            reasons.append('short: the short-label run did not take the Classic steps from the rebuild log (%s)' % skip.split(': ', 1)[1])
+
+    def chunks(lo, hi, pattern):
+        done = []
+        for i in range(lo, hi):
+            m = re.match(pattern, lines[i])
+            if m:
+                done.append((int(m.group(1)), m.group(2), m.group(3)))
+        return done
+
+    def contiguous(done, n):
+        # 1..n once each in order, the first from `first`, each next one the day after the previous end, the last to short_end.
+        if [k for k, _, _ in done] != list(range(1, n + 1)) or done[0][1] != first or done[-1][2] != short_end:
+            return False
+        return all(done[k][1] == day_after(done[k - 1][2]) for k in range(1, n))
+
+    label_synced = [i for i in range(starts[0], starts[1]) if lines[i] == (
+        'ml short labels synced: horizons=%s, start=1900-01-01, end=-, recent_days=-, label_chunks=%d, rl_states=off'
+        % (H, label_chunks))]
+    labels = chunks(starts[0], label_synced[0] if label_synced else starts[1],
+                    r'ml short labels chunk (\d+) done: horizons=%s, start=(\S+), end=(\S+)$' % H)
+    if len(label_synced) != 1:
+        reasons.append('short: the label step did not sync %d chunks before the RL-state step' % label_chunks)
+    elif not contiguous(labels, label_chunks):
+        reasons.append('short: label chunks are not 1..%d once each in order from %s to %s without gaps' % (label_chunks, first, short_end))
+    rl_synced = [i for i in range(starts[1], end) if lines[i] == 'ml short rl states synced: horizons=%s, chunks=%d' % (H, rl_chunks)]
+    rl = chunks(starts[1], rl_synced[0] if rl_synced else end,
+                r'ml short rl states chunk (\d+) done: horizons=%s, start=(\S+), end=(\S+)$' % H)
+    closing = 'ml short labels synced: horizons=%s, start=1900-01-01, end=-, recent_days=-, label_chunks=-, rl_states=on' % H
+    if len(rl_synced) != 1 or rl_synced[0] + 1 >= end or lines[rl_synced[0] + 1] != closing:
+        reasons.append('short: the RL-state step did not sync %d chunks and close in that run' % rl_chunks)
+    elif not contiguous(rl, rl_chunks):
+        reasons.append('short: RL-state chunks are not 1..%d once each in order from %s to %s without gaps' % (rl_chunks, first, short_end))
+    for i in range(starts[0], len(lines)):
+        line = lines[i]
+        if re.match(r'^> stock-dashboard@\S+ batch:(forward-extrema|us-analytics-db)', line) \
+                or line.startswith('US adjusted foundation: seeded shadow') \
+                or line.startswith('US adjusted foundation: ignoring the opt-in skip of forward_extrema'):
+            reasons.append('short: line %d touches prices or forward_extrema after the label step' % (i + 1))
+    return reasons
+
+
 def main():
-    if len(sys.argv) != 5:
-        sys.exit('usage: classic-log-evidence.py <log> <train version> <pages> <last label chunk end date>')
-    path, version, pages, labels_end = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4]
+    args = sys.argv[1:]
+    fast7 = None
+    if len(args) == 9 and args[4] == '--fast7':
+        fast7 = (args[5], args[6], int(args[7]), int(args[8]))
+        args = args[:4]
+    if len(args) != 4:
+        sys.exit('usage: classic-log-evidence.py <log> <train version> <pages> <last label chunk end date> '
+                 '[--fast7 <first chunk start> <last chunk end> <label chunks> <RL state chunks>]')
+    path, version, pages, labels_end = args[0], args[1], int(args[2]), args[3]
     with open(path, encoding='utf-8', errors='replace') as f:
         lines = [line.rstrip('\n') for line in f]
-    reasons = check(lines, version, pages, labels_end)
+    reasons = check(lines, version, pages, labels_end, after_fast6=fast7 is not None)
+    if fast7:
+        reasons += check_short(lines, *fast7)
     if reasons:
         print('CLASSIC_LOG_MISSING: ' + '; '.join(reasons))
         sys.exit(1)
+    if fast7:
+        print('FAST7_LOG_OK version=%s pages=%d/%d labels_end=%s short=%s..%s label_chunks=%d rl_chunks=%d'
+              % (version, pages, pages, labels_end, *fast7))
+        return
     print('CLASSIC_LOG_OK version=%s pages=%d/%d labels_end=%s' % (version, pages, pages, labels_end))
 
 

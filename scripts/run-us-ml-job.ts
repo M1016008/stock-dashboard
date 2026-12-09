@@ -672,7 +672,8 @@ async function runFullHistory(
   await runNpm('batch:ml-rl-policy', env, {
     ML_RL_HORIZONS: horizons,
     ML_RL_RECENT_DAYS: env.US_ML_RL_RECENT_DAYS ?? weeklyRecentDays,
-    ML_RL_START_DATE: startDate,
+    // us-rebuild fast7 opt-in (passed by ensure-us-adjusted-foundation only): a recent start instead of full history.
+    ML_RL_START_DATE: env.US_ML_RL_START_DATE?.trim() || startDate,
     ML_RL_SQL_AGG: '1',
     ML_RL_PAGE_DATES: env.US_ML_RL_PAGE_DATES ?? '100',
     ...evaluationDate,

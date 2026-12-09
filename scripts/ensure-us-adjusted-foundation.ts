@@ -720,6 +720,21 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     const provenBy = classicProof === 'rebuild-log' ? 'proven by the rebuild log' : 'proven'
     if (keepClassicLabels) console.log(`US adjusted foundation: keeping the finished Classic labels of this shadow (${provenBy})`)
     if (keepClassicTrain) console.log(`US adjusted foundation: keeping the finished Classic training of this shadow (${provenBy})`)
+    // US_FOUNDATION_SKIP_SHORT_LABELS (us-rebuild fast7 plist, opt-in, 2026-12-09): the full-history short labels and
+    // RL states already finished in this shadow (checked in the rebuild log by the restart block). Kept only on the
+    // rebuild-log path and when this run kept forward_extrema untouched (the labels derive from them).
+    const shortLabelsSkipRequested = process.env.US_FOUNDATION_SKIP_SHORT_LABELS === '1'
+    const keepShortLabels = shortLabelsSkipRequested && classicProof === 'rebuild-log' && keepForwardExtrema
+    if (keepShortLabels) {
+      console.log('US adjusted foundation: keeping the finished short labels and RL states of this shadow (proven by the rebuild log)')
+    } else if (shortLabelsSkipRequested) {
+      console.log('US adjusted foundation: ignoring the opt-in skip of short labels/RL states: not on the rebuild-log path or forward_extrema were rebuilt this run')
+    }
+    // US_FOUNDATION_RL_START_DATE (fast7 plist, opt-in): score the RL policy from this date only. Its checks need a
+    // current evaluation, not a full-history one (RL is being retired, PR #153).
+    const rlStartDate = process.env.US_FOUNDATION_RL_START_DATE?.trim() ?? ''
+    if (rlStartDate && !/^\d{4}-\d{2}-\d{2}$/.test(rlStartDate)) throw new Error('US_FOUNDATION_RL_START_DATE must be YYYY-MM-DD')
+    if (rlStartDate) console.log(`US adjusted foundation: scoring the RL policy from ${rlStartDate} only (US_FOUNDATION_RL_START_DATE)`)
     const extremaRecalcDays = extremaBaselineExists
       ? (process.env.US_FOUNDATION_EXTREMA_RECALC_DAYS ?? '201')
       : '0'
@@ -783,7 +798,8 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
       US_ML_SKIP_PHYSICS_TRAIN: '0',
       US_ML_SKIP_PHYSICS_CANDIDATES: '0',
       US_ML_SKIP_INSIGHTS: '0',
-      US_ML_SKIP_SHORT_LABELS: '0',
+      US_ML_SKIP_SHORT_LABELS: keepShortLabels ? '1' : '0',
+      US_ML_RL_START_DATE: rlStartDate,
     })
     await writeAnalyticsMetadata(adjustedShadowDbPath, 'derived_price_basis', US_ADJUSTED_PRICE_BASIS)
     await writeAnalyticsMetadata(adjustedShadowDbPath, 'derived_price_date', priceDate)
