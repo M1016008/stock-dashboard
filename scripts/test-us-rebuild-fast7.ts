@@ -23,7 +23,7 @@ assert.equal(fast7, fast6.replace(' && npm run batch:weekly-optimize',
   + ' && export US_FOUNDATION_STATUS_RECENT_DAYS=420 && export US_ML_PHYSICS_EVAL_TRAIN_START_DATE=2024-01-01'
   + ' && export US_ML_PHYSICS_EVAL_START_YEAR=2025 && export US_ML_PHYSICS_EVAL_END_YEAR=2026 && npm run batch:weekly-optimize'))
 
-// The watchdog for the fast7 restart (ext5) is ext4 with only the deadline moved to Thursday 12/11 22:00.
+// The watchdog for the fast7 restart (ext5) is ext4 with only the deadline moved to Friday 12/11 22:00.
 function definition(plist: string): Record<string, unknown> {
   return JSON.parse(execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', path.join(OPS, plist)], { encoding: 'utf8' }))
 }
