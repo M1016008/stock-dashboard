@@ -258,6 +258,7 @@
     "test:site-smoke": "tsx --env-file=.env.local scripts/smoke-production-site.ts",
     "test:historical-analogs:calibrate": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/calibrate-ma-sequence.ts",
     "test:ml-horizons": "tsx scripts/test-ml-horizons.ts",
+    "test:ml-physics-sector-context": "tsx scripts/test-ml-physics-sector-context.ts",
     "test:forward-extrema": "tsx scripts/test-forward-extrema.ts",
     "verify:forward-extrema": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-forward-extrema-coverage.ts",
     "verify:ml-labels": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-ml-label-coverage.ts",
