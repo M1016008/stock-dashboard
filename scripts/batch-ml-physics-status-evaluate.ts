@@ -366,8 +366,11 @@ async function loadMissingStatusRows(
     args.push(END_DATE)
   }
   if (cursor) {
-    where.push('(f.ticker > ? OR (f.ticker = ? AND f.date > ?))')
-    args.push(cursor.ticker, cursor.ticker, cursor.date)
+    // A row value lets SQLite seek the (feature_set, ticker, date) index to the cursor. The equivalent
+    // "ticker > ? OR (ticker = ? AND date > ?)" only seeks on feature_set, so every page re-read the index
+    // from the first ticker (35 s per page and growing in the 12/10 rebuild).
+    where.push('(f.ticker, f.date) > (?, ?)')
+    args.push(cursor.ticker, cursor.date)
   }
   where.push(`
     NOT EXISTS (
