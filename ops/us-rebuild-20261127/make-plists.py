@@ -113,6 +113,15 @@ assert fast7['ProgramArguments'][2].count('US_FOUNDATION_SKIP_SHORT_LABELS=1') =
 assert fast7['ProgramArguments'][2].count('US_FOUNDATION_CLASSIC_PROOF=rebuild-log') == 1
 assert fast7['ProgramArguments'][2].count('US_FOUNDATION_STATUS_RECENT_DAYS=420') == 1
 emit(fast7, 'com.stockboard.us-rebuild-20261127-fast7.plist')
+# Restart after the 2026-12-11 stop inside serving_backtest_results (owner chose plan 2-B, 2026-12-11): fast7 plus
+# skipping the analysis foundation (weekly-ohlcv .. signal-return-stats finished in this run; the newest serving rows,
+# their indexes, evidence, details and similar cases are built by the owner's P1 block between the stop and this restart).
+fast8 = dict(fast7, ProgramArguments=['/bin/zsh', '-lc', fast7['ProgramArguments'][2].replace(
+    ' && npm run batch:weekly-optimize',
+    ' && export US_ML_SKIP_ANALYSIS_FOUNDATION=1 && npm run batch:weekly-optimize')])
+assert fast8['ProgramArguments'][2].count('US_ML_SKIP_ANALYSIS_FOUNDATION=1') == 1
+assert fast8['ProgramArguments'][2].count('US_FOUNDATION_SKIP_SHORT_LABELS=1') == 1
+emit(fast8, 'com.stockboard.us-rebuild-20261127-fast8.plist')
 d = {
     'Label': 'com.stockboard.us-rebuild-watchdog-20261127',
     # Through /bin/zsh -lc like the other StockBoard jobs (the same launchd/TCC path that already reaches the OWC).
@@ -153,6 +162,11 @@ emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext6.plist')
 d['ProgramArguments'][2] = d['ProgramArguments'][2].replace(' 202612122200 ', ' 202612131200 ')
 assert '202612131200' in d['ProgramArguments'][2]
 emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext7.plist')
+# Eighth extension (fast8 restart after the 12/11 serving stop, plan 2-B): the deadline moved to Monday 12/14 12:00
+# (pessimistic end 12/13 morning: the US analog full index has no earlier timing; plus margin).
+d['ProgramArguments'][2] = d['ProgramArguments'][2].replace(' 202612131200 ', ' 202612141200 ')
+assert '202612141200' in d['ProgramArguments'][2]
+emit(d, 'com.stockboard.us-rebuild-watchdog-20261127-ext8.plist')
 if CHECK:
     print('PLISTS_MATCH' if not mismatch else 'PLISTS_DIFFER ' + ' '.join(mismatch))
     sys.exit(1 if mismatch else 0)
