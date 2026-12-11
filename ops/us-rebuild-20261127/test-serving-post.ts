@@ -1,5 +1,6 @@
 // Fixture for test-serving-post.sh (throwaway DB only): a small US analytics DB shaped like the rebuilt one.
 //   setup <db>:            schema (lib/db/migrate ensureSchema) and 830 trading days for 3 active tickers.
+//   drop-evidence <db>:    remove the evidence of the second-newest date that has evidence (check must notice).
 //   interrupt <db> <keep>: the state after the 12/11 stop: the three result indexes dropped, results kept only for
 //                          the newest <keep> serving dates, evidence and details emptied.
 import { createClient } from '@libsql/client'
@@ -69,7 +70,16 @@ async function interrupt(dbPath: string, keep: number) {
   console.log(`interrupt: results kept for ${n.rows[0].n} dates, indexes dropped, evidence and details emptied`)
 }
 
+async function dropEvidence(dbPath: string) {
+  const db = createClient({ url: `file:${dbPath}` })
+  const dates = await db.execute(`SELECT DISTINCT date FROM serving_signal_evidence ORDER BY date DESC LIMIT 2`)
+  const date = String(dates.rows[1].date)
+  await db.execute({ sql: `DELETE FROM serving_signal_evidence WHERE date = ?`, args: [date] })
+  console.log(`drop-evidence: removed ${date}`)
+}
+
 const [mode, dbPath, keep] = process.argv.slice(2)
-const job = mode === 'setup' ? setup(dbPath) : mode === 'interrupt' ? interrupt(dbPath, Number(keep)) : null
-if (!job) throw new Error('usage: setup <db> | interrupt <db> <keep>')
+const job = mode === 'setup' ? setup(dbPath) : mode === 'interrupt' ? interrupt(dbPath, Number(keep))
+  : mode === 'drop-evidence' ? dropEvidence(dbPath) : null
+if (!job) throw new Error('usage: setup <db> | interrupt <db> <keep> | drop-evidence <db>')
 job.then(() => process.exit(0)).catch((error) => { console.error(error); process.exit(1) })

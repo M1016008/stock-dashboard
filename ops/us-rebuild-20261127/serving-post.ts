@@ -2,8 +2,9 @@
 // (the full build drops the table's three secondary indexes and restores them only when it finishes).
 //   indexes: recreate those three indexes on the rebuilt US DB (the same statements as build-serving-backtest.ts).
 //   check:   run the US backtest screen's own queries (lib/server/us-backtest.ts, the web's read-only client) and
-//            require 400 listed dates for every horizon, rows on the newest and the oldest listed date, a detail
-//            with its evidence, and the three indexes.
+//            require the three indexes, 400 listed dates for every horizon, rows on the newest and the oldest listed
+//            date, a detail for every horizon, evidence on each of the newest 10 serving dates that has signals, and
+//            a detail with evidence on the newest date.
 // Usage, from the rebuild worktree with the rebuild job's environment:
 //   STOCKBOARD_DB_ROLE=us-analytics US_ANALYTICS_DB_PATH=<db> npx tsx --env-file=.env.local ops/us-rebuild-20261127/serving-post.ts indexes|check
 import { execAll, execRun } from '@/lib/db/client'
@@ -80,14 +81,18 @@ async function check(): Promise<void> {
     if (latest.results.length === 0) fail(`horizon ${horizon}: no rows on ${newest}`)
     const old = await queryUsBacktest({ horizon, date: oldest })
     if (old.results.length === 0) fail(`horizon ${horizon}: no rows on the oldest listed date ${oldest}`)
-    console.log(`  horizon ${horizon}: ${dates.length} dates ${oldest}..${newest}, rows ${latest.pagination.total} / ${old.pagination.total}`)
+    const pick = latest.results.find((row) => row.signalCodes.length > 0) ?? latest.results[0]
+    const horizonDetail = await getUsBacktestDetail({ ticker: pick.ticker, date: newest, horizon, move: 'up' })
+    if (!horizonDetail) fail(`horizon ${horizon}: detail for ${pick.ticker} ${newest} is empty`)
+    console.log(`  horizon ${horizon}: ${dates.length} dates ${oldest}..${newest}, rows ${latest.pagination.total} / ${old.pagination.total}, detail ${pick.ticker} ok`)
     if (horizon === US_BACKTEST_HORIZONS[0]) newestShort = newest
   }
   if (!newestShort) fail('no newest date')
   // Evidence is built for the newest EVIDENCE_DATES serving dates, and only where a date has signals.
-  const servingDates = await execUsAnalyticsAll<{ date: string }>(
-    `SELECT date FROM serving_backtest_dates ORDER BY date DESC LIMIT ${EVIDENCE_DATES}`,
+  const servingDates = await execUsAnalyticsAll<{ date: string; signal_tickers: number }>(
+    `SELECT date, signal_tickers FROM serving_backtest_dates ORDER BY date DESC LIMIT ${EVIDENCE_DATES}`,
   )
+  if (servingDates.length !== EVIDENCE_DATES) fail(`only ${servingDates.length} serving dates`)
   const evidenceDates = await execUsAnalyticsAll<{ date: string }>(
     `SELECT DISTINCT date FROM serving_signal_evidence WHERE date >= ? ORDER BY date DESC`,
     [servingDates[servingDates.length - 1]?.date ?? '9999-12-31'],
@@ -95,6 +100,9 @@ async function check(): Promise<void> {
   if (servingDates[0]?.date !== newestShort || evidenceDates[0]?.date !== newestShort) {
     fail(`evidence: newest serving date ${servingDates[0]?.date ?? '-'}, newest evidence ${evidenceDates[0]?.date ?? '-'}, newest listed ${newestShort}`)
   }
+  const have = new Set(evidenceDates.map((row) => String(row.date)))
+  const lacking = servingDates.filter((row) => Number(row.signal_tickers ?? 0) > 0 && !have.has(String(row.date)))
+  if (lacking.length > 0) fail(`evidence missing on ${lacking.map((row) => row.date).join(',')}`)
   const older = await execUsAnalyticsAll<{ n: number }>(
     `SELECT COUNT(DISTINCT date) AS n FROM serving_signal_evidence WHERE date < ?`,
     [servingDates[servingDates.length - 1].date],
