@@ -109,7 +109,7 @@ export type UsIngestionEvidence = { status: 'PASS' | 'PASS_WITH_RECORDED_PARTIAL
 // 空で返った銘柄 (pendingEmpty) を通す例外 (2026-11-19 オーナー決定、IBO の件)。
 // Tiingo の銘柄情報の取引の最終日 (end_date) が対象の日より前の銘柄は、対象の日の行がそもそも無いので、
 // 「その日の行が無い」(pendingTargetMissing) と同じ扱いにできる。数は 1〜2 件まで。銘柄名と end_date を証明に残す。
-export const US_EMPTY_ENDED_MAX = 2
+export const US_EMPTY_ENDED_MAX = 3  // 2026-12-12 オーナー決定で 2 → 3 (12/11 の CDROW・HFSP・PBT)
 // market_source_availability と market_universe の 1 行 (証明を作る時に JP の DB を読み取りだけで開いて読む)。
 export type UsEmptyEvidenceRow = { ticker: string; status: string | null; statusReason: string | null; lastObservedTargetDate: string | null
   lastSuccessDataDate: string | null; endDate: string | null }
