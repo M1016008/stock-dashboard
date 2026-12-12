@@ -218,16 +218,6 @@ async function main() {
     target,
     `SELECT MAX(end_date) AS value FROM ml_physics_status_evaluations`,
   )
-  const latestRlEvaluationDate = await scalarText(
-    target,
-    `SELECT MAX(evaluation_date) AS value
-     FROM ml_rl_policy_evaluations
-     WHERE evaluation_date <= (SELECT MAX(date) FROM ohlcv_daily)`,
-  )
-  const latestRlDataDate = await scalarText(
-    target,
-    `SELECT MAX(end_date) AS value FROM ml_rl_policy_evaluations`,
-  )
 
   console.log(
     [
@@ -258,8 +248,6 @@ async function main() {
       `latestModelTrainDate=${latestModelTrainDate ?? '-'}`,
       `latestPhysicsEvaluationDate=${latestPhysicsEvaluationDate ?? '-'}`,
       `latestPhysicsDataDate=${latestPhysicsDataDate ?? '-'}`,
-      `latestRlEvaluationDate=${latestRlEvaluationDate ?? '-'}`,
-      `latestRlDataDate=${latestRlDataDate ?? '-'}`,
     ].join(' '),
   )
 
@@ -315,12 +303,6 @@ async function main() {
       : null,
     REQUIRE_DERIVED_BASIS && latestPhysicsDataDate && ohlcvMaxDate && latestPhysicsDataDate > ohlcvMaxDate
       ? `latestPhysicsDataDate: ${latestPhysicsDataDate} > ohlcvMaxDate ${ohlcvMaxDate}`
-      : null,
-    REQUIRE_DERIVED_BASIS && !latestRlEvaluationDate
-      ? 'latestRlEvaluationDate: no evaluation at or before ohlcvMaxDate'
-      : null,
-    REQUIRE_DERIVED_BASIS && latestRlDataDate && ohlcvMaxDate && latestRlDataDate > ohlcvMaxDate
-      ? `latestRlDataDate: ${latestRlDataDate} > ohlcvMaxDate ${ohlcvMaxDate}`
       : null,
   ].filter((failure): failure is string => failure != null)
 

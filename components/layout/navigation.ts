@@ -376,7 +376,7 @@ export const PAGE_CATALOG = {
   usBacktest: {
     href: '/us/analysis/backtest',
     label: 'US過去検証',
-    description: 'USモデル・物理状態・RLを検証',
+    description: 'USモデル・物理状態・類似局面を検証',
     icon: FlaskConical,
     commandVerb: '検証',
     commandBadge: 'US分析',
