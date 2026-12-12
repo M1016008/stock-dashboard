@@ -688,7 +688,9 @@ async function runFullHistory(
       SIGNAL_RETURN_TMPDIR:
         env.US_SIGNAL_RETURN_TMPDIR ?? '/tmp/stockboard-us-signal-return',
     })
-    await runNpm('batch:serving-backtest:full', env, {
+    // Not the :full variant of this npm script: it pins SERVING_DATE_LIMIT=0 in its own command line, which overrides
+    // the limit below and rebuilds every serving date (about 16,000 US dates, days of work) on each run.
+    await runNpm('batch:serving-backtest', env, {
       SERVING_DATE_LIMIT: env.US_SERVING_DATE_LIMIT ?? '201',
       SERVING_EVIDENCE_DATE_LIMIT: env.US_SERVING_EVIDENCE_DATE_LIMIT ?? '10',
       SERVING_SUMMARY_DATE_CHUNK: env.US_SERVING_SUMMARY_DATE_CHUNK ?? '40',

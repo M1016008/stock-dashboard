@@ -507,6 +507,10 @@ async function buildBacktestResults(dates: string[]): Promise<void> {
   if (suspendIndexes) {
     console.log('serving_backtest_results: suspending secondary indexes')
     for (const name of RESULT_INDEX_NAMES) await execRun(`DROP INDEX IF EXISTS ${name}`)
+  } else {
+    // A full build that was stopped part way leaves these dropped (it restores them only when it finishes), and the
+    // US screen names one in INDEXED BY. Recreate any that are missing; nothing happens when they all exist.
+    for (const sql of RESULT_INDEXES) await execRun(sql)
   }
 
   try {

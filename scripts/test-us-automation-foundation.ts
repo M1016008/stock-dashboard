@@ -158,7 +158,8 @@ assert.match(mlJob, /US_ML_SKIP_ANALYSIS_FOUNDATION/)
 assert.match(mlJob, /batch:weekly-ohlcv/)
 assert.match(mlJob, /batch:pattern-stats/)
 assert.match(mlJob, /batch:stage-transitions/)
-assert.match(mlJob, /batch:serving-backtest:full/)
+assert.match(mlJob, /runNpm\('batch:serving-backtest', env, \{\n\s+SERVING_DATE_LIMIT: env\.US_SERVING_DATE_LIMIT \?\? '201',/)
+assert.doesNotMatch(mlJob, /batch:serving-backtest:full/)
 assert.match(mlJob, /US_PMS_DAILY_RECENT_DAYS \?\? '30'/)
 assert.match(mlJob, /US_PMS_DAILY_TICKER_CHUNK \?\? '250'/)
 assert.match(mlJob, /US_PMS_DAILY_DATE_CHUNK \?\? '50'/)
@@ -298,6 +299,9 @@ assert.match(usWeeklyRunner, /DB_MAINT_TARGETS: 'us'/)
 const packageJson = read('package.json')
 assert.match(packageJson, /run-us-ml-weekly-efficient\.ts/)
 const packageData = JSON.parse(packageJson) as { scripts?: Record<string, string> }
+// run-us-ml-job passes its date limit through the environment; a limit written into this script's own command line
+// would override it (the :full variant pins 0, which rebuilds every US date).
+assert.doesNotMatch(packageData.scripts?.['batch:serving-backtest'] ?? '', /SERVING_DATE_LIMIT=/)
 assert.equal(
   packageData.scripts?.['batch:us-ml-weekly-replay'],
   'tsx --env-file=.env.local scripts/run-us-ml-job.ts weekly',
