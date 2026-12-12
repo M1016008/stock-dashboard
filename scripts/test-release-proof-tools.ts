@@ -79,9 +79,12 @@ import { DatabaseSync } from 'node:sqlite'
     { status: 'PASS_WITH_RECORDED_PARTIAL_COVERAGE', ingestionStatus: 'partial', coveragePct: 99.28, pendingTargetMissing: 83, completionLatest: '2026-11-27',
       pendingEmpty: 1, emptyEndedTickers: [{ ticker: 'IBO', endDate: '2026-11-26', lastSuccessDataDate: '2026-11-20' }], emptyEvidenceRunId: 1532 })
   assert.deepEqual(ok(withEmpty(2), ev([second, ibo])).emptyEndedTickers?.map((row) => row.ticker), ['IBO', 'ZZZ'])
+  const third = { ...ibo, ticker: 'YYY', endDate: '2026-11-24' }
+  assert.deepEqual(ok(withEmpty(3), ev([second, third, ibo])).emptyEndedTickers?.map((row) => row.ticker), ['IBO', 'YYY', 'ZZZ'])
+  for (const endDate of ['2026-11-27', '2026-11-28', null]) stop(withEmpty(3), ev([ibo, second, { ...third, endDate }]))
   // 止まるもの (銘柄の記録): 記録を渡していない・無い・数が合わない、3 件以上、end_date が対象の日以降・無い・形が違う、別の日、空でない状態、重複。
   stop(withEmpty(1), null); stop(withEmpty(1), ev([])); stop(withEmpty(1), { ...ev([ibo, second]), run: ev([ibo]).run }); stop(withEmpty(2), { ...ev([ibo]), run: ev([ibo, second]).run })
-  stop(withEmpty(3), ev([ibo, second, { ...ibo, ticker: 'YYY' }]))
+  stop(withEmpty(4), ev([ibo, second, { ...ibo, ticker: 'YYY' }, { ...ibo, ticker: 'XXX' }]))
   for (const endDate of ['2026-11-27', '2026-11-28', null, '2026/11/26']) stop(withEmpty(1), ev([{ ...ibo, endDate }]))
   stop(withEmpty(1), ev([{ ...ibo, lastObservedTargetDate: '2026-11-26' }])); stop(withEmpty(1), ev([{ ...ibo, status: 'PERMANENTLY_UNAVAILABLE' }]))
   stop(withEmpty(1), ev([{ ...ibo, statusReason: 'TARGET_DATE_MISSING' }])); stop(withEmpty(2), ev([ibo, ibo]))
@@ -103,7 +106,7 @@ import { DatabaseSync } from 'node:sqlite'
   let calls = 0
   const loader = (target: string) => { calls += 1; assert.equal(target, '2026-11-27'); return ev([ibo]) }
   checkFreshness(partial, new Date(), completion, loader, runLog); assert.equal(calls, 0, 'empty 0: no DB read')
-  stop(withEmpty(3), loader); stop({ ...withEmpty(1), failed: 1 }, loader); stop({ ...withEmpty(1), latest: '2026-11-26' }, loader); stop(withEmpty(1), loader, { ...runLog, targets: 1 })
+  stop(withEmpty(4), loader); stop({ ...withEmpty(1), failed: 1 }, loader); stop({ ...withEmpty(1), latest: '2026-11-26' }, loader); stop(withEmpty(1), loader, { ...runLog, targets: 1 })
   assert.throws(() => checkFreshness({ ...partial, activeLocks: ['update_latest'] }, new Date(), withEmpty(1), loader, runLog), /blocking_active_locks/)
   assert.equal(calls, 0, 'no DB read when another condition already fails')
   assert.equal(ok(withEmpty(1), loader).emptyEvidenceRunId, 1532); assert.equal(calls, 1)
