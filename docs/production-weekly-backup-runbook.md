@@ -90,8 +90,9 @@ failure leaves the candidate unpublished.
 
 ## Existing generation
 
-The existing `ACQUIRED_WITH_LIMITATIONS` generation is immutable. It may be an
-APFS clone seed, but it is never promoted or relabeled as verified. The new
+The prior generation pinned in the plan (`VERIFIED`, or the October
+`ACQUIRED_WITH_LIMITATIONS` acquisition for the first runs) is immutable. It may be an
+APFS clone seed, but it is never modified, promoted or relabeled. The new
 candidate has to independently pass every current verification gate. Failed or
 interrupted candidates remain unpublished and do not alter the prior generation.
 
@@ -112,6 +113,41 @@ that observation is not a Production capacity guarantee. The first execution
 plan must use current measured free space, WAL size, and a candidate-growth cap
 no larger than the computed budget. A crossed reserve is a hard failure, not a
 reason to remove the prior generation.
+
+## Full copy (`acquisitionMode: "full-copy"`, 2026-12-07)
+
+A plan may say `"acquisitionMode": "full-copy"` with every prior-generation field
+(`priorDatabasePaths`, `priorGenerationId`, `priorGenerationStatus`,
+`priorManifestPath`, `priorManifestSha256`) set to `null`. Plans without the field
+are `seeded-rsync` and keep their approved hashes. In a full copy:
+
+- step 5 (seed clone) is skipped: nothing on SanDisk is read before the hold;
+- step 8 checkpoints the snapshot clone as before, then copies it byte for byte
+  with `/bin/cp` into a new candidate file (it must not exist yet), under the
+  same once-a-second checks (deadline, 150 GB destination reserve,
+  candidate-growth budget, clone size/mtime, volume identity, source reserve).
+  The clone no longer changes, so no SQLite tool is needed for the copy, and
+  nothing collects in a WAL on SanDisk (`sqlite3_rsync` commits a fully new
+  database through a WAL as large as the database);
+- verification (step 9: `quick_check` on the clone, content and file SHA-256
+  of the candidate equal to the clone's, read-only reopen, restore clone and its
+  SHA-256) and the separate table-by-table `integrity_check` are unchanged;
+- step 10 has no prior generation to recheck; the manifest records
+  `"acquisitionMode": "full-copy"` and `"priorGeneration": null`.
+
+Removing the previous generation before a full copy is an owner decision made
+for that run (it is never a reaction to a crossed reserve). The candidate-growth
+budget of a full copy is the JP plus US database size plus headroom, and the
+destination still needs that budget plus the 150 GB reserve free at preflight.
+The copied candidate is flushed to the device (`fsync`) and must equal the clone
+byte for byte (file SHA-256, header included) before it is published.
+
+A copy that fails or is stopped leaves an unpublished candidate (no
+`COMPLETE.manifest.json`); the run ID cannot be reused (`RUN_ID_COLLISION`).
+In Manual restoration (step 4 of the abort section), stop a surviving copy the
+same way as `sqlite3_rsync`: `pkill -TERM -f "/bin/cp .*weekly-backup-staging"`;
+if `pgrep -fl "/bin/cp .*weekly-backup-staging"` still prints it after 5 seconds,
+repeat with `-KILL`, and continue only when it prints nothing.
 
 ## Source volume (OWC) capacity contract
 
@@ -228,7 +264,8 @@ owner instead of being changed.
    the snapshot. A hold that ends past `maximumWriterHoldMs` fails with
    `WRITER_HOLD_LIMIT_EXCEEDED` after `WRITERS_RESTORED`; the candidate stays
    unpublished. A sync that passes the shared 96-hour deadline is stopped
-   (SIGTERM, then SIGKILL after 5 seconds) with `SQLITE_RSYNC_DEADLINE_EXCEEDED`.
+   (SIGTERM, then SIGKILL after 5 seconds) with `SQLITE_RSYNC_DEADLINE_EXCEEDED`
+   (`SNAPSHOT_COPY_DEADLINE_EXCEEDED` for a full copy's `/bin/cp`).
 2. **Operator abort.** Send `kill -INT <CLI node pid>`. The CLI does not exit on
    SIGINT/SIGTERM/SIGHUP; it fails its next runtime-identity check with
    `OPERATOR_ABORT_REQUESTED` (during the hold: before or after the snapshot;
@@ -239,7 +276,9 @@ owner instead of being changed.
    system_profiler, ioreg) times out after 15 seconds and a timeout fails the
    run, so in the worst case a stop can lag the signal by about two minutes.
 3. **After any non-zero exit,** confirm:
-   - no `sqlite3_rsync` process remains (`pgrep -fl sqlite3_rsync` prints nothing);
+   - no `sqlite3_rsync` process remains (`pgrep -fl sqlite3_rsync` prints nothing),
+     and for a full copy no copy remains (`pgrep -fl "/bin/cp .*weekly-backup-staging"`
+     prints nothing);
    - every label that was loaded before the run is loaded again
      (`launchctl print gui/$(id -u)/<label>` returns 0), and no label that was
      unloaded or disabled before the run was loaded.
@@ -304,7 +343,8 @@ taskpolicy -b npx tsx scripts/check-backup-integrity-by-table.ts --generation=<g
 
 - exact source and destination physical serials, volume UUIDs, mounts, and JP/US
   database paths;
-- exact prior-generation ID and its `ACQUIRED_WITH_LIMITATIONS` status;
+- exact prior-generation ID and its status (`VERIFIED` or `ACQUIRED_WITH_LIMITATIONS`),
+  or, for `acquisitionMode: "full-copy"`, that there is none (all prior fields `null`);
 - pinned SQLite/sqlite3_rsync version and tool archive digest;
 - one run ID, start deadline, finish deadline, writer-hold maximum, candidate
   growth cap, absolute WAL cap, and zero WAL-growth cap;
