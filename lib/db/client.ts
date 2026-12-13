@@ -315,6 +315,9 @@ async function withBusyRetry<T>(fn: () => Promise<T>): Promise<T> {
 
 export async function execAll<T = Record<string, unknown>>(sql: string, args: Args = []): Promise<T[]> {
   await ensureReady()
+  // A local file query runs synchronously and blocks the event loop. In the web server, let waiting requests
+  // (e.g. /api/health) run between queries, so a long chain of reads stalls them for one query, not the whole chain.
+  if (process.env.NEXT_RUNTIME === 'nodejs') await new Promise<void>((resolve) => setImmediate(resolve))
   const release = await acquireReadSlot()
   const startedAt = Date.now()
   const trace = process.env.STOCKBOARD_DB_QUERY_LOGS === '1'

@@ -1,6 +1,5 @@
 import { client, execAll, execGet, localDatabaseMutationVersion } from '@/lib/db/client'
 import { buildShortTermCheck } from '@/lib/short-term-check'
-import { todayInTokyo } from '@/lib/date-time'
 import { evaluateEvEbitda, METRIC_DEFINITION_REGISTRY } from '@/lib/financial-metrics'
 import {
   SCREENING_METRIC_MAP,
@@ -123,10 +122,30 @@ function asString(value: unknown): string | null {
   return value == null || String(value).trim() === '' ? null : String(value)
 }
 
-function isoDate(value: string | null | undefined): string {
+function requestedDate(value: string | null | undefined): string | null {
   const clean = value?.trim().slice(0, 10)
-  if (clean && /^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean
-  return todayInTokyo()
+  return clean && /^\d{4}-\d{2}-\d{2}$/.test(clean) ? clean : null
+}
+
+async function readLatestSnapshotDate(): Promise<string> {
+  const latest = await execGet<{ date: string | null }>('SELECT MAX(date) AS date FROM daily_snapshots')
+  const date = asString(latest?.date)
+  if (!date) throw new Error('No daily snapshot is available.')
+  return date
+}
+
+// One statement, so both dates come from the same state of the database.
+async function readDefaultDates(): Promise<{ latest: string; built: string | null }> {
+  const row = await execGet<{ latest: string | null; built: string | null }>(`
+    SELECT
+      (SELECT MAX(date) FROM daily_snapshots) AS latest,
+      (SELECT MAX(as_of) FROM stock_screening_serving_dates
+        WHERE status = 'completed' AND row_count > 0 AND source_version LIKE ? || '%'
+          AND as_of <= (SELECT MAX(date) FROM daily_snapshots)) AS built
+  `, [CERTIFIED_PIT_SOURCE_PREFIX])
+  const latest = asString(row?.latest)
+  if (!latest) throw new Error('No daily snapshot is available.')
+  return { latest, built: asString(row?.built) }
 }
 
 async function readDataVersion(): Promise<number> {
@@ -706,8 +725,16 @@ async function replaceServingGeneration(input: {
 
 export async function buildScreeningServingDate(requestedAsOf?: string | null, force = false): Promise<ScreeningServingBuildResult> {
   const startedAt = Date.now()
-  const asOf = isoDate(requestedAsOf)
+  // Without a requested date the screen is keyed by the data's own date, not the calendar day. Readers take the latest
+  // trading day whose screen is built, so weekends, mornings, and the daily update (which publishes a new snapshot
+  // date before its screen) reuse a built generation instead of rebuilding it in the web process. The daily update
+  // (force) builds the latest trading day itself. The same read gives the latest date that decides what is history,
+  // and it comes before the version read, so a write in between makes the cache check miss rather than return stale.
+  const requested = requestedDate(requestedAsOf)
+  const defaults = requested ? null : await readDefaultDates()
   const startingVersion = await readDatabaseVersion()
+  let latestSnapshotDate = defaults?.latest ?? null
+  const asOf = requested ?? (force ? defaults!.latest : defaults!.built ?? defaults!.latest)
   if (!force) {
     const cached = cachedServingResult(asOf, startingVersion, startedAt)
     if (cached) return cached
@@ -734,9 +761,7 @@ export async function buildScreeningServingDate(requestedAsOf?: string | null, f
     elapsedMs: Date.now() - startedAt,
     cacheHit: true,
   })
-  const latest = await execGet<{ date: string | null }>('SELECT MAX(date) AS date FROM daily_snapshots')
-  const latestSnapshotDate = asString(latest?.date)
-  if (!latestSnapshotDate) throw new Error('No daily snapshot is available.')
+  latestSnapshotDate ??= await readLatestSnapshotDate()
   const existing = await readExisting()
   const immutableHistorical = asOf < latestSnapshotDate
   if (immutableHistorical) {

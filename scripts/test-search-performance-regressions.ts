@@ -323,6 +323,136 @@ async function testIntegratedScreener(asOf: string): Promise<{
   return { baselineQueries, concurrentQueries }
 }
 
+function addDays(date: string, days: number): string {
+  const value = new Date(`${date}T00:00:00Z`)
+  value.setUTCDate(value.getUTCDate() + days)
+  return value.toISOString().slice(0, 10)
+}
+
+// Without a requested date the screener uses the latest trading day. Saved evaluations made before this change were
+// keyed by the calendar day (e.g. a weekend day after the last trading day); this checks how both kinds line up.
+async function testIntegratedScreenerTradingDay(latest: string): Promise<{ history: string[] }> {
+  const { buildScreeningServingDate, queryIntegratedScreener } = await import('@/lib/server/integrated-screener-serving')
+  const { evaluateSavedScreeningDefinition, getSavedScreeningChangeReason, upsertSavedScreeningDefinition } =
+    await import('@/lib/server/saved-screening-evaluations')
+  const { execAll, execBatch, execGet } = await import('@/lib/db/client')
+  const calendarDay = addDays(latest, 1)
+  const nextTradingDay = addDays(latest, 3)
+  const id = 'trading-day-test'
+  let queries = 0
+  ;(globalThis as { __phase16dQaSqlQuery?: (count?: number) => void }).__phase16dQaSqlQuery =
+    (count = 1) => { queries += count }
+  try {
+    const screened = await queryIntegratedScreener({ sort: 'marketCap', limit: 3 })
+    assert.equal(screened.asOf, latest, 'no requested date must mean the latest trading day, not the calendar day')
+    assert.equal(screened.snapshotDate, latest)
+    await buildScreeningServingDate(null)
+    queries = 0
+    const warm = await buildScreeningServingDate(null)
+    assert.equal(warm.cacheHit, true)
+    assert.equal(queries, 2, 'a warm default call reads only data_version and the latest date')
+    const laterRows = await execGet<{ count: number }>('SELECT COUNT(*) AS count FROM stock_screening_serving_dates WHERE as_of > ?', [latest])
+    assert.equal(Number(laterRows?.count), 0, 'the default screen must not build a generation for the calendar day')
+
+    await upsertSavedScreeningDefinition({
+      id, name: '__trading_day__', evaluate: false,
+      state: { conditions: [{ id: 'cap', metric: 'marketCap', operator: 'has_data' }], sort: 'marketCap', direction: 'desc', columns: ['marketCap'] },
+    })
+    // Records as the old code made them: the daily run on the trading day, then a weekend run keyed by the calendar day.
+    const daily = await evaluateSavedScreeningDefinition(id, latest)
+    const weekend = await evaluateSavedScreeningDefinition(id, calendarDay)
+    assert.equal(weekend.asOf, calendarDay)
+    assert.equal(weekend.snapshotDate, latest)
+    assert.equal(weekend.previousAsOf, latest)
+    // A default run on the same weekend now updates the trading-day record instead of adding another one.
+    const rerun = await evaluateSavedScreeningDefinition(id, null)
+    assert.equal(rerun.evaluationId, daily.evaluationId)
+    assert.equal(rerun.asOf, latest)
+    assert.equal(rerun.previousAsOf, null, 'the trading-day record compares with records before it, not the later calendar-day record')
+    // The daily update publishes the next trading day's snapshot, then its valuation, then builds its screen (force).
+    // Until that build, readers keep the newest built screen: no rebuild in the web and no stale-valuation error.
+    const builtScreens = () => execGet<{ count: number }>(
+      'SELECT COUNT(*) AS count FROM stock_screening_serving_dates WHERE as_of=?', [nextTradingDay],
+    ).then((row) => Number(row?.count))
+    await execBatch(['1000', '1001', '1002', '1003'].map((ticker) => ({
+      sql: `INSERT INTO daily_snapshots(ticker, date, ma_5, ma_25, ma_75, daily_a_stage, daily_b_stage, weekly_a_stage,
+        weekly_b_stage, monthly_a_stage, monthly_b_stage, computed_at) VALUES (?, ?, 1, 1, 1, 1, 1, 2, 2, 3, 3, 100)`,
+      args: [ticker, nextTradingDay],
+    })))
+    assert.equal((await queryIntegratedScreener({ sort: 'marketCap', limit: 3 })).asOf, calendarDay,
+      'before its valuation exists, readers keep the newest built screen')
+    await execBatch(['1000', '1001', '1002', '1003'].map((ticker, index) => ({
+      sql: `INSERT INTO valuation_daily_serving(ticker, valuation_date, price_date, price, per, forward_per, pbr, basis_id, calculated_at)
+        VALUES (?, ?, ?, ?, 10, 11, 1, ?, 100)`,
+      args: [ticker, nextTradingDay, nextTradingDay, 100 + index, `basis-${ticker}`],
+    })))
+    assert.equal((await queryIntegratedScreener({ sort: 'marketCap', limit: 3 })).asOf, calendarDay,
+      'before the daily build, readers keep the newest built screen')
+    assert.equal(await builtScreens(), 0, 'a reader must not build the new trading day in the web process')
+    const dailyBuild = await buildScreeningServingDate(null, true)
+    assert.equal(dailyBuild.asOf, nextTradingDay, 'the daily build (force) builds the latest trading day')
+    assert.equal(await builtScreens(), 1)
+    // The next trading day compares with the newest earlier record, which is the old calendar-day record.
+    const next = await evaluateSavedScreeningDefinition(id, null)
+    assert.equal(next.asOf, nextTradingDay)
+    assert.equal(next.previousAsOf, calendarDay)
+    assert.equal(next.newCount + next.stayCount, next.matchedCount)
+    const history = (await execAll<{ as_of: string }>(
+      'SELECT as_of FROM saved_screening_evaluations WHERE definition_id=? ORDER BY as_of DESC', [id],
+    )).map((row) => row.as_of)
+    assert.deepEqual(history, [nextTradingDay, calendarDay, latest], 'one record per day; the old calendar-day record stays in date order')
+    const reasonTicker = await execGet<{ ticker: string }>(
+      `SELECT ticker FROM saved_screening_evaluation_members WHERE evaluation_id=? LIMIT 1`, [next.evaluationId],
+    )
+    const reason = await getSavedScreeningChangeReason({ definitionId: id, evaluationId: next.evaluationId, ticker: reasonTicker!.ticker })
+    assert.equal(reason?.previousAsOf, calendarDay, 'the old calendar-day generation stays readable as history')
+    return { history }
+  } finally {
+    delete (globalThis as { __phase16dQaSqlQuery?: (count?: number) => void }).__phase16dQaSqlQuery
+    await execBatch([
+      { sql: `DELETE FROM saved_screening_evaluation_members WHERE evaluation_id IN (
+        SELECT evaluation_id FROM saved_screening_evaluations WHERE definition_id=?)`, args: [id] },
+      { sql: 'DELETE FROM saved_screening_evaluations WHERE definition_id=?', args: [id] },
+      { sql: 'DELETE FROM saved_screening_definitions WHERE id=?', args: [id] },
+      { sql: 'DELETE FROM daily_snapshots WHERE date=?', args: [nextTradingDay] },
+      { sql: 'DELETE FROM valuation_daily_serving WHERE valuation_date=?', args: [nextTradingDay] },
+      { sql: 'DELETE FROM stock_screening_serving WHERE as_of>?', args: [latest] },
+      { sql: 'DELETE FROM stock_screening_serving_dates WHERE as_of>?', args: [latest] },
+    ])
+  }
+}
+
+// In the web server each read first lets waiting callbacks run, so a timer set before a chain of slow reads fires
+// after the first read instead of after the whole chain.
+async function testWebReadsYield(): Promise<{ readsBeforeTimerOutsideWeb: number; readsBeforeTimerInWeb: number }> {
+  const { execAll } = await import('@/lib/db/client')
+  const slowRead = 'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200000) SELECT COUNT(*) AS c FROM n'
+  const readsBeforeTimer = async (): Promise<number> => {
+    let finished = 0
+    let seen = -1
+    const timer = new Promise<void>((resolve) => setTimeout(() => { seen = finished; resolve() }, 0))
+    for (let index = 0; index < 4; index += 1) {
+      await execAll(slowRead)
+      finished += 1
+    }
+    await timer
+    return seen
+  }
+  const previous = process.env.NEXT_RUNTIME
+  try {
+    delete process.env.NEXT_RUNTIME
+    const readsBeforeTimerOutsideWeb = await readsBeforeTimer()
+    process.env.NEXT_RUNTIME = 'nodejs'
+    const readsBeforeTimerInWeb = await readsBeforeTimer()
+    assert.equal(readsBeforeTimerOutsideWeb, 4, 'outside the web server reads keep running back to back')
+    assert.ok(readsBeforeTimerInWeb <= 1, `in the web server a waiting timer must run between reads (ran after ${readsBeforeTimerInWeb})`)
+    return { readsBeforeTimerOutsideWeb, readsBeforeTimerInWeb }
+  } finally {
+    if (previous === undefined) delete process.env.NEXT_RUNTIME
+    else process.env.NEXT_RUNTIME = previous
+  }
+}
+
 function presentationCandidate(ticker: string, startDate: string, endDate: string): ExactCandidate {
   return {
     ticker,
@@ -472,6 +602,8 @@ async function main(): Promise<void> {
   const fixture = await seedSyntheticDatabase()
   await testJpSearch()
   const period = await testPeriodExplorer(fixture.dates)
+  const webReadsYield = await testWebReadsYield()
+  const tradingDay = await testIntegratedScreenerTradingDay(fixture.dates.at(-1)!)
   const integrated = await testIntegratedScreener(fixture.dates.at(-1)!)
   const presentation = await testAnalogPresentationBatching()
   const analogCacheQueries = await testAnalogEarlyCache(fixture.dates)
@@ -479,6 +611,8 @@ async function main(): Promise<void> {
     ok: true,
     concurrency,
     period,
+    webReadsYield,
+    tradingDay,
     integrated,
     presentation,
     analogCacheQueries,
