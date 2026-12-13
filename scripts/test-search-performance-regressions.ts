@@ -333,6 +333,8 @@ function addDays(date: string, days: number): string {
 // keyed by the calendar day (e.g. a weekend day after the last trading day); this checks how both kinds line up.
 async function testIntegratedScreenerTradingDay(latest: string): Promise<{ history: string[] }> {
   const { buildScreeningServingDate, queryIntegratedScreener } = await import('@/lib/server/integrated-screener-serving')
+  const { latestDataPendingNotice } = await import('@/lib/integrated-screener')
+  const monthDay = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
   const { evaluateSavedScreeningDefinition, getSavedScreeningChangeReason, upsertSavedScreeningDefinition } =
     await import('@/lib/server/saved-screening-evaluations')
   const { execAll, execBatch, execGet } = await import('@/lib/db/client')
@@ -346,6 +348,7 @@ async function testIntegratedScreenerTradingDay(latest: string): Promise<{ histo
     const screened = await queryIntegratedScreener({ sort: 'marketCap', limit: 3 })
     assert.equal(screened.asOf, latest, 'no requested date must mean the latest trading day, not the calendar day')
     assert.equal(screened.snapshotDate, latest)
+    assert.equal(screened.latestPendingDate, null)
     await buildScreeningServingDate(null)
     queries = 0
     const warm = await buildScreeningServingDate(null)
@@ -379,8 +382,16 @@ async function testIntegratedScreenerTradingDay(latest: string): Promise<{ histo
         weekly_b_stage, monthly_a_stage, monthly_b_stage, computed_at) VALUES (?, ?, 1, 1, 1, 1, 1, 2, 2, 3, 3, 100)`,
       args: [ticker, nextTradingDay],
     })))
-    assert.equal((await queryIntegratedScreener({ sort: 'marketCap', limit: 3 })).asOf, calendarDay,
-      'before its valuation exists, readers keep the newest built screen')
+    const beforeValuation = await queryIntegratedScreener({ sort: 'marketCap', limit: 3 })
+    assert.equal(beforeValuation.asOf, calendarDay, 'before its valuation exists, readers keep the newest built screen')
+    assert.equal(beforeValuation.latestPendingDate, nextTradingDay, 'the screen must say the latest trading day is not ready')
+    assert.equal(
+      latestDataPendingNotice(beforeValuation),
+      `最新の取引日（${monthDay(nextTradingDay)}）のデータは準備中です。表示は ${monthDay(calendarDay)} の分です。`,
+    )
+    const requestedOlder = await queryIntegratedScreener({ asOf: latest, sort: 'marketCap', limit: 3 })
+    assert.equal(requestedOlder.latestPendingDate, null, 'a date the user chose is not a pending latest day')
+    assert.equal(latestDataPendingNotice(requestedOlder), null)
     await execBatch(['1000', '1001', '1002', '1003'].map((ticker, index) => ({
       sql: `INSERT INTO valuation_daily_serving(ticker, valuation_date, price_date, price, per, forward_per, pbr, basis_id, calculated_at)
         VALUES (?, ?, ?, ?, 10, 11, 1, ?, 100)`,
@@ -392,6 +403,12 @@ async function testIntegratedScreenerTradingDay(latest: string): Promise<{ histo
     const dailyBuild = await buildScreeningServingDate(null, true)
     assert.equal(dailyBuild.asOf, nextTradingDay, 'the daily build (force) builds the latest trading day')
     assert.equal(await builtScreens(), 1)
+    const afterBuild = await queryIntegratedScreener({ sort: 'marketCap', limit: 3 })
+    assert.equal(afterBuild.asOf, nextTradingDay)
+    assert.equal(afterBuild.latestPendingDate, null, 'the notice goes away once the latest screen is built')
+    assert.equal(latestDataPendingNotice(afterBuild), null)
+    const screenSource = fs.readFileSync(path.join(process.cwd(), 'components/screener/IntegratedScreener.tsx'), 'utf8')
+    assert.match(screenSource, /latestDataPendingNotice\(response\) && <div role="status"/, 'the screen shows the notice above the results')
     // The next trading day compares with the newest earlier record, which is the old calendar-day record.
     const next = await evaluateSavedScreeningDefinition(id, null)
     assert.equal(next.asOf, nextTradingDay)

@@ -54,6 +54,7 @@ type ForecastRow = {
 
 export interface ScreeningServingBuildResult {
   asOf: string
+  latestSnapshotDate: string
   snapshotDate: string
   valuationDate: string | null
   sourceVersion: string
@@ -230,6 +231,7 @@ async function rememberStableServingResult(
       ...endingVersion,
       value: {
         asOf: result.asOf,
+        latestSnapshotDate: result.latestSnapshotDate,
         snapshotDate: result.snapshotDate,
         valuationDate: result.valuationDate,
         sourceVersion: result.sourceVersion,
@@ -753,6 +755,7 @@ export async function buildScreeningServingDate(requestedAsOf?: string | null, f
   `, [asOf])
   const asBuildResult = (existing: ExistingServing): ScreeningServingBuildResult => ({
     asOf,
+    latestSnapshotDate: latestSnapshotDate!,
     snapshotDate: existing.snapshot_date,
     valuationDate: existing.valuation_date,
     sourceVersion: existing.source_version,
@@ -833,6 +836,7 @@ export async function buildScreeningServingDate(requestedAsOf?: string | null, f
         }
         return {
           asOf,
+          latestSnapshotDate: latestSnapshotDate!,
           snapshotDate: source.snapshotDate,
           valuationDate: source.valuationDate,
           sourceVersion: source.sourceVersion,
@@ -1041,12 +1045,16 @@ export async function queryIntegratedScreener(input: {
 }, generationRetry = 0): Promise<IntegratedScreeningResponse> {
   const startedAt = Date.now()
   const serving = await buildScreeningServingDate(input.asOf)
+  const latestPendingDate = requestedDate(input.asOf) == null && serving.asOf < serving.latestSnapshotDate
+    ? serving.latestSnapshotDate
+    : null
   const limit = Math.max(1, Math.min(500, Math.floor(input.limit ?? 100)))
   const offset = Math.max(0, Math.floor(input.offset ?? 0))
   const direction = input.direction === 'asc' ? 'asc' : 'desc'
   const conditions = (input.conditions ?? []).slice(0, 40)
   const cacheKey = JSON.stringify({
     asOf: serving.asOf,
+    latestPendingDate,
     snapshotDate: serving.snapshotDate,
     valuationDate: serving.valuationDate,
     sourceVersion: serving.sourceVersion,
@@ -1083,7 +1091,7 @@ export async function queryIntegratedScreener(input: {
     return queryIntegratedScreener(input, generationRetry + 1)
   }
   const response: IntegratedScreeningResponse = {
-    contractVersion: 'integrated-screener-v1', asOf: serving.asOf, snapshotDate: serving.snapshotDate,
+    contractVersion: 'integrated-screener-v1', asOf: serving.asOf, latestPendingDate, snapshotDate: serving.snapshotDate,
     servingBuiltAt: serving.calculatedAt, total: Number(count?.total ?? 0), universe,
     rows: rows.map(rowFromDb), coverage, options, limit, offset, elapsedMs: Date.now() - startedAt, cacheHit: false,
   }
