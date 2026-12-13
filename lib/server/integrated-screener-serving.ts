@@ -35,7 +35,7 @@ const globalForIntegratedScreener = global as typeof globalThis & {
   integratedScreenerServingResultCache?: Map<string, {
     dataVersion: number
     mutationVersion: number
-    value: Omit<ScreeningServingBuildResult, 'elapsedMs' | 'cacheHit'>
+    value: Omit<ScreeningServingBuildResult, 'elapsedMs' | 'cacheHit' | 'latestSnapshotDate'>
   }>
 }
 
@@ -54,7 +54,8 @@ type ForecastRow = {
 
 export interface ScreeningServingBuildResult {
   asOf: string
-  latestSnapshotDate: string
+  /** The latest snapshot date read by this call (null on an early cache hit for a requested date). Never cached. */
+  latestSnapshotDate: string | null
   snapshotDate: string
   valuationDate: string | null
   sourceVersion: string
@@ -216,7 +217,7 @@ function cachedServingResult(
     cache!.delete(asOf)
     return null
   }
-  return { ...cached.value, elapsedMs: Date.now() - startedAt, cacheHit: true }
+  return { ...cached.value, latestSnapshotDate: null, elapsedMs: Date.now() - startedAt, cacheHit: true }
 }
 
 async function rememberStableServingResult(
@@ -231,7 +232,6 @@ async function rememberStableServingResult(
       ...endingVersion,
       value: {
         asOf: result.asOf,
-        latestSnapshotDate: result.latestSnapshotDate,
         snapshotDate: result.snapshotDate,
         valuationDate: result.valuationDate,
         sourceVersion: result.sourceVersion,
@@ -739,7 +739,7 @@ export async function buildScreeningServingDate(requestedAsOf?: string | null, f
   const asOf = requested ?? (force ? defaults!.latest : defaults!.built ?? defaults!.latest)
   if (!force) {
     const cached = cachedServingResult(asOf, startingVersion, startedAt)
-    if (cached) return cached
+    if (cached) return { ...cached, latestSnapshotDate }
   }
   type ExistingServing = {
     status: string
@@ -755,7 +755,7 @@ export async function buildScreeningServingDate(requestedAsOf?: string | null, f
   `, [asOf])
   const asBuildResult = (existing: ExistingServing): ScreeningServingBuildResult => ({
     asOf,
-    latestSnapshotDate: latestSnapshotDate!,
+    latestSnapshotDate,
     snapshotDate: existing.snapshot_date,
     valuationDate: existing.valuation_date,
     sourceVersion: existing.source_version,
@@ -836,7 +836,7 @@ export async function buildScreeningServingDate(requestedAsOf?: string | null, f
         }
         return {
           asOf,
-          latestSnapshotDate: latestSnapshotDate!,
+          latestSnapshotDate,
           snapshotDate: source.snapshotDate,
           valuationDate: source.valuationDate,
           sourceVersion: source.sourceVersion,
@@ -850,7 +850,7 @@ export async function buildScreeningServingDate(requestedAsOf?: string | null, f
       }
     },
   )
-  const completed = { ...result, elapsedMs: Date.now() - startedAt }
+  const completed = { ...result, latestSnapshotDate, elapsedMs: Date.now() - startedAt }
   if (!result.cacheHit) return completed
   return rememberStableServingResult(completed, startingVersion)
 }
@@ -1045,7 +1045,9 @@ export async function queryIntegratedScreener(input: {
 }, generationRetry = 0): Promise<IntegratedScreeningResponse> {
   const startedAt = Date.now()
   const serving = await buildScreeningServingDate(input.asOf)
-  const latestPendingDate = requestedDate(input.asOf) == null && serving.asOf < serving.latestSnapshotDate
+  // Only the latest date read with the shown date in the same statement (the default path) decides the notice.
+  const latestPendingDate = requestedDate(input.asOf) == null && serving.latestSnapshotDate != null
+    && serving.asOf < serving.latestSnapshotDate
     ? serving.latestSnapshotDate
     : null
   const limit = Math.max(1, Math.min(500, Math.floor(input.limit ?? 100)))

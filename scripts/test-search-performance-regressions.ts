@@ -392,6 +392,10 @@ async function testIntegratedScreenerTradingDay(latest: string): Promise<{ histo
     const requestedOlder = await queryIntegratedScreener({ asOf: latest, sort: 'marketCap', limit: 3 })
     assert.equal(requestedOlder.latestPendingDate, null, 'a date the user chose is not a pending latest day')
     assert.equal(latestDataPendingNotice(requestedOlder), null)
+    // The same shown day requested explicitly and by default must not share the notice through any cache.
+    const requestedSame = await queryIntegratedScreener({ asOf: calendarDay, sort: 'marketCap', limit: 3 })
+    assert.equal(requestedSame.latestPendingDate, null)
+    assert.equal((await queryIntegratedScreener({ sort: 'marketCap', limit: 3 })).latestPendingDate, nextTradingDay)
     await execBatch(['1000', '1001', '1002', '1003'].map((ticker, index) => ({
       sql: `INSERT INTO valuation_daily_serving(ticker, valuation_date, price_date, price, per, forward_per, pbr, basis_id, calculated_at)
         VALUES (?, ?, ?, ?, 10, 11, 1, ?, 100)`,
