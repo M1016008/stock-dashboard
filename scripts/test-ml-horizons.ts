@@ -14,7 +14,6 @@ const criticalScripts = [
   'batch:forward-returns:ml',
   'batch:forward-extrema:ml',
   'batch:forward-extrema:ml-recent',
-  'batch:ml-rl-daily',
   'batch:ml-weekly-train',
   'batch:ml-weekly-efficient',
   'batch:ml-full',
@@ -23,6 +22,24 @@ const criticalScripts = [
   'batch:ml-physics-early',
   'batch:ml-physics-v4-full',
 ]
+
+// RL の採点と RL の状態の表は 2026-12 にやめた。どの npm script も呼ばないこと。
+for (const [scriptName, command] of Object.entries(packageJson.scripts)) {
+  assert.ok(!command.includes('batch:ml-rl-policy'), `${scriptName} still runs the retired RL policy`)
+  assert.ok(!command.includes('ML_SHORT_WRITE_RL_STATES'), `${scriptName} still asks for retired RL states`)
+}
+
+// ラベルの段は RL をやめた後も残っていること（RL の段だけを外した chain）。
+for (const scriptName of ['batch:ml-weekly-train', 'batch:ml-weekly-efficient', 'batch:ml-full', 'batch:us-ml-daily-serving-chain-recent', 'batch:us-ml-full-history-chain', 'batch:ml-daily-serving-recent']) {
+  const command = packageJson.scripts[scriptName]
+  assert.ok(command?.includes('npm run batch:ml-short-labels'), `${scriptName} lost its short-label step`)
+  assert.ok(!/&&\s*&&|&&\s*$|^\s*&&/.test(command), `${scriptName} has a broken && chain`)
+}
+const shortLabelsSource = fs.readFileSync(path.join(process.cwd(), 'scripts/batch-ml-short-labels.ts'), 'utf8')
+assert.ok(
+  shortLabelsSource.includes("process.env.ML_SHORT_SKIP_LABEL_SYNC === '1'") && shortLabelsSource.includes('is retired'),
+  'the retired RL-only skip option must fail loudly instead of silently skipping labels',
+)
 
 for (const scriptName of criticalScripts) {
   const command = packageJson.scripts[scriptName]
@@ -44,9 +61,9 @@ assert.ok(
 const fastServingSource = fs.readFileSync(path.join(process.cwd(), 'scripts/run-ml-serving-fast.ts'), 'utf8')
 assert.ok(
   fastServingSource.includes("await runRequired('batch:ml-short-labels'")
-    && fastServingSource.includes("await runRequired('batch:ml-rl-policy'")
-    && fastServingSource.includes("await runRequired('batch:ml-physics-status-evaluate'"),
-  'fast daily serving must refresh the RL policy and physics status when a new JP price date arrives',
+    && fastServingSource.includes("await runRequired('batch:ml-physics-status-evaluate'")
+    && !fastServingSource.includes('batch:ml-rl-policy'),
+  'fast daily serving must refresh short labels and physics status, and must not run the retired RL policy',
 )
 const updateLatestSource = fs.readFileSync(path.join(process.cwd(), 'scripts/update-latest.ts'), 'utf8')
 assert.ok(

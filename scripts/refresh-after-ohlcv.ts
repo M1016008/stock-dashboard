@@ -240,7 +240,6 @@ async function main(): Promise<void> {
       await runRequired('scripts/batch-ml-short-labels.ts', {
         ML_SHORT_LABEL_RECENT_DAYS: envOrDefault('ML_DAILY_RL_RECENT_DAYS', '60'),
         ML_SHORT_LABEL_START_DATE: process.env.ML_FULL_START_DATE ?? '1900-01-01',
-        ML_SHORT_WRITE_RL_STATES: process.env.ML_SHORT_DAILY_WRITE_RL_STATES ?? '1',
       })
       await lock?.heartbeat()
       await runRequired('scripts/batch-ml-physics-train.ts', {
@@ -254,11 +253,6 @@ async function main(): Promise<void> {
       await runRequired('scripts/build-serving-ml-insights.ts')
       await lock?.heartbeat()
       await runRequired('scripts/batch-ml-similarity-evaluate.ts')
-      await lock?.heartbeat()
-      await runRequired('scripts/batch-ml-rl-policy.ts', {
-        ML_RL_RECENT_DAYS: envOrDefault('ML_DAILY_RL_RECENT_DAYS', '60'),
-        ML_RL_START_DATE: process.env.ML_FULL_START_DATE ?? '1900-01-01',
-      })
       await lock?.heartbeat()
       await runRequired('scripts/batch-ml-feature-health.ts')
       await lock?.heartbeat()
@@ -282,11 +276,6 @@ async function main(): Promise<void> {
       await runRequired('scripts/build-serving-ml-insights.ts')
       await lock?.heartbeat()
       await runRequired('scripts/batch-ml-similarity-evaluate.ts')
-      await lock?.heartbeat()
-      await runRequired('scripts/batch-ml-rl-policy.ts', {
-        ML_RL_RECENT_DAYS: envOrDefault('ML_DAILY_RL_RECENT_DAYS', '60'),
-        ML_RL_START_DATE: process.env.ML_FULL_START_DATE ?? '1900-01-01',
-      })
       await lock?.heartbeat()
       await runRequired('scripts/batch-ml-feature-health.ts')
       await lock?.heartbeat()

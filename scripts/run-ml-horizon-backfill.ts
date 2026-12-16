@@ -100,7 +100,6 @@ async function main(): Promise<void> {
     ML_SHORT_HORIZONS: TARGET_HORIZON,
     ML_SHORT_LABEL_RECENT_DAYS: recentDays,
     ML_SHORT_LABEL_START_DATE: fullStartDate,
-    ML_SHORT_WRITE_RL_STATES: '0',
     ML_SHORT_LABEL_DATE_CHUNK_DAYS: process.env.ML_SHORT_LABEL_DATE_CHUNK_DAYS ?? '365',
   })
   await step('200-day physics model', 'batch:ml-physics-train', env, {
@@ -113,20 +112,6 @@ async function main(): Promise<void> {
   await step('200-day physics candidates', 'batch:ml-physics-candidates', env, {
     ML_PHYSICS_HORIZONS: TARGET_HORIZON,
     ML_PHYSICS_CANDIDATE_LIMIT: '120',
-  })
-  await step('200-day RL states', 'batch:ml-short-labels', env, {
-    ML_SHORT_HORIZONS: TARGET_HORIZON,
-    ML_SHORT_LABEL_RECENT_DAYS: recentDays,
-    ML_SHORT_LABEL_START_DATE: fullStartDate,
-    ML_SHORT_SKIP_LABEL_SYNC: '1',
-    ML_SHORT_WRITE_RL_STATES: '1',
-  })
-  await step('200-day RL policy', 'batch:ml-rl-policy', env, {
-    ML_RL_HORIZONS: TARGET_HORIZON,
-    ML_RL_RECENT_DAYS: recentDays,
-    ML_RL_START_DATE: fullStartDate,
-    ML_RL_SQL_AGG: '1',
-    ML_RL_PAGE_DATES: '100',
   })
   await step('200-day physics status evaluation', 'batch:ml-physics-status-evaluate', env, {
     ML_PHYSICS_STATUS_HORIZONS: TARGET_HORIZON,

@@ -413,17 +413,16 @@ async function testOrphanCleanup(): Promise<void> {
     TICKERS: 'VALID,ORPHAN',
     ML_SHORT_HORIZONS: '5',
     ML_SHORT_LABEL_RECENT_DAYS: '0',
-    ML_SHORT_WRITE_RL_STATES: '1',
     ML_SHORT_LABEL_AUTO_CHUNK_DAYS: '30',
-    ML_SHORT_RL_DATE_CHUNK_DAYS: '90',
   })
   assert.equal(result.status, 0, commandOutput(result))
 
   const verify = createClient({ url: `file:${databasePath}` })
   assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM ml_short_labels WHERE ticker = 'ORPHAN'"), 0)
-  assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM rl_training_states_v2 WHERE ticker = 'ORPHAN'"), 0)
+  // RL の状態の表は 2026-12 にやめた。ラベルの処理はこの表を書きも消しもしない。
+  assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM rl_training_states_v2 WHERE ticker = 'ORPHAN'"), 1)
   assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM ml_short_labels WHERE ticker = 'VALID'"), 1)
-  assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM rl_training_states_v2 WHERE ticker = 'VALID'"), 3)
+  assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM rl_training_states_v2 WHERE ticker = 'VALID'"), 0)
   assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM ml_short_labels WHERE ticker = 'UNRELATED'"), 1)
   assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM rl_training_states_v2 WHERE ticker = 'UNRELATED'"), 1)
   verify.close()

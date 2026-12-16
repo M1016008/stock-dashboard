@@ -9,7 +9,7 @@ import { US_BACKTEST_HORIZONS } from '@/lib/server/us-backtest'
 
 export const metadata: Metadata = {
   title: 'US過去検証 — StockBoard',
-  description: '米国株の基準日別の事後成績と、ML・物理状態・RL・類似局面のアウトオブサンプル評価',
+  description: '米国株の基準日別の事後成績と、ML・物理状態・類似局面のアウトオブサンプル評価',
 }
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -48,7 +48,7 @@ export default async function UsBacktestPage() {
       <PageTitle
         eyebrow="米国株"
         title="US過去検証"
-        subtitle="基準日ごとの状態とその後の実績を検証し、モデル評価・物理状態・RL方策・類似局面の事後成績を分離して確認します。"
+        subtitle="基準日ごとの状態とその後の実績を検証し、モデル評価・物理状態・類似局面の事後成績を分離して確認します。"
         meta={<span>サービング統計 {analysis.servingDate ?? '生成中'}</span>}
       >
         <UsAnalysisNav current="/us/analysis/backtest" />
@@ -61,8 +61,8 @@ export default async function UsBacktestPage() {
         id="us-bt-evaluations-title"
         level={1}
         className="mt-3"
-        title="モデル・方策の評価"
-        description="上の結果一覧とは別に集計された、モデル・状態・方策ごとの評価です。"
+        title="モデル・状態の評価"
+        description="上の結果一覧とは別に集計された、モデル・状態・類似局面ごとの評価です。"
       />
 
       {!analysis.servingDate && (
@@ -145,35 +145,7 @@ export default async function UsBacktestPage() {
         </div>
       </section>
 
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
-        <section className="panel" aria-labelledby="us-bt-rl-title">
-          <div className="panel-head">
-            <div className="min-w-0">
-              <h3 id="us-bt-rl-title">RL方策評価</h3>
-              <p>評価日 {analysis.rlEvaluations[0]?.evaluationDate ?? '未生成'}</p>
-            </div>
-          </div>
-          <div className="table-scroll">
-            <table className="w-full min-w-[420px] text-left text-[12px]">
-              <thead className="text-[11px] text-[var(--color-text-tertiary)]">
-                <tr className="border-b border-[var(--color-border-soft)]">
-                  <th className={`${TH} pl-4`}>方策 / 期間</th><th className={TH_NUM}>勝率</th><th className={TH_NUM}>平均</th><th className={`${TH_NUM} pr-4`}>最大DD</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border-soft)]">
-                {analysis.rlEvaluations.map((row) => (
-                  <tr key={`${row.policyName}-${row.horizonDays}`} className="hover:bg-[var(--color-surface-subtle)]">
-                    <td className="px-3 py-2 pl-4 font-semibold">{row.policyName} <span className="font-normal text-[var(--color-text-tertiary)]">/ {row.horizonDays}日</span></td>
-                    <td className={TD_NUM}>{pct(row.winRate)}</td>
-                    <td className={`${TD_NUM} ${signedTone(row.avgReturnPct)}`}>{rawPct(row.avgReturnPct)}</td>
-                    <td className={`${TD_NUM} pr-4 ${signedTone(row.maxDrawdownPct)}`}>{rawPct(row.maxDrawdownPct)}</td>
-                  </tr>
-                ))}
-                {analysis.rlEvaluations.length === 0 && <EmptyRow colSpan={4}>US RL評価を生成中です。</EmptyRow>}
-              </tbody>
-            </table>
-          </div>
-        </section>
+      <div className="grid min-w-0 gap-4">
         <section className="panel" aria-labelledby="us-bt-similar-title">
           <div className="panel-head">
             <div className="min-w-0">

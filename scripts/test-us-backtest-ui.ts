@@ -17,10 +17,10 @@ async function main() {
   ])
 
   assert.match(page, /<UsBacktestExplorer/)
-  assert.match(page, /モデル・方策の評価/)
+  assert.match(page, /モデル・状態の評価/)
   assert.match(page, /MLモデル評価/)
   assert.match(page, /物理状態別の事後成績/)
-  assert.match(page, /RL方策評価/)
+  assert.doesNotMatch(page, /RL|rlEvaluations|方策/)
   assert.match(page, /類似局面評価/)
 
   assert.match(explorer, /AbortController/)

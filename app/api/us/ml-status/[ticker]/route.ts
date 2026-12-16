@@ -142,7 +142,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
     similarLatest,
     evalSummary,
     modelSummary,
-    rlSummary,
     latestHealthCheckDate,
     sourceFoundation,
     analyticsPriceBasis,
@@ -288,15 +287,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
           ${asOfDate ? `AND trained_at <= CAST(strftime('%s', ? || ' 23:59:59') AS INTEGER)` : ''}
       `,
       asOfDate ? [ML_PHYSICS_MODEL_TYPE, asOfDate] : [ML_PHYSICS_MODEL_TYPE],
-    ),
-    safeGet<{ evaluationDate: string | null; endDate: string | null; horizons: number | null; rows: number | null }>(
-      `
-        SELECT MAX(evaluation_date) AS evaluationDate, MAX(end_date) AS endDate, COUNT(DISTINCT horizon_days) AS horizons, COUNT(*) AS rows
-        FROM ml_rl_policy_evaluations
-        WHERE policy_name = 'physics_rule_policy_v1'
-          ${asOfDate ? 'AND evaluation_date <= ?' : ''}
-      `,
-      asOfArgs,
     ),
     safeGet<{ checkDate: string | null }>(
       `
@@ -584,22 +574,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
     evidence: [
       `horizon ${fmtCount(numeric(modelSummary?.horizons))}`,
       `model rows ${fmtCount(numeric(modelSummary?.rows))}`,
-    ],
-  })
-
-  items.push({
-    key: 'rl_policy',
-    label: '反復学習/RL評価',
-    status: rlSummary?.evaluationDate ? 'ok' : 'missing',
-    badge: rlSummary?.evaluationDate ? '評価済み' : '未生成',
-    date: rlSummary?.evaluationDate ?? null,
-    count: numeric(rlSummary?.rows),
-    detail: rlSummary?.evaluationDate
-      ? '物理状態から上昇/下落/待機を選ぶルール政策の検証を、US側にも保持しています。'
-      : 'US側の反復学習/RL評価が未生成です。',
-    evidence: [
-      `検証終端 ${rlSummary?.endDate ?? '-'}`,
-      `horizon ${fmtCount(numeric(rlSummary?.horizons))}`,
     ],
   })
 

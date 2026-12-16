@@ -1227,7 +1227,7 @@ export default function BacktestPage() {
             <section className="sb-card bt-side-card">
               <div className="bt-card-head compact">
                 <div>
-                  <h2>ML/RLデータ</h2>
+                  <h2>MLデータ</h2>
                   <p>特徴量とラベルを分離保存</p>
                 </div>
                 <Sigma size={17} />

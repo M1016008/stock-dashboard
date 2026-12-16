@@ -578,13 +578,11 @@ async function runFullHistory(
   if (env.US_ML_SKIP_SHORT_LABELS === '1') {
     console.log('US ML full-history: skipping ml-short-labels by US_ML_SKIP_SHORT_LABELS=1')
   } else {
-    // Physics training joins these labels. Generate them before training, while
-    // RL states remain deferred until the refreshed candidates are available.
+    // Physics training joins these labels. Generate them before training.
     await runNpm('batch:ml-short-labels', env, {
       ML_SHORT_HORIZONS: horizons,
       ML_SHORT_LABEL_RECENT_DAYS: env.US_ML_SHORT_LABEL_RECENT_DAYS ?? weeklyRecentDays,
       ML_SHORT_LABEL_START_DATE: startDate,
-      ML_SHORT_WRITE_RL_STATES: '0',
       ML_SHORT_LABEL_DATE_CHUNK_DAYS: env.US_ML_SHORT_LABEL_DATE_CHUNK_DAYS ?? '365',
     })
   }
@@ -619,17 +617,6 @@ async function runFullHistory(
   } else {
     await runNpm('batch:ml-insights', env)
   }
-  if (env.US_ML_SKIP_SHORT_LABELS === '1') {
-    // The label-stage skip above also owns RL-state generation.
-  } else {
-    await runNpm('batch:ml-short-labels', env, {
-      ML_SHORT_HORIZONS: horizons,
-      ML_SHORT_LABEL_RECENT_DAYS: env.US_ML_SHORT_LABEL_RECENT_DAYS ?? weeklyRecentDays,
-      ML_SHORT_LABEL_START_DATE: startDate,
-      ML_SHORT_SKIP_LABEL_SYNC: '1',
-      ML_SHORT_WRITE_RL_STATES: '1',
-    })
-  }
   if (env.US_ML_SKIP_SIMILARITY_EVAL === '1') {
     console.log('US ML full-history: skipping similarity evaluation by US_ML_SKIP_SIMILARITY_EVAL=1')
   } else {
@@ -638,13 +625,6 @@ async function runFullHistory(
       ML_SIMILARITY_EVAL_STRICT: '1',
     })
   }
-  await runNpm('batch:ml-rl-policy', env, {
-    ML_RL_HORIZONS: horizons,
-    ML_RL_RECENT_DAYS: env.US_ML_RL_RECENT_DAYS ?? weeklyRecentDays,
-    ML_RL_START_DATE: startDate,
-    ML_RL_SQL_AGG: '1',
-    ML_RL_PAGE_DATES: env.US_ML_RL_PAGE_DATES ?? '100',
-  })
   await runNpm('batch:ml-physics-status-evaluate', env, {
     ML_PHYSICS_STATUS_HORIZONS: horizons,
     ML_PHYSICS_STATUS_RECENT_DAYS: env.US_ML_STATUS_RECENT_DAYS ?? weeklyRecentDays,
@@ -795,25 +775,14 @@ async function runDailyServing(env: NodeJS.ProcessEnv): Promise<void> {
     ML_PHYSICS_CANDIDATE_LIMIT: '120',
   })
   await runNpm('batch:ml-insights', env)
-  if (env.US_ML_DAILY_REFRESH_RL === '1') {
+  if (env.US_ML_DAILY_REFRESH_STATUS === '1') {
+    // ラベルは状態の評価の材料。前は RL の段（US_ML_DAILY_REFRESH_RL=1）が更新していたが、
+    // RL を 2026-12 にやめたので、評価の直前にここで更新する。
     await runNpm('batch:ml-short-labels', env, {
       ML_SHORT_HORIZONS: horizons,
-      ML_SHORT_LABEL_RECENT_DAYS: env.US_ML_DAILY_RL_RECENT_DAYS ?? '60',
+      ML_SHORT_LABEL_RECENT_DAYS: env.US_ML_DAILY_SHORT_LABEL_RECENT_DAYS ?? env.US_ML_DAILY_RL_RECENT_DAYS ?? '60',
       ML_SHORT_LABEL_START_DATE: startDate,
-      ML_SHORT_RL_DATE_CHUNK_DAYS: env.US_ML_DAILY_RL_DATE_CHUNK_DAYS ?? '7',
-      ML_SHORT_WRITE_RL_STATES: '1',
     })
-    await runNpm('batch:ml-rl-policy', env, {
-      ML_RL_HORIZONS: horizons,
-      ML_RL_RECENT_DAYS: env.US_ML_DAILY_RL_RECENT_DAYS ?? '60',
-      ML_RL_START_DATE: startDate,
-      ML_RL_SQL_AGG: '1',
-      ML_RL_PAGE_DATES: env.US_ML_RL_PAGE_DATES ?? '100',
-    })
-  } else {
-    console.log('US ML daily: skipping RL state/policy refresh; weekly full ML refresh owns RL updates')
-  }
-  if (env.US_ML_DAILY_REFRESH_STATUS === '1') {
     await runNpm('batch:ml-physics-status-evaluate', env, {
       ML_PHYSICS_STATUS_HORIZONS: horizons,
       ML_PHYSICS_STATUS_RECENT_DAYS: env.US_ML_DAILY_STATUS_RECENT_DAYS ?? '60',

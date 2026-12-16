@@ -145,28 +145,6 @@ async function main() {
     actualCount: await countRows('serving_ml_physics_candidates', 'as_of_date', physicsCandidateDate),
   })
 
-  const latestShortLabelDate = await maxDate('ml_short_labels')
-  const rlStateDate = await maxDate('rl_training_states_v2')
-  checks.push({
-    key: 'rl_training_states_v2',
-    expectedDate: latestShortLabelDate,
-    actualDate: rlStateDate,
-    expectedCount: null,
-    actualCount: await countRows('rl_training_states_v2', 'date', rlStateDate),
-    payload: { expectedFrom: 'ml_short_labels.max(date)' },
-  })
-
-  const rlPolicyDataDate = await maxDate('ml_rl_policy_evaluations', 'end_date')
-  const rlPolicyRunDate = await maxDate('ml_rl_policy_evaluations', 'evaluation_date')
-  checks.push({
-    key: 'ml_rl_policy_evaluations',
-    expectedDate: rlStateDate,
-    actualDate: rlPolicyDataDate,
-    expectedCount: null,
-    actualCount: await countRows('ml_rl_policy_evaluations', 'end_date', rlPolicyDataDate),
-    payload: { expectedFrom: 'rl_training_states_v2.max(date)', latestEvaluationRunDate: rlPolicyRunDate },
-  })
-
   const physicsStatusHorizons = ML_PRIMARY_HORIZONS
   for (const horizon of physicsStatusHorizons) {
     const latestPhysicsStatusLabelDate = await execGet<{ date: string | null }>(
