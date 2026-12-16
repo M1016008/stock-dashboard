@@ -4,6 +4,7 @@
 // batch-ml-candidates は同時保存するため、このスクリプトは再同期・復旧用。
 
 import { execAll, execBatch, execGet, execRun } from '@/lib/db/client'
+import { classicCandidateHorizons } from '@/lib/backtest/ml-horizons'
 
 type CandidateRow = {
   as_of_date: string
@@ -17,7 +18,8 @@ type CandidateRow = {
   explanation_json: string
 }
 
-const HORIZON = Number(process.env.ML_CANDIDATE_HORIZON ?? process.env.ML_PREDICT_HORIZON ?? 40)
+// serving_ml_candidates holds the first (serving) horizon only; batch-ml-candidates records the others directly.
+const HORIZON = classicCandidateHorizons()[0]
 const DATE = process.env.ML_PREDICT_DATE?.trim() || null
 
 async function latestCandidateDate(): Promise<string | null> {
@@ -40,10 +42,20 @@ async function main() {
     `,
     [date],
   )
+  // Rows written for another horizon (for example 40-day rows left from before the horizon change) are not
+  // re-labelled as the serving horizon.
+  // A name without a horizon (for example 'heuristic_fallback' from before the change) cannot be proven, so it is skipped.
+  const modelHorizon = (modelName: string | null) => Number(/_h(\d+)(?:_|$)/.exec(modelName ?? '')?.[1] ?? Number.NaN)
+  const skipped = rows.filter((row) => modelHorizon(row.model_name) !== HORIZON).length
+  if (skipped > 0) console.warn(`ml predict: skipped ${skipped} rows whose model horizon is not ${HORIZON}`)
   for (const direction of ['up', 'down']) {
-    const directionRows = rows.filter((row) => row.direction === direction)
-    if (directionRows.length === 0) continue
-    const modelName = directionRows[0]?.model_name ?? 'heuristic_fallback'
+    const directionRows = rows.filter((row) => row.direction === direction && modelHorizon(row.model_name) === HORIZON)
+    if (directionRows.length === 0) {
+      // Nothing valid to record: still clear the set, so predictions from an earlier ranking do not remain.
+      await execBatch([{ sql: `DELETE FROM ml_predictions WHERE as_of_date = ? AND horizon_days = ? AND direction = ?`, args: [date, HORIZON, direction] }])
+      continue
+    }
+    const modelName = directionRows[0]?.model_name ?? `heuristic_fallback_h${HORIZON}`
     const runId = `${date}:${HORIZON}:${direction}:${modelName}`
     await execRun(
       `
@@ -58,13 +70,16 @@ async function main() {
         HORIZON,
         direction,
         modelName,
-        modelName === 'heuristic_fallback' ? 'heuristic_fallback' : 'logistic_regression_v1',
+        modelName.startsWith('heuristic_fallback') ? 'heuristic_fallback' : 'logistic_regression_v1',
         directionRows.length,
         'batch-ml-predict',
         'success',
       ],
     )
-    await execBatch(directionRows.map((row) => ({
+    // Replace the whole set for this date/horizon/direction so rows from an earlier ranking do not remain.
+    await execBatch([
+      { sql: `DELETE FROM ml_predictions WHERE as_of_date = ? AND horizon_days = ? AND direction = ?`, args: [date, HORIZON, direction] },
+      ...directionRows.map((row) => ({
       sql: `
         INSERT OR REPLACE INTO ml_predictions
           (as_of_date, horizon_days, direction, ticker, run_id, rank, score,
@@ -79,12 +94,13 @@ async function main() {
         runId,
         row.rank,
         row.candidate_score,
-        row.model_name ?? 'heuristic_fallback',
+        row.model_name ?? `heuristic_fallback_h${HORIZON}`,
         row.feature_json,
         row.reason_json,
         row.explanation_json,
       ],
-    })))
+    })),
+    ])
   }
   console.log(`ml predictions persisted: date=${date}, horizon=${HORIZON}, rows=${rows.length}`)
 }

@@ -379,7 +379,7 @@ async function collectServingChecks(): Promise<Check[]> {
             FROM serving_ml_candidates
             WHERE as_of_date = ?
               AND model_name NOT LIKE 'ma_stage_%'
-              AND model_name != 'heuristic_fallback'
+              AND model_name NOT LIKE 'heuristic_fallback%'
           `,
           [latestDate],
         )

@@ -40,9 +40,14 @@ import {
   parseUniverseFilter,
   type UniverseFilterValue,
 } from '@/lib/market-universe'
+import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
+
+const CLASSIC_SERVING_HORIZON: number = JP_CLASSIC_CANDIDATE_HORIZONS[0]
+const MODEL_MONITORING_HINT =
+  '過去の検証データ（年ごとの検証・固定の検証期間）で測った結果です。日々の予測の答え合わせではありません。上位20件の当たりの割合（Precision@20）と、何も選ばないときの割合（Hit Rate）を比べて見てください。'
 
 export const metadata: Metadata = {
   title: 'AI Lens — StockBoard',
@@ -449,7 +454,7 @@ function scoreProfileWithModel(profile: MlFeatureProfile, vector: number[], mode
   return sigmoid(Number(model.intercept ?? 0) + dot(weights, vector))
 }
 
-function latestModel(models: ModelRow[], direction: Direction, horizonDays = 40): ModelRow | null {
+function latestModel(models: ModelRow[], direction: Direction, horizonDays: number = CLASSIC_SERVING_HORIZON): ModelRow | null {
   return (
     models
       .filter((model) => model.direction === direction)
@@ -679,7 +684,7 @@ async function loadStatus(): Promise<Status> {
       ? countRows(`SELECT COUNT(*) AS count FROM ml_feature_vectors WHERE date = ?`, [latestFeatureDate])
       : Promise.resolve(0),
     latestLabelDate
-      ? countRows(`SELECT COUNT(*) AS count FROM ml_training_labels WHERE date = ? AND horizon_days = 40`, [latestLabelDate])
+      ? countRows(`SELECT COUNT(*) AS count FROM ml_training_labels WHERE date = ? AND horizon_days = ?`, [latestLabelDate, CLASSIC_SERVING_HORIZON])
       : Promise.resolve(0),
     latestCandidateDate
       ? countRows(`SELECT COUNT(*) AS count FROM serving_ml_candidates WHERE as_of_date = ?`, [latestCandidateDate])
@@ -1829,7 +1834,7 @@ function EvaluationTable({ rows }: { rows: EvaluationRow[] }) {
 function ModelMonitoringPanel({ rows }: { rows: EvaluationRow[] }) {
   if (rows.length === 0) {
     return (
-      <PageSection title="モデル精度の時系列モニタリング" hint="日次予測の答え合わせを蓄積し、モデル劣化を検知します。">
+      <PageSection title="モデル精度の時系列モニタリング（参考・精度検証中）" hint={MODEL_MONITORING_HINT}>
         <div className="text-[12px] font-semibold text-[var(--color-text-tertiary)]">評価履歴はまだ生成されていません。</div>
       </PageSection>
     )
@@ -1840,8 +1845,7 @@ function ModelMonitoringPanel({ rows }: { rows: EvaluationRow[] }) {
   const latestRows = rows.filter((row) => row.evaluation_date === latestDate)
   const priorRows = rows.filter((row) => row.evaluation_date !== latestDate)
   return (
-    <PageSection title="モデル精度の時系列モニタリング"
-        hint="買いモデルと空売りモデルを別々に答え合わせし、精度低下時は候補の信頼度を下げて扱います。">
+    <PageSection title="モデル精度の時系列モニタリング（参考・精度検証中）" hint={MODEL_MONITORING_HINT}>
       <div className="grid gap-3 lg:grid-cols-3">
         {latestRows.map((row) => (
           <div key={`monitor-${row.evaluation_date}-${row.direction}-${row.horizon_days}`} className="rounded-[4px] border border-[var(--color-border-default)] bg-white p-3">
@@ -1960,7 +1964,7 @@ async function ModelKnowledgeSection({ universe = null }: { universe?: UniverseF
     loadSimilarRows(),
   ])
   const scopedSimilars = filterRowsByUniverse(similars, universe, (row) => row.base_ticker)
-  const focusModels = models.filter((model) => model.horizon_days === 40).slice(0, 2)
+  const focusModels = models.filter((model) => model.horizon_days === CLASSIC_SERVING_HORIZON).slice(0, 2)
   const fallbackModels = focusModels.length > 0 ? focusModels : models.slice(0, 2)
   return (
     <>
@@ -2021,7 +2025,7 @@ export default async function MaLensPage({
           { label: '特徴量期間', value: `${fmtDate(status.firstFeatureDate)}〜${fmtDate(status.latestFeatureDate)}`, sub: '2008年以降の入力' },
           { label: '最新特徴量', value: fmtCount(status.featureRowsLatest), sub: '最新日に生成済みの銘柄数' },
           { label: '物理特徴量', value: fmtCount(physicsStatus.rowsLatest), sub: `${ML_PHYSICS_FEATURE_SET} ${fmtDate(physicsStatus.latestDate)}` },
-          { label: '教師ラベル', value: fmtDate(status.latestLabelDate), sub: `${fmtCount(status.labelRowsLatest)}件 / 40営業日` },
+          { label: '教師ラベル', value: fmtDate(status.latestLabelDate), sub: `${fmtCount(status.labelRowsLatest)}件 / ${CLASSIC_SERVING_HORIZON}営業日` },
           { label: '最新候補', value: fmtCount(status.candidateRowsLatest), sub: '上昇候補・下落警戒' },
           { label: 'モデル世代', value: fmtCount(status.modelCount), sub: '保存済みモデル数' },
         ]}

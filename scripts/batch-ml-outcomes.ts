@@ -2,7 +2,7 @@
 //
 // 保存済み予測を forward_extrema と照合し、horizon到達済みの実績を記録する。
 
-import { execAll, execBatch, execGet } from '@/lib/db/client'
+import { execAll, execBatch } from '@/lib/db/client'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
 
 type PredictionRow = {
@@ -13,6 +13,8 @@ type PredictionRow = {
   score: number
   rank: number
 }
+
+type PendingRow = PredictionRow & ExtremaRow
 
 type ExtremaRow = {
   return_pct: number | null
@@ -35,7 +37,10 @@ const START_DATE = process.env.ML_OUTCOME_START_DATE?.trim() || null
 const END_DATE = process.env.ML_OUTCOME_END_DATE?.trim() || null
 const LIMIT = Number(process.env.ML_OUTCOME_LIMIT ?? 5000)
 
-async function pendingPredictions(): Promise<PredictionRow[]> {
+// forward_extrema only has a row once the whole horizon has passed, so joining it picks the predictions that can be
+// judged now. Predictions that can never be judged (for example a delisted ticker) are not selected, so they can no
+// longer fill the LIMIT window and hold back newer predictions.
+async function pendingPredictions(): Promise<PendingRow[]> {
   const where = [
     `p.horizon_days IN (${HORIZONS.map(() => '?').join(', ')})`,
     `NOT EXISTS (
@@ -57,28 +62,20 @@ async function pendingPredictions(): Promise<PredictionRow[]> {
     args.push(END_DATE)
   }
   args.push(LIMIT)
-  return execAll<PredictionRow>(
+  return execAll<PendingRow>(
     `
-    SELECT p.as_of_date, p.horizon_days, p.direction, p.ticker, p.score, p.rank
+    SELECT p.as_of_date, p.horizon_days, p.direction, p.ticker, p.score, p.rank,
+           fe.return_pct, fe.max_return_pct, fe.max_return_date, fe.days_to_max,
+           fe.min_return_pct, fe.min_return_date, fe.days_to_min, fe.hit_10, fe.hit_20, fe.hit_40
     FROM ml_predictions p
+    INNER JOIN forward_extrema fe
+      ON fe.ticker = p.ticker AND fe.date = p.as_of_date AND fe.horizon_days = p.horizon_days
     WHERE ${where.join(' AND ')}
     ORDER BY p.as_of_date ASC, p.horizon_days ASC, p.direction ASC, p.rank ASC
     LIMIT ?
     `,
     args,
   )
-}
-
-async function extrema(row: PredictionRow): Promise<ExtremaRow | null> {
-  return (await execGet<ExtremaRow>(
-    `
-    SELECT return_pct, max_return_pct, max_return_date, days_to_max,
-           min_return_pct, min_return_date, days_to_min, hit_10, hit_20, hit_40
-    FROM forward_extrema
-    WHERE ticker = ? AND date = ? AND horizon_days = ?
-    `,
-    [row.ticker, row.as_of_date, row.horizon_days],
-  )) ?? null
 }
 
 async function main() {
@@ -89,8 +86,7 @@ async function main() {
   const predictions = await pendingPredictions()
   const statements: Array<{ sql: string; args: Array<string | number | null> }> = []
   for (const prediction of predictions) {
-    const result = await extrema(prediction)
-    if (!result) continue
+    const result = prediction
     const hitLabel =
       prediction.direction === 'up'
         ? (result.max_return_pct ?? -Infinity) >= 10
