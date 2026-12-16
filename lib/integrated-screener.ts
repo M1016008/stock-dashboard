@@ -129,6 +129,8 @@ export interface IntegratedScreeningResponse {
   contractVersion: 'integrated-screener-v1'
   asOf: string
   snapshotDate: string
+  /** Set when no date was requested and the latest trading day's screen is not built yet (asOf is an older day). */
+  latestPendingDate: string | null
   servingBuiltAt: number
   total: number
   universe: number
@@ -139,6 +141,15 @@ export interface IntegratedScreeningResponse {
   offset: number
   elapsedMs: number
   cacheHit: boolean
+}
+
+function monthDay(date: string): string {
+  return `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`
+}
+
+export function latestDataPendingNotice(response: Pick<IntegratedScreeningResponse, 'asOf' | 'latestPendingDate'> | null): string | null {
+  if (!response?.latestPendingDate) return null
+  return `最新の取引日（${monthDay(response.latestPendingDate)}）のデータは準備中です。表示は ${monthDay(response.asOf)} の分です。`
 }
 
 const numericOperators: ScreeningOperator[] = ['gte', 'gt', 'lte', 'lt', 'eq', 'between', 'has_data']

@@ -10,6 +10,7 @@ import {
   SCREENING_METRICS,
   SCREENING_METRIC_MAP,
   SCREENING_PRESETS,
+  latestDataPendingNotice,
   type IntegratedScreeningResponse,
   type IntegratedScreeningRow,
   type ScreeningCondition,
@@ -852,6 +853,7 @@ export function IntegratedScreener() {
           })}
         </div>}
         {error && <div role="alert" className="m-3 rounded-[6px] border border-[#f0b8b8] bg-[var(--color-price-up-bg)] p-3 text-[12px] text-[var(--color-price-up-strong)]">{error}</div>}
+        {latestDataPendingNotice(response) && <div role="status" data-latest-pending className="m-3 flex items-center gap-1.5 rounded-[6px] border border-amber-300 bg-amber-50 p-3 text-[12px] font-bold text-amber-800"><TriangleAlert size={14} />{latestDataPendingNotice(response)}</div>}
         <div className="overflow-x-auto" data-integrated-screener-table>
           <table className="w-full min-w-[980px] border-collapse text-[11px]">
             <thead className="sticky top-0 z-10 text-[11px] text-[var(--color-text-secondary)]">
