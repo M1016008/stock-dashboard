@@ -42,6 +42,13 @@ export const WEEKLY_BACKUP_READER_LABELS = [
 
 export type Market = 'JP' | 'US'
 export type PriorGenerationStatus = 'VERIFIED' | 'ACQUIRED_WITH_LIMITATIONS'
+/**
+ * seeded-rsync (default): clone the prior generation on the destination and sqlite3_rsync the snapshot into it.
+ * full-copy (2026-12-07): no prior generation; copy the checkpointed snapshot clone byte for byte with /bin/cp.
+ * The snapshot never changes, so a plain copy is exact, and nothing collects in a WAL on the destination
+ * (sqlite3_rsync commits a fully new database through a WAL as large as the database itself).
+ */
+export type AcquisitionMode = 'seeded-rsync' | 'full-copy'
 
 export type WeeklyBackupPlan = {
   schemaVersion: typeof WEEKLY_BACKUP_SCHEMA_VERSION
@@ -62,16 +69,19 @@ export type WeeklyBackupPlan = {
   destinationPhysicalSerial: string
   sourceVolumeUuid: string
   destinationVolumeUuid: string
+  /** Absent means seeded-rsync, so the plans written before 2026-12-07 keep their hashes. */
+  acquisitionMode?: AcquisitionMode
   sourceDatabasePaths: Record<Market, string>
-  priorDatabasePaths: Record<Market, string>
+  /** Null exactly when acquisitionMode is full-copy (and likewise for the other prior fields). */
+  priorDatabasePaths: Record<Market, string> | null
   destinationRoot: string
-  priorGenerationId: string
-  priorGenerationStatus: PriorGenerationStatus
+  priorGenerationId: string | null
+  priorGenerationStatus: PriorGenerationStatus | null
   writerLabels: string[]
   readerLabelsKeptOnline: string[]
   runbookSha256: string
-  priorManifestPath: string
-  priorManifestSha256: string
+  priorManifestPath: string | null
+  priorManifestSha256: string | null
   sqliteVersion: string
   sqliteBinaryPath: string
   sqliteBinarySha256: string
@@ -104,7 +114,7 @@ export type WeeklyBackupObservation = {
   analogHealthy: boolean
   existingCandidatePath: boolean
   existingCompleteManifest: boolean
-  priorManifestSha256: string
+  priorManifestSha256: string | null
   sqliteVersion: string
   sqliteBinarySha256: string
   sqliteRsyncBinarySha256: string
@@ -134,8 +144,8 @@ export type MarketVerification = {
 
 export type PromotionEvidence = {
   generationId: string
-  priorGenerationId: string
-  priorGenerationStatus: PriorGenerationStatus
+  priorGenerationId: string | null
+  priorGenerationStatus: PriorGenerationStatus | null
   priorGenerationUnchanged: boolean
   writerHoldDurationMs: number
   snapshotLockHeldMs: number
@@ -156,12 +166,14 @@ export type WeeklyBackupCompleteManifest = {
   schemaVersion: typeof WEEKLY_BACKUP_SCHEMA_VERSION
   status: 'VERIFIED'
   generationId: string
+  acquisitionMode: AcquisitionMode
+  /** Null for a full copy: no prior generation was used (the previous one may have been removed first). */
   priorGeneration: {
     id: string
     status: PriorGenerationStatus
     promotedAsVerified: false
     unchanged: true
-  }
+  } | null
   markets: { JP: MarketVerification; US: MarketVerification }
   writerHoldDurationMs: number
   snapshotLockHeldMs: number
@@ -181,6 +193,10 @@ function canonical(value: unknown): unknown {
       .map(([key, child]) => [key, canonical(child)]))
   }
   return value
+}
+
+export function acquisitionModeOf(plan: Pick<WeeklyBackupPlan, 'acquisitionMode'>): AcquisitionMode {
+  return plan.acquisitionMode ?? 'seeded-rsync'
 }
 
 export function stableJson(value: unknown): string {
@@ -219,17 +235,27 @@ export function validateWeeklyBackupPlan(plan: WeeklyBackupPlan): void {
     || plan.sourceMount === plan.destinationMount) throw new Error('MOUNT_IDENTITY_INVALID')
   if (!plan.sourcePhysicalSerial || !plan.destinationPhysicalSerial
     || plan.sourcePhysicalSerial === plan.destinationPhysicalSerial) throw new Error('PHYSICAL_DEVICE_IDENTITY_INVALID')
-  if (!['VERIFIED', 'ACQUIRED_WITH_LIMITATIONS'].includes(plan.priorGenerationStatus)) {
+  if (plan.acquisitionMode !== undefined && !['seeded-rsync', 'full-copy'].includes(plan.acquisitionMode)) {
+    throw new Error('ACQUISITION_MODE_INVALID')
+  }
+  const fullCopy = acquisitionModeOf(plan) === 'full-copy'
+  const priorFields = [plan.priorDatabasePaths, plan.priorGenerationId, plan.priorGenerationStatus,
+    plan.priorManifestPath, plan.priorManifestSha256]
+  if (fullCopy ? priorFields.some((value) => value !== null) : priorFields.some((value) => value === null)) {
+    throw new Error('PRIOR_GENERATION_FIELDS_INVALID_FOR_ACQUISITION_MODE')
+  }
+  if (!fullCopy && !['VERIFIED', 'ACQUIRED_WITH_LIMITATIONS'].includes(plan.priorGenerationStatus as string)) {
     throw new Error('PRIOR_GENERATION_STATUS_INVALID')
   }
   if (!isWithin(plan.destinationMount, plan.destinationRoot)) {
     throw new Error('DESTINATION_ROOT_OUTSIDE_DESTINATION_MOUNT')
   }
   for (const market of ['JP', 'US'] as const) {
+    const priorPath = plan.priorDatabasePaths?.[market]
     if (!pathLikeAbsolute(plan.sourceDatabasePaths[market])
-      || !pathLikeAbsolute(plan.priorDatabasePaths[market])) throw new Error(`${market}_DATABASE_PATH_INVALID`)
+      || (!fullCopy && !pathLikeAbsolute(priorPath ?? ''))) throw new Error(`${market}_DATABASE_PATH_INVALID`)
     if (!isWithin(plan.sourceMount, plan.sourceDatabasePaths[market])) throw new Error(`${market}_SOURCE_PATH_OUTSIDE_MOUNT`)
-    if (!isWithin(plan.destinationMount, plan.priorDatabasePaths[market])) {
+    if (!fullCopy && !isWithin(plan.destinationMount, priorPath as string)) {
       throw new Error(`${market}_PRIOR_PATH_OUTSIDE_DESTINATION_MOUNT`)
     }
   }
@@ -263,8 +289,8 @@ export function validateWeeklyBackupPlan(plan: WeeklyBackupPlan): void {
   }
   assertExactSet('WRITER_LABEL_ALLOWLIST', plan.writerLabels, WEEKLY_BACKUP_WRITER_LABELS)
   assertExactSet('READER_LABEL_ALLOWLIST', plan.readerLabelsKeptOnline, WEEKLY_BACKUP_READER_LABELS)
-  if (!pathLikeAbsolute(plan.priorManifestPath)) throw new Error('PRIOR_MANIFEST_PATH_INVALID')
-  if (!isWithin(plan.destinationMount, plan.priorManifestPath)) {
+  if (!fullCopy && !pathLikeAbsolute(plan.priorManifestPath as string)) throw new Error('PRIOR_MANIFEST_PATH_INVALID')
+  if (!fullCopy && !isWithin(plan.destinationMount, plan.priorManifestPath as string)) {
     throw new Error('PRIOR_MANIFEST_OUTSIDE_DESTINATION_MOUNT')
   }
   if (!pathLikeAbsolute(plan.sqliteBinaryPath) || !pathLikeAbsolute(plan.sqliteRsyncBinaryPath)) {
@@ -273,7 +299,7 @@ export function validateWeeklyBackupPlan(plan: WeeklyBackupPlan): void {
   if (!/^3\.54\./.test(plan.sqliteVersion)) throw new Error('UNAPPROVED_SQLITE_VERSION')
   for (const [name, hash] of [
     ['RUNBOOK_SHA256', plan.runbookSha256],
-    ['PRIOR_MANIFEST_SHA256', plan.priorManifestSha256],
+    ...(fullCopy ? [] : [['PRIOR_MANIFEST_SHA256', plan.priorManifestSha256 as string] as const]),
     ['SQLITE_BINARY_SHA256', plan.sqliteBinarySha256],
     ['SQLITE_RSYNC_BINARY_SHA256', plan.sqliteRsyncBinarySha256],
   ] as const) {
@@ -419,7 +445,8 @@ export function buildWeeklyBackupCompleteManifest(plan: WeeklyBackupPlan, eviden
     schemaVersion: WEEKLY_BACKUP_SCHEMA_VERSION,
     status: 'VERIFIED',
     generationId: evidence.generationId,
-    priorGeneration: {
+    acquisitionMode: acquisitionModeOf(plan),
+    priorGeneration: evidence.priorGenerationId === null || evidence.priorGenerationStatus === null ? null : {
       id: evidence.priorGenerationId,
       status: evidence.priorGenerationStatus,
       promotedAsVerified: false,
