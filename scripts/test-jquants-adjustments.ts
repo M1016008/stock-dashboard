@@ -75,9 +75,11 @@ type Row = { date: string; close: number }
 const dates = Array.from({ length: 20 }, (_, i) => `2016-12-${String(i + 1).padStart(2, '0')}`)
 const rows = (closes: number[]): Row[] => closes.map((close, i) => ({ date: dates[i], close }))
 const flat = (base: number) => dates.map((_, i) => base + i)
-const decide = (adjustmentFactor: number | null, fresh: Row[], stored: Row[], legacyCloses: number[]) =>
+const legacyDates = Array.from({ length: 10 }, (_, i) => `2016-11-${String(30 - i).padStart(2, '0')}`) // newest first
+const decide = (adjustmentFactor: number | null, fresh: Row[], stored: Row[], legacyCloses: number[], dated = legacyDates) =>
   decideJQuantsLegacyAdjustment({
-    adjustmentFactor, freshRows: fresh, storedCloses: new Map(stored.map((r) => [r.date, r.close])), legacyCloses,
+    adjustmentFactor, freshRows: fresh, storedCloses: new Map(stored.map((r) => [r.date, r.close])),
+    legacyRows: legacyCloses.map((close, i) => ({ date: dated[i], close })),
   })
 const hold = (reason: string) => ({ action: 'hold', reason })
 const scale = (closes: number[], by: number) => closes.map((c) => c * by)
@@ -135,5 +137,42 @@ const cheap = dates.map((_, i) => Math.round((0.5 + i * 0.1) * 10) / 10)
 const cheapFresh = cheap.map((c) => Math.round((c / 1.1) * 10) / 10)
 assert.ok(cheap.some((c, i) => Math.abs(Math.log(cheapFresh[i] / c / (1 / 1.1))) > Math.log(1.03)))
 assert.deepEqual(decide(1 / 1.1, rows(cheapFresh), rows(cheap), [0.5, 0.5, 0.5, 0.5, 0.5]), { action: 'adjust', factor: 1 / 1.1 })
+
+// Codex review 1. Rows an earlier refetch left unadjusted after a 1:1.1 split: with the factor unknown,
+// or known but with a 5% move at the range start, they must not be written as is.
+const leftover = rows(scale(stored, 1 / 1.1))
+assert.deepEqual(decide(null, leftover, leftover, legacy), hold('factor_unknown'))
+const leftoverMoved = rows(scale(stored, 1.05 / 1.1))
+assert.deepEqual(decide(1 / 1.1, leftoverMoved, leftoverMoved, legacy), hold('values_do_not_connect'))
+// Already adjusted by an earlier run after a small split, and continuous: write as is.
+assert.deepEqual(decide(1 / 1.1, leftover, leftover, scale(legacy, 1 / 1.1)), { action: 'write' })
+// A factor within 3% of 1: an unchanged range cannot be told from an adjusted one, so hold; a range
+// rescaled by that factor is still adjusted.
+assert.deepEqual(decide(0.99, rows(stored), rows(stored), legacy), hold('values_do_not_connect'))
+assert.deepEqual(decide(0.99, rows(scale(stored, 0.99)), rows(stored), legacy), { action: 'adjust', factor: 0.99 })
+// The range start does not connect within 5% (not a split, factor unknown): hold, not write.
+assert.deepEqual(decide(null, rows(stored), rows(stored), scale(legacy, 0.9)), hold('factor_unknown'))
+// Fewer than 3 usable days on either side of the range start, or the last stored row long before it: hold.
+assert.deepEqual(decide(null, rows(stored), rows(stored), legacy.slice(0, 2)), hold('too_few_overlapping_days'))
+assert.deepEqual(decide(null, rows(stored), rows(stored), [1_000, 0, Number.NaN, 0, 1_001]), hold('too_few_overlapping_days'))
+const longAgo = Array.from({ length: 5 }, (_, i) => `2016-06-${String(30 - i).padStart(2, '0')}`)
+assert.deepEqual(decide(null, rows(stored), rows(stored), legacy, longAgo), hold('factor_unknown'))
+// Codex review 2: the newest stored close is unusable and the usable ones are long before the range start.
+const gapped = ['2016-11-30', '2015-03-04', '2015-03-03', '2015-03-02', '2015-02-27']
+assert.deepEqual(decide(null, rows(stored), rows(stored), [Number.NaN, ...legacy.slice(0, 4)], gapped), hold('factor_unknown'))
+// The newest usable close within 14 days and the oldest one used within 28 days: still decided.
+const spread = ['2016-11-30', '2016-11-25', '2016-11-18', '2016-11-10', '2016-11-04']
+assert.deepEqual(decide(null, rows(stored), rows(stored), legacy, spread), { action: 'write' })
+assert.deepEqual(decide(null, rows(stored), rows(stored), legacy, [...spread.slice(0, 4), '2016-11-02']), hold('factor_unknown'))
+assert.deepEqual(decide(null, rows(stored), rows(stored), legacy, ['2016-11-17', '2016-11-16', '2016-11-15', '2016-11-14', '2016-11-11']), { action: 'write' })
+assert.deepEqual(decide(null, rows(stored), rows(stored), legacy, ['2016-11-16', '2016-11-15', '2016-11-14', '2016-11-11', '2016-11-10']), hold('factor_unknown'))
+// Each threshold just inside and outside (unknown factor: 5%; known 1:1.1: a third of 9.5%).
+const at = (step: number) => scale(legacy, 1_012 / 1_000 / step)
+assert.deepEqual(decide(null, rows(stored), rows(stored), at(1.049)), { action: 'write' })
+assert.deepEqual(decide(null, rows(stored), rows(stored), at(1.051)), hold('factor_unknown'))
+assert.deepEqual(decide(1 / 1.1, rows(stored), rows(stored), at(1.031)), { action: 'write' })
+assert.deepEqual(decide(1 / 1.1, rows(stored), rows(stored), at(1.033)), hold('values_do_not_connect'))
+// A reverse split (factor 10) left unadjusted: the step at the range start matches it, so adjust.
+assert.deepEqual(decide(10, rows(scale(stored, 10)), rows(scale(stored, 10)), legacy), { action: 'adjust', factor: 10 })
 
 console.log('J-Quants adjustment detection tests passed')

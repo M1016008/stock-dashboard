@@ -264,8 +264,12 @@ export type JQuantsLegacyAdjustmentDecision =
 export const JQUANTS_REFETCH_OVERLAP_DAYS = 20 // about a month of trading days from the range start
 export const JQUANTS_REFETCH_MIN_OVERLAP_DAYS = 10 // fewer matched days: hold rather than guess
 export const JQUANTS_REFETCH_BOUNDARY_DAYS = 5 // days on each side of the range start for the step
+const MIN_BOUNDARY_DAYS = 3 // fewer usable days on either side: hold
+const MAX_BOUNDARY_GAP_DAYS = 14 // calendar days from the last stored close to the range start (New Year, Golden Week)
+const MAX_BOUNDARY_SPAN_DAYS = 28 // every stored close used for the step lies this close to the range start
 const UNCHANGED = Math.log(1.005) // rounding of adjusted prices only; a 1:1.1 split is 9.1%
 const FACTOR_MATCH = Math.log(1.03) // a pure rescale equals the factor up to rounding
+const CONTINUOUS = Math.log(1.05) // write as is only when the range start connects this closely
 const ADJACENT_DAY_MOVE = Math.log(1.35) // widest move across the boundary (as shouldApply)
 const BOUNDARY_FACTOR_MATCH = Math.log(1.12) // as isLikelyJQuantsCorporateActionBoundary
 const logDistance = (a: number, b: number) => Math.abs(Math.log(a / b))
@@ -284,9 +288,9 @@ export function decideJQuantsLegacyAdjustment(input: {
   adjustmentFactor: number | null | undefined
   freshRows: readonly { date: string; close: number }[] // the refetched range, oldest first
   storedCloses: ReadonlyMap<string, number> // stored closes for the first overlap days of freshRows
-  legacyCloses: readonly number[] // stored closes just before the range start, newest first
+  legacyRows: readonly { date: string; close: number }[] // stored rows just before the range start, newest first
 }): JQuantsLegacyAdjustmentDecision {
-  if (input.legacyCloses.length === 0) return { action: 'write' }
+  if (input.legacyRows.length === 0) return { action: 'write' }
   const factor = hasJQuantsCorporateAction(input.adjustmentFactor) && input.adjustmentFactor! > 0
     ? input.adjustmentFactor!
     : null
@@ -300,18 +304,27 @@ export function decideJQuantsLegacyAdjustment(input: {
   })
   if (ratios.length < JQUANTS_REFETCH_MIN_OVERLAP_DAYS) return hold('too_few_overlapping_days')
   const rescale = median(ratios)
-  if (factor && logDistance(rescale, factor) <= FACTOR_MATCH) return { action: 'adjust', factor }
-  if (logDistance(rescale, 1) > UNCHANGED) return mismatch
+  const unchanged = logDistance(rescale, 1) <= UNCHANGED
+  // A factor this close to 1 cannot be told from an unchanged range: hold rather than apply it twice.
+  if (factor && logDistance(rescale, factor) <= FACTOR_MATCH) return unchanged ? mismatch : { action: 'adjust', factor }
+  if (!unchanged) return mismatch
   // The stored range is not rescaled now: an earlier refetch may have left the older rows unadjusted.
-  const before = input.legacyCloses.slice(0, JQUANTS_REFETCH_BOUNDARY_DAYS).filter(positive)
-  const after = head.slice(0, JQUANTS_REFETCH_BOUNDARY_DAYS).map((row) => row.close).filter(positive)
-  if (before.length === 0 || after.length === 0) return mismatch
-  const boundary = median(after) / median(before)
+  const before = input.legacyRows.slice(0, JQUANTS_REFETCH_BOUNDARY_DAYS).filter((row) => positive(row.close))
+  const after = head.slice(0, JQUANTS_REFETCH_BOUNDARY_DAYS).filter((row) => positive(row.close))
+  if (before.length < MIN_BOUNDARY_DAYS || after.length < MIN_BOUNDARY_DAYS) return hold('too_few_overlapping_days')
+  const daysBeforeStart = (row: { date: string }) => (Date.parse(input.freshRows[0].date) - Date.parse(row.date)) / 86_400_000
+  const newest = daysBeforeStart(before[0])
+  if (!(newest > 0 && newest <= MAX_BOUNDARY_GAP_DAYS && daysBeforeStart(before[before.length - 1]) <= MAX_BOUNDARY_SPAN_DAYS)) {
+    return mismatch
+  }
+  const boundary = median(after.map((row) => row.close)) / median(before.map((row) => row.close))
   if (factor && logDistance(boundary, factor) <= BOUNDARY_FACTOR_MATCH && logDistance(boundary, 1) > ADJACENT_DAY_MOVE) {
     return { action: 'adjust', factor }
   }
-  const closerToFactor = factor !== null && logDistance(boundary, factor) < logDistance(boundary, 1)
-  return logDistance(boundary, 1) <= ADJACENT_DAY_MOVE && !closerToFactor ? { action: 'write' } : mismatch
+  // Write as is only when the range start connects: closely, and (with a known factor) at least twice
+  // as close to 1 as to the factor. Anything else may be rows an earlier refetch left unadjusted.
+  const limit = factor ? Math.min(CONTINUOUS, logDistance(factor, 1) / 3) : CONTINUOUS
+  return logDistance(boundary, 1) <= limit ? { action: 'write' } : mismatch
 }
 
 /** その日に売買のあった全銘柄の日足を、API の行のまま返す (調整前・調整後の両方の値)。 */
