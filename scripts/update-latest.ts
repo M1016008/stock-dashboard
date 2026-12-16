@@ -165,7 +165,6 @@ function needsFastMlServing(freshness: Awaited<ReturnType<typeof getDataFreshnes
     || freshness.needsMlPhysicsFeatureUpdate
     || freshness.needsMlPhysicsCandidateUpdate
     || freshness.needsMlSimilarUpdate
-    || freshness.needsMlRlPolicyUpdate
 }
 
 async function main() {
@@ -399,9 +398,7 @@ async function main() {
             ML_PHYSICS_START_DATE: process.env.ML_FULL_START_DATE ?? '1900-01-01',
           }, heartbeat)
           await lock.heartbeat()
-          await runRequired('scripts/batch-ml-short-labels.ts', {
-            ML_SHORT_WRITE_RL_STATES: process.env.ML_SHORT_DAILY_WRITE_RL_STATES ?? '1',
-          }, heartbeat)
+          await runRequired('scripts/batch-ml-short-labels.ts', {}, heartbeat)
           await lock.heartbeat()
           await runRequired('scripts/batch-ml-physics-train.ts', {
             ML_PHYSICS_TRAIN_START_DATE: process.env.ML_PHYSICS_DAILY_TRAIN_START_DATE ?? '1900-01-01',
@@ -414,8 +411,6 @@ async function main() {
           await runRequired('scripts/build-serving-ml-insights.ts', {}, heartbeat)
           await lock.heartbeat()
           await runRequired('scripts/batch-ml-similarity-evaluate.ts', {}, heartbeat)
-          await lock.heartbeat()
-          await runRequired('scripts/batch-ml-rl-policy.ts', {}, heartbeat)
           await lock.heartbeat()
           await runRequired('scripts/build-historical-universe.ts', {}, heartbeat)
           await lock.heartbeat()

@@ -1,6 +1,6 @@
 // scripts/check-ml-model-deterioration.ts
 //
-// Compare the latest model/RL evaluation with recent historical evaluations and
+// Compare the latest model evaluation with recent historical evaluations and
 // record deterioration warnings into ml_feature_health_checks.
 
 import { execAll, execBatch, execGet } from '@/lib/db/client'
@@ -32,22 +32,6 @@ type ModelEvaluationRow = {
   precisionAt80: number | null
   hitRate: number | null
   medianReturnPct: number | null
-  avgReturnPct: number | null
-  maxDrawdownPct: number | null
-  metricsJson: string
-}
-
-type RlEvaluationRow = {
-  policyName: string
-  policyType: string
-  horizonDays: number
-  evaluationDate: string
-  endDate: string | null
-  sampleCount: number
-  winRate: number | null
-  oracleMatchRate: number | null
-  avgReward: number | null
-  medianReward: number | null
   avgReturnPct: number | null
   maxDrawdownPct: number | null
   metricsJson: string
@@ -105,13 +89,6 @@ function modelPrimaryMetric(row: ModelEvaluationRow): { name: string; value: num
   if (accuracy != null) return { name: 'accuracy', value: accuracy }
   const top60 = nestedNumber(metrics, ['test', 'top60', 'hitRate'])
   if (top60 != null) return { name: 'test.top60.hitRate', value: top60 }
-  return { name: 'missing', value: null }
-}
-
-function rlPrimaryMetric(row: RlEvaluationRow): { name: string; value: number | null } {
-  if (row.avgReward != null) return { name: 'avg_reward', value: row.avgReward }
-  if (row.oracleMatchRate != null) return { name: 'oracle_match_rate', value: row.oracleMatchRate }
-  if (row.winRate != null) return { name: 'win_rate', value: row.winRate }
   return { name: 'missing', value: null }
 }
 
@@ -236,65 +213,6 @@ async function modelBaseline(row: ModelEvaluationRow): Promise<ModelEvaluationRo
   )
 }
 
-async function latestRlEvaluations(): Promise<RlEvaluationRow[]> {
-  return execAll<RlEvaluationRow>(
-    `
-      SELECT
-        e.policy_name AS policyName,
-        e.policy_type AS policyType,
-        e.horizon_days AS horizonDays,
-        e.evaluation_date AS evaluationDate,
-        e.end_date AS endDate,
-        e.sample_count AS sampleCount,
-        e.win_rate AS winRate,
-        e.oracle_match_rate AS oracleMatchRate,
-        e.avg_reward AS avgReward,
-        e.median_reward AS medianReward,
-        e.avg_return_pct AS avgReturnPct,
-        e.max_drawdown_pct AS maxDrawdownPct,
-        e.metrics_json AS metricsJson
-      FROM ml_rl_policy_evaluations e
-      INNER JOIN (
-        SELECT policy_name, horizon_days, MAX(evaluation_date) AS evaluation_date
-        FROM ml_rl_policy_evaluations
-        GROUP BY policy_name, horizon_days
-      ) latest
-        ON latest.policy_name = e.policy_name
-       AND latest.horizon_days = e.horizon_days
-       AND latest.evaluation_date = e.evaluation_date
-      ORDER BY e.policy_name, e.horizon_days
-    `,
-  )
-}
-
-async function rlBaseline(row: RlEvaluationRow): Promise<RlEvaluationRow[]> {
-  return execAll<RlEvaluationRow>(
-    `
-      SELECT
-        policy_name AS policyName,
-        policy_type AS policyType,
-        horizon_days AS horizonDays,
-        evaluation_date AS evaluationDate,
-        end_date AS endDate,
-        sample_count AS sampleCount,
-        win_rate AS winRate,
-        oracle_match_rate AS oracleMatchRate,
-        avg_reward AS avgReward,
-        median_reward AS medianReward,
-        avg_return_pct AS avgReturnPct,
-        max_drawdown_pct AS maxDrawdownPct,
-        metrics_json AS metricsJson
-      FROM ml_rl_policy_evaluations
-      WHERE policy_name = ?
-        AND horizon_days = ?
-        AND evaluation_date < ?
-      ORDER BY evaluation_date DESC
-      LIMIT ?
-    `,
-    [row.policyName, row.horizonDays, row.evaluationDate, BASELINE_LIMIT],
-  )
-}
-
 async function modelChecks(): Promise<Check[]> {
   const [latest, servingModelNames] = await Promise.all([
     latestModelEvaluations(),
@@ -367,54 +285,6 @@ async function modelChecks(): Promise<Check[]> {
   return checks
 }
 
-async function rlChecks(): Promise<Check[]> {
-  const latest = await latestRlEvaluations()
-  const checks: Check[] = []
-  for (const row of latest) {
-    const baseline = await rlBaseline(row)
-    const latestMetric = rlPrimaryMetric(row)
-    const baselineValues = baseline
-      .map((item) => rlPrimaryMetric(item).value)
-      .filter((value): value is number => value != null && Number.isFinite(value))
-    const baselineMetric = median(baselineValues)
-    const baselineDrawdown = median(baseline.map((item) => item.maxDrawdownPct).filter((value): value is number => value != null && Number.isFinite(value)))
-    const baselineSamples = median(baseline.map((item) => Number(item.sampleCount ?? 0)).filter((value) => value > 0))
-    const status = baseline.length === 0
-      ? 'ok'
-      : deteriorationStatus({
-          latestMetric: latestMetric.value,
-          baselineMetric,
-          latestDrawdown: row.maxDrawdownPct,
-          baselineDrawdown,
-          latestSamples: Number(row.sampleCount ?? 0),
-          baselineSamples,
-        })
-    checks.push({
-      key: `model_deterioration.rl.${safeKey(row.policyName)}.h${row.horizonDays}`,
-      status,
-      expectedDate: baseline[0]?.evaluationDate ?? row.evaluationDate,
-      actualDate: row.evaluationDate,
-      expectedCount: baselineSamples == null ? null : Math.round(baselineSamples),
-      actualCount: Number(row.sampleCount ?? 0),
-      publicationBlocking: false,
-      payload: {
-        policyName: row.policyName,
-        policyType: row.policyType,
-        horizonDays: row.horizonDays,
-        endDate: row.endDate,
-        metricName: latestMetric.name,
-        latestMetric: latestMetric.value,
-        baselineMetric,
-        metricDrop: baselineMetric != null && latestMetric.value != null ? baselineMetric - latestMetric.value : null,
-        latestDrawdown: row.maxDrawdownPct,
-        baselineDrawdown,
-        baselineDates: baseline.map((item) => item.evaluationDate),
-      },
-    })
-  }
-  return checks
-}
-
 async function saveChecks(checks: Check[]): Promise<void> {
   const checkDate = new Date().toISOString().slice(0, 10)
   await execBatch(checks.map((check) => ({
@@ -437,7 +307,7 @@ async function saveChecks(checks: Check[]): Promise<void> {
 }
 
 async function main() {
-  const checks = [...(await modelChecks()), ...(await rlChecks())]
+  const checks = await modelChecks()
   await saveChecks(checks)
 
   const warnings = checks.filter((check) => check.status === 'warn' || check.status === 'fail' || check.status === 'missing')

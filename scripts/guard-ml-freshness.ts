@@ -153,6 +153,25 @@ function classify(
   return { key, date: actual.date, count: actual.count, status: 'ok', reason: null }
 }
 
+// RL の採点（前はこれが古いとラベルも更新していた）を 2026-12 にやめたので、
+// ラベルが forward_extrema に追いついているかを、期間ごとに直接確かめる。
+async function shortLabelFreshness(): Promise<FreshnessCheck> {
+  const behind: string[] = []
+  let latestLabelDate: string | null = null
+  for (const horizon of ML_PRIMARY_HORIZONS) {
+    const [extremaDate, labelDate] = await Promise.all([
+      maxDate(`SELECT MAX(date) AS date FROM forward_extrema WHERE horizon_days = ?`, [horizon]),
+      maxDate(`SELECT MAX(date) AS date FROM ml_short_labels WHERE horizon_days = ?`, [horizon]),
+    ])
+    if (labelDate && (!latestLabelDate || labelDate > latestLabelDate)) latestLabelDate = labelDate
+    if (extremaDate && (!labelDate || labelDate < extremaDate)) behind.push(`${horizon}:${labelDate ?? '-'}<${extremaDate}`)
+  }
+  if (behind.length > 0) {
+    return { key: 'ml_short_labels', date: latestLabelDate, count: null, status: 'stale', reason: `labels behind forward_extrema ${behind.join(', ')}` }
+  }
+  return { key: 'ml_short_labels', date: latestLabelDate, count: null, status: 'ok', reason: null }
+}
+
 async function physicsStatusFreshness(): Promise<FreshnessCheck> {
   const staleHorizons: string[] = []
   let latestRunDate: string | null = null
@@ -222,7 +241,6 @@ async function collectChecks(): Promise<{ price: DateCount; checks: FreshnessChe
     physicsCandidateDate,
     mlCandidateDate,
     predictionDate,
-    rlPolicyDate,
   ] = await Promise.all([
     maxDate(`SELECT MAX(date) AS date FROM daily_snapshots`),
     maxDate(`SELECT MAX(date) AS date FROM ml_feature_vectors`),
@@ -231,10 +249,9 @@ async function collectChecks(): Promise<{ price: DateCount; checks: FreshnessChe
     maxDate(`SELECT MAX(as_of_date) AS date FROM serving_ml_physics_candidates`),
     maxDate(`SELECT MAX(as_of_date) AS date FROM serving_ml_candidates`),
     maxDate(`SELECT MAX(as_of_date) AS date FROM ml_predictions`),
-    maxDate(`SELECT MAX(evaluation_date) AS date FROM ml_rl_policy_evaluations`),
   ])
 
-  const [snapshots, modelFeatures, physicsFeatures, currentSimilars, physicsCandidates, mlCandidates, predictions, rlPolicy, physicsStatus] = await Promise.all([
+  const [snapshots, modelFeatures, physicsFeatures, currentSimilars, physicsCandidates, mlCandidates, predictions, shortLabels, physicsStatus] = await Promise.all([
     tableDateCount('daily_snapshots', 'date', snapshotDate),
     tableDateCount('ml_feature_vectors', 'date', modelFeatureDate),
     tableDateCount('ml_feature_vectors_v2', 'date', physicsFeatureDate, 'AND feature_set = ?', [ML_PHYSICS_FEATURE_SET]),
@@ -247,7 +264,7 @@ async function collectChecks(): Promise<{ price: DateCount; checks: FreshnessChe
     tableDateCount('serving_ml_physics_candidates', 'as_of_date', physicsCandidateDate),
     tableDateCount('serving_ml_candidates', 'as_of_date', mlCandidateDate),
     tableDateCount('ml_predictions', 'as_of_date', predictionDate),
-    tableDateCount('ml_rl_policy_evaluations', 'evaluation_date', rlPolicyDate),
+    shortLabelFreshness(),
     physicsStatusFreshness(),
   ])
 
@@ -261,7 +278,7 @@ async function collectChecks(): Promise<{ price: DateCount; checks: FreshnessChe
       classify('serving_ml_physics_candidates', priceDate, null, physicsCandidates, MIN_PHYSICS_CANDIDATES),
       classify('serving_ml_candidates', priceDate, null, mlCandidates, 2),
       classify('ml_predictions', priceDate, null, predictions, 2),
-      classify('ml_rl_policy_evaluations', priceDate, null, rlPolicy, 1),
+      shortLabels,
       physicsStatus,
     ],
   }
@@ -348,23 +365,17 @@ async function repair(checks: FreshnessCheck[]): Promise<string[]> {
     await runRequired('batch:ml-insights')
   }
 
-  if (hasBad(checks, ['ml_rl_policy_evaluations', 'ml_feature_vectors_v2.physics', 'model_features', 'daily_snapshots'])) {
+  // RL の採点は 2026-12 にやめた。ラベルは状態の評価の材料なので、評価と同じ条件か、ラベル自体が遅れているときに更新する。
+  if (hasBad(checks, ['ml_short_labels', 'ml_physics_status_evaluations', 'ml_feature_vectors_v2.physics', 'model_features', 'daily_snapshots'])) {
     actions.push('batch:ml-short-labels')
     await runRequired('batch:ml-short-labels', {
       ML_SHORT_HORIZONS: process.env.ML_SHORT_HORIZONS ?? ML_PRIMARY_HORIZON_LIST,
       ML_SHORT_LABEL_RECENT_DAYS: process.env.ML_SHORT_LABEL_RECENT_DAYS ?? process.env.ML_DAILY_RL_RECENT_DAYS ?? '60',
       ML_SHORT_LABEL_START_DATE: process.env.ML_FULL_START_DATE ?? '1900-01-01',
-      ML_SHORT_WRITE_RL_STATES: '1',
-    })
-    actions.push('batch:ml-rl-policy')
-    await runRequired('batch:ml-rl-policy', {
-      ML_RL_HORIZONS: process.env.ML_RL_HORIZONS ?? ML_PRIMARY_HORIZON_LIST,
-      ML_RL_RECENT_DAYS: process.env.ML_RL_RECENT_DAYS ?? process.env.ML_DAILY_RL_RECENT_DAYS ?? '60',
-      ML_RL_START_DATE: process.env.ML_FULL_START_DATE ?? '1900-01-01',
     })
   }
 
-  if (hasBad(checks, ['ml_physics_status_evaluations', 'ml_rl_policy_evaluations', 'ml_feature_vectors_v2.physics', 'model_features', 'daily_snapshots'])) {
+  if (hasBad(checks, ['ml_short_labels', 'ml_physics_status_evaluations', 'ml_feature_vectors_v2.physics', 'model_features', 'daily_snapshots'])) {
     actions.push('batch:ml-physics-status-evaluate')
     await runRequired('batch:ml-physics-status-evaluate', {
       ML_PHYSICS_STATUS_HORIZONS: process.env.ML_PHYSICS_STATUS_HORIZONS ?? ML_PRIMARY_HORIZON_LIST,

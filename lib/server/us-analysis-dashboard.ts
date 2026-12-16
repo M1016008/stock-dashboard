@@ -101,18 +101,6 @@ export type UsPhysicsStatusEvaluation = {
   avgMinReturnPct: number | null
 }
 
-export type UsRlEvaluation = {
-  evaluationDate: string
-  policyName: string
-  horizonDays: number
-  sampleCount: number
-  winRate: number | null
-  oracleMatchRate: number | null
-  avgReward: number | null
-  avgReturnPct: number | null
-  maxDrawdownPct: number | null
-}
-
 export type UsSimilarityEvaluation = {
   asOfDate: string
   horizonDays: number
@@ -466,10 +454,9 @@ export async function loadUsBacktestAnalysis(): Promise<{
   servingDate: string | null
   modelEvaluations: UsModelEvaluation[]
   physicsStatus: UsPhysicsStatusEvaluation[]
-  rlEvaluations: UsRlEvaluation[]
   similarityEvaluations: UsSimilarityEvaluation[]
 }> {
-  const [servingDate, modelEvaluations, physicsRows, rlRows, similarityRows] = await Promise.all([
+  const [servingDate, modelEvaluations, physicsRows, similarityRows] = await Promise.all([
     safeGet<{ date: string | null }>(`SELECT MAX(date) AS date FROM serving_backtest_dates`),
     loadUsModelEvaluations(),
     safeAll<UsPhysicsStatusEvaluation>(
@@ -495,29 +482,6 @@ export async function loadUsBacktestAnalysis(): Promise<{
         INNER JOIN latest l ON l.date = e.evaluation_date
         ORDER BY e.horizon_days, e.lift DESC
         LIMIT 36
-      `,
-    ),
-    safeAll<UsRlEvaluation>(
-      `
-        WITH latest AS (
-          SELECT MAX(evaluation_date) AS date
-          FROM ml_rl_policy_evaluations
-          WHERE evaluation_date <= (SELECT MAX(date) FROM ohlcv_daily)
-        )
-        SELECT
-          e.evaluation_date AS evaluationDate,
-          e.policy_name AS policyName,
-          e.horizon_days AS horizonDays,
-          e.sample_count AS sampleCount,
-          e.win_rate AS winRate,
-          e.oracle_match_rate AS oracleMatchRate,
-          e.avg_reward AS avgReward,
-          e.avg_return_pct AS avgReturnPct,
-          e.max_drawdown_pct AS maxDrawdownPct
-        FROM ml_rl_policy_evaluations e
-        INNER JOIN latest l ON l.date = e.evaluation_date
-        ORDER BY e.horizon_days, e.avg_reward DESC
-        LIMIT 24
       `,
     ),
     safeAll<UsSimilarityEvaluation>(
@@ -558,16 +522,6 @@ export async function loadUsBacktestAnalysis(): Promise<{
       medianReturnPct: nullableNumber(row.medianReturnPct),
       avgMaxReturnPct: nullableNumber(row.avgMaxReturnPct),
       avgMinReturnPct: nullableNumber(row.avgMinReturnPct),
-    })),
-    rlEvaluations: rlRows.map((row) => ({
-      ...row,
-      horizonDays: numeric(row.horizonDays),
-      sampleCount: numeric(row.sampleCount),
-      winRate: nullableNumber(row.winRate),
-      oracleMatchRate: nullableNumber(row.oracleMatchRate),
-      avgReward: nullableNumber(row.avgReward),
-      avgReturnPct: nullableNumber(row.avgReturnPct),
-      maxDrawdownPct: nullableNumber(row.maxDrawdownPct),
     })),
     similarityEvaluations: similarityRows.map((row) => ({
       ...row,
