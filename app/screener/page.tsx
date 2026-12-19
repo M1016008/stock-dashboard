@@ -10,6 +10,7 @@ import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { StageDots } from '@/components/ui/StageDots'
 import { MarketDateCalendar } from '@/components/ui/MarketDateCalendar'
+import { useMarketDates } from '@/lib/client/market-dates'
 import { SavedViewManager } from '@/components/ui/SavedViewManager'
 import { IntegratedScreener } from '@/components/screener/IntegratedScreener'
 import { TwoYearLineFilterControl, TwoYearLineResultBadge } from '@/components/screener/TwoYearLineFilter'
@@ -443,11 +444,6 @@ function parseUrlLimit(value: string | null): number | null {
   return Math.min(5000, Math.max(1, Math.floor(parsed)))
 }
 
-interface AvailableDate {
-  date: string
-  tickers: number
-}
-
 function LegacyScreenerPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -464,7 +460,7 @@ function LegacyScreenerPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [sort, setSort] = useState<SortState | null>(() => initialSortState(searchParams))
   const [copiedTicker, setCopiedTicker] = useState<string | null>(null)
-  const [availableDates, setAvailableDates] = useState<AvailableDate[]>([])
+  const availableDates = useMarketDates({ market: 'jp', limit: 10000 })
   const [selectedDate, setSelectedDate] = useState<string | null>(() => searchParams.get('date')) // null = 最新
   const [selectedMarketSegment, setSelectedMarketSegment] = useState<string>(() => searchParams.get('marketSegment') ?? '')
   const [selectedSectorLarge, setSelectedSectorLarge] = useState<string>(() => searchParams.get('sectorLarge') ?? '')
@@ -583,19 +579,6 @@ function LegacyScreenerPage() {
     selectedPhysicalStatusHorizon,
     sort,
   ])
-
-  // J-Quants 由来のスナップショット日付リストの取得
-  useEffect(() => {
-    let cancelled = false
-    fetch('/api/hex/available-dates?limit=10000', { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d) => {
-        if (cancelled) return
-        setAvailableDates(d.dates ?? [])
-      })
-      .catch(() => { /* 無視 */ })
-    return () => { cancelled = true }
-  }, [])
 
   useEffect(() => {
     const saved = window.localStorage.getItem(TABLE_VIEW_KEY)
