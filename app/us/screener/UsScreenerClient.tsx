@@ -584,7 +584,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
     setMessage(null)
     setFetchError(null)
     const timer = window.setTimeout(() => {
-      fetch(`/api/us/screener?${params}`, { cache: 'no-store', signal: controller.signal })
+      fetch(`/api/screener?area=us&${params}`, { cache: 'no-store', signal: controller.signal })
         .then(async (res) => {
           const data = await res.json().catch(() => ({}))
           if (!res.ok) {
