@@ -599,6 +599,7 @@ const apiChecks: Check[] = [
   { name: 'commodities', path: '/api/commodities', kind: 'json', nonEmptyPaths: ['metrics'] },
   { name: 'commodity detail', path: '/api/commodities/jp/1328', kind: 'json' },
   { name: 'commodity screener', path: '/api/commodities/screener?limit=5', kind: 'json' },
+  { name: 'commodity screener (explore)', path: '/api/screener?area=commodity&limit=5', kind: 'json' },
   { name: 'backtest coverage', path: '/api/backtest/coverage?horizon=40', kind: 'json' },
   { name: 'backtest dates', path: '/api/backtest/dates?horizon=40', kind: 'json', nonEmptyPaths: ['dates'] },
   { name: 'backtest query', path: '/api/backtest/query?date=2026-05-27&horizon=40&limit=5', kind: 'json' },
@@ -685,6 +686,13 @@ const apiChecks: Check[] = [
   {
     name: 'US screener',
     path: '/api/us/screener?limit=5&quality=all',
+    kind: 'json',
+    requiredPaths: ['market', 'date'],
+    nonEmptyPaths: ['rows'],
+  },
+  {
+    name: 'US screener (explore)',
+    path: '/api/screener?area=us&limit=5&quality=all',
     kind: 'json',
     requiredPaths: ['market', 'date'],
     nonEmptyPaths: ['rows'],

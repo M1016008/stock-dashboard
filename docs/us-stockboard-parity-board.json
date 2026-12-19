@@ -123,7 +123,7 @@
           "performance"
         ],
         "implementationPaths": [
-          "app/api/us/screener/route.ts",
+          "lib/server/screener/us.ts",
           "app/api/us/earnings-calendar/route.ts"
         ],
         "testPaths": [
@@ -1123,7 +1123,7 @@
         ],
         "implementationPaths": [
           "app/us/screener/UsScreenerClient.tsx",
-          "app/api/us/screener/route.ts",
+          "lib/server/screener/us.ts",
           "lib/server/two-year-line-screener-filter.ts"
         ],
         "testPaths": [

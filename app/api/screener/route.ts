@@ -9,6 +9,7 @@
 //   - daily_a / daily_b / weekly_a / weekly_b / monthly_a / monthly_b:
 //       各系統で 1..6 を指定（カンマ区切りで複数指定可、例: daily_a=1,2,3）
 // 軸内は OR、軸間は AND で絞り込む。
+// area=us|commodity は米国株・商品の「条件で絞る」（lib/server/screener）。area が無い・jp なら下の日本株のまま。
 
 import { NextRequest, NextResponse } from 'next/server'
 import { execAll, execGet } from '@/lib/db/client'
@@ -21,6 +22,9 @@ import { loadPhysicsStatusCalibration, type PhysicsStatusCalibration } from '@/l
 import { readServingCache, stableCacheKey, writeServingCache } from '@/lib/api/serving-cache'
 import { TwoYearLineServingUnavailableError } from '@/lib/server/two-year-line-search'
 import { applyTwoYearLineScreenerFilter, parseTwoYearLineScreenerQuery } from '@/lib/server/two-year-line-screener-filter'
+import { usScreenerResponse } from '@/lib/server/screener/us'
+import { commodityScreenerResponse } from '@/lib/server/screener/commodity'
+import { EXPLORE_AREA_PARAM } from '@/components/explore/explore-links'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -1294,7 +1298,13 @@ async function loadBuiltRows(
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url)
-    // 当ダッシュボードは日本株専用。market パラメタは互換のため受け取るだけ。
+    const area = searchParams.get(EXPLORE_AREA_PARAM)
+    if (area === 'us') return await usScreenerResponse(searchParams)
+    if (area === 'commodity') return await commodityScreenerResponse(searchParams)
+    if (area !== null && area !== 'jp') {
+      return NextResponse.json({ error: 'area must be jp, us or commodity' }, { status: 400 })
+    }
+    // 日本株。market パラメタは互換のため受け取るだけ（市場の切替は area）。
     const segment = searchParams.get('segment')
     const universeFilter = parseUniverseFilter(searchParams.get(UNIVERSE_FILTER_PARAM))
     const requestedDate = searchParams.get('date')

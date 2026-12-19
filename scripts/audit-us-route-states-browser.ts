@@ -58,7 +58,7 @@ const cases: BrowserCase[] = [
   {
     id: 'us-screener',
     path: '/us/screener',
-    blockedPath: '/api/us/screener',
+    blockedPath: '/api/screener?area=us',
     expected: 'USスクリーナーの結果を取得できませんでした。時間をおいて再試行してください。',
     excluded: '指定した条件に該当する銘柄はありません。',
     retryLabel: '再試行',
