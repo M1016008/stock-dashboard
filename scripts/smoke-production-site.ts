@@ -104,6 +104,7 @@ const apiChecks: Check[] = [
   { name: 'universe admin', path: '/api/admin/universe?limit=5', kind: 'json' },
   { name: 'update status', path: '/api/admin/update-latest', kind: 'json' },
   { name: 'dashboard dates', path: '/api/dashboard/dates?limit=5', kind: 'json', nonEmptyPaths: ['dates'] },
+  { name: 'market dates JP', path: '/api/market-dates?market=jp&kind=dashboard&limit=5', kind: 'json', nonEmptyPaths: ['dates'] },
   { name: 'material news', path: '/api/dashboard/kabutan-material-news?limit=5', kind: 'json' },
   { name: 'new high volume', path: '/api/dashboard/new-high-volume?date=2026-07-24', kind: 'json' },
   { name: 'themes', path: '/api/kabutan-themes?limit=5', kind: 'json' },
@@ -703,6 +704,7 @@ const apiChecks: Check[] = [
   },
   { name: 'US ML status', path: '/api/us/ml-status/AAPL', kind: 'json' },
   { name: 'US hex dates', path: '/api/us/hex/available-dates?limit=5', kind: 'json', nonEmptyPaths: ['dates'] },
+  { name: 'market dates US', path: '/api/market-dates?market=us&limit=5', kind: 'json', nonEmptyPaths: ['dates'] },
   { name: 'US hex', path: '/api/us/hex?timeframe=daily', kind: 'json' },
   { name: 'US hex columnar wire', path: '/api/us/hex?timeframe=daily&wire=us-hex-columnar.v2', kind: 'json' },
 ]
