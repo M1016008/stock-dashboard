@@ -530,25 +530,6 @@
   font-size: 9px;
 }
 
-.stageStrip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  white-space: nowrap;
-}
-
-.stageStrip > span {
-  display: grid;
-  justify-items: center;
-  gap: 1px;
-}
-
-.stageStrip small {
-  color: #66798a;
-  font-size: 8px;
-  line-height: 1;
-}
-
 .sectorHeat,
 .classificationHeat {
   display: grid;

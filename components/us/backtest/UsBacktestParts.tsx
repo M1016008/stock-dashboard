@@ -4,9 +4,8 @@
 // - Missing: null (未取得) を「—」で示し、読み上げでは「未取得」と読む。0 とは混同させない
 // - 上昇/下落は色に加えて符号と「上/下」の文字で示す
 
-import { StageTag } from '@/components/ui/StageTag'
 import { fmtPct } from '@/components/us/UsMarketMomentumParts'
-import { MUTED_TEXT, signedToneClass, stageAriaLabel } from '@/components/us/backtest/usBacktestShared'
+import { MUTED_TEXT, signedToneClass } from '@/components/us/backtest/usBacktestShared'
 
 export function Missing({ label = '未取得' }: { label?: string }) {
   return (
@@ -20,15 +19,6 @@ export function Missing({ label = '未取得' }: { label?: string }) {
 export function SignedPct({ value, className = '' }: { value: number | null; className?: string }) {
   if (value == null) return <Missing />
   return <span className={`font-mono tabular-nums ${signedToneClass(value)} ${className}`}>{fmtPct(value)}</span>
-}
-
-export function StageRow({ stages }: { stages: Array<number | null> }) {
-  const label = stageAriaLabel(stages)
-  return (
-    <span className="inline-flex items-center gap-0.5 whitespace-nowrap" role="img" aria-label={label} title={label}>
-      {stages.map((stage, index) => <StageTag key={index} stage={stage} size="xs" />)}
-    </span>
-  )
 }
 
 export function SignalChips({ codes, max = 2 }: { codes: string[]; max?: number }) {

@@ -3,7 +3,6 @@ import Link from 'next/link'
 import { AlertTriangle, ArrowDownRight, ArrowUpRight, CheckCircle2, FlaskConical, ShieldAlert } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { Card, CardHeader } from '@/components/ui/Card'
-import { StageDots } from '@/components/ui/StageDots'
 import {
   getTradeWorkbench,
   type TradeWorkbenchAction,
@@ -13,6 +12,7 @@ import {
   type TradeWorkbenchSignalEvidence,
   type TradeWorkbenchSignalPatternEvidence,
 } from '@/lib/queries/trade-workbench'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const metadata: Metadata = {
   title: '売買候補ワークベンチ — StockBoard',
@@ -280,7 +280,7 @@ function CandidateCard({ candidate }: { candidate: TradeWorkbenchCandidate }) {
               </div>
               <div className="mt-3">
                 <div className="mb-1 text-[11px] font-bold text-[var(--color-text-tertiary)]">6ステージ</div>
-                <StageDots values={candidate.stages} size={22} />
+                <StageCode stages={candidate.stages} size="sm" />
                 <div className="mt-2 text-[11px] font-semibold leading-relaxed text-[var(--color-text-secondary)]">
                   {candidate.stageLabels.slice(0, 3).join(' / ')}
                 </div>

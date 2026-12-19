@@ -4,8 +4,8 @@ import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 import type { MlSectorCandidate, MlSectorRanking } from '@/lib/queries/ml-insights'
-import { StageTag } from '@/components/ui/StageTag'
 import { SectionHeader } from '@/components/ui/SectionHeader'
+import { StageCode } from '@/components/ui/StageCode'
 
 type CandidateResponse = {
   asOfDate: string | null
@@ -53,26 +53,6 @@ function horizonLabel(days: number) {
 
 function keyFor(row: MlSectorRanking) {
   return `${row.asOfDate}:${row.horizonDays}:${row.sectorType}:${row.direction}:${row.sectorName}`
-}
-
-function StageCode({ code }: { code: string | null | undefined }) {
-  if (!code) {
-    return <span className="text-[11px] font-bold text-[var(--color-text-tertiary)]">------</span>
-  }
-  return (
-    <span className="inline-flex items-center gap-0.5" aria-label={`6桁ステージ ${code}`}>
-      {code.split('').slice(0, 6).map((digit, index) => {
-        const stage = Number(digit)
-        return (
-          <StageTag
-            key={`${digit}-${index}`}
-            stage={Number.isFinite(stage) ? stage : null}
-            size="xs"
-          />
-        )
-      })}
-    </span>
-  )
 }
 
 export function MlSectorRankingBoard({
@@ -261,7 +241,7 @@ export function MlSectorRankingBoard({
                                                 {fmtPrice(candidate.close)}
                                               </td>
                                               <td className="py-2 pr-2">
-                                                <StageCode code={candidate.stageCode} />
+                                                <StageCode stages={candidate.stageCode} />
                                               </td>
                                               <td className="py-2 text-[var(--color-text-secondary)]">
                                                 {candidate.maOrder ?? '-'}
