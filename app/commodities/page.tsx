@@ -173,7 +173,7 @@ export default async function CommoditiesPage() {
               return (
                 <li key={group.id} className="min-w-0 bg-white">
                   <Link
-                    href={`/commodities/screener?group=${group.id}`}
+                    href={`/explore?area=commodity&group=${group.id}`}
                     prefetch={false}
                     className="flex h-full min-w-0 flex-col gap-2 px-3 py-3 hover:bg-[var(--color-surface-subtle)]"
                   >
@@ -207,7 +207,7 @@ export default async function CommoditiesPage() {
             title={group.label}
             description={`${group.items.length}銘柄`}
             actions={(
-              <Link href={`/commodities/screener?group=${group.id}`} prefetch={false} className="btn" data-variant="ghost" data-size="sm">
+              <Link href={`/explore?area=commodity&group=${group.id}`} prefetch={false} className="btn" data-variant="ghost" data-size="sm">
                 スクリーナーで見る <ChevronRight size={13} aria-hidden />
               </Link>
             )}

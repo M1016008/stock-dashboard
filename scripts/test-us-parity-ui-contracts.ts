@@ -81,7 +81,7 @@ assert.match(overview, /確認状態は不明/)
 assert.doesNotMatch(overview, /決算確定|予定確定|confirmed/)
 
 // Historical screener: scheduled earnings are unavailable (mutable provider table, no append-only observations).
-const screenerClient = source('app/us/screener/UsScreenerClient.tsx')
+const screenerClient = source('components/us/UsScreenerClient.tsx')
 assert.match(screenerClient, /HISTORICAL_EARNINGS_SORTS = new Set\(\['earningsNextDate', 'earningsDays'\]\)/)
 assert.match(screenerClient, /historicalLocked && HISTORICAL_BLOCKED_SORTS\.has\(sort\)/)
 assert.match(screenerClient, /earningsLocked && HISTORICAL_EARNINGS_SORTS\.has\(sort\)/)

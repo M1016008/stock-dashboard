@@ -63,8 +63,8 @@ assert.match(header, /日A日B<\/span><\/span><span aria-hidden="true" data-stag
 const screens = [
   'app/screener/page.tsx',
   'components/screener/IntegratedScreener.tsx',
-  'app/us/screener/UsScreenerClient.tsx',
-  'app/commodities/screener/page.tsx',
+  'components/us/UsScreenerClient.tsx',
+  'components/commodities/CommodityScreener.tsx',
   'app/explore/ranking/PeriodExplorerClient.tsx',
   'app/ma25m-monitor/page.tsx',
   'app/us/ma25m-monitor/page.tsx',

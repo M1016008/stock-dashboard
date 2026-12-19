@@ -231,8 +231,8 @@ assert.match(tableSource, /sortAria\(activeSort, 'averageTradingValue'\) \?\? so
 assert.match(cardsSource, /market="US"/)
 assert.match(miniRoute, /createUsTriggerDiscoveryMiniChartDataSource/)
 assert.match(navigationSource, /href: '\/us\/trigger-discovery'/)
-assert.match(navigationSource, /'usScreener', 'usPeriodExplorer', 'usStageScreener'/)
-assert.match(navigationSource, /'watchlist', 'usMa25mMonitor', 'usTriggerDiscovery'/)
+assert.match(navigationSource, /label: '条件で絞る', pageIds: \['usScreener', 'usStageScreener'\]/)
+assert.match(navigationSource, /label: 'MA 接近', pageIds: \['usMa25mMonitor', 'usTriggerDiscovery'\]/)
 assert.match(usNavigationSource, /href: '\/us\/trigger-discovery'/)
 
 runUsTriggerDiscoveryMaParityTests()
