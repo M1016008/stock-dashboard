@@ -9,11 +9,13 @@ import {
   applyUsSourceObservation,
   evaluateUsPermanentPromotionGuard,
   isProviderTickerNotFoundError,
+  nonBlockingEndedUsOhlcvFailures,
   planUsSourceAvailabilityRun,
   resolveUsPermanentPromotionLimits,
   summarizeUsDailyCoverageSla,
   summarizeUsOhlcvOutcomes,
   usOhlcvRunStatus,
+  US_OHLCV_ENDED_FAILURE_ALLOWANCE,
   US_PERMANENT_PROMOTION_MAX_SYMBOLS_DEFAULT,
   US_PERMANENT_PROMOTION_MAX_SYMBOLS_ENV,
   US_PERMANENT_PROMOTION_MAX_UNIVERSE_PCT_DEFAULT,
@@ -285,6 +287,21 @@ assert.equal(isProviderTickerNotFoundError(new Error('Tiingo failed: HTTP 500 ti
   assert.equal(usOhlcvRunStatus({
     succeeded: 0, failed: 1, deferred: 0, pendingEmpty: 0, pendingTargetMissing: 0, temporaryNotFound: 0, promotionGuardTriggered: false,
   }), 'failed')
+}
+
+// ── Ended tickers (end_date before the target) do not stop the run ──
+{
+  // CDROW, 2026-12-16: active within the 14-day window but its Tiingo end_date precedes the target.
+  const failed = [
+    { ticker: 'CDROW', endDate: D3 },
+    { ticker: 'FLAKY', endDate: D4 },
+    { ticker: 'NODATE', endDate: null },
+  ]
+  assert.deepEqual(nonBlockingEndedUsOhlcvFailures(failed, D4), ['CDROW'])
+  assert.deepEqual(nonBlockingEndedUsOhlcvFailures([{ ticker: 'SAME', endDate: D4 }], D4), [], 'end_date on the target is still trading')
+  const many = Array.from({ length: US_OHLCV_ENDED_FAILURE_ALLOWANCE + 1 }, (_, i) => ({ ticker: `END${i}`, endDate: D3 }))
+  assert.deepEqual(nonBlockingEndedUsOhlcvFailures(many, D4), [], 'above the allowance every failure blocks (lagging end_date)')
+  assert.equal(nonBlockingEndedUsOhlcvFailures(many.slice(1), D4).length, US_OHLCV_ENDED_FAILURE_ALLOWANCE)
 }
 
 // ── Later non-empty reverses permanent ───────────────────────────────
