@@ -6,6 +6,7 @@ import { SectionHeader } from '@/components/ui/SectionHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { getKabutanTheme, type KabutanThemeStock } from '@/lib/queries/kabutan-themes'
 import { decodePathSegment } from '@/lib/url-path'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -43,31 +44,7 @@ function shortTermTone(label: string | null | undefined): string {
   return 'border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]'
 }
 
-const STAGE_LABELS = [
-  ['日A', 'dailyA'],
-  ['日B', 'dailyB'],
-  ['週A', 'weeklyA'],
-  ['週B', 'weeklyB'],
-  ['月A', 'monthlyA'],
-  ['月B', 'monthlyB'],
-] as const
-
-function StageChip({ label, value }: { label: string; value: number | null | undefined }) {
-  const stage = value == null || !Number.isFinite(value) ? null : Math.round(value)
-  return (
-    <span
-      className="inline-grid min-w-[36px] gap-0.5 rounded-[4px] border px-1.5 py-1 text-center leading-none"
-      style={{
-        backgroundColor: stage ? `var(--color-stage-${stage}-bg)` : 'var(--color-surface-subtle)',
-        borderColor: stage ? `var(--color-stage-${stage}-border, var(--color-border-soft))` : 'var(--color-border-soft)',
-        color: stage ? `var(--color-stage-${stage}-text)` : 'var(--color-text-tertiary)',
-      }}
-    >
-      <span className="text-[9px] font-black">{label}</span>
-      <span className="font-mono text-[13px] font-black">{stage ?? '-'}</span>
-    </span>
-  )
-}
+const STAGE_KEYS = ['dailyA', 'dailyB', 'weeklyA', 'weeklyB', 'monthlyA', 'monthlyB'] as const
 
 function StageStrip({ stock }: { stock: KabutanThemeStock }) {
   const info = stock.screener
@@ -76,11 +53,7 @@ function StageStrip({ stock }: { stock: KabutanThemeStock }) {
   }
   return (
     <div className="grid gap-1">
-      <div className="flex items-center gap-1">
-        {STAGE_LABELS.map(([label, key]) => (
-          <StageChip key={key} label={label} value={info.stages[key]} />
-        ))}
-      </div>
+      <StageCode stages={STAGE_KEYS.map((key) => info.stages[key])} layout="grouped" size="sm" />
       <div className="font-mono text-[10px] font-black text-[var(--color-text-tertiary)]">6軸 {info.stageCode}</div>
     </div>
   )

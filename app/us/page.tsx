@@ -41,6 +41,7 @@ import { getUsDashboardAsOfState } from '@/lib/queries/dashboard-as-of'
 import { getUsStatusSummary } from '@/lib/us-status'
 import { getUsSecondaryName } from '@/lib/us-symbol-aliases'
 import { usInvestableSymbolSql } from '@/lib/us-symbol-quality'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -323,29 +324,8 @@ function readStructure(stageSummary: StageSummaryRow[]) {
   return { stageCounts, stageTotal, constructiveCount, cautionCount, constructivePct, cautionPct, marketTone, tone }
 }
 
-const STAGE_POSITION_LABELS = ['日A', '日B', '週A', '週B', '月A', '月B'] as const
 
 /** 6ステージ (日A 日B 週A 週B 月A 月B) を並びだけで示す。日本株の一覧と同じ並び */
-function StageCodeTags({ code }: { code: string | null | undefined }) {
-  const digits = (code ?? '').split('')
-  const values = STAGE_POSITION_LABELS.map((label, index) => {
-    const value = Number(digits[index])
-    return { label, value: Number.isInteger(value) && value >= 1 && value <= 6 ? value : null }
-  })
-  return (
-    <span
-      className="inline-flex shrink-0 items-center gap-px"
-      aria-label={`6ステージ ${values.map((item) => `${item.label} ${item.value ?? '未算出'}`).join(' / ')}`}
-    >
-      {values.map((item, index) => (
-        <span key={item.label} className={`inline-flex ${index === 2 || index === 4 ? 'ml-1' : ''}`} title={`${item.label}: ${item.value ?? '未算出'}`}>
-          <StageTag stage={item.value} size="xs" />
-        </span>
-      ))}
-    </span>
-  )
-}
-
 function SectionError({ text }: { text: string }) {
   return (
     <p role="alert" className="flex items-start gap-2 border-y border-[var(--color-border-soft)] px-1 py-4 text-[12px] font-semibold leading-relaxed text-[var(--color-text-secondary)]">
@@ -847,7 +827,7 @@ function MoverLane({
                   <StockPreviewTrigger ticker={row.ticker} market="US" analysisDate={linkDate} context="home" />
                 </div>
                 <div className="mt-1 flex min-w-0 items-center gap-2">
-                  <StageCodeTags code={row.stage_code} />
+                  <StageCode stages={row.stage_code} />
                   <span className="min-w-0 truncate text-[10px] font-semibold text-[var(--color-text-tertiary)]">{row.exchange ?? 'US'}</span>
                 </div>
               </div>
@@ -970,7 +950,7 @@ function MlCandidateList({
                     <StockPreviewTrigger ticker={row.ticker} market="US" analysisDate={linkDate} context="home" />
                   </div>
                   <div className="mt-1">
-                    <StageCodeTags code={row.stage_code} />
+                    <StageCode stages={row.stage_code} />
                   </div>
                 </div>
                 {/* 390: スコアを主に、PMS/PFS は下段に小さく */}

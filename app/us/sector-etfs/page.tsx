@@ -4,9 +4,9 @@ import { ExternalLink } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
 import { SectionHeader } from '@/components/ui/SectionHeader'
-import { StageDots } from '@/components/ui/StageDots'
 import { StatStrip } from '@/components/ui/StatStrip'
 import { loadUsSectorEtfBoard, type UsSectorEtfMetric } from '@/lib/server/us-sector-etf-read-model'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const metadata: Metadata = {
   title: 'USセクターETF分析 — StockBoard',
@@ -73,7 +73,7 @@ function EtfCard({ metric, asOfDate }: { metric: UsSectorEtfMetric; asOfDate: st
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
             <div className="mb-1 text-[10px] font-semibold text-[var(--color-text-tertiary)]">6ステージ</div>
-            <StageDots values={stages} size={18} />
+            <StageCode stages={stages} />
           </div>
           <div className="max-w-[180px] text-right text-[11px]">
             <div className="font-semibold text-[var(--color-text-secondary)]">{metric.maOrderDaily ?? 'MA不足'}</div>

@@ -13,7 +13,6 @@ import {
   X,
 } from 'lucide-react'
 import { SelectorAdvancedHexMap } from '@/components/hex/SelectorAdvancedHexMap'
-import { StageDots } from '@/components/ui/StageDots'
 import {
   rankSelectorSectors,
   type HexSelectorCandidate,
@@ -29,6 +28,7 @@ import {
 import { SECTOR_STAGE_LEVELS } from '@/lib/sector-stage-distribution'
 import type { HexSelectorCandidateResult } from '@/lib/queries/hex-selector'
 import type { SectorStructureBoard, SectorStructureRow } from '@/lib/queries/sectors'
+import { StageCode } from '@/components/ui/StageCode'
 
 const TAXONOMY_META: Record<
   SectorStructureTaxonomy,
@@ -200,7 +200,7 @@ function CandidateComparison({
             <Link href={`/stock/${encodeURIComponent(candidate.ticker)}`} className="pr-4 text-[11px] font-bold text-[var(--color-brand-900)] hover:text-[var(--color-brand-900)]">
               {candidate.ticker} {candidate.name ?? ''}
             </Link>
-            <div className="mt-1.5"><StageDots values={stageValues(candidate)} size={18} /></div>
+            <div className="mt-1.5"><StageCode stages={stageValues(candidate)} /></div>
             <div className="mt-2 flex justify-between text-[9px] font-bold text-[var(--color-text-tertiary)]">
               <span>{candidate.matchCount}/5条件</span>
               <span>上位足 {candidate.higherAlignment}%</span>
@@ -253,7 +253,7 @@ function CandidateRows({
                     </div>
                   </div>
                 </td>
-                <td className="px-3 py-2.5"><StageDots values={stageValues(candidate)} size={19} /></td>
+                <td className="px-3 py-2.5"><StageCode stages={stageValues(candidate)} /></td>
                 <td className="max-w-[300px] px-3 py-2.5">
                   <div className="flex flex-wrap gap-1">
                     {candidate.reasons.slice(0, 3).map((reason) => <span key={reason} className="rounded-[3px] bg-[rgba(22,163,74,0.08)] px-1.5 py-1 text-[9px] font-bold text-[var(--color-price-up)]">{reason}</span>)}
@@ -293,7 +293,7 @@ function CandidateRows({
                 <GitCompareArrows size={12} />比較
               </button>
             </div>
-            <div className="mt-2"><StageDots values={stageValues(candidate)} size={20} /></div>
+            <div className="mt-2"><StageCode stages={stageValues(candidate)} size="sm" /></div>
             <div className="mt-2 flex flex-wrap gap-1">
               {candidate.reasons.slice(0, 3).map((reason) => <span key={reason} className="rounded-[3px] bg-[rgba(22,163,74,0.08)] px-1.5 py-1 text-[9px] font-bold text-[var(--color-price-up)]">{reason}</span>)}
             </div>
