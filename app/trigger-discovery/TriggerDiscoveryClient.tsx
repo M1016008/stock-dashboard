@@ -28,7 +28,7 @@ import {
   X,
 } from 'lucide-react'
 import { DataPopover } from '@/components/shared/DataPopover'
-import { StageTag } from '@/components/ui/StageTag'
+import { StageCode } from '@/components/ui/StageCode'
 import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import { TriggerMiniChart } from '@/components/trigger-discovery/TriggerMiniChart'
 import { TriggerNotificationSettingsPanel } from '@/components/trigger-discovery/TriggerNotificationSettingsPanel'
@@ -1683,9 +1683,7 @@ export function TriggerDiscoveryClient({ options }: Props) {
                       <td data-column="trading-value" data-group-start className="border-l border-[var(--color-border)] px-2 py-1.5 text-right tabular-nums text-[var(--color-text-secondary)]">{compactAmount(row.averageTradingValue)}</td>
                       <td data-column="volume" className="px-2 py-1.5 text-right tabular-nums text-[var(--color-text-secondary)]">{numberOrDash(row.averageVolume, numberFormatter)}</td>
                       <td data-column="stage" data-group-start className="border-l border-[var(--color-border)] px-2 py-1.5">
-                        <span className="grid grid-cols-6 gap-1">
-                          {TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => <StageTag key={axis} stage={row[axis]} size="xs" className="w-full" />)}
-                        </span>
+                        <StageCode stages={TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => row[axis])} fill />
                       </td>
                       <td data-column="watchlist" data-group-start className="border-l border-[var(--color-border)] px-1 py-1.5 text-center"><WatchlistButton ticker={row.ticker} size="sm" /></td>
                     </tr>

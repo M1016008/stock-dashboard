@@ -15,7 +15,7 @@ import {
   RotateCcw,
   SlidersHorizontal,
 } from 'lucide-react'
-import { StageDots } from '@/components/ui/StageDots'
+import { StageCode } from '@/components/ui/StageCode'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { StatStrip } from '@/components/ui/StatStrip'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
@@ -270,24 +270,6 @@ function OptionRows({ options, allLabel = 'すべて' }: { options: FilterOption
       <option value="">{allLabel}</option>
       {options.map((option) => <option key={`${option.parent ?? ''}-${option.value}`} value={option.value}>{option.label} ({option.count})</option>)}
     </>
-  )
-}
-
-function StageCell({ row }: { row: MonitorRow }) {
-  const groups = [
-    ['日', row.dailyAStage, row.dailyBStage],
-    ['週', row.weeklyAStage, row.weeklyBStage],
-    ['月', row.monthlyAStage, row.monthlyBStage],
-  ] as const
-  return (
-    <div className="grid grid-cols-3 gap-1" title={row.stageCode ? `6ステージ ${row.stageCode}` : '6ステージ未計算'}>
-      {groups.map(([label, a, b]) => (
-        <div key={label} className="min-w-0">
-          <div className="mb-0.5 text-center text-[8px] font-black text-[var(--color-text-tertiary)]">{label}</div>
-          <StageDots values={[a, b]} size={18} />
-        </div>
-      ))}
-    </div>
   )
 }
 
@@ -595,7 +577,7 @@ export default function Ma25mMonitorPage() {
                         {row.marketSegment && <span className="max-w-[92px] truncate text-[9px] text-[var(--color-text-tertiary)]" title={row.marketSegment}>{row.marketSegment}</span>}
                       </div>
                     </td>
-                    <td className="px-2 py-2"><StageCell row={row} /></td>
+                    <td className="px-2 py-2"><StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} layout="stacked" /></td>
                     <td className="px-2 py-2">
                       <div className={`flex items-center gap-1 font-mono text-[12px] font-bold ${isCluster ? 'text-yellow-900' : 'text-[var(--color-brand-800)]'}`}>{isCluster && <Layers3 size={12} />}{signalLabel(row)}</div>
                       <div className="mt-1 whitespace-nowrap font-mono text-[11px] text-[var(--color-text-primary)]">{targetLabel(row)}</div>
@@ -663,7 +645,7 @@ export default function Ma25mMonitorPage() {
                   </div>
                 </div>
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                  <StageCell row={row} />
+                  <StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} layout="stacked" />
                   <ApproachLine row={row} />
                 </div>
                 <div className="mt-1.5 flex flex-wrap gap-1">

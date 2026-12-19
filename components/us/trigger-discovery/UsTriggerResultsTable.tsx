@@ -15,7 +15,6 @@ import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import { fmtPct, fmtUsd, fmtVolume, usStockHref } from '@/components/us/UsMarketMomentumParts'
 import {
   SortButton,
-  StageCells,
   StatusPill,
   UsTriggerScore,
 } from '@/components/us/trigger-discovery/UsTriggerControls'
@@ -32,6 +31,7 @@ import {
   type TriggerDiscoverySortKey,
 } from '@/lib/trigger-discovery-contract'
 import type { UsTriggerDiscoverySearchResponse } from '@/lib/us-trigger-discovery-contract'
+import { StageCode } from '@/components/ui/StageCode'
 
 export interface UsTriggerChartState {
   chart?: TriggerDiscoveryMiniChart
@@ -199,7 +199,7 @@ export function UsTriggerResultsTable({
                 {showExchange && (
                   <td className={`hidden truncate px-2 py-1 text-[11px] text-[var(--color-text-secondary)] min-[1360px]:table-cell`} title={row.market ?? undefined}>{row.market ?? '—'}</td>
                 )}
-                <td className="px-2 py-1"><StageCells row={row} /></td>
+                <td className="px-2 py-1"><StageCode stages={TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => row[axis])} /></td>
                 <td className="px-1 py-1 text-center"><WatchlistButton ticker={row.ticker} market="US" size="sm" /></td>
               </tr>
             )

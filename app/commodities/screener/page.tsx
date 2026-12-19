@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { RotateCcw, Search } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
-import { StageDots } from '@/components/ui/StageDots'
+import { StageCode } from '@/components/ui/StageCode'
 import { CommodityNav } from '@/components/commodities/CommodityNav'
 import {
   COMMODITY_PRODUCT_LABELS,
@@ -64,22 +64,6 @@ function fmtScore(value: number | null | undefined) {
 
 function metricHref(metric: CommodityMetric) {
   return `/commodities/${metric.marketSlug}/${encodeURIComponent(metric.ticker)}`
-}
-
-function StageCode({ metric }: { metric: CommodityMetric }) {
-  return (
-    <StageDots
-      values={[
-        metric.stages.dailyA,
-        metric.stages.dailyB,
-        metric.stages.weeklyA,
-        metric.stages.weeklyB,
-        metric.stages.monthlyA,
-        metric.stages.monthlyB,
-      ]}
-      size={18}
-    />
-  )
 }
 
 const FIELD = 'flex min-w-0 flex-col gap-1 text-[12px] font-semibold text-[var(--color-text-tertiary)]'
@@ -250,7 +234,7 @@ export default async function CommodityScreenerPage({ searchParams }: PageProps)
                     <div className="mt-0.5 text-[11px] text-[var(--color-text-tertiary)]">{metric.commodity}</div>
                   </td>
                   <td className="px-3 py-2 text-[var(--color-text-secondary)]">{COMMODITY_PRODUCT_LABELS[metric.productType]}</td>
-                  <td className="px-3 py-2"><StageCode metric={metric} /></td>
+                  <td className="px-3 py-2"><StageCode stages={[metric.stages.dailyA, metric.stages.dailyB, metric.stages.weeklyA, metric.stages.weeklyB, metric.stages.monthlyA, metric.stages.monthlyB]} /></td>
                   <td className="px-3 py-2 font-semibold text-[var(--color-text-primary)]">{metric.maTrendLabel}</td>
                   <td className="px-3 py-2 text-right font-mono font-semibold tabular-nums">{fmtPrice(metric.price, metric.currency)}</td>
                   <td className={`px-3 py-2 text-right font-mono font-semibold tabular-nums ${pctTone(metric.returns.day1)}`}>{fmtPct(metric.returns.day1)}</td>

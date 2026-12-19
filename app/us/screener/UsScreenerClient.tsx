@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDownAZ, ArrowUpAZ, CalendarDays, CircleHelp, Columns3, Filter, RotateCcw } from 'lucide-react'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
-import { StageTag } from '@/components/ui/StageTag'
+import { StageCode } from '@/components/ui/StageCode'
 import { SavedViewManager } from '@/components/ui/SavedViewManager'
 import { TwoYearLineFilterControl, TwoYearLineResultBadge } from '@/components/screener/TwoYearLineFilter'
 import { PageTitle } from '@/components/layout/PageTitle'
@@ -307,25 +307,6 @@ function parseUrlLimit(value: string | null): number {
   const parsed = Number(value)
   if (!Number.isFinite(parsed) || parsed <= 0) return 200
   return Math.min(1000, Math.max(1, Math.floor(parsed)))
-}
-
-function StageCode({ code }: { code: string | null | undefined }) {
-  if (!code) return <span className="text-[11px] font-bold text-[var(--color-text-tertiary)]">------</span>
-  const digits = code.split('').slice(0, 6)
-  return (
-    <div className="min-w-[126px]" title={`日足 ${digits[0]}/${digits[1]}・週足 ${digits[2]}/${digits[3]}・月足 ${digits[4]}/${digits[5]}`}>
-      <span className="inline-flex gap-0.5">
-        {digits.map((digit, index) => (
-          <StageTag key={`${digit}-${index}`} stage={Number(digit)} size="xs" />
-        ))}
-      </span>
-      <div className="mt-1 flex gap-2 font-mono text-[9px] font-bold text-[var(--color-text-tertiary)]">
-        <span>日 {digits[0]}/{digits[1]}</span>
-        <span>週 {digits[2]}/{digits[3]}</span>
-        <span>月 {digits[4]}/{digits[5]}</span>
-      </div>
-    </div>
-  )
 }
 
 function shortTermClass(label: string | null | undefined) {
@@ -1485,7 +1466,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-3"><StageCode code={row.stage_code} /></td>
+                  <td className="px-3 py-3"><StageCode stages={row.stage_code} summary className="min-w-[126px]" /></td>
                   <td className="px-3 py-3">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className={`inline-flex items-center border px-2 py-1 text-[10px] font-black ${shortTermClass(row.shortTermCheckLabel)}`}>

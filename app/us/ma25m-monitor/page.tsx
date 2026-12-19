@@ -6,7 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, LoaderCircle, RotateCcw } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
-import { StageDots } from '@/components/ui/StageDots'
+import { StageCode } from '@/components/ui/StageCode'
 import { StatStrip } from '@/components/ui/StatStrip'
 
 type MonitorRow = {
@@ -168,23 +168,6 @@ function SelectField({
   )
 }
 
-function StageCell({ row }: { row: MonitorRow }) {
-  const groups = [
-    ['日', row.dailyAStage, row.dailyBStage],
-    ['週', row.weeklyAStage, row.weeklyBStage],
-    ['月', row.monthlyAStage, row.monthlyBStage],
-  ] as const
-  return (
-    <div className="flex flex-wrap gap-2">
-      {groups.map(([label, first, second]) => (
-        <div key={label}>
-          <div className="mb-0.5 text-[9px] font-bold text-[var(--color-text-tertiary)]">{label}</div>
-          <StageDots values={[first, second]} size={16} />
-        </div>
-      ))}
-    </div>
-  )
-}
 function SignalBadges({ row, contactThreshold }: { row: MonitorRow; contactThreshold: number }) {
   const badges: string[] = []
   if (row.crossAgeSessions === 0) badges.push(row.lastCrossDirection === 'up' ? '上抜け' : '下抜け')
@@ -409,7 +392,7 @@ export default function UsMonthlyMaMonitorPage() {
                     <div className="max-w-[180px] truncate font-semibold" title={row.name}>{row.name}</div>
                     <div className="max-w-[180px] truncate text-[10px] text-[var(--color-text-tertiary)]">{[row.exchange, row.sector].filter(Boolean).join(' · ') || '分類未登録'}</div>
                   </td>
-                  <td className="px-2 py-2"><StageCell row={row} /></td>
+                  <td className="px-2 py-2"><StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} layout="stacked" /></td>
                   <td className="px-2 py-2"><strong className="font-mono text-[12px]">{row.period}M</strong><div>{price(row.maValue)}</div></td>
                   <td className="px-2 py-2 text-right"><strong>{price(row.close)}</strong><div className={row.distancePct >= 0 ? 'text-[var(--color-price-up)]' : 'text-[var(--color-price-down)]'}>{pct(row.distancePct)}</div><small>5日 {pct(row.distance5dPct)} / 10日 {pct(row.distance10dPct)}</small></td>
                   <td className="px-2 py-2">
@@ -442,7 +425,7 @@ export default function UsMonthlyMaMonitorPage() {
                 <div className="text-right"><small>終値</small><strong className="block">{price(row.close)}</strong></div>
                 <div className="text-right"><small>乖離</small><strong className="block">{pct(row.distancePct)}</strong></div>
               </div>
-              <div className="mt-2"><StageCell row={row} /></div>
+              <div className="mt-2"><StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} layout="stacked" /></div>
               <div className="mt-2"><SignalBadges row={row} contactThreshold={data?.contactThreshold ?? 2} /></div>
               <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-[var(--color-border-soft)] pt-2 text-[10px] text-[var(--color-text-secondary)]">
                 <div className="flex justify-between gap-2"><dt>5日 / 10日乖離</dt><dd className="font-mono">{pct(row.distance5dPct)} / {pct(row.distance10dPct)}</dd></div>
