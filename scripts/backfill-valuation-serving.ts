@@ -143,7 +143,11 @@ async function main() {
     databaseBytesAfter: afterBytes,
     databaseBytesIncrease: afterBytes - beforeBytes,
     freshness,
-    tables: await tableCounts(),
+    // Counting every serving row is only worth it when this run wrote some: each ticker above
+    // is rebuilt when its price date, financial imports or the definition changed.
+    tables: completed > 0 || persistedRows > 0 || bases > 0 || process.env.VALUATION_SERVING_TABLE_COUNTS === '1'
+      ? await tableCounts()
+      : 'unchanged: no rows written in this run',
   }, null, 2))
   if (failed > 0) process.exitCode = 1
 }
