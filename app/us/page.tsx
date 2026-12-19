@@ -1006,15 +1006,23 @@ function MlCandidateList({
 
 /* ---------- 売買候補 ---------- */
 
-async function UsTradeSignals({ date, scenarioInterval }: { date: string | null; scenarioInterval: string | null }) {
+async function UsTradeSignals({
+  date,
+  scenarioInterval,
+  usTurnover,
+}: {
+  date: string | null
+  scenarioInterval: string | null
+  usTurnover: string | null
+}) {
   try {
     // 一覧と同じ引数で先に取得し、失敗したときはこのセクションだけを閉じる
-    await loadDashboardTradeSignals(date, null, scenarioInterval, 'US')
+    await loadDashboardTradeSignals(date, null, scenarioInterval, 'US', null, usTurnover)
   } catch (error) {
     console.error('US dashboard trade signals failed:', error)
     return <SectionError text="売買候補を取得できませんでした" />
   }
-  return <DashboardTradeSignalTable date={date} scenarioInterval={scenarioInterval} market="US" />
+  return <DashboardTradeSignalTable date={date} scenarioInterval={scenarioInterval} market="US" usTurnover={usTurnover} />
 }
 
 /* ---------- データ基盤 (最新表示のみ) ---------- */
@@ -1059,13 +1067,14 @@ async function UsDataHealth() {
 export default async function UsHomePage({
   searchParams,
 }: {
-  searchParams?: Promise<{ date?: string | string[]; scenarioInterval?: string | string[] }>
+  searchParams?: Promise<{ date?: string | string[]; scenarioInterval?: string | string[]; usTurnover?: string | string[] }>
 }) {
   const sp = searchParams ? await searchParams : {}
   // 複数指定 (?date=a&date=b) は不正な日付として扱い、黙って最新に落とさない
   const rawDate = Array.isArray(sp.date) ? sp.date.join(',') : sp.date
   const requested = rawDate?.trim() ? rawDate.trim() : null
   const scenarioInterval = typeof sp.scenarioInterval === 'string' ? sp.scenarioInterval : null
+  const usTurnover = typeof sp.usTurnover === 'string' ? sp.usTurnover : null
   const asOf = await getUsDashboardAsOfState(requested)
   const { mode, resolvedDate } = asOf
   const historical = mode === 'historical'
@@ -1147,7 +1156,7 @@ export default async function UsHomePage({
               ...meta('us-signals'),
               content: (
                 <Suspense fallback={<UsDashboardSectionFallback section="us-signals" />}>
-                  <UsTradeSignals date={historicalDate} scenarioInterval={scenarioInterval} />
+                  <UsTradeSignals date={historicalDate} scenarioInterval={scenarioInterval} usTurnover={usTurnover} />
                 </Suspense>
               ),
             },

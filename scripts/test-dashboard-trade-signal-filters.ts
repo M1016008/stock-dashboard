@@ -1,4 +1,12 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import {
+  countTurnoverBands,
+  customTurnoverIdFromInput,
+  formatTurnover,
+  inTurnoverRange,
+  parseTurnoverSelection,
+} from '@/lib/dashboard-turnover-bands'
 import {
   dashboardIndustryOptions,
   dashboardIndustryValue,
@@ -35,3 +43,54 @@ assert.equal(dashboardIndustryValue(rows[0], '17'), '素材・化学')
 assert.equal(dashboardIndustryValue(rows[0], '33'), '化学')
 
 console.log('dashboard trade signal industry controls: PASS')
+
+// ── 売買代金のタブ (2026-12-16 オーナーが決めた区切り) ──
+{
+  assert.equal(parseTurnoverSelection('JP', undefined).id, 'all', 'no parameter starts on すべて')
+  assert.equal(parseTurnoverSelection('JP', ['10oku', '1oku']).id, 'all', 'a repeated parameter is not guessed')
+  assert.equal(parseTurnoverSelection('US', '10oku').id, 'all', 'JP ids are not US ids')
+  assert.deepEqual(
+    (({ min, max }) => ({ min, max }))(parseTurnoverSelection('JP', '10oku')),
+    { min: 1e9, max: 1e10 },
+  )
+  const custom = parseTurnoverSelection('US', '5000000-50000000')
+  assert.equal(custom.custom, true)
+  assert.equal(custom.label, '$5.0M〜$50.0M')
+  assert.equal(parseTurnoverSelection('JP', '500000000-').max, null, 'an empty upper bound means no limit')
+  assert.equal(parseTurnoverSelection('JP', '5-5').id, 'all', 'the upper bound must exceed the lower bound')
+  assert.equal(parseTurnoverSelection('JP', '1e9-').id, 'all', 'only plain integers are read')
+
+  assert.equal(inTurnoverRange(1e9, { min: 1e9, max: 1e10 }), true, 'lower bound is inclusive')
+  assert.equal(inTurnoverRange(1e10, { min: 1e9, max: 1e10 }), false, 'upper bound is exclusive')
+  assert.equal(inTurnoverRange(null, { min: 0, max: null }), false, 'unknown turnover is never in range')
+
+  // 1 億円未満 2 件と不明 1 件は「すべて」から除かれ、除いた数に入る
+  const counts = countTurnoverBands('JP', [5e7, 9.99e7, null, 1e8, 5e8, 2e9, 3e10], parseTurnoverSelection('JP', null))
+  assert.deepEqual(counts.bands, { all: 4, '100oku': 1, '10oku': 1, '1oku': 2 })
+  assert.equal(counts.total, 7)
+  assert.equal(counts.total - counts.selected, 3)
+
+  assert.equal(customTurnoverIdFromInput('JP', '5', '50'), '500000000-5000000000')
+  assert.equal(customTurnoverIdFromInput('US', '', ''), '0-')
+  assert.equal(customTurnoverIdFromInput('US', '0.5', ''), '500000-')
+  assert.equal(customTurnoverIdFromInput('JP', '10', '10'), null)
+  assert.equal(customTurnoverIdFromInput('JP', '-1', ''), null)
+  assert.equal(customTurnoverIdFromInput('JP', 'abc', ''), null)
+  const roundTrip = customTurnoverIdFromInput('JP', '1.5', '')!
+  assert.equal(parseTurnoverSelection('JP', roundTrip).min, 1.5e8, 'input and URL agree')
+
+  assert.equal(formatTurnover('JP', 1.23e9), '12.3億')
+  assert.equal(formatTurnover('JP', 4.5e10), '450億')
+  assert.equal(formatTurnover('JP', 5.5e7), '5,500万')
+  assert.equal(formatTurnover('US', 1.4e6), '$1.4M')
+  assert.equal(formatTurnover('US', 2.5e9), '$2.5B')
+  assert.equal(formatTurnover('US', null), '-')
+
+  const query = fs.readFileSync('lib/queries/dashboard-trade-signals.ts', 'utf8')
+  assert.match(query, /'v6',/, 'the payload shape changed, so the cache key moved on')
+  assert.match(query, /inTurnoverRange\(row\.avgTurnover, turnover\[market\]\)/, 'candidates are cut by turnover before the top rows are taken')
+  assert.match(query, /const memoryOnly = Boolean\(params\.date\)\s+\|\| turnover\.JP\.id !== TURNOVER_DEFAULT_ID/, 'only the default view is written to the DB cache')
+  const client = fs.readFileSync('components/dashboard/DashboardTradeSignalTableClient.tsx', 'utf8')
+  assert.doesNotMatch(client, /平均出来高下限|minVolume/, 'the share-volume floor was replaced by the turnover tabs')
+}
+console.log('dashboard trade signal turnover tabs: PASS')
