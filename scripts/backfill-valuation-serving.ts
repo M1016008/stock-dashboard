@@ -19,10 +19,10 @@ async function targetTickers(): Promise<string[]> {
   const explicit = explicitTickers()
   if (explicit.length > 0) return explicit
   const result = await client.execute(`
-    SELECT DISTINCT universe.ticker
+    SELECT universe.ticker
     FROM ticker_universe universe
-    INNER JOIN ohlcv_daily price ON price.ticker = universe.ticker
     WHERE universe.active = 1
+      AND EXISTS (SELECT 1 FROM ohlcv_daily price WHERE price.ticker = universe.ticker)
     ORDER BY universe.ticker
   `)
   const tickers = result.rows.map((row) => String(row.ticker))
