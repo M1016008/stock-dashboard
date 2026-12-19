@@ -1159,7 +1159,7 @@
           "performance"
         ],
         "implementationPaths": [
-          "app/us/period-explorer/page.tsx",
+          "app/explore/ranking/page.tsx",
           "lib/server/period-explorer-read-model.ts"
         ],
         "testPaths": [

@@ -131,7 +131,7 @@ export const PAGE_CATALOG = {
     searchTerms: '日本株 条件検索 24か月足 2年足 上昇終値ライン',
   },
   periodExplorer: {
-    href: '/period-explorer',
+    href: '/explore/ranking',
     label: '期間ランキング',
     description: '任意期間の値動き・Stage・流動性から候補を探索',
     icon: CalendarRange,
@@ -320,7 +320,7 @@ export const PAGE_CATALOG = {
     searchTerms: '米国株 条件検索 24か月足 2年足 上昇終値ライン',
   },
   usPeriodExplorer: {
-    href: '/us/period-explorer',
+    href: '/explore/ranking?area=us',
     label: 'US期間ランキング',
     description: '任意期間の値動き・Stage・流動性から米国株を探索',
     icon: CalendarRange,
@@ -468,7 +468,9 @@ export const NAVIGATION_BY_AREA = {
       shortLabel: '探索',
       icon: Search,
       sections: [
-        { id: 'filters', label: '条件から探す', pageIds: ['screener', 'periodExplorer', 'stageScreener'], column: 1 },
+        { id: 'filters', label: '条件で絞る', pageIds: ['screener', 'stageScreener'], column: 1 },
+        { id: 'ranking', label: 'ランキング', pageIds: ['periodExplorer'], column: 1 },
+        { id: 'ma', label: 'MA 接近', pageIds: ['ma25mMonitor', 'triggerDiscovery'], column: 2 },
         { id: 'conversation', label: '対話で探す', pageIds: ['aiResearch'], column: 2 },
       ],
     },
@@ -491,7 +493,7 @@ export const NAVIGATION_BY_AREA = {
       shortLabel: '監視',
       icon: Star,
       sections: [
-        { id: 'continuous-monitoring', label: '継続監視', pageIds: ['watchlist', 'ma25mMonitor', 'triggerDiscovery'], column: 1 },
+        { id: 'continuous-monitoring', label: '継続監視', pageIds: ['watchlist'], column: 1 },
         { id: 'ownership', label: '開示を確認', pageIds: ['largeHolders'], column: 1 },
       ],
     },
@@ -517,7 +519,9 @@ export const NAVIGATION_BY_AREA = {
       shortLabel: '探索',
       icon: Search,
       sections: [
-        { id: 'us-filters', label: '条件から探す', pageIds: ['usScreener', 'usPeriodExplorer', 'usStageScreener'], column: 1 },
+        { id: 'us-filters', label: '条件で絞る', pageIds: ['usScreener', 'usStageScreener'], column: 1 },
+        { id: 'us-ranking', label: 'ランキング', pageIds: ['usPeriodExplorer'], column: 1 },
+        { id: 'us-ma', label: 'MA 接近', pageIds: ['usMa25mMonitor', 'usTriggerDiscovery'], column: 2 },
         { id: 'us-conversation', label: '対話で探す', pageIds: ['usAiResearch'], column: 2 },
       ],
     },
@@ -539,7 +543,7 @@ export const NAVIGATION_BY_AREA = {
       shortLabel: '監視',
       icon: Star,
       sections: [
-        { id: 'us-continuous-monitoring', label: '継続監視', pageIds: ['watchlist', 'usMa25mMonitor', 'usTriggerDiscovery'], column: 1 },
+        { id: 'us-continuous-monitoring', label: '継続監視', pageIds: ['watchlist'], column: 1 },
       ],
     },
   ],

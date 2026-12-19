@@ -101,7 +101,7 @@ async function main() {
   assert.match(hookSource, /MAX_CACHE_ENTRIES = 80/, 'preview LRU must remain bounded')
 
   const integrationFiles = [
-    'app/period-explorer/PeriodExplorerClient.tsx',
+    'app/explore/ranking/PeriodExplorerClient.tsx',
     'app/screener/page.tsx',
     'components/screener/IntegratedScreener.tsx',
     'app/sectors/page.tsx',

@@ -11,6 +11,9 @@ export type ViewTabItem = {
   onClick?: () => void
   count?: number | null
   icon?: React.ReactNode
+  /** 選べないタブ（その市場にデータが無い・まだ無い）。理由は title に書く */
+  disabled?: boolean
+  title?: string
 }
 
 export function ViewTabs({
@@ -35,6 +38,9 @@ export function ViewTabs({
             {item.count != null && <span className="view-tab__count">{item.count.toLocaleString('ja-JP')}</span>}
           </>
         )
+        if (item.disabled) {
+          return <span key={item.key} aria-disabled="true" title={item.title} className="view-tab">{body}</span>
+        }
         return item.href ? (
           <Link
             key={item.key}
