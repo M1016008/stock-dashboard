@@ -21,6 +21,14 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: process.cwd(),
   },
+  // 「銘柄探索」(/explore) に移した画面の古い URL。初めは一時的な飛ばし（307）、落ち着いてから恒久（308）にする。
+  // 問い合わせ（日付・絞り込みの market など）はそのまま付いて行く
+  async redirects() {
+    return [
+      { source: '/period-explorer', destination: '/explore/ranking', permanent: false },
+      { source: '/us/period-explorer', destination: '/explore/ranking?area=us', permanent: false },
+    ]
+  },
   async headers() {
     return [
       {

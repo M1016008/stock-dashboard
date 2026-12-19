@@ -62,7 +62,7 @@ assert.match(tradeWorkbench, /aria-current=\{data\.params\.budgetUsd === budget/
 assert.match(earnings, /href="\/us\/earnings"[^>]*>条件をクリア/)
 assert.match(earnings, /data-variant="primary"/)
 
-const periodExplorer = source('app/period-explorer/PeriodExplorerClient.tsx')
+const periodExplorer = source('app/explore/ranking/PeriodExplorerClient.tsx')
 assert.match(periodExplorer, /stripUnavailableHistoricalUsParams/)
 assert.match(periodExplorer, /disabled=\{historicalUs && item\.key === 'industry'\}/)
 assert.match(periodExplorer, /!historicalUs && <MarketFilterMenu/)

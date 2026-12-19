@@ -65,7 +65,7 @@ const screens = [
   'components/screener/IntegratedScreener.tsx',
   'app/us/screener/UsScreenerClient.tsx',
   'app/commodities/screener/page.tsx',
-  'app/period-explorer/PeriodExplorerClient.tsx',
+  'app/explore/ranking/PeriodExplorerClient.tsx',
   'app/ma25m-monitor/page.tsx',
   'app/us/ma25m-monitor/page.tsx',
   'app/trigger-discovery/TriggerDiscoveryClient.tsx',

@@ -192,7 +192,7 @@ async function main(): Promise<void> {
     }),
     (error: unknown) => error instanceof PeriodExplorerInputError && /PIT分類/.test(error.message),
   )
-  const clientSource = fs.readFileSync(path.join(process.cwd(), 'app/period-explorer/PeriodExplorerClient.tsx'), 'utf8')
+  const clientSource = fs.readFileSync(path.join(process.cwd(), 'app/explore/ranking/PeriodExplorerClient.tsx'), 'utf8')
   const serverSource = fs.readFileSync(path.join(process.cwd(), 'lib/server/period-explorer-read-model.ts'), 'utf8')
   assert.match(clientSource, /historicalUs/)
   assert.match(clientSource, /stripUnavailableHistoricalUsParams/)

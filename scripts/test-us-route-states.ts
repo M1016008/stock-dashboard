@@ -107,15 +107,16 @@ const ENTRYPOINTS: Entry[] = [
   },
   {
     id: 'period-explorer',
-    path: '/us/period-explorer',
-    pages: ['app/us/period-explorer/page.tsx'],
+    // 「銘柄探索」へ移した（app/us の外）。読み込みの失敗は app/error.tsx が受ける
+    path: '/explore/ranking?area=us',
+    pages: ['app/explore/ranking/page.tsx'],
     loading: [
-      { file: 'app/us/period-explorer/page.tsx', patterns: [/<Suspense fallback=\{<PageLoadingSkeleton/] },
-      { file: 'app/period-explorer/PeriodExplorerClient.tsx', patterns: [/期間データを集計しています/] },
+      { file: 'app/explore/ranking/page.tsx', patterns: [/<Suspense fallback=\{<PageLoadingSkeleton/] },
+      { file: 'app/explore/ranking/PeriodExplorerClient.tsx', patterns: [/期間データを集計しています/] },
     ],
-    empty: [{ file: 'app/period-explorer/PeriodExplorerClient.tsx', patterns: [/response\.total === 0/, /条件に一致する銘柄がありません/] }],
-    error: [{ file: 'app/period-explorer/PeriodExplorerClient.tsx', patterns: [/role="alert"/, /\{error\}/] }],
-    sharedBoundary: [{ file: 'app/us/period-explorer/page.tsx', patterns: [/await getPeriodExplorerCalendar\('US'\)/] }],
+    empty: [{ file: 'app/explore/ranking/PeriodExplorerClient.tsx', patterns: [/response\.total === 0/, /条件に一致する銘柄がありません/] }],
+    error: [{ file: 'app/explore/ranking/PeriodExplorerClient.tsx', patterns: [/role="alert"/, /\{error\}/] }],
+    sharedBoundary: [{ file: 'app/explore/ranking/page.tsx', patterns: [/const market = area === 'us' \? 'US' : 'JP'/, /await getPeriodExplorerCalendar\(market\)/] }],
   },
   {
     id: 'sector-etfs',
@@ -365,7 +366,7 @@ function listPages(dir: string): string[] {
 }
 
 const actualPages = listPages('app/us').sort()
-const inventoriedPages = [...new Set(ENTRYPOINTS.flatMap((entry) => entry.pages))].sort()
+const inventoriedPages = [...new Set(ENTRYPOINTS.flatMap((entry) => entry.pages))].filter((page) => page.startsWith('app/us/')).sort()
 assert.deepEqual(
   actualPages,
   inventoriedPages,
