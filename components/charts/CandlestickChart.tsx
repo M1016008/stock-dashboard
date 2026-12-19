@@ -73,6 +73,11 @@ interface CandlestickChartProps {
   timeframeOptions?: TvInterval[]
   market?: 'JP' | 'US'
   historyPeriod?: string
+  /**
+   * 全期間を取り、初めから全期間を表示する。API から取るときは、暦だけで区切れる足
+   * (週足・月足・年足など) をサーバーで足にしてから受け取り、応答を日足の数十分の一にする。
+   */
+  fullHistory?: boolean
   initialVisiblePeriod?: string
   selectedRange?: ChartDateRange | null
   syncSelectedRange?: boolean
@@ -140,6 +145,7 @@ export function CandlestickChart({
   timeframeOptions = ['D', '2D', '3D', 'W', '2W', '3W', 'M', '2M', '3M', '6M', 'Y', '2Y', '3Y', '5Y'],
   market = 'JP',
   historyPeriod,
+  fullHistory = false,
   initialVisiblePeriod,
   selectedRange,
   syncSelectedRange = false,
@@ -186,10 +192,12 @@ export function CandlestickChart({
   const [selectedMAs, setSelectedMAs] = useState<number[]>(maLines)
   const [rangeDragEnabled, setRangeDragEnabled] = useState(false)
   const maLinesKey = effectiveMaLines.join(',')
-  const fetchPeriod = historyPeriod ?? PERIOD_BY_INTERVAL[effectiveInterval] ?? defaultPeriodForInterval(effectiveInterval)
+  const fetchPeriod = fullHistory ? 'all' : historyPeriod ?? PERIOD_BY_INTERVAL[effectiveInterval] ?? defaultPeriodForInterval(effectiveInterval)
   const effectiveSpec = intervalToSpec(effectiveInterval)
   const needsMarketCalendar = effectiveInterval === '2Y' || requiresTradingSessionCalendar(effectiveSpec)
-  const visiblePeriod = initialVisiblePeriod ?? initialVisiblePeriodForInterval(effectiveInterval)
+  // 足の日付はその足の最後の日なので、受け取った足をもう一度 resampleOhlcv しても変わらない。
+  const serverInterval = fullHistory && !needsMarketCalendar && effectiveInterval !== 'D' ? effectiveInterval : null
+  const visiblePeriod = initialVisiblePeriod ?? (fullHistory ? 'all' : initialVisiblePeriodForInterval(effectiveInterval))
   const canRangeDragSelect = Boolean(enableRangeDragSelect && onVisibleRangeChange)
 
   useEffect(() => {
@@ -228,6 +236,7 @@ export function CandlestickChart({
     setError(null)
     const basePath = market === 'US' ? '/api/us/history' : '/api/history'
     const query = new URLSearchParams({ period: fetchPeriod })
+    if (serverInterval) query.set('interval', serverInterval)
     if (needsMarketCalendar) {
       query.set('meta', '1')
       query.set('calendar', '1')
@@ -255,7 +264,7 @@ export function CandlestickChart({
       cancelled = true
       controller.abort()
     }
-  }, [analysisDate, ticker, fetchPeriod, historyData, market, marketAsOfDate, marketSessions, needsMarketCalendar, revealAfterAnalysis])
+  }, [analysisDate, ticker, fetchPeriod, historyData, market, marketAsOfDate, marketSessions, needsMarketCalendar, revealAfterAnalysis, serverInterval])
 
   // 24か月足の判定元は表示中の時間足から独立させる。
   useEffect(() => {

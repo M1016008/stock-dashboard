@@ -75,6 +75,7 @@ export function EarningsStockChartDisclosure({ ticker, name, announceDate, colSp
               <CandlestickChart
                 ticker={ticker}
                 interval={interval}
+                fullHistory={interval === 'M'}
                 height={300}
                 maLines={[5, 25, 75, 200]}
               />
