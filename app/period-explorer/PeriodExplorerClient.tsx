@@ -16,6 +16,7 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react'
+import { StageCode } from '@/components/ui/StageCode'
 import { StageTag } from '@/components/ui/StageTag'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { PageTitle } from '@/components/layout/PageTitle'
@@ -163,29 +164,6 @@ function rankingText(value: number | null, ranking: PeriodExplorerRankingKey, ma
   if (definition.unit === 'percent') return fmtPercent(value)
   if (definition.unit === 'axes') return `${Math.round(value)}軸`
   return `${Math.round(value)}件`
-}
-
-function GroupedStageCode({ row }: { row: PeriodExplorerStockRow }) {
-  const groups: Array<{ label: string; axes: [PeriodExplorerAxisKey, PeriodExplorerAxisKey] }> = [
-    { label: '日', axes: ['dailyA', 'dailyB'] },
-    { label: '週', axes: ['weeklyA', 'weeklyB'] },
-    { label: '月', axes: ['monthlyA', 'monthlyB'] },
-  ]
-  return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" aria-label={`6軸ステージ ${row.stageCode ?? '未計算'}`}>
-      {groups.map((group, groupIndex) => (
-        <span key={group.label} className="inline-flex items-center gap-0.5">
-          {groupIndex > 0 && <span aria-hidden className="mr-1 text-[9px] text-[var(--color-border-strong)]">｜</span>}
-          <span className="mr-0.5 text-[9px] font-black text-[var(--color-text-tertiary)]">{group.label}</span>
-          {group.axes.map((axis) => (
-            <span key={axis} title={`${PERIOD_EXPLORER_AXIS_LABELS[axis]}: ${row.endStages[axis] == null ? '未計算' : `Stage ${row.endStages[axis]}`}`} tabIndex={0}>
-              <StageTag stage={row.endStages[axis]} size="xs" />
-            </span>
-          ))}
-        </span>
-      ))}
-    </span>
-  )
 }
 
 function firstIndexAtOrAfter(values: string[], target: string): number {
@@ -696,7 +674,7 @@ function StockResults({ market, rows, ranking, duplicateReturn, adoptedTo, tradi
             <td className="whitespace-nowrap px-1.5 py-2 text-right font-black tabular-nums text-[var(--color-text-tertiary)]">{row.rank}</td>
             <td className="overflow-hidden px-2 py-2 text-left"><span className="flex min-w-0 items-center gap-1.5"><Link href={stockHref(row.ticker)} className="flex min-w-0 items-baseline gap-2 text-[var(--color-brand-950)] hover:text-[var(--color-brand-700)] hover:underline"><span className="shrink-0 font-mono text-[10px] font-bold text-[var(--color-brand-800)]">{row.ticker}</span><span className="truncate font-black">{row.name}</span></Link><StockPreviewTrigger ticker={row.ticker} market={market} analysisDate={adoptedTo} context="periodExplorer" />{row.historicalOnly && <span className="shrink-0 border border-[var(--color-border-soft)] px-1 py-0.5 text-[8px] font-bold text-[var(--color-text-tertiary)]">履歴</span>}</span></td>
             <td className={`whitespace-nowrap px-2 py-2 text-right font-black tabular-nums ${tone(row.rankingValue)}`}>{rankingText(row.rankingValue, ranking, market)}</td>
-            <td className="overflow-hidden px-2 py-2"><GroupedStageCode row={row} /></td>
+            <td className="overflow-hidden px-2 py-2"><StageCode stages={PERIOD_EXPLORER_AXIS_KEYS.map((axis) => row.endStages[axis])} layout="grouped" /></td>
             <td className="whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums">{isUs ? '$' : ''}{fmtNumber(row.endClose, isUs ? 2 : 1)}{isUs ? '' : '円'}</td>
             {!duplicateReturn && <td className={`whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums ${tone(row.periodReturnPct)}`}>{fmtPercent(row.periodReturnPct)}</td>}
             <td className="truncate px-2 py-2 text-left font-semibold" title={row.selectedSector ?? ''}>{row.selectedSector ?? '未分類'}</td>
@@ -710,7 +688,7 @@ function StockResults({ market, rows, ranking, duplicateReturn, adoptedTo, tradi
     <div className="divide-y divide-[var(--color-border-default)] sm:hidden">
       {rows.map((row) => <article key={row.ticker} className="px-3 py-3">
         <div className="flex items-start gap-2"><span className="w-7 shrink-0 text-right text-[11px] font-black tabular-nums text-[var(--color-text-tertiary)]">{row.rank}</span><div className="min-w-0 flex-1"><div className="flex min-w-0 items-center gap-1"><Link href={stockHref(row.ticker)} className="min-w-0 flex-1 truncate text-[13px] font-black text-[var(--color-brand-950)]"><span className="mr-1.5 font-mono text-[11px] text-[var(--color-brand-700)]">{row.ticker}</span>{row.name}</Link><StockPreviewTrigger ticker={row.ticker} market={market} analysisDate={adoptedTo} context="periodExplorer" /></div><p className={`mt-1 text-[20px] font-black tabular-nums ${tone(row.rankingValue)}`}>{rankingText(row.rankingValue, ranking, market)}</p></div></div>
-        <div className="mt-2 overflow-x-auto pl-9"><GroupedStageCode row={row} /></div>
+        <div className="mt-2 overflow-x-auto pl-9"><StageCode stages={PERIOD_EXPLORER_AXIS_KEYS.map((axis) => row.endStages[axis])} layout="grouped" /></div>
         <p className="mt-2 pl-9 text-[10px] font-semibold text-[var(--color-text-secondary)]">{row.selectedSector ?? '未分類'} ｜ {row.marketSegment ?? '未設定'} ｜ {row.marginType ?? '未設定'}</p>
         <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 pl-9 text-[10px] font-semibold text-[var(--color-text-tertiary)]"><span>株価 <b className="text-[var(--color-text-primary)]">{isUs ? '$' : ''}{fmtNumber(row.endClose, isUs ? 2 : 1)}{isUs ? '' : '円'}</b></span>{!duplicateReturn && <span>騰落 <b className={tone(row.periodReturnPct)}>{fmtPercent(row.periodReturnPct)}</b></span>}<span>時価総額 <b className="text-[var(--color-text-primary)]">{fmtCurrency(row.marketCap, market)}</b></span><span>売買代金 <b className="text-[var(--color-text-primary)]">{fmtCurrency(row.avgTurnover, market)}</b> <small>{observationCoverage(row.turnoverObservations, tradingDays)}</small></span></div>
       </article>)}
