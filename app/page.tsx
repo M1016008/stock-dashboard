@@ -46,13 +46,21 @@ export const fetchCache = 'force-no-store'
 export default async function DashboardPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ date?: string | string[]; universe?: string | string[]; scenarioInterval?: string | string[] }>
+  searchParams?: Promise<{
+    date?: string | string[]
+    universe?: string | string[]
+    scenarioInterval?: string | string[]
+    jpTurnover?: string | string[]
+    usTurnover?: string | string[]
+  }>
 }) {
   const sp = searchParams ? await searchParams : {}
   // 複数指定 (?date=a&date=b) は不正な日付として扱い、黙って最新に落とさない
   const rawDate = Array.isArray(sp.date) ? sp.date.join(',') : sp.date
   const requested = rawDate?.trim() ? rawDate.trim() : null
   const scenarioInterval = typeof sp.scenarioInterval === 'string' ? sp.scenarioInterval : null
+  const jpTurnover = typeof sp.jpTurnover === 'string' ? sp.jpTurnover : null
+  const usTurnover = typeof sp.usTurnover === 'string' ? sp.usTurnover : null
   const universeFilter = parseUniverseFilter(sp.universe)
   const universeMeta = getUniverseFilterMeta(universeFilter)
   const asOf = await getDashboardAsOfState(requested)
@@ -106,7 +114,13 @@ export default async function DashboardPage({
     ...meta('signals'),
     content: (
       <Suspense fallback={<DashboardSectionFallback section="signals" />}>
-        <DashboardTradeSignalTable date={historicalDate} universe={universeFilter} scenarioInterval={scenarioInterval} />
+        <DashboardTradeSignalTable
+          date={historicalDate}
+          universe={universeFilter}
+          scenarioInterval={scenarioInterval}
+          jpTurnover={jpTurnover}
+          usTurnover={usTurnover}
+        />
       </Suspense>
     ),
   }
