@@ -6,6 +6,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { execGet } from '@/lib/db/client'
+import { ohlcvHistoryAtLeastSql } from '@/lib/db/ohlcv-history-sql'
 import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
@@ -41,14 +42,14 @@ async function countMissingModelFeatures(priceDate: string, minHistoryDays: numb
     SELECT COUNT(*) AS count
     FROM ohlcv_daily o
     WHERE o.date = ?
-      AND (SELECT COUNT(*) FROM ohlcv_daily h WHERE h.ticker = o.ticker) >= ?
       AND NOT EXISTS (
         SELECT 1
         FROM ml_feature_vectors f
         WHERE f.ticker = o.ticker AND f.date = o.date
       )
+      AND ${ohlcvHistoryAtLeastSql('o.ticker', minHistoryDays)}
     `,
-    [priceDate, minHistoryDays],
+    [priceDate],
   )
   return Number(row?.count ?? 0)
 }
@@ -59,7 +60,6 @@ async function countMissingPhysicsFeatures(priceDate: string, minHistoryDays: nu
     SELECT COUNT(*) AS count
     FROM daily_snapshots d
     WHERE d.date = ?
-      AND (SELECT COUNT(*) FROM ohlcv_daily h WHERE h.ticker = d.ticker) >= ?
       AND NOT EXISTS (
         SELECT 1
         FROM ml_feature_vectors_v2 f
@@ -67,8 +67,9 @@ async function countMissingPhysicsFeatures(priceDate: string, minHistoryDays: nu
           AND f.ticker = d.ticker
           AND f.date = d.date
       )
+      AND ${ohlcvHistoryAtLeastSql('d.ticker', minHistoryDays)}
     `,
-    [priceDate, minHistoryDays, ML_PHYSICS_FEATURE_SET],
+    [priceDate, ML_PHYSICS_FEATURE_SET],
   )
   return Number(row?.count ?? 0)
 }

@@ -3,6 +3,7 @@
 // 6桁ステージとMA形状をML/RL用の特徴量・ラベルへ変換する。
 
 import { execAll, execBatch, execRun } from '@/lib/db/client'
+import { ohlcvHistoryAtLeastSql } from '@/lib/db/ohlcv-history-sql'
 import { featureVector, type MlFeatureProfile } from '@/lib/backtest/ml'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
 import { waitForMemoryHeadroom } from '@/lib/system/memory-guard'
@@ -137,13 +138,12 @@ async function tickers(): Promise<string[]> {
   if (missingOnlyDate) {
     where.push(`o.date = ?`)
     args.push(missingOnlyDate)
-    where.push(`(SELECT COUNT(*) FROM ohlcv_daily h WHERE h.ticker = o.ticker) >= ?`)
-    args.push(MIN_HISTORY_DAYS)
     where.push(`NOT EXISTS (
       SELECT 1
       FROM ml_feature_vectors f
       WHERE f.ticker = o.ticker AND f.date = o.date
     )`)
+    where.push(ohlcvHistoryAtLeastSql('o.ticker', MIN_HISTORY_DAYS))
   }
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
   const limitSql = TICKER_LIMIT > 0 ? ` LIMIT ${TICKER_LIMIT}` : ''
