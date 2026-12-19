@@ -13,7 +13,7 @@ import {
   TURNOVER_DEFAULT_ID,
   type TurnoverCounts,
   type TurnoverSelection,
-} from '@/lib/dashboard-turnover-bands'
+} from '@/lib/turnover-bands'
 import {
   buildStockScenarioProjection,
   defaultProjectionHorizon,
