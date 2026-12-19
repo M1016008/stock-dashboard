@@ -110,7 +110,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "1a4f425d945fff7422453999224e0ba495d24357",
+      "git": "a1588e4922500782dd1003d41a6171d85ed0e27c",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -145,7 +145,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "91a7886330d4384858d4b20c41cf1bec0e16e4a7",
+      "git": "a1588e4922500782dd1003d41a6171d85ed0e27c",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -540,7 +540,7 @@
       "remaining": "Fixture UI and current-reference semantics are implemented. Provider dates without actuals remain unverified schedules; historical schedules fail closed because append-only observations do not exist. Live rows require the approved Finnhub credential.",
       "claude": "STATIC_REVIEWED_BROWSER_PENDING",
       "codexQa": "TARGETED_OR_HISTORICAL_EVIDENCE",
-      "git": "395b6d4df4125a6d87d5daf0ebcea10b0ca2ab89",
+      "git": "a1588e4922500782dd1003d41a6171d85ed0e27c",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "API: machine-local Finnhub credential, live ingestion approval, and append-only schedule observations are absent.",
       "nextAction": "Configure the credential outside Git, ingest a bounded current calendar, then design append-only observations before enabling historical filters.",
@@ -1109,7 +1109,7 @@
       "remaining": "Price, Stage, Physical and current classification filters are complete; historical classifications and forecast filters remain unavailable.",
       "claude": "STATIC_REVIEWED_BROWSER_PENDING",
       "codexQa": "TARGETED_OR_HISTORICAL_EVIDENCE",
-      "git": "0b3ce987065cbeee9a89c81d099bb830b814c124",
+      "git": "a1588e4922500782dd1003d41a6171d85ed0e27c",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "DATA: effective-dated classifications and approved forecasts are missing.",
       "nextAction": "Keep unsupported historical filters fail-closed until their sources exist.",
