@@ -446,6 +446,22 @@ export function summarizeUsOhlcvOutcomes(
   return acc
 }
 
+/** At most this many ended-ticker failures may leave a run partial without stopping it. */
+export const US_OHLCV_ENDED_FAILURE_ALLOWANCE = 3
+
+/**
+ * Final transient failures that need not stop the run: tickers whose provider end_date precedes
+ * the target date can never cover it (CDROW, 2026-12-16). Above the allowance none qualify, so a
+ * lagging end_date cannot hide a provider outage. The run still counts them and stays partial.
+ */
+export function nonBlockingEndedUsOhlcvFailures(
+  failed: ReadonlyArray<{ ticker: string; endDate: string | null }>,
+  targetDate: string,
+): string[] {
+  const ended = failed.filter((target) => target.endDate != null && target.endDate < targetDate)
+  return ended.length > US_OHLCV_ENDED_FAILURE_ALLOWANCE ? [] : ended.map((target) => target.ticker)
+}
+
 export type UsOhlcvRunStatusInput = {
   succeeded: number
   failed: number
