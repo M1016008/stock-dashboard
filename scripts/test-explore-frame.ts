@@ -57,7 +57,7 @@ assert.match(commodity, /title="商品のランキングはありません"/)
 assert.match(commodity, /title="商品のMA 接近はありません"/)
 
 // 古い URL は一時的な飛ばし（307）。問い合わせは Next.js がそのまま付ける
-void nextConfig.redirects!().then((redirects) => assert.deepEqual(redirects, [
+void Promise.resolve(nextConfig.redirects!()).then((redirects) => assert.deepEqual(redirects, [
   { source: '/period-explorer', destination: '/explore/ranking', permanent: false },
   { source: '/us/period-explorer', destination: '/explore/ranking?area=us', permanent: false },
 ])).then(() => console.log('explore frame tests passed'))
