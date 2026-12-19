@@ -31,7 +31,7 @@ import {
   type TriggerDiscoverySortKey,
 } from '@/lib/trigger-discovery-contract'
 import type { UsTriggerDiscoverySearchResponse } from '@/lib/us-trigger-discovery-contract'
-import { StageCode } from '@/components/ui/StageCode'
+import { StageCode, StagePairs } from '@/components/ui/StageCode'
 
 export interface UsTriggerChartState {
   chart?: TriggerDiscoveryMiniChart
@@ -133,10 +133,10 @@ export function UsTriggerResultsTable({
               <SortButton label="平均出来高" ariaLabel="平均出来高" sortKey="averageVolume" align="end" {...sortProps} />
             </th>
             {showExchange && <th scope="col" className={`${TH} hidden w-[76px] text-left min-[1360px]:table-cell`}>取引所</th>}
-            <th scope="col" className={`${TH} w-[136px] text-left`}>
+            <th scope="col" className={`${TH} w-[148px] text-left`}>
               <span className="block">6ステージ</span>
-              <span className="mt-0.5 flex gap-0.5 text-[9px] font-normal text-[var(--color-text-tertiary)]" aria-hidden>
-                {TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => <span key={axis} className="w-[18px] text-center">{STAGE_AXIS_LABELS[axis]}</span>)}
+              <span className="mt-0.5 block text-[9px] font-normal text-[var(--color-text-tertiary)]" aria-hidden>
+                <StagePairs cells={TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => <span key={axis} className="w-[18px] whitespace-normal text-center">{STAGE_AXIS_LABELS[axis]}</span>)} />
               </span>
             </th>
             <th scope="col" className={`${TH} w-10 text-center`}><span className="sr-only">ウォッチリスト</span></th>

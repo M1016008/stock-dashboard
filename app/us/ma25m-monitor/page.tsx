@@ -380,7 +380,7 @@ export default function UsMonthlyMaMonitorPage() {
             <thead>
               <tr>
                 {['銘柄', '6ステージ', '月足MA', '終値・乖離', '接近', '出来高', 'タッチ・クロス', 'スコア'].map((label) => (
-                  <th key={label} className="border-b border-[var(--color-border-default)] px-2 py-2 text-left">{label}</th>
+                  <th key={label} className={`border-b border-[var(--color-border-default)] px-2 py-2 text-left ${label === '6ステージ' ? 'w-[150px]' : ''}`}>{label}</th>
                 ))}
               </tr>
             </thead>

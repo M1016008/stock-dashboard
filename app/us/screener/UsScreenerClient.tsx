@@ -1389,7 +1389,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
             <tr className="border-b border-[var(--color-border-default)] bg-white text-[11px] font-bold text-[var(--color-text-secondary)]">
               <th className="sticky left-0 top-0 z-[6] w-[220px] min-w-[220px] bg-white px-3 py-2">銘柄・市場</th>
               <th className="sticky top-0 z-[3] w-[210px] bg-white px-3 py-2">業種</th>
-              <th className="sticky top-0 z-[3] w-[150px] bg-white px-3 py-2">ステージ構造</th>
+              <th className="sticky top-0 z-[3] w-[160px] bg-white px-3 py-2">ステージ構造</th>
               <th className="sticky top-0 z-[3] w-[220px] bg-white px-3 py-2">総合判断</th>
               <th className="sticky top-0 z-[3] w-[150px] bg-white px-3 py-2">次回決算</th>
               <th className="sticky top-0 z-[3] w-[105px] bg-white px-3 py-2 text-right">株価・日次</th>
@@ -1466,7 +1466,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-3"><StageCode stages={row.stage_code} summary className="min-w-[126px]" /></td>
+                  <td className="px-3 py-3"><StageCode stages={row.stage_code} summary /></td>
                   <td className="px-3 py-3">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className={`inline-flex items-center border px-2 py-1 text-[10px] font-black ${shortTermClass(row.shortTermCheckLabel)}`}>

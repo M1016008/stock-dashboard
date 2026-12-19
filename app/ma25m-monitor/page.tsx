@@ -536,10 +536,10 @@ export default function Ma25mMonitorPage() {
         </div>
 
         <div className="hidden table-scroll lg:block">
-          <table className="w-full min-w-[1120px] table-fixed border-collapse text-[10px]">
+          <table className="w-full min-w-[1125px] table-fixed border-collapse text-[10px]">
             <colgroup>
               <col className="w-[160px]" />
-              <col className="w-[145px]" />
+              <col className="w-[150px]" />
               <col className="w-[135px]" />
               <col className="w-[145px]" />
               <col className="w-[180px]" />

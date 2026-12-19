@@ -28,7 +28,7 @@ import {
   X,
 } from 'lucide-react'
 import { DataPopover } from '@/components/shared/DataPopover'
-import { StageCode } from '@/components/ui/StageCode'
+import { StageCode, StagePairs } from '@/components/ui/StageCode'
 import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import { TriggerMiniChart } from '@/components/trigger-discovery/TriggerMiniChart'
 import { TriggerNotificationSettingsPanel } from '@/components/trigger-discovery/TriggerNotificationSettingsPanel'
@@ -1630,11 +1630,13 @@ export function TriggerDiscoveryClient({ options }: Props) {
                     <th data-column="volume" aria-sort={sortAria('averageVolume')} className="w-[102px] px-2 py-1 text-right"><SortButton label="平均出来高" sortKey="averageVolume" activeSort={activeSort} onSort={changeSort} align="end" /></th>
                     <th data-column="stage" data-group-start className="w-[188px] border-l border-[var(--color-border)] px-2 py-1 text-center">
                       <span className="block text-[9px] font-semibold">6ステージ</span>
-                      <span className="mt-0.5 grid grid-cols-6 gap-1">
-                        {TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => (
+                      <StagePairs
+                        fill
+                        className="mt-0.5"
+                        cells={TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => (
                           <SortButton key={axis} label={STAGE_AXIS_LABELS[axis]} sortKey={axis} activeSort={activeSort} onSort={changeSort} align="center" />
                         ))}
-                      </span>
+                      />
                     </th>
                     <th data-column="watchlist" data-group-start className="w-10 border-l border-[var(--color-border)] px-1 py-1 text-center"><span className="sr-only">ウォッチ</span></th>
                   </tr>
