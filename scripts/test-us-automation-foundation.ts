@@ -262,7 +262,6 @@ assert.match(mlFeaturesBatch, /ML_FEATURE_INCREMENTAL_UPSERT/)
 assert.match(mlFeaturesBatch, /AND date >= \?/)
 assert.match(mlFeaturesBatch, /ON CONFLICT\(ticker, date\) DO UPDATE SET/)
 assert.match(mlFeaturesBatch, /ML_FEATURE_WRITE_LABELS/)
-assert.match(mlFeaturesBatch, /ML_FEATURE_WRITE_RL_STATES/)
 assert.match(read('scripts/ensure-us-adjusted-foundation.ts'), /ML_FEATURE_INCREMENTAL_UPSERT: derivedBaselineExists \? '1' : '0'/)
 assert.match(read('scripts/ensure-us-adjusted-foundation.ts'), /ML_FEATURE_WRITE_LABELS: derivedBaselineExists \? '0' : '1'/)
 
@@ -287,9 +286,26 @@ const mlShortLabels = read('scripts/batch-ml-short-labels.ts')
 assert.match(mlShortLabels, /ON CONFLICT\(ticker, date, horizon_days\) DO UPDATE SET/)
 assert.doesNotMatch(mlShortLabels, /INSERT OR REPLACE INTO ml_short_labels/)
 
-// RL の採点と RL の状態の表は 2026-12 にやめた。
+// RL の採点と RL の状態の表は 2026-12 にやめた。表の名前は、作る・書く・掃除する・同期するどの所にも残さない
+// (表そのものは DB に残る。消すのは Production の操作なので承認の後)。
 assert.ok(!fs.existsSync(path.join(process.cwd(), 'scripts/batch-ml-rl-policy.ts')))
-assert.doesNotMatch(mlShortLabels, /(INTO|FROM) rl_training_states_v2/)
+for (const file of [
+  'lib/db/migrate.ts',
+  'lib/db/schema.ts',
+  'scripts/batch-ml-features.ts',
+  'scripts/batch-ml-short-labels.ts',
+  'scripts/apply-us-market-data-quality-policy.ts',
+  'scripts/repair-us-ml-continuity.ts',
+  'scripts/sync-optimized-to-turso.ts',
+  'scripts/ensure-us-adjusted-foundation.ts',
+  'scripts/run-jp-ml-calendar-stage-refresh.ts',
+]) {
+  assert.doesNotMatch(
+    read(file),
+    /rl_training_states|ml_physics_feature_policy_cache|ml_rl_policy_evaluations|ML_FEATURE_WRITE_RL_STATES/,
+    `${file} still names a retired RL table`,
+  )
+}
 
 const mlPhysicsStatus = read('scripts/batch-ml-physics-status-evaluate.ts')
 assert.match(mlPhysicsStatus, /ML_PHYSICS_STATUS_CACHE_PAGE_ROWS \?\? 1000/)

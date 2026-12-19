@@ -334,7 +334,6 @@ function specsFor(modes: Set<string>): CopySpec[] {
       { mode: 'backtest', table: 'serving_ml_performance', partition: 'date', dateColumn: 'as_of_date' },
       { mode: 'backtest', table: 'ml_model_evaluations', partition: 'date', dateColumn: 'evaluation_date' },
       { mode: 'backtest', table: 'ml_similarity_evaluations', partition: 'date', dateColumn: 'as_of_date' },
-      { mode: 'backtest', table: 'ml_rl_policy_evaluations', partition: 'date', dateColumn: 'evaluation_date' },
       { mode: 'backtest', table: 'ml_feature_health_checks', partition: 'date', dateColumn: 'check_date' },
     )
   }
