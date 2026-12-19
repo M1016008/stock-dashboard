@@ -476,7 +476,7 @@ export default async function SectorEtfDetailPage({ params }: PageProps) {
             <CandlestickChart ticker={metric.ticker} interval="W" height={380} maLines={[13, 26, 52]} />
           </ChartBlock>
           <ChartBlock title="月足" hint="12月 / 24月 / 60月 MA">
-            <CandlestickChart ticker={metric.ticker} interval="M" height={380} maLines={[12, 24, 60]} />
+            <CandlestickChart ticker={metric.ticker} interval="M" height={380} maLines={[12, 24, 60]} fullHistory />
           </ChartBlock>
         </div>
       </section>
