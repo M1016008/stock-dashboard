@@ -555,7 +555,7 @@
         "implementationPaths": [
           "app/us/earnings/page.tsx",
           "lib/queries/us-earnings.ts",
-          "app/us/screener/UsScreenerClient.tsx"
+          "components/us/UsScreenerClient.tsx"
         ],
         "testPaths": [
           "scripts/test-us-earnings-calendar.ts",
@@ -1122,7 +1122,7 @@
           "performance"
         ],
         "implementationPaths": [
-          "app/us/screener/UsScreenerClient.tsx",
+          "components/us/UsScreenerClient.tsx",
           "lib/server/screener/us.ts",
           "lib/server/two-year-line-screener-filter.ts"
         ],
@@ -1195,7 +1195,7 @@
           "performance"
         ],
         "implementationPaths": [
-          "app/us/stage-screener/page.tsx",
+          "app/explore/page.tsx",
           "app/api/us/hex/route.ts"
         ],
         "testPaths": [

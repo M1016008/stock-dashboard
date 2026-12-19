@@ -713,7 +713,7 @@ const usAnalyticsClient = read('lib/db/us-analytics.ts')
 assert.match(usAnalyticsClient, /stat\.dev.*stat\.ino/)
 assert.match(usAnalyticsClient, /retireClient/)
 
-const usScreener = read('app/us/screener/UsScreenerClient.tsx')
+const usScreener = read('components/us/UsScreenerClient.tsx')
 assert.doesNotMatch(usScreener, /Tiingo由来の調整後株価/)
 assert.match(usScreener, /価格基準の移行状況はデータ鮮度で確認できます/)
 

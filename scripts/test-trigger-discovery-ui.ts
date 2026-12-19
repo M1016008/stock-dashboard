@@ -206,7 +206,7 @@ for (const forbidden of ['Gmail認証', 'テストメールを送る', '今す�
   assert.equal(notificationPanel.includes(forbidden), false, `${forbidden} must not be introduced in Phase 11`)
 }
 assert.ok(navigation.includes("href: '/trigger-discovery'"))
-assert.ok(navigation.includes("pageIds: ['watchlist', 'ma25mMonitor', 'triggerDiscovery']"))
+assert.ok(navigation.includes("label: 'MA 接近', pageIds: ['ma25mMonitor', 'triggerDiscovery']"))
 
 for (const text of [
   '現在・単日時点',

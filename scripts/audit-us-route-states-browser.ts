@@ -57,7 +57,7 @@ if (!baseUrl || !errorBaseUrl) {
 const cases: BrowserCase[] = [
   {
     id: 'us-screener',
-    path: '/us/screener',
+    path: '/explore?area=us',
     blockedPath: '/api/screener?area=us',
     expected: 'USスクリーナーの結果を取得できませんでした。時間をおいて再試行してください。',
     excluded: '指定した条件に該当する銘柄はありません。',
@@ -71,7 +71,7 @@ const cases: BrowserCase[] = [
   },
   {
     id: 'us-stage-screener',
-    path: '/us/stage-screener',
+    path: '/explore?area=us&view=matrix',
     blockedPath: '/api/us/hex',
     passthroughPath: '/available-dates',
     expected: 'トレンドステージマップを取得できませんでした。時間をおいて再読み込みしてください。',
@@ -85,7 +85,7 @@ const cases: BrowserCase[] = [
   },
   {
     id: 'jp-stage-screener',
-    path: '/stage-screener',
+    path: '/explore?view=matrix',
     blockedPath: '/api/hex',
     passthroughPath: '/available-dates',
     expected: 'トレンドステージマップを取得できませんでした。時間をおいて再読み込みしてください。',
@@ -126,7 +126,7 @@ const cases: BrowserCase[] = [
 const emptyCases: EmptyCase[] = [
   {
     id: 'us-screener-empty-date',
-    path: '/us/screener?date=2000-01-01',
+    path: '/explore?area=us&date=2000-01-01',
     expected: 'USデータが未取得です。データ更新状況を確認してください。',
     busyTexts: ['検索中…', 'USデータを確認しています...'],
     widths: [1440, 390],

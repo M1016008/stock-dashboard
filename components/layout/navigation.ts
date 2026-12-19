@@ -140,7 +140,7 @@ export const PAGE_CATALOG = {
     searchTerms: '期間分析 騰落率 出来高 業種ランキング',
   },
   stageScreener: {
-    href: '/stage-screener',
+    href: '/explore?view=matrix',
     label: 'ステージスクリーナー',
     description: '日・週・月のステージ行列で抽出',
     icon: Hexagon,
@@ -311,7 +311,7 @@ export const PAGE_CATALOG = {
     searchTerms: '米国株 大引け 日次 市況 breadth movers volume earnings',
   },
   usScreener: {
-    href: '/us/screener',
+    href: '/explore?area=us',
     label: 'USスクリーナー',
     description: '条件で米国株を抽出',
     icon: Search,
@@ -329,7 +329,7 @@ export const PAGE_CATALOG = {
     searchTerms: '米国株 期間分析 騰落率 出来高 SEC 業種ランキング',
   },
   usStageScreener: {
-    href: '/us/stage-screener',
+    href: '/explore?area=us&view=matrix',
     label: 'USステージスクリーナー',
     description: '日・週・月のステージ行列で抽出',
     icon: Hexagon,
@@ -410,7 +410,7 @@ export const PAGE_CATALOG = {
     searchTerms: '商品 ホーム 金 原油',
   },
   commoditiesScreener: {
-    href: '/commodities/screener',
+    href: '/explore?area=commodity',
     label: '商品スクリーナー',
     description: 'コモディティETFを条件で探索',
     icon: Search,

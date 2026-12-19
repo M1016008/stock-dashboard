@@ -52,7 +52,7 @@ async function main() {
   assert.deepEqual(staged.data.rows, [], 'commodities without a stage drop out of a stage filter')
 
   const read = (file: string) => fs.readFileSync(file, 'utf8')
-  assert.match(read('app/us/screener/UsScreenerClient.tsx'), /fetch\(`\/api\/screener\?area=us&\$\{params\}`/)
+  assert.match(read('components/us/UsScreenerClient.tsx'), /fetch\(`\/api\/screener\?area=us&\$\{params\}`/)
   assert.match(read('app/api/us/screener/route.ts'), /return usScreenerResponse\(new URL\(request\.url\)\.searchParams\)/)
   assert.match(read('app/api/commodities/screener/route.ts'), /return commodityScreenerResponse\(new URL\(request\.url\)\.searchParams\)/)
   assert.match(read('scripts/audit-us-route-states-browser.ts'), /blockedPath: '\/api\/screener\?area=us'/)

@@ -573,7 +573,7 @@ async function searchUsStocks(call: AssistantPlannedToolCall): Promise<Assistant
     tool: 'search_stocks',
     title: '米国株検索',
     summary: `${query} に一致する米国株を ${rows.length} 件見つけました。`,
-    href: '/us/screener',
+    href: '/explore?area=us',
     rows: rows.map((row) => ({
       ticker: row.ticker,
       name: row.name,
@@ -1009,7 +1009,7 @@ async function screenUsStocks(call: AssistantPlannedToolCall): Promise<Assistant
     tool: 'screen_jp_stocks',
     title,
     summary: `${snapshotDate} 時点のUS専用データから ${rows.length} 件抽出しました。価格0・出来高0は除外しています。`,
-    href: `/us/screener?sort=${call.sort === 'pfs' ? 'pfs' : call.sort === 'pms' ? 'pms' : 'volume'}&dir=desc`,
+    href: `/explore?area=us&sort=${call.sort === 'pfs' ? 'pfs' : call.sort === 'pms' ? 'pms' : 'volume'}&dir=desc`,
     rows: rows.map((row) => ({
       ...rowFromOverview(row, undefined, 'US'),
       rank: direction === 'down' ? row.physics_down_rank : row.physics_up_rank,
@@ -2045,7 +2045,7 @@ export async function runAssistantTool(call: AssistantPlannedToolCall): Promise<
         tool: call.tool,
         title: '米国株 過去アンカー検索',
         summary: '米国株の本質類似局面は個別銘柄ページで利用できます。AIリサーチからの期間指定検索はUS対応準備中です。',
-        href: call.anchorTicker ? `${usStockHref(call.anchorTicker)}#ml` : '/us/screener',
+        href: call.anchorTicker ? `${usStockHref(call.anchorTicker)}#ml` : '/explore?area=us',
         rows: [],
         meta: { market: 'US', unsupported: true },
       }
