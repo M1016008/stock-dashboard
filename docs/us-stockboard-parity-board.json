@@ -1364,7 +1364,7 @@
       "remaining": "US price, Stage, physical and similarity tools are isolated; forecasts, ownership and event history remain unavailable.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_OR_HISTORICAL_EVIDENCE",
-      "git": "55d8a7b5e70a4430b5b55f699d5a33819c874eeb",
+      "git": "a065bbb1c552cd244d660770ada7bf1df2d05e21",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "DATA: the blocked source families are not passed through JP fallback.",
       "nextAction": "Add only approved US-native tools as their source contracts become available.",
