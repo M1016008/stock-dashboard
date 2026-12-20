@@ -148,3 +148,24 @@ npm run batch:ohlcv:fetch-only
 ```bash
 POST_OHLCV_REFRESH=0 npm run batch:ohlcv
 ```
+
+## 価格を手で直した後 (2026-12-20 オーナー決定)
+
+日次の作り置きは、入力が変わらない回は作り直さない。価格の取り込みの回 (`batch_runs`) を通さずに価格 (`ohlcv_daily` など) を手で直したときは、直した後に次の 2 つを 1 回ずつ動かす。
+本番の DB に対して打つのは Production の操作なので、オーナーの承認の後に行う。日本株の日次 (平日 16:30〜17:40・21:00〜21:55) とは重ねない。
+
+1. 2 年線の配信を、強制して作り直す (直した市場ごと)。
+
+   ```bash
+   TWO_YEAR_LINE_SERVING_FORCE=1 TWO_YEAR_LINE_SERVING_MARKET=JP npm run batch:two-year-line-serving
+   ```
+
+   米国株は `TWO_YEAR_LINE_SERVING_MARKET=US` に替え、`STOCKBOARD_DB_ROLE=primary` と、`STOCKBOARD_DB_PATH` に米国の元の DB を付ける (`scripts/update-us-latest.ts` の呼び方と同じ)。
+
+2. 日本株の ML の見張りを、historical_universe を作り直す形で 1 回動かす (日本株を直したとき)。
+
+   ```bash
+   ML_FRESHNESS_GUARD_REBUILD_UNIVERSE=1 npm run batch:ml-freshness-guard
+   ```
+
+   ほかの更新が動いているときは、作り直さずに「deferred」で終わる。その更新が終わった後に打ち直す。ML の確かめが ok でないときは、いつもの見張りと同じく ML の作り直しまで動く。
