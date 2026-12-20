@@ -17,6 +17,15 @@ const preregList = /SPLIT_EXCLUDED = new Set\(\('([0-9 ]+)'\)\.split/.exec(prere
 assert.deepEqual([...JP_SPLIT_EXCLUDED_TICKERS].sort(), preregList?.sort(), 'the 19 tickers match the pre-registered study')
 assert.equal(JP_SPLIT_EXCLUDED_TICKERS.length, 19)
 
+// 過去の値動きを出す 3 つの画面には、AGENTS.md の注意書き 2 つを出す（12/20 オーナー指示）
+const note = fs.readFileSync(path.join(process.cwd(), 'components/ui/HistoricalPriceNote.tsx'), 'utf8')
+assert.match(note, /配当を含まない株価の値動き/)
+assert.match(note, /過去の参考値であり予測ではない/)
+for (const page of ['app/ai/transitions/page.tsx', 'app/ai/ma-lens/page.tsx', 'app/trade/workbench/page.tsx']) {
+  const source = fs.readFileSync(path.join(process.cwd(), page), 'utf8')
+  assert.match(source, /<\/PageTitle>\s*<HistoricalPriceNote \/>|\n {6}\/>\s*<HistoricalPriceNote \/>/, `${page} shows the note right under the title`)
+}
+
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stockboard-pattern-stats-'))
 const dbPath = path.join(directory, 'test.db')
 const testEnv = { NODE_ENV: 'test', EXTERNAL_STORAGE_REQUIRED: 'false', USE_LOCAL_DB: '1', STOCKBOARD_DB_PATH: dbPath }

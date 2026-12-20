@@ -13,6 +13,7 @@ import {
   type TradeWorkbenchSignalPatternEvidence,
 } from '@/lib/queries/trade-workbench'
 import { StageCode } from '@/components/ui/StageCode'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 
 export const metadata: Metadata = {
   title: '売買候補ワークベンチ — StockBoard',
@@ -377,6 +378,8 @@ export default async function TradeWorkbenchPage({
           </Link>
         }
       />
+
+      <HistoricalPriceNote />
 
       <dl className="stat-strip" aria-label="候補の集計">
         <StatTile label="候補総数" value={summary.total.toLocaleString()} hint={`データ ${summary.latestDataDate ?? '-'}`} />
