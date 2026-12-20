@@ -364,6 +364,63 @@ DETACH DATABASE src;
   }
 }
 
+// 分割があると、価格を取る側（batch-us-ohlcv）はその銘柄の全期間を調整済みの値で取り直し、
+// スナップショット（build-us-snapshots）も全期間を作り直す。ふだんの写しは直近の日だけなので、
+// 写し済みの銘柄で、古い行（最初の行と、直近の窓より前の最後の行）が取る側と食い違うものは、全期間を写し直す。
+// 値で比べるので、状態を持たない（途中で止まっても、次の回にまた見つかる）。
+function nativeFindRewrittenHistory(sourcePath: string): string[] {
+  if (!NATIVE_COPY || !fs.existsSync(sourcePath)) return []
+  waitForSharedSourceWriter(sourcePath)
+  const output = runSqlite(TARGET_PATH, `
+.bail on
+PRAGMA busy_timeout = ${NATIVE_BUSY_TIMEOUT_MS};
+ATTACH DATABASE ${sqlLiteral(sourcePath)} AS src;
+CREATE TEMP TABLE rewrite_window AS
+  SELECT date(MAX(date), '-${NATIVE_SYNC_RECENT_DAYS} days') AS start_date
+  FROM src.market_ohlcv_daily
+  WHERE market = 'US';
+CREATE TEMP TABLE rewrite_refs AS
+  SELECT
+    s.ticker,
+    (SELECT MIN(o.date) FROM ohlcv_daily o WHERE o.ticker = s.ticker) AS first_price_date,
+    (SELECT MAX(o.date) FROM ohlcv_daily o
+      WHERE o.ticker = s.ticker AND o.date < (SELECT start_date FROM rewrite_window)) AS old_price_date,
+    (SELECT MIN(d.date) FROM daily_snapshots d WHERE d.ticker = s.ticker AND d.ma_5 IS NOT NULL) AS first_snapshot_date,
+    (SELECT MAX(d.date) FROM daily_snapshots d
+      WHERE d.ticker = s.ticker AND d.date < (SELECT start_date FROM rewrite_window)) AS old_snapshot_date
+  FROM us_analytics_copy_state s
+  WHERE s.status = 'done';
+SELECT 'rewritten|' || r.ticker
+FROM rewrite_refs r
+WHERE EXISTS (
+    SELECT 1
+    FROM ohlcv_daily o
+    JOIN src.market_ohlcv_daily m INDEXED BY market_ohlcv_market_ticker_date_idx
+      ON m.market = 'US' AND m.ticker = o.ticker AND m.date = o.date
+    WHERE o.ticker = r.ticker
+      AND o.date IN (r.first_price_date, r.old_price_date)
+      AND ABS(o.close - COALESCE(m.adj_close, m.close)) > 1e-9 * MAX(1.0, ABS(o.close))
+  )
+  OR EXISTS (
+    SELECT 1
+    FROM daily_snapshots d
+    JOIN src.market_daily_snapshots m INDEXED BY sqlite_autoindex_market_daily_snapshots_1
+      ON m.market = 'US' AND m.ticker = d.ticker AND m.date = d.date
+    WHERE d.ticker = r.ticker
+      AND d.date IN (r.first_snapshot_date, r.old_snapshot_date)
+      AND d.ma_5 IS NOT NULL
+      AND m.ma_5 IS NOT NULL
+      AND ABS(d.ma_5 - m.ma_5) > 1e-9 * MAX(1.0, ABS(d.ma_5))
+  )
+ORDER BY r.ticker;
+DETACH DATABASE src;
+`)
+  return output
+    .split(/\r?\n/)
+    .filter((row) => row.startsWith('rewritten|'))
+    .map((row) => row.slice('rewritten|'.length))
+}
+
 async function ensureTarget(client: Client) {
   await run(client, `PRAGMA journal_mode=WAL`)
   await run(client, `CREATE TABLE IF NOT EXISTS ticker_universe (
@@ -539,6 +596,13 @@ async function main() {
       `US analytics latest sync: ohlcvRows=${synced.ohlcvRows} after=${synced.ohlcvAfter ?? 'none'}, snapshots=${synced.snapshotRows} after=${synced.snapshotAfter ?? 'none'}`,
     )
   }
+  const rewritten = new Set(nativeFindRewrittenHistory(localDbPath))
+  if (rewritten.size > 0) {
+    console.log(
+      `US analytics: source history changed for ${rewritten.size} copied tickers; copying their full history again `
+      + `(${[...rewritten].slice(0, 20).join(', ')}${rewritten.size > 20 ? ', ...' : ''})`,
+    )
+  }
   if (nativeCopyAvailable) target = openGuardedWritableTargetClient(TARGET_PATH, 'us-analytics-build')
   const doneRows = await target.execute({
     sql: REBUILD_PRICE_BASIS
@@ -547,9 +611,10 @@ async function main() {
     args: REBUILD_PRICE_BASIS ? [US_ADJUSTED_PRICE_BASIS] : [],
   })
   const done = new Set(doneRows.rows.map((row) => String(row.ticker)))
-  const pendingTickers = tickers.filter((ticker) => !done.has(ticker))
+  const pendingTickers = tickers.filter((ticker) => !done.has(ticker) || rewritten.has(ticker))
+  const skipped = tickers.length - pendingTickers.length
   if (nativeCopyAvailable) target.close()
-  if (nativeCopyPending(pendingTickers, done.size)) {
+  if (nativeCopyPending(pendingTickers, skipped)) {
     const finalTarget = openGuardedWritableTargetClient(TARGET_PATH, 'us-analytics-build')
     try {
       await markPriceBasisIfComplete(finalTarget, tickers.length)
@@ -557,7 +622,7 @@ async function main() {
       finalTarget.close()
     }
     console.log(
-      `US analytics DB ready: ${TARGET_PATH}, universe=${universe.length}, copied via native SQLite, skipped=${done.size}`,
+      `US analytics DB ready: ${TARGET_PATH}, universe=${universe.length}, copied via native SQLite, skipped=${skipped}`,
     )
     return
   }
@@ -737,13 +802,13 @@ async function main() {
       ],
     })))
     console.log(
-      `[${Math.min(i + COPY_CHUNK, pendingTickers.length)}/${pendingTickers.length}] copied ohlcv=${copied} snapshots=${snapshotsCopied} skipped=${done.size}`,
+      `[${Math.min(i + COPY_CHUNK, pendingTickers.length)}/${pendingTickers.length}] copied ohlcv=${copied} snapshots=${snapshotsCopied} skipped=${skipped}`,
     )
   }
   await markPriceBasisIfComplete(target, tickers.length)
   target.close()
   console.log(
-    `US analytics DB ready: ${TARGET_PATH}, universe=${universe.length}, copiedOhlcv=${copied}, copiedSnapshots=${snapshotsCopied}, skipped=${done.size}`,
+    `US analytics DB ready: ${TARGET_PATH}, universe=${universe.length}, copiedOhlcv=${copied}, copiedSnapshots=${snapshotsCopied}, skipped=${skipped}`,
   )
 }
 

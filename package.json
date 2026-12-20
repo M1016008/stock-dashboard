@@ -244,6 +244,7 @@
     "test:us-backtest": "tsx scripts/test-us-backtest.ts",
     "test:us-backtest-ui": "tsx scripts/test-us-backtest-ui.ts",
     "test:us-market-data-quality": "tsx scripts/test-us-market-data-quality.ts",
+    "test:us-split-history-recopy": "tsx scripts/test-us-split-history-recopy.ts",
     "maintenance:us-market-data-quality:dry-run": "tsx scripts/apply-us-market-data-quality-policy.ts",
     "maintenance:us-market-data-quality:apply": "tsx scripts/apply-us-market-data-quality-policy.ts --apply",
     "test:us-route-states": "tsx scripts/test-us-route-states.ts",
