@@ -44,7 +44,6 @@ const pages: Check[] = [
   '/admin/db',
   '/admin/sector-master',
   '/ai/ma-lens',
-  '/ai/research',
   '/ai/transitions',
   '/backtest',
   '/commodities',

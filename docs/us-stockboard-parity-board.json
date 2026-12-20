@@ -1377,7 +1377,7 @@
           "performance"
         ],
         "implementationPaths": [
-          "app/ai/research/page.tsx",
+          "components/assistant/AssistantDrawer.tsx",
           "lib/assistant/tools.ts"
         ],
         "testPaths": [

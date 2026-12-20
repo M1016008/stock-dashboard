@@ -401,7 +401,7 @@ export function AssistantDrawer() {
     void run(input)
   }
 
-  if (pathname.startsWith('/ai/research') || isSmaDynamicsFixturePreviewPath(pathname)) return null
+  if (isSmaDynamicsFixturePreviewPath(pathname)) return null
 
   return (
     <>

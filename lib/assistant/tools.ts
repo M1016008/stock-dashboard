@@ -1737,17 +1737,10 @@ export async function findHistoricalAnchorSimilars(call: AssistantPlannedToolCal
     }
   })
 
-  const params = new URLSearchParams({
-    anchorTicker,
-    anchorEndDate,
-    lookbackTradingDays: String(lookbackTradingDays),
-    mode: 'historical-anchor',
-  })
   return {
     tool: 'find_historical_anchor_similars',
     title: `${anchorTicker} 下落前アンカー類似`,
     summary: `${anchorTicker} の ${anchorStartDate}〜${anchorActualEndDate}（${anchorRows.length}営業日）を平均した物理特徴量に近い現在銘柄を ${rows.length} 件抽出しました。ランキングは形状類似優先で、下落リスク情報は補助表示です。`,
-    href: `/ai/research?${params.toString()}`,
     rows,
     meta: {
       anchorTicker,

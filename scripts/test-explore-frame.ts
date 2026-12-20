@@ -87,6 +87,8 @@ void Promise.resolve(nextConfig.redirects!()).then((redirects) => assert.deepEqu
   { source: '/commodities/screener', destination: '/explore?area=commodity', permanent: false },
   { source: '/stage-screener', destination: '/explore?view=matrix', permanent: false },
   { source: '/us/stage-screener', destination: '/explore?area=us&view=matrix', permanent: false },
+  { source: '/ai/research', has: [{ type: 'query', key: 'market', value: 'US' }], destination: '/explore?area=us', permanent: false },
+  { source: '/ai/research', destination: '/explore', permanent: false },
 ])).then(() => console.log('explore frame tests passed'))
 
 // 画面: 商品は「条件で絞る」へ。期間ランキングは /explore/ranking の上で URL を書き換える

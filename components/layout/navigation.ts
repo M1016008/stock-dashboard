@@ -11,7 +11,6 @@ import {
   LayoutDashboard,
   Landmark,
   ListFilter,
-  MessageSquareText,
   Radar,
   Search,
   Star,
@@ -147,15 +146,6 @@ export const PAGE_CATALOG = {
     commandVerb: '探す',
     commandBadge: '探索',
     searchTerms: 'HEX 6ステージ 銘柄抽出',
-  },
-  aiResearch: {
-    href: '/ai/research',
-    label: 'AI銘柄リサーチ',
-    description: '会話を条件化しDB根拠で候補表示',
-    icon: MessageSquareText,
-    commandVerb: '相談',
-    commandBadge: '探索',
-    searchTerms: '自然言語 会話 スクリーニング',
   },
   hexStage: {
     href: '/hex-stage',
@@ -346,15 +336,6 @@ export const PAGE_CATALOG = {
     commandBadge: 'US探索',
     searchTerms: '米国株 Trigger Discovery 月足 MA 接近 条件',
   },
-  usAiResearch: {
-    href: '/ai/research?market=US',
-    label: 'US AI銘柄リサーチ',
-    description: '米国株を自然言語で探索',
-    icon: MessageSquareText,
-    commandVerb: '相談',
-    commandBadge: 'US探索',
-    searchTerms: '米国株 AI 会話',
-  },
   usMlLens: {
     href: '/us/analysis/ml-lens',
     label: 'US AI Lens',
@@ -471,7 +452,6 @@ export const NAVIGATION_BY_AREA = {
         { id: 'filters', label: '条件で絞る', pageIds: ['screener', 'stageScreener'], column: 1 },
         { id: 'ranking', label: 'ランキング', pageIds: ['periodExplorer'], column: 1 },
         { id: 'ma', label: 'MA 接近', pageIds: ['ma25mMonitor', 'triggerDiscovery'], column: 2 },
-        { id: 'conversation', label: '対話で探す', pageIds: ['aiResearch'], column: 2 },
       ],
     },
     {
@@ -522,7 +502,6 @@ export const NAVIGATION_BY_AREA = {
         { id: 'us-filters', label: '条件で絞る', pageIds: ['usScreener', 'usStageScreener'], column: 1 },
         { id: 'us-ranking', label: 'ランキング', pageIds: ['usPeriodExplorer'], column: 1 },
         { id: 'us-ma', label: 'MA 接近', pageIds: ['usMa25mMonitor', 'usTriggerDiscovery'], column: 2 },
-        { id: 'us-conversation', label: '対話で探す', pageIds: ['usAiResearch'], column: 2 },
       ],
     },
     {
@@ -559,6 +538,6 @@ export const PAGE_CATALOG_ENTRIES = Object.entries(PAGE_CATALOG) as Array<
 
 export const QUICK_COMMAND_PAGE_IDS_BY_AREA = {
   jp: ['dashboard', 'marketMomentum', 'screener', 'maLens', 'watchlist'],
-  us: ['usDashboard', 'usMarketMomentum', 'usScreener', 'usMlLens', 'usAiResearch', 'watchlist'],
+  us: ['usDashboard', 'usMarketMomentum', 'usScreener', 'usMlLens', 'watchlist'],
   commodities: ['commoditiesDashboard', 'commoditiesScreener'],
 } as const satisfies Record<HeaderArea, readonly PageId[]>

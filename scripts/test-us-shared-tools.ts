@@ -3,8 +3,8 @@ import { explicitTickerFromText, fallbackPlan } from '@/lib/assistant/router'
 import type { AssistantPageContext } from '@/lib/assistant/types'
 
 const usContext: AssistantPageContext = {
-  pathname: '/ai/research',
-  search: 'market=US',
+  pathname: '/us',
+  search: '',
   ticker: null,
   market: 'US',
   universe: null,

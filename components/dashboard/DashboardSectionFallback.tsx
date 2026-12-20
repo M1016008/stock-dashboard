@@ -18,7 +18,6 @@ export const DASHBOARD_SECTION_META = {
   events: { label: '決算・材料', description: '決算予定と発表後、株探の材料ニュース', height: 560 },
   earnings: { label: '決算注意', description: '決算予定と発表後フォロー', height: 520 },
   materials: { label: '材料', description: '株探の材料ニュース', height: 460 },
-  research: { label: '次の分析', description: 'AI銘柄リサーチへの入口', height: 96 },
 } as const
 
 export type DashboardSectionId = keyof typeof DASHBOARD_SECTION_META
@@ -218,24 +217,6 @@ function SectionBody({ section }: { section: DashboardSectionId }) {
           </div>
           <SkeletonBlock className="my-2.5 h-2.5 w-1/2" />
           <RowLines rows={5} rowClassName="grid grid-cols-[4.75rem_minmax(0,1fr)_3rem] items-center gap-x-3 py-3" />
-        </div>
-      )
-    case 'research':
-    default:
-      return (
-        <div>
-          <SkeletonBlock className="mb-2.5 h-2.5 w-2/5" />
-          <div className="grid border-y border-[var(--color-border-soft)] sm:grid-cols-2 xl:grid-cols-4">
-            {Array.from({ length: 4 }, (_, index) => (
-              <div key={index} className={`flex items-center gap-3 px-3 py-3 ${index >= 1 ? 'max-sm:hidden' : ''}`}>
-                <SkeletonBlock className="h-4 w-4" />
-                <div className="grid flex-1 gap-1.5">
-                  <SkeletonBlock className="h-3 w-24" />
-                  <SkeletonBlock className="h-2.5 w-16" />
-                </div>
-              </div>
-            ))}
-          </div>
         </div>
       )
   }

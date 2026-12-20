@@ -62,7 +62,7 @@ assert.equal(PAGE_CATALOG.periodExplorer.href, '/explore/ranking')
 assert.equal(PAGE_CATALOG.usPeriodExplorer.href, '/explore/ranking?area=us')
 assert.equal(PAGE_CATALOG.sectorStructure.href, '/sectors?view=structure')
 assert.equal(PAGE_CATALOG.historicalPatterns.href, '/ai/ma-lens#historical-pattern-search')
-assert.equal(PAGE_CATALOG.usAiResearch.href, '/ai/research?market=US')
+assert.equal('aiResearch' in PAGE_CATALOG || 'usAiResearch' in PAGE_CATALOG, false, 'AI 銘柄リサーチは消した')
 assert.equal(PAGE_CATALOG.usMarketMomentum.href, '/us/market-momentum')
 assert.equal(PAGE_CATALOG.usSectors.href, '/us/sectors')
 assert.equal(PAGE_CATALOG.mtfCloseCalendar.href, '/mtf-close-calendar')
@@ -134,12 +134,9 @@ const areaCases: Array<[string, string | null, HeaderArea, string?]> = [
   ['/us/stock/AAPL', null, 'us'],
   ['/commodities', null, 'commodities'],
   ['/commodities/us/GLD', null, 'commodities'],
-  ['/ai/research', null, 'jp'],
-  ['/ai/research', 'JP', 'jp'],
-  ['/ai/research', 'US', 'us'],
-  // AssistantResearchClient reads `market` case-sensitively; the header must agree.
-  ['/ai/research', 'us', 'jp'],
-  ['/ai/research', 'COMMODITY', 'commodities'],
+  // `market` never switches the market, not even on /ai/* (no page there reads it).
+  ['/ai/ma-lens', 'US', 'jp'],
+  ['/ai/transitions', 'COMMODITY', 'jp'],
   // On JP pages `market` is a market-segment filter, not a market switch.
   ['/ma25m-monitor', 'US', 'jp'],
   ['/large-holders', 'US', 'jp'],
@@ -200,11 +197,6 @@ const expectedCounterparts: Array<[string, string | null, Record<HeaderArea, str
   ['/us/analysis/transitions', null, { jp: '/ai/transitions', us: '/us', commodities: '/commodities' }],
   ['/backtest', null, { jp: '/', us: '/us/analysis/backtest', commodities: '/commodities' }],
   ['/us/analysis/backtest', null, { jp: '/backtest', us: '/us', commodities: '/commodities' }],
-  // Shared query routes: the market query is added for US and removed for JP.
-  ['/ai/research', null, { jp: '/', us: '/ai/research?market=US', commodities: '/commodities' }],
-  ['/ai/research', 'US', { jp: '/ai/research', us: '/us', commodities: '/commodities' }],
-  // No commodity research page in navigation: go home rather than guess.
-  ['/ai/research', 'COMMODITY', { jp: '/', us: '/us', commodities: '/commodities' }],
   // Period Explorer keeps the analytical task while dropping JP-only filters.
   ['/hex-stage', null, { jp: '/', us: '/us', commodities: '/commodities' }],
   // 「銘柄探索」は同じタブのまま area を替える（market=プライム などの絞り込みは持って行かない）。商品のランキングは無いので「条件で絞る」へ
@@ -238,14 +230,14 @@ assert.deepEqual(exploreSwitch('commodity', null), { jp: '/screener', us: '/expl
 assert.deepEqual(exploreSwitch(null, 'matrix'), { jp: '/', us: '/explore?area=us&view=matrix', commodities: '/explore?area=commodity' })
 assert.deepEqual(exploreSwitch('us', 'matrix'), { jp: '/explore?view=matrix', us: '/us', commodities: '/explore?area=commodity' })
 
-const researchLinks = buildMarketSwitchLinks({ pathname: '/ai/research', marketParam: 'US' })
+const lensLinks = buildMarketSwitchLinks({ pathname: '/us/analysis/ml-lens', marketParam: null })
 assert.deepEqual(
-  researchLinks.map((link) => link.destination),
+  lensLinks.map((link) => link.destination),
   ['counterpart', 'current', 'home'],
-  'US AI research must offer the JP counterpart and fall back to the commodity home.',
+  'US ML lens must offer the JP counterpart and fall back to the commodity home.',
 )
-assert.match(researchLinks[0].title, /AI銘柄リサーチ/, 'Counterpart titles must name the destination page.')
-assert.match(researchLinks[2].title, /対応するコモディティページはありません/, 'Home fallbacks must say there is no counterpart.')
+assert.match(lensLinks[0].title, new RegExp(PAGE_CATALOG.maLens.label), 'Counterpart titles must name the destination page.')
+assert.match(lensLinks[2].title, /対応するコモディティページはありません/, 'Home fallbacks must say there is no counterpart.')
 
 // The Nikkei 225 universe is JP-only: kept on the JP link, dropped across markets.
 assert.deepEqual(switchHrefs('/screener', null, 'nikkei225'), {
@@ -265,9 +257,7 @@ for (const sample of samplePaths) {
     assert.doesNotMatch(link.href, /\/stock\/|\/commodities\/(jp|us)\//, `${sample} -> ${link.href} must not target an instrument`)
     assert.doesNotMatch(link.href, /#/, `${sample} -> ${link.href} must not carry a fragment`)
     const target = new URL(link.href, 'https://stockboard.invalid')
-    if (target.searchParams.has('market')) {
-      assert.ok(['/ai/research'].includes(target.pathname), `${link.href} must not attach market to a page that ignores it`)
-    }
+    assert.equal(target.searchParams.has('market'), false, `${link.href} must not attach market (no page switches on it)`)
   }
 }
 

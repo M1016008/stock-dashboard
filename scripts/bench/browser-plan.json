@@ -17,7 +17,6 @@
     { "id": "admin-db", "path": "/admin/db" },
     { "id": "admin-sector-master", "path": "/admin/sector-master" },
     { "id": "ai-ma-lens", "path": "/ai/ma-lens" },
-    { "id": "ai-research", "path": "/ai/research" },
     { "id": "backtest-jp", "path": "/backtest" },
     { "id": "backtest-us", "path": "/us/analysis/backtest", "allowConsole": ["Minified React error #441", "[us-route-error]"], "interactions": [{ "type": "assertText", "contains": "画面を表示できませんでした" }] },
     { "id": "commodities", "path": "/commodities" },
