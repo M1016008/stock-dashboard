@@ -679,7 +679,7 @@ function StockResults({ market, rows, ranking, duplicateReturn, adoptedTo, tradi
 function SectorResults({ market, taxonomies, rows, taxonomy, ranking, onFilter }: { market: PeriodExplorerMarket; taxonomies: Array<{ value: PeriodExplorerTaxonomy; label: string }>; rows: PeriodExplorerSectorRow[]; taxonomy: PeriodExplorerTaxonomy; ranking: PeriodExplorerRankingKey; onFilter: (sector: string) => void }) {
   const percent = (key: 'avgReturnPct' | 'medianReturnPct', label: string): RankingColumn<PeriodExplorerSectorRow> => ({ key, label, width: 'w-[112px]', align: 'right', className: (row) => `font-bold tabular-nums ${tone(row[key])}`, cell: (row) => fmtPercent(row[key]) })
   const columns: Array<RankingColumn<PeriodExplorerSectorRow>> = [
-    { key: 'sector', label: taxonomies.find((item) => item.value === taxonomy)?.label, className: 'truncate', cell: (row) => <button type="button" onClick={() => onFilter(row.sector)} className="font-black text-[var(--color-brand-900)] hover:underline">{row.sector}</button> },
+    { key: 'sector', label: taxonomies.find((item) => item.value === taxonomy)?.label, className: 'truncate', title: (row) => row.sector, cell: (row) => <button type="button" onClick={() => onFilter(row.sector)} className="font-black text-[var(--color-brand-900)] hover:underline">{row.sector}</button> },
     { key: 'ranking', label: 'ランキング値', width: 'w-[128px]', align: 'right', className: (row) => `font-black tabular-nums ${tone(row.rankingValue)}`, cell: (row) => rankingText(row.rankingValue, ranking, market) },
     { key: 'stocks', label: '銘柄数', width: 'w-[96px]', align: 'right', className: 'font-bold tabular-nums', cell: (row) => row.stocks },
     percent('avgReturnPct', '平均騰落率'),
@@ -687,5 +687,5 @@ function SectorResults({ market, taxonomies, rows, taxonomy, ranking, onFilter }
     { key: 'advancing', label: '上昇比率', width: 'w-[112px]', align: 'right', className: 'font-bold tabular-nums', cell: (row) => fmtPercent(row.advancingRatePct) },
     { key: 'stageImprove', label: 'Stage改善比率', width: 'w-[128px]', align: 'right', className: 'font-bold tabular-nums', cell: (row) => fmtPercent(row.stageImproveRatePct) },
   ]
-  return <RankingTable caption="期間ランキング（業種）" rows={rows} rowKey={(row) => row.sector} rank={(row) => row.rank} columns={columns} minWidth="min-w-[760px]" />
+  return <RankingTable caption="期間ランキング（業種）" rows={rows} rowKey={(row) => row.sector} rank={(row) => row.rank} columns={columns} minWidth="min-w-[900px]" />
 }
