@@ -130,6 +130,8 @@ export default async function DashboardPage({
       date={historicalDate}
       universe={universeFilter}
       scenarioInterval={scenarioInterval}
+      jpTurnover={jpTurnover}
+      usTurnover={usTurnover}
       mode={mode}
       resolvedDate={resolvedDate}
       universeLabel={universeMeta?.shortLabel ?? null}
