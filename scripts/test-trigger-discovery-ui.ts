@@ -98,7 +98,7 @@ resultColumnOrder.reduce((previousIndex, marker) => {
 }, -1)
 assert.ok(client.includes('sticky left-0'), 'the stock identity column must remain visible during horizontal scrolling')
 assert.ok(client.includes('sticky top-0'), 'the result header must remain visible during desktop table scrolling')
-assert.ok(client.includes('grid grid-cols-6 gap-1'), 'six Stage axes must render as one compact block')
+assert.ok(client.includes('<StagePairs') && client.includes('<StageCode stages={TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => row[axis])} fill />'), 'six Stage axes must render as one compact block, split 日A 日B｜週A 週B｜月A 月B in the header and the rows alike')
 assert.ok(client.includes('STAGE_AXIS_LABELS[axis]'), 'the compact Stage block must preserve 日A→日B→週A→週B→月A→月B labels')
 assert.ok(client.includes("response.meta.timeframe === 'BIWEEKLY' ? '本' : 'M'"), 'distance headers must follow the selected timeframe unit')
 assert.ok(client.includes('row.averageVolume'), 'the result table must use the existing averageVolume response value')
