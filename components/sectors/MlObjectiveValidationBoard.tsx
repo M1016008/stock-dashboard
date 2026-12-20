@@ -1,5 +1,6 @@
 import type { MlObjectiveValidation } from '@/lib/queries/ml-insights'
 import { SectionHeader } from '@/components/ui/SectionHeader'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 
 function fmtRate(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return '-'
@@ -144,6 +145,8 @@ export function MlObjectiveValidationBoard({
           </span>
         ) : undefined}
       />
+
+      <HistoricalPriceNote />
 
       <div className="grid grid-cols-1 gap-3 2xl:grid-cols-2">
         <ValidationTable title={splitLabel('test')} rows={testRows} />
