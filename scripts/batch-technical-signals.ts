@@ -398,13 +398,17 @@ async function runInTickerProcesses(codes: string[]): Promise<void> {
   // rows, so the indexes are suspended only for a first build (or on request).
   const suspendIndexes = process.env.TECHNICAL_SIGNAL_SUSPEND_INDEXES === '1'
     || (await execAll<{ found: number }>(`SELECT 1 AS found FROM model_features LIMIT 1`)).length === 0
-  if (suspendIndexes) {
-    console.log('technical_signals bounded-memory driver: suspending serving indexes during rebuild')
-    for (const name of OUTPUT_INDEX_NAMES) await execBatch([{ sql: `DROP INDEX IF EXISTS ${name}` }])
-  } else {
-    console.log('technical_signals bounded-memory driver: keeping serving indexes (incremental run)')
-  }
   try {
+    // Inside the try so a failed DROP still reaches the restore below. An
+    // incremental run creates any index an interrupted run left missing before
+    // it writes (no-op when they exist), instead of only at the end.
+    if (suspendIndexes) {
+      console.log('technical_signals bounded-memory driver: suspending serving indexes during rebuild')
+      for (const name of OUTPUT_INDEX_NAMES) await execBatch([{ sql: `DROP INDEX IF EXISTS ${name}` }])
+    } else {
+      console.log('technical_signals bounded-memory driver: keeping serving indexes (incremental run)')
+      for (const sql of OUTPUT_INDEXES) await execBatch([{ sql }])
+    }
     await Promise.all(Array.from(
       { length: Math.min(PROCESS_CONCURRENCY, chunks.length) },
       () => worker(),
