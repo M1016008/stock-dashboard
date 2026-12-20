@@ -1,6 +1,7 @@
 import { execAll, execGet } from '@/lib/db/client'
 import { calculateAngle } from '@/lib/hex-stage'
 import { isValidTickerForMarket, normalizeTickerForMarket } from '@/lib/markets'
+import { intervalToSpec, resampleOhlcv } from '@/lib/timeframes'
 import {
   US_ADJUSTED_PRICE_BASIS,
   toAdjustedUsOhlcvRows,
@@ -73,6 +74,8 @@ export type UsSectorEtfDetail = {
     importedAt: number | null
   }
   history: OHLCV[]
+  /** 全期間の調整済み日足から作った月足 (月足チャートは全期間を出す)。 */
+  monthlyHistory: OHLCV[]
   historyCoverage: {
     firstDate: string
     lastDate: string
@@ -183,7 +186,7 @@ async function resolveAsOfDate(ticker: string, requestedDate: string | null): Pr
   return latest?.date ?? null
 }
 
-async function loadHistory(ticker: string, asOfDate: string): Promise<OHLCV[]> {
+async function loadHistory(ticker: string, asOfDate: string): Promise<{ daily: OHLCV[]; monthly: OHLCV[] }> {
   const rows = await execAll<UsRawOhlcvRow>(
     `SELECT date, open, high, low, close, volume,
             adj_open AS adjustedOpen,
@@ -191,18 +194,14 @@ async function loadHistory(ticker: string, asOfDate: string): Promise<OHLCV[]> {
             adj_low AS adjustedLow,
             adj_close AS adjustedClose,
             adj_volume AS adjustedVolume
-     FROM (
-       SELECT date, open, high, low, close, volume,
-              adj_open, adj_high, adj_low, adj_close, adj_volume
-       FROM market_ohlcv_daily INDEXED BY market_ohlcv_market_ticker_date_idx
-       WHERE market = 'US' AND ticker = ? AND date <= ? AND adj_close IS NOT NULL
-       ORDER BY date DESC
-       LIMIT ?
-     )
+     FROM market_ohlcv_daily INDEXED BY market_ohlcv_market_ticker_date_idx
+     WHERE market = 'US' AND ticker = ? AND date <= ? AND adj_close IS NOT NULL
      ORDER BY date`,
-    [ticker, asOfDate, MAX_HISTORY_ROWS],
+    [ticker, asOfDate],
   )
-  return toAdjustedUsOhlcvRows(rows)
+  const all = toAdjustedUsOhlcvRows(rows)
+  // 日足・週足のチャートには直近の分だけを渡し、月足だけ全期間を月の足にして渡す (ページを重くしない)。
+  return { daily: all.slice(-MAX_HISTORY_ROWS), monthly: resampleOhlcv(all, intervalToSpec('M')) }
 }
 
 async function loadSnapshots(ticker: string, asOfDate: string): Promise<SnapshotRow[]> {
@@ -235,7 +234,7 @@ export async function loadUsSectorEtfDetail(
   const asOfDate = await resolveAsOfDate(resolution.ticker, requestedDate)
   if (!asOfDate) return null
 
-  const [identityRows, history, snapshots] = await Promise.all([
+  const [identityRows, { daily: history, monthly: monthlyHistory }, snapshots] = await Promise.all([
     execAll<PriceIdentityRow>(
       `SELECT date, adj_close, source, imported_at
        FROM market_ohlcv_daily INDEXED BY market_ohlcv_market_ticker_date_idx
@@ -309,6 +308,7 @@ export async function loadUsSectorEtfDetail(
       importedAt: numeric(currentPrice.imported_at),
     },
     history,
+    monthlyHistory,
     historyCoverage: {
       firstDate: history[0].date,
       lastDate: history.at(-1)?.date ?? asOfDate,

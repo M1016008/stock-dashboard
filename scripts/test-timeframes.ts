@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import {
   CHART_INTERVAL_OPTIONS,
   createTimeframeBucketContext,
   defaultMaLinesForInterval,
   intervalLabel,
+  intervalToSpec,
   parseInterval,
   requiresTradingSessionCalendar,
   resampleOhlcv,
@@ -159,5 +162,29 @@ assert.equal(parseInterval('5y'), '5Y')
 assert.equal(intervalLabel('5Y'), '5年足')
 assert.equal(specToIntervalCode({ timeframe: 'year', multiplier: 5 }), '5Y')
 assert.deepEqual(defaultMaLinesForInterval('5Y'), [3, 5, 10])
+
+// 全期間チャート (fullHistory) は暦で区切れる足をサーバーで足にしてから受け取り、
+// 画面側でもう一度 resampleOhlcv する。2 回目で足が変わらないことを確かめる。
+const longDates = getJpTradingDates('2019-01-01', '2026-12-31')
+const longRows: OHLCV[] = longDates.map((date, index) => {
+  const base = 100 + Math.sin(index / 17) * 20 + index * 0.05
+  return { date, open: base, high: base + 3 + (index % 5), low: base - 2 - (index % 3), close: base + 1, volume: 1_000 + index, adjustedClose: base + 1 }
+})
+for (const option of CHART_INTERVAL_OPTIONS) {
+  if (option.code === 'D' || option.code === '2Y' || requiresTradingSessionCalendar(option.spec)) continue
+  const spec = intervalToSpec(option.code)
+  const once = resampleOhlcv(longRows, spec)
+  assert.ok(once.length < longRows.length, `${option.code} groups daily rows`)
+  assert.deepEqual(resampleOhlcv(once, spec), once, `${option.code} bars are unchanged by a second resample`)
+}
+
+const chartSource = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
+assert.match(chartSource('components/charts/CandlestickChart.tsx'), /const serverInterval = fullHistory && !needsMarketCalendar && effectiveInterval !== 'D'/)
+assert.match(chartSource('components/charts/CandlestickChart.tsx'), /if \(serverInterval\) query\.set\('interval', serverInterval\)/)
+assert.match(chartSource('app/sector-etfs/[ticker]/page.tsx'), /interval="M"[^\n]*fullHistory \/>/)
+assert.match(chartSource('app/commodities/[market]/[ticker]/page.tsx'), /interval="M"[^\n]*fullHistory \/>/)
+assert.match(chartSource('components/earnings/EarningsStockChartDisclosure.tsx'), /fullHistory=\{interval === 'M'\}/)
+assert.match(chartSource('app/us/sector-etfs/[ticker]/page.tsx'), /historyData=\{detail\.monthlyHistory\}\s+initialVisiblePeriod="all"/)
+assert.doesNotMatch(chartSource('components/stock-preview/StockPreviewTrigger.tsx'), /fullHistory|historyPeriod/, 'the stock popup keeps its own period')
 
 console.log('timeframe resampling tests passed')

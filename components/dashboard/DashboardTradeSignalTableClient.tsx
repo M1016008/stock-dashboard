@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from 'next/navigation'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
+import { TurnoverTabs } from '@/components/ui/TurnoverTabs'
 import {
   SIGNAL_AREA,
   SIGNAL_DETAIL_INDENT,
@@ -19,6 +20,7 @@ import {
   type DashboardIndustryLevel,
 } from '@/lib/dashboard-trade-signal-filters'
 import { formatShortTermStrength } from '@/lib/short-term-check'
+import { formatTurnover, TURNOVER_PARAM } from '@/lib/turnover-bands'
 import type {
   DashboardScenarioInterval,
   DashboardTradeSignalMarket,
@@ -31,10 +33,11 @@ import { StageCode } from '@/components/ui/StageCode'
 type SideFilter = DashboardTradeSignalSide
 type MarketFilter = DashboardTradeSignalMarket
 type IndustryLevel = DashboardIndustryLevel
-type SortKey = 'confidence' | 'avgVolume' | 'industry' | 'changePct' | 'pms' | 'pfs' | 'physicalStatus'
+type SortKey = 'confidence' | 'avgTurnover' | 'avgVolume' | 'industry' | 'changePct' | 'pms' | 'pfs' | 'physicalStatus'
 
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'confidence', label: '確度スコア' },
+  { value: 'avgTurnover', label: '売買代金' },
   { value: 'avgVolume', label: '平均出来高' },
   { value: 'industry', label: '業種' },
   { value: 'changePct', label: '騰落率' },
@@ -70,10 +73,11 @@ const HIT_AREA_Y = "relative after:absolute after:inset-x-0 after:-inset-y-2 aft
 const EVIDENCE_PREVIEW = 5
 const DECISION_PREVIEW = 3
 
-/** 同じページ (日本株は /、米国株は /us) のまま期間だけを切り替える */
-function scenarioHref(pathname: string, currentSearch: string, interval: DashboardScenarioInterval): string {
+/** 同じページ (日本株は /、米国株は /us) のまま、URL の値を 1 つだけ切り替える。null は外す */
+function signalHref(pathname: string, currentSearch: string, key: string, value: string | null): string {
   const params = new URLSearchParams(currentSearch)
-  params.set('scenarioInterval', interval)
+  if (value == null) params.delete(key)
+  else params.set(key, value)
   const query = params.toString()
   return `${pathname || '/'}${query ? `?${query}` : ''}#trade-signals`
 }
@@ -143,6 +147,7 @@ function industryValue(row: DashboardTradeSignalRow, level: IndustryLevel): stri
 
 function sortValue(row: DashboardTradeSignalRow, sort: SortKey, industryLevel: IndustryLevel): number | string {
   switch (sort) {
+    case 'avgTurnover': return row.avgTurnover ?? -Infinity
     case 'avgVolume': return row.avgVolume ?? -Infinity
     case 'industry': return industryValue(row, industryLevel)
     case 'changePct': return row.changePct ?? -Infinity
@@ -277,6 +282,14 @@ function sortBasis(
   industryLabel: string,
 ): SortBasis | null {
   switch (sort) {
+    case 'avgTurnover':
+      // 売買代金の列は lg から
+      return {
+        label: '代金',
+        value: <span className="font-mono tabular-nums">{formatTurnover(row.market, row.avgTurnover)}</span>,
+        title: `売買代金 ${formatTurnover(row.market, row.avgTurnover)} (20日平均)`,
+        hiddenFrom: 'lg',
+      }
     case 'avgVolume':
       // 出来高列は lg から
       return {
@@ -543,13 +556,15 @@ function PhysicsCell({ row, sortByStatus }: { row: DashboardTradeSignalRow; sort
   )
 }
 
+/** 上段に売買代金 (20日平均)、下段に平均出来高 */
 function VolumeCell({ row }: { row: DashboardTradeSignalRow }) {
   return (
     <div
-      className={`${SIGNAL_AREA.vo} whitespace-nowrap text-right font-mono text-[11px] font-semibold tabular-nums text-[var(--color-text-secondary)]`}
-      title={`平均出来高 ${fmtCompact(row.avgVolume)} · ${row.avgVolumeLabel}`}
+      className={`${SIGNAL_AREA.vo} whitespace-nowrap text-right font-mono text-[11px] font-semibold leading-4 tabular-nums text-[var(--color-text-secondary)]`}
+      title={`売買代金 ${formatTurnover(row.market, row.avgTurnover)} · 20日平均 / 平均出来高 ${fmtCompact(row.avgVolume)} · ${row.avgVolumeLabel}`}
     >
-      {fmtCompact(row.avgVolume)}
+      <div className="text-[var(--color-text-primary)]">{formatTurnover(row.market, row.avgTurnover)}</div>
+      <div className="text-[10px] text-[var(--color-text-tertiary)]">{fmtCompact(row.avgVolume)}</div>
     </div>
   )
 }
@@ -852,7 +867,10 @@ function SignalColumnHeader({
           {/* 物理状態の文言は xl で PMS/PFS/PES の下段に出る */}
           <span className={`col-span-3 hidden xl:block ${on(sort === 'physicalStatus')}`}>物理状態{sortMark(sort === 'physicalStatus')}</span>
         </div>
-        <div className={`${SIGNAL_AREA.vo} text-right ${on(sort === 'avgVolume')}`}>出来高{sortMark(sort === 'avgVolume')}</div>
+        <div className={`${SIGNAL_AREA.vo} text-right`}>
+          <div className={on(sort === 'avgTurnover')}>代金{sortMark(sort === 'avgTurnover')}</div>
+          <div className={on(sort === 'avgVolume')}>出来高{sortMark(sort === 'avgVolume')}</div>
+        </div>
       </div>
       <div className={SIGNAL_AREA.tg} />
     </div>
@@ -933,7 +951,6 @@ export function DashboardTradeSignalTableClient({
   const market: MarketFilter = markets.includes(selectedMarket) ? selectedMarket : markets[0] ?? selectedMarket
   const [industryLevel, setIndustryLevel] = useState<IndustryLevel>('17')
   const [industry, setIndustry] = useState('all')
-  const [minVolume, setMinVolume] = useState('0')
   const [sort, setSort] = useState<SortKey>('confidence')
   const [limit, setLimit] = useState(PAGE_ROWS)
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set())
@@ -958,17 +975,15 @@ export function DashboardTradeSignalTableClient({
 
   useEffect(() => {
     setLimit(PAGE_ROWS)
-  }, [industry, industryLevel, market, minVolume, side, effectiveSort])
+  }, [industry, industryLevel, market, side, effectiveSort])
 
   const filteredRows = useMemo(() => {
-    const min = Number(minVolume)
     return data.rows
       .filter((row) => row.side === side)
       .filter((row) => row.market === market)
       .filter((row) => !classificationAvailable || industry === 'all' || industryValue(row, industryLevel) === industry)
-      .filter((row) => !Number.isFinite(min) || min <= 0 || (row.avgVolume ?? 0) >= min)
       .sort((a, b) => compareRows(a, b, effectiveSort, industryLevel))
-  }, [classificationAvailable, data.rows, effectiveSort, industry, industryLevel, market, minVolume, side])
+  }, [classificationAvailable, data.rows, effectiveSort, industry, industryLevel, market, side])
   const cappedRows = filteredRows.slice(0, MAX_ROWS)
   const visibleRows = cappedRows.slice(0, limit)
   const hiddenCount = cappedRows.length - visibleRows.length
@@ -1058,7 +1073,7 @@ export function DashboardTradeSignalTableClient({
               return (
                 <Link
                   key={option.value}
-                  href={scenarioHref(pathname, search, option.value)}
+                  href={signalHref(pathname, search, 'scenarioInterval', option.value)}
                   prefetch={false}
                   scroll={false}
                   aria-current={active ? 'true' : undefined}
@@ -1073,7 +1088,7 @@ export function DashboardTradeSignalTableClient({
         </div>
       </div>
 
-      <div className={`grid grid-cols-2 gap-x-3 gap-y-2 border-b border-[var(--color-border-soft)] py-3 sm:grid-cols-3 ${singleMarket ? 'lg:grid-cols-[minmax(0,9rem)_repeat(3,minmax(0,1fr))]' : 'lg:grid-cols-[repeat(2,minmax(0,7rem))_repeat(3,minmax(0,1fr))]'}`}>
+      <div className={`grid grid-cols-2 gap-x-3 gap-y-2 border-b border-[var(--color-border-soft)] py-3 sm:grid-cols-3 ${singleMarket ? 'lg:grid-cols-[minmax(0,9rem)_repeat(2,minmax(0,1fr))]' : 'lg:grid-cols-[repeat(2,minmax(0,7rem))_repeat(2,minmax(0,1fr))]'}`}>
         {!singleMarket && (
           <FilterField label="市場">
             <select value={market} onChange={(event) => setMarket(event.target.value as MarketFilter)} className={selectClass}>
@@ -1109,15 +1124,6 @@ export function DashboardTradeSignalTableClient({
             </p>
           </div>
         )}
-        <FilterField label="平均出来高下限">
-          <select value={minVolume} onChange={(event) => setMinVolume(event.target.value)} className={selectClass}>
-            <option value="0">指定なし</option>
-            <option value="100000">10万株以上</option>
-            <option value="300000">30万株以上</option>
-            <option value="1000000">100万株以上</option>
-            <option value="3000000">300万株以上</option>
-          </select>
-        </FilterField>
         <FilterField label="並び替え">
           <select value={effectiveSort} onChange={(event) => setSort(event.target.value as SortKey)} className={selectClass}>
             {SORT_OPTIONS.filter((option) => classificationAvailable || option.value !== 'industry').map((option) => (
@@ -1126,6 +1132,14 @@ export function DashboardTradeSignalTableClient({
           </select>
         </FilterField>
       </div>
+
+      <TurnoverTabs
+        market={market}
+        selection={data.turnover?.[market]?.selection}
+        counts={data.turnover?.[market]?.counts[side]}
+        countLabel={`${sideLabel(side)}候補`}
+        hrefFor={(id) => signalHref(pathname, search, TURNOVER_PARAM[market], id)}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2 text-[10px] font-semibold tabular-nums text-[var(--color-text-tertiary)]">
         <span className="min-w-0">
