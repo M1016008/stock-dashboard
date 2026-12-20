@@ -22,6 +22,7 @@ import { RankingStockCell } from '@/components/ui/RankingStockCell'
 import { StageTag } from '@/components/ui/StageTag'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import {
   PERIOD_EXPLORER_AXIS_KEYS,
   PERIOD_EXPLORER_AXIS_LABELS,
@@ -451,6 +452,8 @@ export function PeriodExplorerClient({ market = 'JP', calendarDates, defaultFrom
           <span>{isUs ? 'SEC分類・取引所・発行済株式数は現在の参照属性' : '業種・市場・貸借区分は現在の属性'}</span>
         </>}
       />
+
+      <HistoricalPriceNote />
 
       <section className="border-b border-[var(--color-border-soft)] pb-3" aria-label="期間">
         <div className="flex flex-wrap items-end gap-2">

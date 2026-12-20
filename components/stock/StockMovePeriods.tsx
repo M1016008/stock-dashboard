@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { BacktestHighlightChart, type HighlightChartPoint } from '@/components/charts/BacktestHighlightChart'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 
 type Move = {
   direction: 'up' | 'down'
@@ -188,6 +189,7 @@ export function StockMovePeriods({
           <p>大きく動いた期間を、4本の移動平均線と6桁ステージ遷移で確認します。</p>
         </div>
       </div>
+      <HistoricalPriceNote />
       <div className="stock-move-list">
         {moves.map((move) => {
           const key = `${move.direction}-${move.rank}`

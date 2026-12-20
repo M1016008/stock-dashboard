@@ -25,6 +25,17 @@ for (const page of ['app/ai/transitions/page.tsx', 'app/ai/ma-lens/page.tsx', 'a
   const source = fs.readFileSync(path.join(process.cwd(), page), 'utf8')
   assert.match(source, /<\/PageTitle>\s*<HistoricalPriceNote \/>|\n {6}\/>\s*<HistoricalPriceNote \/>/, `${page} shows the note right under the title`)
 }
+// ほかに過去の値動きを出す 5 か所にも、同じ部品で出す（12/20 オーナー指示）
+for (const file of [
+  'app/backtest/page.tsx',
+  'app/period-explorer/PeriodExplorerClient.tsx',
+  'components/stock/StockMovePeriods.tsx',
+  'components/stock/HistoricalAnalysisModeBar.tsx',
+  'components/research/SixStageRealEventPathLab.tsx',
+]) {
+  const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
+  assert.match(source, /<HistoricalPriceNote \/>/, `${file} shows the historical price note`)
+}
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'stockboard-pattern-stats-'))
 const dbPath = path.join(directory, 'test.db')
