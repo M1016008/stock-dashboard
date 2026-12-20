@@ -6,7 +6,7 @@ import {
   formatTurnover,
   inTurnoverRange,
   parseTurnoverSelection,
-} from '@/lib/dashboard-turnover-bands'
+} from '@/lib/turnover-bands'
 import {
   dashboardIndustryOptions,
   dashboardIndustryValue,
@@ -100,5 +100,10 @@ console.log('dashboard trade signal industry controls: PASS')
   assert.match(fs.readFileSync('app/us/page.tsx', 'utf8'), /loadDashboardTradeSignals\(date, null, scenarioInterval, 'US', null, usTurnover\)[\s\S]*loadDashboardTradeSignals\(date, null, scenarioInterval, 'US', null, usTurnover\)/)
   const client = fs.readFileSync('components/dashboard/DashboardTradeSignalTableClient.tsx', 'utf8')
   assert.doesNotMatch(client, /平均出来高下限|minVolume/, 'the share-volume floor was replaced by the turnover tabs')
+  assert.match(client, /import \{ TurnoverTabs \} from '@\/components\/ui\/TurnoverTabs'/, 'the dashboard uses the shared turnover tabs')
+  assert.doesNotMatch(client, /function TurnoverTabs|TURNOVER_STORAGE_KEY/, 'the tabs are not copied into the dashboard')
+  const tabs = fs.readFileSync('components/ui/TurnoverTabs.tsx', 'utf8')
+  assert.match(tabs, /const TURNOVER_STORAGE_KEY = 'stockboard\.turnover-custom\.v1'/, 'custom ranges are remembered per market across screens')
+  assert.match(tabs, /hrefFor\(band\.id === TURNOVER_DEFAULT_ID \? null : band\.id\)/, 'the default band clears the URL value')
 }
 console.log('dashboard trade signal turnover tabs: PASS')

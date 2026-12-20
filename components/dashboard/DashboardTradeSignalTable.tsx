@@ -2,7 +2,7 @@ import { cache } from 'react'
 import { DashboardTradeSignalTableClient } from '@/components/dashboard/DashboardTradeSignalTableClient'
 import { getDashboardTradeSignals } from '@/lib/queries/dashboard-trade-signals'
 import type { DashboardTradeSignalMarket } from '@/lib/queries/dashboard-trade-signals'
-import { parseTurnoverSelection } from '@/lib/dashboard-turnover-bands'
+import { parseTurnoverSelection } from '@/lib/turnover-bands'
 import type { UniverseFilterValue } from '@/lib/market-universe'
 
 /**
