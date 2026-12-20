@@ -1,6 +1,5 @@
 // app/api/market-dates/route.ts
 // 画面で選べる日付の API（1 本）。?market=jp|us&kind=snapshot|dashboard|backtest[&horizon=][&limit=]
-// 古い 5 本（/api/hex/available-dates など）は、外の設定の確かめが済むまで残している。
 
 import { NextRequest, NextResponse } from 'next/server'
 import { loadMarketDates, parseMarketDatesRequest } from '@/lib/server/market-dates'

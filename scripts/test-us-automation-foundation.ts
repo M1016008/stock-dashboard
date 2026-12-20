@@ -729,9 +729,8 @@ assert.match(usHexRoute, /const CACHE_MAX_ENTRIES = 4/)
 assert.match(usHexRoute, /const CACHE_MAX_BYTES = 64 \* 1024 \* 1024/)
 assert.match(usHexRoute, /setBoundedCache\(cacheKey,/)
 assert.match(usHexRoute, /serializedJsonResponse\(request, cached\.hitResponse\)/)
-const usHexDatesRoute = read('app/api/us/hex/available-dates/route.ts')
-assert.match(usHexDatesRoute, /getUsSnapshotDates\(limit\)/)
 const marketDatesLib = read('lib/server/market-dates.ts')
+assert.match(marketDatesLib, /getUsSnapshotDates\(request\.limit\)/)
 const usSnapshotDates = marketDatesLib.slice(
   marketDatesLib.indexOf('export async function getUsSnapshotDates'),
   marketDatesLib.indexOf('type JpBacktestDate'),

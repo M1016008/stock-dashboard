@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { execRun } from '@/lib/db/client'
 import { GET as marketDates } from '@/app/api/market-dates/route'
-import { GET as oldJpHexDates } from '@/app/api/hex/available-dates/route'
-import { GET as oldUsHexDates } from '@/app/api/us/hex/available-dates/route'
-import { GET as oldDashboardDates } from '@/app/api/dashboard/dates/route'
 import { marketDatesUrl } from '@/lib/client/market-dates'
 import { parseMarketDatesRequest } from '@/lib/server/market-dates'
 
@@ -35,7 +32,7 @@ const json = async (response: Response) => ({ status: response.status, body: awa
 async function main() {
   assert.equal((await json(await marketDates(request('/api/market-dates?market=eu')))).status, 400)
 
-  // 一時的な DB に日付を入れて、新しい API と古い API が同じ日付を返すことを確かめる
+  // 一時的な DB に日付を入れて、新しい API が新しい順の日付を返すことを確かめる
   await execRun(`CREATE TABLE IF NOT EXISTS serving_daily_snapshot_dates (date TEXT PRIMARY KEY, tickers INTEGER NOT NULL, computed_at INTEGER NOT NULL DEFAULT (unixepoch()))`)
   await execRun(`CREATE TABLE IF NOT EXISTS daily_snapshots (ticker TEXT NOT NULL, date TEXT NOT NULL)`)
   await execRun(`CREATE TABLE IF NOT EXISTS market_daily_snapshots (market TEXT NOT NULL, ticker TEXT NOT NULL, date TEXT NOT NULL)`)
@@ -54,19 +51,17 @@ async function main() {
   assert.equal(jp.body.market, 'JP')
   assert.equal(jp.body.latest, '2026-12-18')
   assert.deepEqual(jp.body.dates, [{ date: '2026-12-18', tickers: 5 }, { date: '2026-12-17', tickers: 4 }, { date: '2026-12-16', tickers: 3 }])
-  assert.deepEqual((await json(await oldJpHexDates(request('/api/hex/available-dates')))).body, { success: true, dates: jp.body.dates })
 
   const dashboard = await json(await marketDates(request('/api/market-dates?market=jp&kind=dashboard')))
   assert.deepEqual(dashboard.body.dates, [{ date: '2026-12-18', tickers: null }, { date: '2026-12-17', tickers: null }])
-  assert.deepEqual((await json(await oldDashboardDates(request('/api/dashboard/dates')))).body, { dates: dashboard.body.dates })
 
   const us = await json(await marketDates(request('/api/market-dates?market=us&limit=10')))
   assert.equal(us.body.latest, '2026-12-18')
   assert.deepEqual(us.body.dates, [{ date: '2026-12-18', tickers: 2 }, { date: '2026-12-17', tickers: 1 }])
-  const oldUs = (await json(await oldUsHexDates(request('/api/us/hex/available-dates?limit=10')))).body
-  assert.deepEqual({ market: oldUs.market, dates: oldUs.dates, cache: oldUs.cache }, { market: 'US', dates: us.body.dates, cache: 'hit' })
+  assert.equal(us.body.cache, 'miss')
+  assert.equal((await json(await marketDates(request('/api/market-dates?market=us&limit=10')))).body.cache, 'hit')
 
-  // 画面は新しい API だけを呼ぶ。古い 5 本は残すが、SQL は lib/server/market-dates.ts の 1 か所だけ
+  // 画面は新しい API だけを呼ぶ。古い 5 本は消した（12/20 オーナー決定: 外の設定に古い名前が無いことを確かめた後）
   const callers = [
     'app/screener/page.tsx',
     'components/hex/HexStageMapView.tsx',
@@ -81,8 +76,14 @@ async function main() {
     assert.match(source, /from '@\/lib\/client\/market-dates'/, file)
     assert.doesNotMatch(source, /\/api\/(us\/)?hex\/available-dates|\/api\/dashboard\/dates|\/api\/(us\/)?backtest\/dates/, file)
   }
-  for (const file of ['app/api/hex/available-dates/route.ts', 'app/api/us/hex/available-dates/route.ts', 'app/api/backtest/dates/route.ts']) {
-    assert.doesNotMatch(readFileSync(file, 'utf8'), /SELECT/, file)
+  for (const file of [
+    'app/api/hex/available-dates/route.ts',
+    'app/api/us/hex/available-dates/route.ts',
+    'app/api/dashboard/dates/route.ts',
+    'app/api/backtest/dates/route.ts',
+    'app/api/us/backtest/dates/route.ts',
+  ]) {
+    assert.equal(existsSync(file), false, file)
   }
 
   console.log('market-dates tests passed')
