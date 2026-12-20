@@ -370,12 +370,15 @@ function UsMarketBrief({
   resolvedDate,
   linkDate,
   scenarioInterval,
+  usTurnover,
   historical,
 }: {
   resolvedDate: string
   /** 過去日表示のときだけ日付が入る (リンク先へ引き継ぐ) */
   linkDate: string | null
   scenarioInterval: string | null
+  /** 売買代金の範囲 (URL の値)。売買候補の件数を一覧と同じ範囲で数える */
+  usTurnover: string | null
   historical: boolean
 }) {
   return (
@@ -404,7 +407,7 @@ function UsMarketBrief({
         <h3 className="sr-only">{historical ? 'この日の確認事項' : '今日の確認事項'}</h3>
         <div className="grid md:grid-cols-3">
           <Suspense fallback={<AgendaSkeleton />}>
-            <SignalsAgenda date={linkDate} scenarioInterval={scenarioInterval} />
+            <SignalsAgenda date={linkDate} scenarioInterval={scenarioInterval} usTurnover={usTurnover} />
           </Suspense>
           <Suspense fallback={<AgendaSkeleton bordered />}>
             <MlAgenda date={resolvedDate} linkDate={linkDate} />
@@ -654,10 +657,18 @@ function AgendaFigure({ label, value, tone }: { label: string; value: number; to
   )
 }
 
-async function SignalsAgenda({ date, scenarioInterval }: { date: string | null; scenarioInterval: string | null }) {
+async function SignalsAgenda({
+  date,
+  scenarioInterval,
+  usTurnover,
+}: {
+  date: string | null
+  scenarioInterval: string | null
+  usTurnover: string | null
+}) {
   try {
-    // 一覧 (DashboardTradeSignalTable) と同じ引数なので、取得は React cache で 1 回にまとまる
-    const data = await loadDashboardTradeSignals(date, null, scenarioInterval, 'US')
+    // 一覧 (UsTradeSignals) と同じ引数なので、取得は React cache で 1 回にまとまる
+    const data = await loadDashboardTradeSignals(date, null, scenarioInterval, 'US', null, usTurnover)
     const rows = data.rows.filter((row) => row.market === 'US')
     const buy = rows.filter((row) => row.side === 'buy').length
     const sell = rows.filter((row) => row.side === 'sell').length
@@ -1140,6 +1151,7 @@ export default async function UsHomePage({
           resolvedDate={resolvedDate}
           linkDate={historicalDate}
           scenarioInterval={scenarioInterval}
+          usTurnover={usTurnover}
           historical={historical}
         />
         <DashboardWorkspace

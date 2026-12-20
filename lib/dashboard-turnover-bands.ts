@@ -80,7 +80,9 @@ export function customTurnoverIdFromInput(market: TurnoverMarket, minText: strin
   const minValue = Math.round(min * unit)
   const maxValue = max == null ? null : Math.round(max * unit)
   if (maxValue != null && maxValue <= minValue) return null
-  return `${minValue}-${maxValue ?? ''}`
+  const id = `${minValue}-${maxValue ?? ''}`
+  // URL で読めない値 (15 桁を超える・Infinity) は、黙って「すべて」に戻らないよう、ここで誤りにする
+  return parseTurnoverSelection(market, id).id === id ? id : null
 }
 
 /** URL の値を読む。無い・読めない値は「すべて」にする (黙って別の範囲にはしない) */
