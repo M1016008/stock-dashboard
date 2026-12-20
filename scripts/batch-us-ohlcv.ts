@@ -471,6 +471,9 @@ async function main() {
   const endedFailures = nonBlockingEndedUsOhlcvFailures(
     targets.filter((target) => errorsByTicker.has(target.ticker)),
     SLA_TARGET_DATE,
+    targets.reduce<string | null>((newest, target) => (
+      target.endDate && (!newest || target.endDate > newest) ? target.endDate : newest
+    ), null),
   )
   const blockingFailed = failed - endedFailures.length
   const status = usOhlcvRunStatus({

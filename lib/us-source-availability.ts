@@ -451,14 +451,20 @@ export const US_OHLCV_ENDED_FAILURE_ALLOWANCE = 3
 
 /**
  * Final transient failures that need not stop the run: tickers whose provider end_date precedes
- * the target date can never cover it (CDROW, 2026-12-16). Above the allowance none qualify, so a
- * lagging end_date cannot hide a provider outage. The run still counts them and stays partial.
+ * both the target date and the newest end_date in this run's universe, i.e. the provider stopped
+ * publishing them while the market moved on (CDROW, 2026-12-16). The newest end_date is the
+ * reference because a universe file that lags the target puts every trading ticker before the
+ * target. Above the allowance none qualify, so a provider outage is not hidden. The run still
+ * counts them and stays partial.
  */
 export function nonBlockingEndedUsOhlcvFailures(
   failed: ReadonlyArray<{ ticker: string; endDate: string | null }>,
   targetDate: string,
+  newestUniverseEndDate: string | null,
 ): string[] {
-  const ended = failed.filter((target) => target.endDate != null && target.endDate < targetDate)
+  if (!newestUniverseEndDate) return []
+  const reference = newestUniverseEndDate < targetDate ? newestUniverseEndDate : targetDate
+  const ended = failed.filter((target) => target.endDate != null && target.endDate < reference)
   return ended.length > US_OHLCV_ENDED_FAILURE_ALLOWANCE ? [] : ended.map((target) => target.ticker)
 }
 
