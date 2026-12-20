@@ -32,6 +32,15 @@ const ROWS: Row[] = [
   { ticker: '1773', date: '2020-01-06', end: '2020-01-20', code: '222222', ret: 5 },    // 除く（19 銘柄）
 ]
 
+// 過去パターン遷移の画面のサンプル（30・60・90・180 日の結果がそろう日）。180 日の結果が 2022-12-30 までに
+// 終わる日だけを出し、19 銘柄は出さない。
+type SampleRow = { ticker: string; date: string; end180: string }
+const SAMPLE_ROWS: SampleRow[] = [
+  { ticker: '7203', date: '2022-03-01', end180: '2022-11-25' },  // 出す
+  { ticker: '7203', date: '2022-08-01', end180: '2023-04-20' },  // 出さない（180 日の結果が 2023 年に終わる）
+  { ticker: '1663', date: '2021-01-04', end180: '2021-09-30' },  // 出さない（19 銘柄）
+]
+
 async function main(): Promise<void> {
   const client = createClient({ url: `file:${dbPath}` })
   try {
@@ -47,6 +56,19 @@ async function main(): Promise<void> {
         sql: `INSERT INTO forward_returns (ticker, date, horizon_days, return_pct, return_category, end_date) VALUES (?, ?, 10, ?, ?, ?)`,
         args: [row.ticker, row.date, row.ret, row.ret >= 0 ? 'up' : 'down', row.end],
       })
+    }
+    for (const row of SAMPLE_ROWS) {
+      await client.execute({
+        sql: `INSERT INTO daily_snapshots (ticker, date, daily_a_stage, daily_b_stage, weekly_a_stage, weekly_b_stage, monthly_a_stage, monthly_b_stage)
+              VALUES (?, ?, 1, 1, 1, 1, 1, 1)`,
+        args: [row.ticker, row.date],
+      })
+      for (const horizon of [30, 60, 90, 180]) {
+        await client.execute({
+          sql: `INSERT INTO forward_returns (ticker, date, horizon_days, return_pct, return_category, end_date) VALUES (?, ?, ?, 1, 'up', ?)`,
+          args: [row.ticker, row.date, horizon, horizon === 180 ? row.end180 : row.date.slice(0, 4) + '-12-01'],
+        })
+      }
     }
   } finally {
     client.close()
@@ -70,9 +92,23 @@ async function main(): Promise<void> {
     ], 'only rows whose outcome ends by 2022-12-30, without the 19 tickers')
   } finally {
     check.close()
+  }
+
+  // 同じ画面で forward_returns を直接読む 2 つ（リターン分布・サンプル）も、同じ期間と 19 銘柄で絞る
+  Object.assign(process.env, testEnv)
+  try {
+    const { getReturnDistribution, getSampleCases } = await import('@/lib/queries/transitions')
+    const distribution = await getReturnDistribution('111111', 10)
+    assert.equal(distribution.total, 2, 'distribution counts only outcomes ending by 2022-12-30')
+    assert.equal(distribution.p50, 3)
+    assert.equal((await getReturnDistribution('222222', 10)).total, 0, 'distribution drops the 19 tickers')
+    const samples = await getSampleCases('111111', 10)
+    assert.deepEqual(samples.map((row) => `${row.ticker}:${row.date}`), ['7203:2022-03-01'],
+      'samples need the 180-day outcome to end by 2022-12-30 and skip the 19 tickers')
+  } finally {
     fs.rmSync(directory, { recursive: true, force: true })
   }
-  console.log('pattern_stats discovery cutoff: PASS (outcome ends by 2022-12-30, 19 tickers excluded)')
+  console.log('pattern_stats discovery cutoff: PASS (outcome ends by 2022-12-30, 19 tickers excluded; transitions distribution and samples too)')
 }
 
 main().catch((error) => {
