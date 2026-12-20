@@ -936,7 +936,7 @@ export function StockMlInsights({
             </div>
           </div>
         )}
-        {(caseStudies.length > 0 || predictions.length > 0) && <HistoricalPriceNote />}
+        {(caseStudies.length > 0 || predictions.length > 0) && <HistoricalPriceNote market={market} />}
         {caseStudies.length > 0 && (
           <div style={{ marginTop: 4, borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>

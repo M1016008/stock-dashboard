@@ -50,7 +50,7 @@ export default async function UsMlLensPage() {
         <UsAnalysisNav current="/us/analysis/ml-lens" />
       </PageTitle>
 
-      <HistoricalPriceNote />
+      <HistoricalPriceNote market="US" />
 
       {/* 各レイヤーの基準日。日付がずれているレイヤーは結果の読み方に注意する */}
       <StatStrip

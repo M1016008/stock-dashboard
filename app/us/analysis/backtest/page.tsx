@@ -55,7 +55,7 @@ export default async function UsBacktestPage() {
         <UsAnalysisNav current="/us/analysis/backtest" />
       </PageTitle>
 
-      <HistoricalPriceNote />
+      <HistoricalPriceNote market="US" />
 
       <UsBacktestExplorer horizons={US_BACKTEST_HORIZONS} defaultHorizon={40} />
 

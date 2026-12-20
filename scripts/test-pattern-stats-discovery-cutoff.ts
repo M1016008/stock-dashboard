@@ -26,25 +26,34 @@ for (const page of ['app/ai/transitions/page.tsx', 'app/ai/ma-lens/page.tsx', 'a
   assert.match(source, /<\/PageTitle>\s*<HistoricalPriceNote \/>|\n {6}\/>\s*<HistoricalPriceNote \/>/, `${page} shows the note right under the title`)
 }
 // ほかに過去の値動きを出す 5 か所と、個別銘柄の ML の過去ケース・過去の予測の実績、過去の近い局面の期間比較、ほかに気づいた所（ML客観検証・条件トリガー・US過去検証・US AI Lens）にも、同じ部品で出す（12/20 オーナー指示）
+// 米国株は Tiingo の調整済みの値（分割と配当の両方で調整）なので、米国株の文に分ける（12/21 オーナー指示）。
+// 日本株だけの画面と、研究 Store（分割だけの調整）の 6 ステージの画面は、既定の文のまま。
+assert.match(note, /分割と配当で調整した株価の値動き/)
+assert.match(note, /market === 'US' \? US_HISTORICAL_PRICE_NOTE : HISTORICAL_PRICE_NOTE/)
+const noteUse = (file: string) => fs.readFileSync(path.join(process.cwd(), file), 'utf8')
 for (const file of [
   'app/backtest/page.tsx',
+  'components/research/SixStageRealEventPathLab.tsx',
+  'components/sectors/MlObjectiveValidationBoard.tsx',
+  'app/trigger-discovery/TriggerDiscoveryClient.tsx',
+]) {
+  assert.match(noteUse(file), /<HistoricalPriceNote \/>/, `${file} shows the default (JP / research store) note`)
+}
+for (const file of ['app/us/analysis/backtest/page.tsx', 'app/us/analysis/ml-lens/page.tsx']) {
+  assert.match(noteUse(file), /<HistoricalPriceNote market="US" \/>/, `${file} shows the US note`)
+}
+for (const file of [
   'app/period-explorer/PeriodExplorerClient.tsx',
   'components/stock/StockMovePeriods.tsx',
   'components/stock/HistoricalAnalysisModeBar.tsx',
-  'components/research/SixStageRealEventPathLab.tsx',
   'components/stock/StockMlInsights.tsx',
   'components/stock/HistoricalAnalogExplorer.tsx',
-  'components/sectors/MlObjectiveValidationBoard.tsx',
-  'app/trigger-discovery/TriggerDiscoveryClient.tsx',
-  'app/us/analysis/backtest/page.tsx',
-  'app/us/analysis/ml-lens/page.tsx',
 ]) {
-  const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
-  assert.match(source, /<HistoricalPriceNote \/>/, `${file} shows the historical price note`)
+  assert.match(noteUse(file), /<HistoricalPriceNote market=\{market\} \/>/, `${file} picks the note by market`)
 }
 assert.match(
-  fs.readFileSync(path.join(process.cwd(), 'components/stock/StockMlInsights.tsx'), 'utf8'),
-  /\{\(caseStudies\.length > 0 \|\| predictions\.length > 0\) && <HistoricalPriceNote \/>\}/,
+  noteUse('components/stock/StockMlInsights.tsx'),
+  /\{\(caseStudies\.length > 0 \|\| predictions\.length > 0\) && <HistoricalPriceNote market=\{market\} \/>\}/,
   'the ML card shows the note whenever past cases or past prediction results are shown',
 )
 

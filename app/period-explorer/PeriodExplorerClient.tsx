@@ -453,7 +453,7 @@ export function PeriodExplorerClient({ market = 'JP', calendarDates, defaultFrom
         </>}
       />
 
-      <HistoricalPriceNote />
+      <HistoricalPriceNote market={market} />
 
       <section className="border-b border-[var(--color-border-soft)] pb-3" aria-label="期間">
         <div className="flex flex-wrap items-end gap-2">

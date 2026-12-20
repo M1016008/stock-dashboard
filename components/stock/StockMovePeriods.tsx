@@ -189,7 +189,7 @@ export function StockMovePeriods({
           <p>大きく動いた期間を、4本の移動平均線と6桁ステージ遷移で確認します。</p>
         </div>
       </div>
-      <HistoricalPriceNote />
+      <HistoricalPriceNote market={market} />
       <div className="stock-move-list">
         {moves.map((move) => {
           const key = `${move.direction}-${move.rank}`

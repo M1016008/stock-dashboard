@@ -994,7 +994,7 @@ export function HistoricalAnalogExplorer({
                 </span>
               </div>
               <div className="px-3 py-2">
-                <HistoricalPriceNote />
+                <HistoricalPriceNote market={market} />
               </div>
               <div className="grid gap-2 border-b border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-2">
                 <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">

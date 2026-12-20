@@ -275,7 +275,7 @@ export function HistoricalAnalysisModeBar({
                   <div className="border-b border-emerald-100 bg-emerald-50 px-3 py-2 text-[10px] font-bold leading-5 text-emerald-900">
                     事後実績は検証専用です。シナリオ、類似局面検索、AI回答の入力には使用していません。
                   </div>
-                  <HistoricalPriceNote />
+                  <HistoricalPriceNote market={market} />
                   <div className="grid min-w-[760px] grid-cols-8">
                     {review.outcomes.map((outcome) => (
                       <div key={outcome.horizonDays} className="border-r border-emerald-100 px-2 py-2 text-center last:border-r-0">
