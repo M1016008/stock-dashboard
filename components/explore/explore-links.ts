@@ -34,6 +34,13 @@ export function parseExploreArea(value: string | null | undefined): ExploreArea 
   return value === 'us' || value === 'commodity' ? value : 'jp'
 }
 
+/** /explore の中なら area の市場（AI の引き出しの文脈用。ここの `market` は絞り込みなので見ない）。外なら null */
+export function exploreAreaMarket(pathname: string, areaParam: string | null | undefined): 'JP' | 'US' | 'COMMODITY' | null {
+  if (!exploreTabFromPath(pathname)) return null
+  const area = parseExploreArea(areaParam)
+  return area === 'us' ? 'US' : area === 'commodity' ? 'COMMODITY' : 'JP'
+}
+
 /** /explore の中の画面ならそのタブ。外なら null */
 export function exploreTabFromPath(pathname: string): ExploreTab | null {
   if (pathname === '/explore') return 'screen'
