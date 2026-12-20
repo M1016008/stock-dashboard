@@ -2,12 +2,12 @@ import Link from 'next/link'
 import { cache } from 'react'
 import { ArrowUpRight } from 'lucide-react'
 import { MarginBadges } from '@/components/ui/MarginBadges'
-import { StageTag } from '@/components/ui/StageTag'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { GroupLabel, signedTextClass } from '@/components/dashboard/DashboardPrimitives'
 import { type EarningsRow } from '@/lib/queries/dashboard'
 import { getDashboardEarningsAlertsCached } from '@/lib/queries/dashboard-earnings-alerts-cache'
 import type { UniverseFilterValue } from '@/lib/market-universe'
+import { StageCode } from '@/components/ui/StageCode'
 
 /** Hero と決算セクションで同じ結果を共有する。取得条件は従来どおり */
 export const loadDashboardEarningsAlerts = cache((date: string | null, universe: UniverseFilterValue) =>
@@ -71,26 +71,6 @@ export function daysLeftText(daysLeft: number): string {
   return daysLeft <= 0 ? '当日' : `${daysLeft}日後`
 }
 
-function StageStrip({ row }: { row: EarningsRow }) {
-  const stages = [
-    row.daily_a_stage,
-    row.daily_b_stage,
-    row.weekly_a_stage,
-    row.weekly_b_stage,
-    row.monthly_a_stage,
-    row.monthly_b_stage,
-  ]
-  return (
-    <span className="inline-flex shrink-0 items-center gap-px whitespace-nowrap">
-      {stages.map((stage, index) => (
-        <span key={`${row.ticker}-${index}-${stage ?? 'x'}`} className={`inline-flex ${index === 2 || index === 4 ? 'ml-1' : ''}`}>
-          <StageTag stage={stage} size="xs" />
-        </span>
-      ))}
-    </span>
-  )
-}
-
 function SignalLabels({ row }: { row: EarningsRow }) {
   const labels = row.signalLabels?.slice(0, 3) ?? []
   if (labels.length === 0) {
@@ -128,7 +108,7 @@ function UpcomingRow({ row, analysisDate }: { row: EarningsRow; analysisDate: st
           <StockPreviewTrigger ticker={row.ticker} analysisDate={analysisDate} context="home" />
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <StageStrip row={row} />
+          <StageCode stages={[row.daily_a_stage, row.daily_b_stage, row.weekly_a_stage, row.weekly_b_stage, row.monthly_a_stage, row.monthly_b_stage]} />
           <SignalLabels row={row} />
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] font-semibold text-[var(--color-text-tertiary)]">
@@ -162,7 +142,7 @@ function CompletedRow({ row, analysisDate }: { row: EarningsRow; analysisDate: s
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <span className="font-mono text-[10px] font-semibold tabular-nums text-[var(--color-text-tertiary)]">{row.announce_date} 発表</span>
-          <StageStrip row={row} />
+          <StageCode stages={[row.daily_a_stage, row.daily_b_stage, row.weekly_a_stage, row.weekly_b_stage, row.monthly_a_stage, row.monthly_b_stage]} />
         </div>
       </div>
       <div className="text-right">

@@ -9,6 +9,7 @@ import {
   getKabutanMaterialNews,
   type KabutanMaterialNewsArticle,
 } from '@/lib/queries/kabutan-material-news'
+import { StageCode } from '@/components/ui/StageCode'
 
 function formatDateTime(value: string | null | undefined): string {
   if (!value) return '---'
@@ -94,31 +95,7 @@ function materialToneLabel(tone: string | null | undefined): string {
   return '材料'
 }
 
-const STAGE_LABELS = [
-  ['日A', 'dailyA'],
-  ['日B', 'dailyB'],
-  ['週A', 'weeklyA'],
-  ['週B', 'weeklyB'],
-  ['月A', 'monthlyA'],
-  ['月B', 'monthlyB'],
-] as const
-
-function StageChip({ label, value }: { label: string; value: number | null | undefined }) {
-  const stage = value == null || !Number.isFinite(value) ? null : Math.round(value)
-  return (
-    <span
-      className="inline-grid min-w-[36px] gap-0.5 rounded-[4px] border px-1 py-1 text-center leading-none"
-      style={{
-        backgroundColor: stage ? `var(--color-stage-${stage}-bg)` : 'var(--color-surface-subtle)',
-        borderColor: stage ? `var(--color-stage-${stage}-border, var(--color-border-soft))` : 'var(--color-border-soft)',
-        color: stage ? `var(--color-stage-${stage}-text)` : 'var(--color-text-tertiary)',
-      }}
-    >
-      <span className="text-[9px] font-bold">{label}</span>
-      <span className="font-mono text-[13px] font-bold">{stage ?? '-'}</span>
-    </span>
-  )
-}
+const STAGE_KEYS = ['dailyA', 'dailyB', 'weeklyA', 'weeklyB', 'monthlyA', 'monthlyB'] as const
 
 function articleStockRows(article: KabutanMaterialNewsArticle) {
   if (article.relatedStocks.length > 0) return article.relatedStocks
@@ -141,11 +118,7 @@ function StageStrip({ stock }: { stock: ReturnType<typeof articleStockRows>[numb
   }
   return (
     <div className="grid gap-1">
-      <div className="flex min-w-[260px] items-center gap-1">
-        {STAGE_LABELS.map(([label, key]) => (
-          <StageChip key={key} label={label} value={info.stages[key]} />
-        ))}
-      </div>
+      <StageCode stages={STAGE_KEYS.map((key) => info.stages[key])} layout="grouped" size="sm" />
       <div className="font-mono text-[10px] font-bold text-[var(--color-text-tertiary)]">6軸 {info.stageCode}</div>
     </div>
   )
@@ -251,11 +224,7 @@ function ArticleStockTable({
             )}
             {row.screener && (
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <div className="flex gap-1 overflow-hidden">
-                  {STAGE_LABELS.map(([label, key]) => (
-                    <StageChip key={key} label={label} value={row.screener?.stages[key]} />
-                  ))}
-                </div>
+                <StageCode stages={STAGE_KEYS.map((key) => row.screener?.stages[key])} layout="grouped" size="sm" />
                 <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-tertiary)]">出来高 {formatVolume(row.screener.volume)}</span>
               </div>
             )}

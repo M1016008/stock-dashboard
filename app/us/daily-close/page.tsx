@@ -5,13 +5,13 @@ import { PageTitle } from '@/components/layout/PageTitle'
 import { Card } from '@/components/ui/Card'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
 import { SectionHeader } from '@/components/ui/SectionHeader'
-import { StageDots } from '@/components/ui/StageDots'
 import { StatStrip } from '@/components/ui/StatStrip'
 import {
   isUsDailyCloseDate,
   loadUsDailyCloseReport,
   type UsDailyCloseTickerRow,
 } from '@/lib/server/us-daily-close-report'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const metadata: Metadata = {
   title: 'US Daily Close — StockBoard',
@@ -164,7 +164,7 @@ export default async function UsDailyClosePage({
 
         <section>
           <SectionHeader level={1} title="6ステージ改善" description={`Stage基準日 ${report.snapshotDate ?? '未取得'}。価格基準日と異なる場合は補完せず、その日付を表示します。`} />
-          {report.leaders.stageImproving.length ? <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">{report.leaders.stageImproving.map((row) => <Card key={row.ticker} size="sm"><div className="flex items-start justify-between gap-2"><div><Link className="font-black text-[var(--color-brand-800)]" href={`/us/stock/${encodeURIComponent(row.ticker)}`}>{row.ticker}</Link><div className="max-w-[220px] truncate text-[10px] text-[var(--color-text-tertiary)]">{row.name}</div></div><StageDots values={Object.values(row.stages)} size={17} /></div><div className="mt-2 text-[11px] font-semibold text-[var(--color-text-secondary)]">{row.changes.join(' / ')}</div></Card>)}</div> : <EmptyState title="Stage改善はありません" description="算定可能なSnapshot間で改善方向の変化は観測されませんでした。" />}
+          {report.leaders.stageImproving.length ? <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">{report.leaders.stageImproving.map((row) => <Card key={row.ticker} size="sm"><div className="flex items-start justify-between gap-2"><div><Link className="font-black text-[var(--color-brand-800)]" href={`/us/stock/${encodeURIComponent(row.ticker)}`}>{row.ticker}</Link><div className="max-w-[220px] truncate text-[10px] text-[var(--color-text-tertiary)]">{row.name}</div></div><StageCode stages={Object.values(row.stages)} /></div><div className="mt-2 text-[11px] font-semibold text-[var(--color-text-secondary)]">{row.changes.join(' / ')}</div></Card>)}</div> : <EmptyState title="Stage改善はありません" description="算定可能なSnapshot間で改善方向の変化は観測されませんでした。" />}
         </section>
 
         <section>

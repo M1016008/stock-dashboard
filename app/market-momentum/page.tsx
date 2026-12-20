@@ -5,7 +5,6 @@ import { PageTitle } from '@/components/layout/PageTitle'
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { StatStrip } from '@/components/ui/StatStrip'
 import { SectionHeader } from '@/components/ui/SectionHeader'
-import { StageTag } from '@/components/ui/StageTag'
 import { execAll, execGet } from '@/lib/db/client'
 import {
   MARKET_MOMENTUM_GROUP_ORDER,
@@ -19,6 +18,7 @@ import {
   type MarketMomentumGroupId,
   type MarketMomentumRankId,
 } from '@/lib/market-momentum-groups'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const metadata: Metadata = {
   title: '市場モメンタム詳細 — StockBoard',
@@ -343,26 +343,6 @@ async function getMarketMomentumData(group: MarketMomentumGroupId, rank: MarketM
   }
 }
 
-function StageStrip({ row }: { row: StockMomentumRow }) {
-  const stages = [
-    { label: '日A', value: row.dailyAStage },
-    { label: '日B', value: row.dailyBStage },
-    { label: '週A', value: row.weeklyAStage },
-    { label: '週B', value: row.weeklyBStage },
-    { label: '月A', value: row.monthlyAStage },
-    { label: '月B', value: row.monthlyBStage },
-  ]
-  return (
-    <div className="flex items-center gap-0.5 whitespace-nowrap" aria-label="6ステージ">
-      {stages.map((stage) => (
-        <span key={stage.label} className="inline-flex shrink-0 flex-col items-center" title={stage.label}>
-          <StageTag stage={stage.value} size="xs" />
-        </span>
-      ))}
-    </div>
-  )
-}
-
 function RankingPanel({
   title,
   badge,
@@ -481,7 +461,7 @@ function StockListTable({ rows }: { rows: StockMomentumRow[] }) {
                     <td className={`px-3 py-2 text-right font-mono font-bold ${scoreColor(row.pms)}`}>{fmtScore(row.pms)}</td>
                     <td className={`px-3 py-2 text-right font-mono font-bold ${scoreColor(row.pfs)}`}>{fmtScore(row.pfs)}</td>
                     <td className={`px-3 py-2 text-right font-mono font-bold ${scoreColor(row.pes)}`}>{fmtScore(row.pes)}</td>
-                    <td className="px-3 py-2"><StageStrip row={row} /></td>
+                    <td className="px-3 py-2"><StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} /></td>
                   </tr>
                 )
               })}
@@ -519,7 +499,7 @@ function StockListTable({ rows }: { rows: StockMomentumRow[] }) {
                 </div>
               </div>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums">
-                <StageStrip row={row} />
+                <StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} />
                 <span className={scoreColor(row.pms)}>PMS {fmtScore(row.pms)}</span>
                 <span className={scoreColor(row.pfs)}>PFS {fmtScore(row.pfs)}</span>
                 <span className={scoreColor(row.pes)}>PES {fmtScore(row.pes)}</span>

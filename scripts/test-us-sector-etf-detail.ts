@@ -116,6 +116,9 @@ async function main(): Promise<void> {
     assert.equal(detail.history[0].high, 105)
     assert.equal(detail.history[0].low, 95)
     assert.equal(detail.history[0].volume, 2_000)
+    assert.deepEqual(detail.monthlyHistory, [
+      { date: '2026-10-23', open: 100, high: 112, low: 95, close: 110, volume: 9_200, adjustedClose: 110 },
+    ], 'monthly chart rows are built from every adjusted daily row')
 
     assert.equal(detail.stageCode, '123456')
     assert.equal(detail.stageDate, '2026-10-23')
@@ -132,6 +135,7 @@ async function main(): Promise<void> {
     assert.equal(exactHistorical.stageDate, null, 'stage must not fall back from a non-matching snapshot date')
     assert.equal(exactHistorical.stageCode, null)
     assert.equal(exactHistorical.history.at(-1)?.date, '2026-10-22')
+    assert.equal(exactHistorical.monthlyHistory.at(-1)?.date, '2026-10-22', 'monthly rows stop at the requested date')
 
     assert.equal(await loadUsSectorEtfDetail('XLK', '2026-10-24'), null, 'unavailable date must not fall back')
     assert.equal(await loadUsSectorEtfDetail('XLE'), null, 'raw close without adj_close must remain unavailable')

@@ -37,18 +37,20 @@ interface StagePairsProps {
   fill?: boolean
   /** 日・週・月の見出しを左（side）か上（top）に付ける */
   captions?: 'side' | 'top'
+  /** 見出しの字に足す class（例: 'md:sr-only' で広い画面では隠す） */
+  captionClassName?: string
   className?: string
 }
 
 /** 6 つを「日A 日B｜週A 週B｜月A 月B」に並べる。表の見出しも同じ形にして、四角と位置をそろえる。 */
-export function StagePairs({ cells, fill = false, captions, className }: StagePairsProps) {
+export function StagePairs({ cells, fill = false, captions, captionClassName, className }: StagePairsProps) {
   return (
     <span className={cn('gap-1', fill ? 'flex w-full' : 'inline-flex whitespace-nowrap', captions === 'top' ? 'items-stretch' : 'items-center', className)}>
       {GROUPS.map((group, index) => (
         <Fragment key={group.label}>
           {index > 0 && <span aria-hidden data-stage-separator className={cn('w-px shrink-0 bg-[var(--color-border-default)]', captions === 'top' ? 'self-stretch' : 'h-3.5')} />}
           <span className={cn(captions === 'top' ? 'flex flex-col items-center gap-0.5' : 'inline-flex items-center gap-1', fill && 'min-w-0 flex-1')}>
-            {captions && <span aria-hidden className="text-[9px] font-black text-[var(--color-text-tertiary)]">{group.label}</span>}
+            {captions && <span aria-hidden className={cn('text-[9px] font-black text-[var(--color-text-tertiary)]', captionClassName)}>{group.label}</span>}
             <span className={fill ? 'grid w-full grid-cols-2 gap-0.5' : 'inline-flex items-center gap-0.5'}>{cells[group.first]}{cells[group.first + 1]}</span>
           </span>
         </Fragment>
@@ -61,7 +63,9 @@ interface StageCodeProps {
   stages: StageValues | string | null | undefined
   /** row: 6 つを横に / grouped: 「日 □□｜週 □□｜月 □□」/ stacked: 日・週・月の見出しを上に */
   layout?: 'row' | 'grouped' | 'stacked'
-  size?: 'xs' | 'sm'
+  size?: 'xs' | 'sm' | 'md'
+  /** grouped・stacked の「日・週・月」の字に足す class */
+  captionClassName?: string
   /** 下に「日 1/2 週 3/4 月 5/6」の文字を足す */
   summary?: boolean
   /** row のとき、幅いっぱいに広げる（見出しを StagePairs の fill で作り、位置をそろえる表で使う） */
@@ -69,7 +73,7 @@ interface StageCodeProps {
   className?: string
 }
 
-export function StageCode({ stages, layout = 'row', size = 'xs', summary = false, fill = false, className }: StageCodeProps) {
+export function StageCode({ stages, layout = 'row', size = 'xs', summary = false, fill = false, captionClassName, className }: StageCodeProps) {
   const values = normalizeStageValues(stages)
   if (values.every((value) => value == null)) {
     return <span className={cn('text-[11px] text-[var(--color-text-tertiary)]', className)} aria-label="6ステージ 未計算">—</span>
@@ -94,6 +98,7 @@ export function StageCode({ stages, layout = 'row', size = 'xs', summary = false
         cells={values.map((_, index) => tag(index))}
         fill={fill}
         captions={layout === 'grouped' ? 'side' : layout === 'stacked' ? 'top' : undefined}
+        captionClassName={captionClassName}
       />
       {summary && (
         <span aria-hidden className="flex gap-2 font-mono text-[9px] font-bold text-[var(--color-text-tertiary)]">

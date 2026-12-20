@@ -10,8 +10,6 @@ const DIRECT_DEPENDENCIES = [
   { table: 'model_labels', dateColumn: 'date' },
   { table: 'ml_training_labels', dateColumn: 'date' },
   { table: 'ml_short_labels', dateColumn: 'date' },
-  { table: 'rl_training_states', dateColumn: 'date' },
-  { table: 'rl_training_states_v2', dateColumn: 'date' },
   { table: 'ml_prediction_outcomes', dateColumn: 'as_of_date' },
 ] as const
 
@@ -230,7 +228,6 @@ async function main(): Promise<void> {
     after,
     rebuildRequired: [
       'ml_similarity_evaluations',
-      'ml_rl_policy_evaluations',
       'ml_physics_status_evaluations',
       'serving_backtest_results',
     ],

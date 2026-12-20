@@ -23,7 +23,6 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS } from '@/lib/hex-stage'
 import {
   PEER_ZONE_LABELS,
   PeerPositionRow,
@@ -32,7 +31,6 @@ import {
   type PeerZone,
 } from '@/components/stock/StockAnalysisVisuals'
 import type {
-  ComparisonCompany,
   ComparisonDistribution,
   ComparisonMetricKey,
   ComparisonValue,
@@ -40,6 +38,7 @@ import type {
   SimilarityCandidateKind,
   SimilarityComparisonReadModel,
 } from '@/lib/similarity-comparison'
+import { StageCode } from '@/components/ui/StageCode'
 
 interface SimilarityComparisonDetailProps {
   ticker: string
@@ -146,28 +145,6 @@ export function paddedNumericDomain(values: number[], paddingRatio = 0.12): [num
   const span = maximum - minimum
   const padding = Math.max(Math.abs(minimum), Math.abs(maximum), 1) * (span === 0 ? 0.08 : 0) + span * paddingRatio
   return [minimum - padding, maximum + padding]
-}
-
-function StageStrip({ company }: { company: ComparisonCompany }) {
-  const axes = [
-    ['日A', company.stages.dailyA], ['日B', company.stages.dailyB],
-    ['週A', company.stages.weeklyA], ['週B', company.stages.weeklyB],
-    ['月A', company.stages.monthlyA], ['月B', company.stages.monthlyB],
-  ] as const
-  return (
-    <div className="mt-1.5 flex items-center justify-center gap-0.5" title={company.stageCode ? `6ステージ ${company.stageCode}` : '6ステージ未取得'}>
-      {axes.map(([label, stage]) => (
-        <span
-          key={label}
-          className="inline-flex h-5 w-5 items-center justify-center border font-mono text-[9px] font-black"
-          style={stage ? { background: STAGE_BG_COLORS[stage], borderColor: STAGE_BORDER_COLORS[stage] } : undefined}
-          aria-label={`${label} ${stage ? `Stage ${stage}` : '未取得'}`}
-        >
-          {stage ?? '-'}
-        </span>
-      ))}
-    </div>
-  )
 }
 
 function stageMatch(base: string | null | undefined, other: string | null | undefined): { same: number; total: number } | null {
@@ -616,7 +593,7 @@ export function SimilarityComparisonDetail({ ticker, analysisDate = null }: Simi
                         {company.ticker} <ChevronRight size={10} className="inline" />
                       </Link>
                       <div className="mt-0.5 max-w-32 truncate text-[9px] font-bold text-[var(--color-text-primary)]">{company.name}</div>
-                      <StageStrip company={company} />
+                      <div className="mt-1.5 flex justify-center"><StageCode stages={[company.stages.dailyA, company.stages.dailyB, company.stages.weeklyA, company.stages.weeklyB, company.stages.monthlyA, company.stages.monthlyB]} /></div>
                     </th>
                   ))}
                   <th className="min-w-40 border-b border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] px-3 py-2 text-left">
