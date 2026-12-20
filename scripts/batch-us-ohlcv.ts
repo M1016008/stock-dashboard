@@ -468,12 +468,15 @@ async function main() {
   const succeeded = processed.succeeded
   const failed = processed.transientFailed
   const deferred = processed.deferred
+  // The whole universe's newest end_date, so a TICKERS run judges an ended ticker the same way.
+  const newestUniverseEndDate = (await execGet<{ endDate: string | null }>(
+    `SELECT MAX(end_date) AS endDate FROM market_universe WHERE market = ?`,
+    [MARKET],
+  ))?.endDate ?? null
   const endedFailures = nonBlockingEndedUsOhlcvFailures(
     targets.filter((target) => errorsByTicker.has(target.ticker)),
     SLA_TARGET_DATE,
-    targets.reduce<string | null>((newest, target) => (
-      target.endDate && (!newest || target.endDate > newest) ? target.endDate : newest
-    ), null),
+    newestUniverseEndDate,
   )
   const blockingFailed = failed - endedFailures.length
   const status = usOhlcvRunStatus({
