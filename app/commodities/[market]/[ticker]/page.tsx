@@ -301,7 +301,7 @@ export default async function CommodityDetailPage({ params }: PageProps) {
           </Card>
           <Card size="sm">
             <CardHeader title="月足" hint="12月 / 24月 / 60月 MA" />
-            <CandlestickChart ticker={metric.ticker} interval="M" height={360} maLines={[12, 24, 60]} market={metric.market} />
+            <CandlestickChart ticker={metric.ticker} interval="M" height={360} maLines={[12, 24, 60]} market={metric.market} fullHistory />
           </Card>
         </div>
       </section>

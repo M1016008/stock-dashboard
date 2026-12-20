@@ -293,7 +293,8 @@ export default async function UsSectorEtfDetailPage({ params, searchParams }: Pa
               interval="M"
               height={380}
               maLines={[12, 24, 60]}
-              historyData={detail.history}
+              historyData={detail.monthlyHistory}
+              initialVisiblePeriod="all"
               marketAsOfDate={detail.asOfDate}
             />
           </ChartBlock>
