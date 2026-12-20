@@ -5,7 +5,6 @@ import { usePathname, useSearchParams } from 'next/navigation'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
-import { StageTag } from '@/components/ui/StageTag'
 import { TurnoverTabs } from '@/components/ui/TurnoverTabs'
 import {
   SIGNAL_AREA,
@@ -29,6 +28,7 @@ import type {
   DashboardTradeSignalRow,
   DashboardTradeSignalSide,
 } from '@/lib/queries/dashboard-trade-signals'
+import { StageCode } from '@/components/ui/StageCode'
 
 type SideFilter = DashboardTradeSignalSide
 type MarketFilter = DashboardTradeSignalMarket
@@ -529,29 +529,6 @@ function TargetStopCell({ row }: { row: DashboardTradeSignalRow }) {
   )
 }
 
-function StageCell({ row }: { row: DashboardTradeSignalRow }) {
-  const groups = [
-    ['日', row.stages.dailyA, row.stages.dailyB],
-    ['週', row.stages.weeklyA, row.stages.weeklyB],
-    ['月', row.stages.monthlyA, row.stages.monthlyB],
-  ] as const
-  return (
-    <div className={`${SIGNAL_AREA.st} grid w-fit grid-cols-3 gap-x-1.5 md:w-auto`}>
-      {groups.map(([label, a, b]) => (
-        <span
-          key={label}
-          className="inline-flex items-center gap-0.5 md:justify-center"
-          title={`${label}A: ${a ?? '未算出'} / ${label}B: ${b ?? '未算出'}`}
-        >
-          <span className="w-3 text-[9px] font-bold text-[var(--color-text-tertiary)] md:sr-only">{label}</span>
-          <StageTag stage={a} size="xs" />
-          <StageTag stage={b} size="xs" />
-        </span>
-      ))}
-    </div>
-  )
-}
-
 function PhysicsCell({ row, sortByStatus }: { row: DashboardTradeSignalRow; sortByStatus: boolean }) {
   return (
     <div className={`${SIGNAL_AREA.ph} min-w-0`}>
@@ -809,7 +786,7 @@ function SignalRow({
         <div className={SIGNAL_SUB_GRID}>
           <TopScenarioCell row={row} />
           <TargetStopCell row={row} />
-          <StageCell row={row} />
+          <StageCode stages={[row.stages.dailyA, row.stages.dailyB, row.stages.weeklyA, row.stages.weeklyB, row.stages.monthlyA, row.stages.monthlyB]} layout="grouped" captionClassName="md:sr-only" className={`${SIGNAL_AREA.st} justify-center`} />
           <PhysicsCell row={row} sortByStatus={sort === 'physicalStatus'} />
           <VolumeCell row={row} />
         </div>

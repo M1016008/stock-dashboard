@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { StageCode, StagePairs, normalizeStageValues, stageCodeLabel } from '@/components/ui/StageCode'
@@ -53,6 +53,11 @@ const filled = render({ stages: '123456', fill: true })
 assert.equal(filled.match(/grid w-full grid-cols-2/g)?.length, 3)
 assert.equal(filled.match(/w-full/g)?.length, 11) // 外側 2 + 2 つずつの枠 3 + 四角 6
 
+// md の大きさと、見出しの字に足す class（ホームの売買シグナルは広い画面で字を隠す）
+assert.match(render({ stages: '123456', size: 'md' }), /h-6 min-w-\[26px\]/)
+const hiddenCaptions = render({ stages: '123456', layout: 'grouped', captionClassName: 'md:sr-only' })
+assert.equal(hiddenCaptions.match(/md:sr-only/g)?.length, 3)
+
 // 表の見出しも StagePairs で同じ形にする（四角と位置がそろう）
 const header = renderToStaticMarkup(createElement(StagePairs, { fill: true, cells: ['日A', '日B', '週A', '週B', '月A', '月B'] }))
 assert.equal(separators(header), 2)
@@ -71,16 +76,48 @@ const screens = [
   'app/trigger-discovery/TriggerDiscoveryClient.tsx',
   'components/us/trigger-discovery/UsTriggerResultsTable.tsx',
   'components/us/trigger-discovery/UsTriggerResultCards.tsx',
+  // PR 2: ③の外の画面
+  'app/ai/ma-lens/page.tsx',
+  'components/ml/PhysicsMlCandidatesPanel.tsx',
+  'app/market-momentum/page.tsx',
+  'app/sector-etfs/[ticker]/page.tsx',
+  'app/sector-etfs/page.tsx',
+  'app/us/sector-etfs/[ticker]/page.tsx',
+  'app/us/sector-etfs/page.tsx',
+  'app/sectors/page.tsx',
+  'components/sectors/MlSectorRankingBoard.tsx',
+  'components/sectors/SectorStructureBoard.tsx',
+  'app/us/page.tsx',
+  'app/themes/[themeId]/page.tsx',
+  'components/dashboard/KabutanMaterialNews.tsx',
+  'components/dashboard/DashboardEarningsAlerts.tsx',
+  'components/dashboard/PhysicalMomentumMarket.tsx',
+  'components/dashboard/DashboardTradeSignalTableClient.tsx',
+  'components/reports/DailyCloseReportView.tsx',
+  'components/stock/SimilarityComparisonDetail.tsx',
+  'components/us/UsMarketMomentumParts.tsx',
+  'components/us/backtest/UsBacktestDetail.tsx',
+  'components/us/backtest/UsBacktestResults.tsx',
+  'app/backtest/page.tsx',
+  'app/commodities/[market]/[ticker]/page.tsx',
+  'app/commodities/page.tsx',
+  'app/trade/workbench/page.tsx',
+  'app/us/trade/workbench/page.tsx',
+  'app/us/daily-close/page.tsx',
+  'components/earnings/EarningsCalendarPanel.tsx',
+  'components/hex/HexSectorSelector.tsx',
 ]
 for (const file of screens) {
   const source = readFileSync(file, 'utf8')
   assert.match(source, /import \{ StageCode(, StagePairs)? \} from '@\/components\/ui\/StageCode'/, file)
   assert.match(source, /<StageCode /, file)
-  assert.doesNotMatch(source, /function (StageCode|StageCell|StageCells|GroupedStageCode|stageTone)\b/, file)
+  assert.doesNotMatch(source, /function (StageCode|StageCell|StageCells|GroupedStageCode|stageTone|StageChip|StageSix|StageCodeTags|StageRow|stageDigitClass)\b/, file)
   assert.doesNotMatch(source, /StageDots/, file)
 }
 assert.doesNotMatch(readFileSync('components/us/trigger-discovery/UsTriggerControls.tsx', 'utf8'), /StageCells/)
-for (const file of ['app/trigger-discovery/TriggerDiscoveryClient.tsx', 'components/us/trigger-discovery/UsTriggerResultsTable.tsx']) {
+assert.equal(existsSync('components/ui/StageDots.tsx'), false, 'StageDots は StageCode に置き換えて消した')
+assert.doesNotMatch(readFileSync('components/us/backtest/UsBacktestParts.tsx', 'utf8'), /StageRow/)
+for (const file of ['app/trigger-discovery/TriggerDiscoveryClient.tsx', 'components/us/trigger-discovery/UsTriggerResultsTable.tsx', 'components/us/backtest/UsBacktestResults.tsx']) {
   const source = readFileSync(file, 'utf8')
   assert.match(source, /<StagePairs/, file)
   assert.doesNotMatch(source, /grid grid-cols-6 gap-1|flex gap-0\.5 text-\[9px\]/, file)
