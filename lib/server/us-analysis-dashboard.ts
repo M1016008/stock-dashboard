@@ -79,14 +79,6 @@ export type UsStageTransition = {
   count: number
 }
 
-export type UsPatternStat = {
-  patternCode: string
-  count: number
-  p25: number | null
-  p50: number | null
-  p75: number | null
-}
-
 export type UsPhysicsStatusEvaluation = {
   evaluationDate: string
   statusLabel: string
@@ -373,9 +365,8 @@ export async function loadUsTransitionAnalysis(): Promise<{
   date: string | null
   distribution: UsPatternDistribution[]
   transitions: UsStageTransition[]
-  patterns: UsPatternStat[]
 }> {
-  const [dateRow, distributionRows, transitionRows, patternRows] = await Promise.all([
+  const [dateRow, distributionRows, transitionRows] = await Promise.all([
     safeGet<{ date: string | null }>(`SELECT MAX(date) AS date FROM daily_snapshots`),
     safeAll<UsPatternDistribution>(
       `
@@ -415,21 +406,6 @@ export async function loadUsTransitionAnalysis(): Promise<{
         ORDER BY axis, from_stage, to_stage
       `,
     ),
-    safeAll<UsPatternStat>(
-      `
-        SELECT
-          pattern_code AS patternCode,
-          count,
-          p25,
-          p50,
-          p75
-        FROM pattern_stats
-        WHERE horizon_days = 60
-          AND count >= 20
-        ORDER BY count DESC
-        LIMIT 30
-      `,
-    ),
   ])
   return {
     date: dateRow?.date ?? null,
@@ -439,13 +415,6 @@ export async function loadUsTransitionAnalysis(): Promise<{
       fromStage: numeric(row.fromStage),
       toStage: numeric(row.toStage),
       count: numeric(row.count),
-    })),
-    patterns: patternRows.map((row) => ({
-      ...row,
-      count: numeric(row.count),
-      p25: nullableNumber(row.p25),
-      p50: nullableNumber(row.p50),
-      p75: nullableNumber(row.p75),
     })),
   }
 }
