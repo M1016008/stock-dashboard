@@ -598,7 +598,6 @@ const apiChecks: Check[] = [
   { name: 'JP hex', path: '/api/hex?timeframe=daily', kind: 'json' },
   { name: 'commodities', path: '/api/commodities', kind: 'json', nonEmptyPaths: ['metrics'] },
   { name: 'commodity detail', path: '/api/commodities/jp/1328', kind: 'json' },
-  { name: 'commodity screener', path: '/api/commodities/screener?limit=5', kind: 'json' },
   { name: 'commodity screener (explore)', path: '/api/screener?area=commodity&limit=5', kind: 'json' },
   { name: 'backtest coverage', path: '/api/backtest/coverage?horizon=40', kind: 'json' },
   { name: 'backtest dates', path: '/api/backtest/dates?horizon=40', kind: 'json', nonEmptyPaths: ['dates'] },
@@ -683,13 +682,6 @@ const apiChecks: Check[] = [
   { name: 'US sector ETFs', path: '/api/us/sector-etfs', kind: 'json', requiredPaths: ['success', 'data.status'] },
   { name: 'US sector ETF detail', path: '/api/us/sector-etfs/XLK', kind: 'json', requiredPaths: ['success', 'data.status', 'data.catalog.ticker'] },
   { name: 'US trade candidates', path: '/api/us/trade-workbench-candidates?horizon=20&limit=5', kind: 'json' },
-  {
-    name: 'US screener',
-    path: '/api/us/screener?limit=5&quality=all',
-    kind: 'json',
-    requiredPaths: ['market', 'date'],
-    nonEmptyPaths: ['rows'],
-  },
   {
     name: 'US screener (explore)',
     path: '/api/screener?area=us&limit=5&quality=all',
