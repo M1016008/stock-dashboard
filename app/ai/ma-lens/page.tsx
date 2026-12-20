@@ -42,6 +42,7 @@ import {
 } from '@/lib/market-universe'
 import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
 import { StageCode } from '@/components/ui/StageCode'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -1991,6 +1992,8 @@ export default async function MaLensPage({
           <Link href="#historical-pattern-search" className="btn">過去パターン検索へ</Link>
         }
       />
+
+      <HistoricalPriceNote />
 
       <StatStrip
         label="学習データの状況"
