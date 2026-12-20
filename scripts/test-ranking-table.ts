@@ -44,5 +44,8 @@ const period = readFileSync('app/explore/ranking/PeriodExplorerClient.tsx', 'utf
 assert.equal(period.match(/<RankingTable /g)?.length, 2)
 assert.doesNotMatch(period, /<table|function SortButton/)
 assert.match(period, /<RankingStockCell /)
+// 業種の表: 幅の決まった列は順位を含めて 732px。業種の列に 150px 以上を残す（760px だと 28px で読めなかった。Codex R3）
+assert.match(period, /caption="期間ランキング（業種）"[^\n]*minWidth="min-w-\[900px\]"/)
+assert.match(period, /key: 'sector', label: taxonomies[^\n]*title: \(row\) => row\.sector/, 'a cut-off industry name can be read on hover')
 
 console.log('ranking-table tests passed')
