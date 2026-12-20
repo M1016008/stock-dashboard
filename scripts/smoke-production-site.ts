@@ -95,7 +95,6 @@ const apiChecks: Check[] = [
     kind: 'json',
     requiredPaths: ['jp.price', 'jp.pms', 'us.price', 'us.pms', 'sources.themes.updatedAt'],
   },
-  { name: 'assistant status', path: '/api/assistant/status', kind: 'json' },
   { name: 'admin batch runs', path: '/api/admin/batch/runs', kind: 'json' },
   { name: 'admin db stats', path: '/api/admin/db-stats', kind: 'json' },
   { name: 'sector diagnostics', path: '/api/admin/sector-master/diagnostics', kind: 'json' },

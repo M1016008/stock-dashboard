@@ -1346,42 +1346,7 @@
           "app/api/us/ml-current-similars/route.ts"
         ],
         "testPaths": [
-          "scripts/test-us-shared-tools.ts"
-        ]
-      }
-    },
-    {
-      "wave": "W3",
-      "feature": "AI research",
-      "jp": "IMPLEMENTED",
-      "us": "PARTIAL",
-      "functional": "IMPLEMENTED",
-      "visual": "IMPLEMENTED",
-      "data": "PARTIAL",
-      "historical": "PARTIAL",
-      "responsive": "IMPLEMENTED",
-      "performance": "IMPLEMENTED",
-      "remaining": "US price, Stage, physical and similarity tools are isolated; forecasts, ownership and event history remain unavailable.",
-      "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
-      "codexQa": "TARGETED_OR_HISTORICAL_EVIDENCE",
-      "git": "a065bbb1c552cd244d660770ada7bf1df2d05e21",
-      "production": "NOT_DEPLOYED_THIS_BRANCH",
-      "blocker": "DATA: the blocked source families are not passed through JP fallback.",
-      "nextAction": "Add only approved US-native tools as their source contracts become available.",
-      "evidence": {
-        "claims": [
-          "jp",
-          "functional",
-          "visual",
-          "responsive",
-          "performance"
-        ],
-        "implementationPaths": [
-          "components/assistant/AssistantDrawer.tsx",
-          "lib/assistant/tools.ts"
-        ],
-        "testPaths": [
-          "scripts/test-us-shared-tools.ts"
+          "scripts/test-us-api-error-contracts.ts"
         ]
       }
     },
@@ -1528,7 +1493,7 @@
           "lib/watchlist-store.ts"
         ],
         "testPaths": [
-          "scripts/test-us-shared-tools.ts"
+          "scripts/test-header-navigation.ts"
         ]
       }
     },

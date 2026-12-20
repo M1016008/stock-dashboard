@@ -11,7 +11,6 @@ assert.equal(isFriendReadonlyRequestAllowed('POST', '/api/trigger-discovery/sear
 assert.equal(isFriendReadonlyRequestAllowed('POST', '/api/us/trigger-discovery/search'), true)
 assert.equal(isFriendReadonlyRequestAllowed('POST', '/api/us/trigger-discovery/mini-charts'), true)
 assert.equal(isFriendReadonlyRequestAllowed('POST', '/api/us/trigger-discovery/saved'), false)
-assert.equal(isFriendReadonlyRequestAllowed('POST', '/api/assistant/chat'), false)
 assert.equal(isFriendReadonlyRequestAllowed('POST', '/api/trade/scenarios'), false)
 assert.equal(isFriendReadonlyRequestAllowed('PATCH', '/api/integrated-screener/saved/example'), false)
 assert.equal(isFriendReadonlyRequestAllowed('GET', '/admin/db'), false)
@@ -26,7 +25,7 @@ const usTriggerClient = fs.readFileSync('app/us/trigger-discovery/UsTriggerDisco
 
 assert.match(layout, /x-stockboard-access-mode/)
 assert.match(layout, /FriendReadonlyAccessBoundary/)
-assert.match(layout, /!friendReadonly && <AssistantDrawer/)
+assert.doesNotMatch(layout, /AssistantDrawer/, 'the AI drawer was removed on 12/20')
 assert.match(boundary, /閲覧専用/)
 assert.match(boundary, /window\.fetch/)
 assert.match(scenarioRoute, /const llmEnabled = !friendReadonly/)
@@ -34,4 +33,4 @@ assert.match(backtestRoute, /friendReadonly\s*\? fallbackComment/)
 assert.match(usTriggerClient, /fetch\('\/api\/us\/trigger-discovery\/search'/)
 assert.match(usTriggerClient, /fetch\('\/api\/us\/trigger-discovery\/mini-charts'/)
 
-console.log('friend read-only UI: PASS (mode visible, read transports usable, writes and AI sends blocked)')
+console.log('friend read-only UI: PASS (mode visible, read transports usable, writes blocked)')
