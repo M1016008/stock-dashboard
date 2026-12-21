@@ -5,6 +5,7 @@
 // schema.ts に新しいテーブルを追加したら、ここにも追記する。
 
 import type { Client } from '@libsql/client'
+import { STAGE_DISTRIBUTION_DDL } from '../stage-distribution'
 
 const STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS ohlcv (
@@ -872,6 +873,8 @@ const STATEMENTS = [
     ON sector_structure_daily(taxonomy, date)`,
   `CREATE INDEX IF NOT EXISTS sector_structure_date_momentum_idx
     ON sector_structure_daily(date, momentum_10d)`,
+  // ─── その日の6ステージの分布（計画書 (a)。本番の定期処理は SKIP_SCHEMA_ENSURE=1 なので、作る処理も同じ文で表を作る） ───
+  ...STAGE_DISTRIBUTION_DDL,
   // ─── Phase 4: 主要指数 OHLC (J-Quants /indices/bars/daily) ───
   `CREATE TABLE IF NOT EXISTS indices_daily (
     code TEXT NOT NULL,

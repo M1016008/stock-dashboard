@@ -153,6 +153,15 @@ async function main(): Promise<void> {
     await runRequired('scripts/batch-sector-structure.ts', { SECTOR_STRUCTURE_SKIP_LOCK: '1' })
     await lock?.heartbeat()
 
+    // その日の6ステージの分布（直近10日を数え直し、変わった日だけ書く）。過去分（--backfill）が済むまでは何もしない。
+    // 画面の集計なので、失敗しても後の特徴量・ML の更新は止めない（失敗は batch_runs に残る）。
+    console.log('\n▶ scripts/batch-stage-distribution.ts')
+    const stageDistribution = await runScript('scripts/batch-stage-distribution.ts', { STAGE_DISTRIBUTION_SKIP_LOCK: '1' })
+    if (stageDistribution.code !== 0) {
+      console.error(`scripts/batch-stage-distribution.ts failed: code=${stageDistribution.code}, signal=${stageDistribution.signal ?? 'none'}; continuing`)
+    }
+    await lock?.heartbeat()
+
     await runRequired('scripts/batch-physical-momentum.ts', {
       // OHLCV直後の追随更新は直近日数に限定する。全期間再計算は週次ML/メンテナンスへ分離。
       PMS_RECENT_DAYS: envOrDefault('PMS_DAILY_RECENT_DAYS', '420'),
