@@ -7,9 +7,9 @@ import { PageTitle } from '@/components/layout/PageTitle'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { StatStrip } from '@/components/ui/StatStrip'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
-import { StageDots } from '@/components/ui/StageDots'
 import { isValidTickerForMarket } from '@/lib/markets'
 import { getSectorEtfDetail, type SectorEtfHolding, type SectorEtfMetric } from '@/lib/queries/sector-etfs'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -143,19 +143,11 @@ function ContributionSummary({ holdings }: { holdings: SectorEtfHolding[] }) {
   )
 }
 
-function StageCell({ holding }: { holding: SectorEtfHolding }) {
-  const values = [
-    holding.stages.dailyA,
-    holding.stages.dailyB,
-    holding.stages.weeklyA,
-    holding.stages.weeklyB,
-    holding.stages.monthlyA,
-    holding.stages.monthlyB,
-  ]
+function HoldingStage({ holding }: { holding: SectorEtfHolding }) {
   if (holding.stageCode == null) return <span className="text-[var(--color-text-tertiary)]">---</span>
   return (
     <div className="space-y-1">
-      <StageDots values={values} size={18} />
+      <StageCode stages={[holding.stages.dailyA, holding.stages.dailyB, holding.stages.weeklyA, holding.stages.weeklyB, holding.stages.monthlyA, holding.stages.monthlyB]} />
       <div className="font-mono text-[11px] font-bold text-[var(--color-brand-900)]">{holding.stageCode}</div>
     </div>
   )
@@ -232,7 +224,7 @@ function HoldingsTable({ rows }: { rows: SectorEtfHolding[] }) {
                 </div>
               </td>
               <td className="py-2 pr-2">
-                <StageCell holding={holding} />
+                <HoldingStage holding={holding} />
               </td>
               <td className="py-2 pr-2 font-mono text-[12px] font-bold text-[var(--color-text-primary)]">
                 {holding.dailyStageTransition ?? '---'}
@@ -277,7 +269,7 @@ function HoldingsTable({ rows }: { rows: SectorEtfHolding[] }) {
             </div>
           </div>
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-            <StageCell holding={holding} />
+            <HoldingStage holding={holding} />
             <span className={`inline-flex rounded-[4px] border px-1.5 py-0.5 font-bold ${trendTone(holding.trendLabel)}`}>{holding.trendLabel}</span>
             <span className="min-w-0 truncate text-[var(--color-text-secondary)]">{holding.maOrderDaily ?? 'MA不足'}</span>
           </div>
@@ -476,7 +468,7 @@ export default async function SectorEtfDetailPage({ params }: PageProps) {
             <CandlestickChart ticker={metric.ticker} interval="W" height={380} maLines={[13, 26, 52]} />
           </ChartBlock>
           <ChartBlock title="月足" hint="12月 / 24月 / 60月 MA">
-            <CandlestickChart ticker={metric.ticker} interval="M" height={380} maLines={[12, 24, 60]} />
+            <CandlestickChart ticker={metric.ticker} interval="M" height={380} maLines={[12, 24, 60]} fullHistory />
           </ChartBlock>
         </div>
       </section>

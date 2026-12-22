@@ -14,6 +14,7 @@ import type {
   TriggerReportRow,
 } from '@/lib/daily-close-report'
 import styles from './daily-close-report.module.css'
+import { StageCode } from '@/components/ui/StageCode'
 
 const integer = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 0 })
 const money = new Intl.NumberFormat('ja-JP', { notation: 'compact', style: 'currency', currency: 'JPY', maximumFractionDigits: 1 })
@@ -77,8 +78,7 @@ function BreadthBar({ advances, declines, unchanged }: { advances: number; decli
 }
 
 function StageStrip({ stages }: { stages: StageSet }) {
-  const values: Array<[string, number | null]> = [['日A', stages.dayA], ['日B', stages.dayB], ['週A', stages.weekA], ['週B', stages.weekB], ['月A', stages.monthA], ['月B', stages.monthB]]
-  return <div className={styles.stageStrip}>{values.map(([label, value]) => <span key={label}><small>{label}</small><StageTag stage={value} size="xs" /></span>)}</div>
+  return <StageCode stages={[stages.dayA, stages.dayB, stages.weekA, stages.weekB, stages.monthA, stages.monthB]} layout="stacked" />
 }
 
 function Sparkline({ values }: { values: number[] }) {

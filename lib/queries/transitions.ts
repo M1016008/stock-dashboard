@@ -2,6 +2,7 @@
 
 import { execAll, execGet } from '@/lib/db/client'
 import { type UniverseFilterValue, universeSqlCondition } from '@/lib/market-universe'
+import { DISCOVERY_END, JP_SPLIT_EXCLUDED_TICKERS } from '@/lib/research/discovery-period'
 
 function stagesFromCode(code: string): number[] | null {
   if (!/^\d{6}$/.test(code)) return null
@@ -14,6 +15,10 @@ const STAGE_MATCH_WHERE = `
   AND weekly_a_stage = ? AND weekly_b_stage = ?
   AND monthly_a_stage = ? AND monthly_b_stage = ?
 `
+
+// 過去の値動き（forward_returns）は、pattern_stats と同じく、結果の期間の終わりが Discovery 期間に収まる行だけを
+// 出し、19 銘柄を除く（AGENTS.md「実株価の過去の結果を使う研究・表示」）。
+const EXCLUDED_TICKER_WHERE = `ticker NOT IN (${JP_SPLIT_EXCLUDED_TICKERS.map(() => '?').join(', ')})`
 
 export interface PatternMeta {
   pattern_code: string
@@ -122,6 +127,8 @@ export async function getReturnDistribution(code: string, horizonDays = 60): Pro
     WITH match AS (
       SELECT ticker, date FROM daily_snapshots
       WHERE ${STAGE_MATCH_WHERE}
+        AND date <= ?
+        AND ${EXCLUDED_TICKER_WHERE}
       LIMIT 20000
     )
     SELECT fr.return_pct
@@ -130,8 +137,9 @@ export async function getReturnDistribution(code: string, horizonDays = 60): Pro
       ON fr.ticker = m.ticker
      AND fr.date = m.date
      AND fr.horizon_days = ?
+     AND fr.end_date <= ?
     `,
-    [...stages, horizonDays],
+    [...stages, DISCOVERY_END, ...JP_SPLIT_EXCLUDED_TICKERS, horizonDays, DISCOVERY_END],
   )
   const vals = rows.map(r => r.return_pct).filter(v => Number.isFinite(v))
   vals.sort((a, b) => a - b)
@@ -209,11 +217,6 @@ export async function getSampleCases(
   const stages = stagesFromCode(code)
   if (!stages) return []
 
-  const maxReturnDate = await execGet<{ date: string | null }>(
-    `SELECT MAX(date) AS date FROM forward_returns WHERE horizon_days = 180`,
-  )
-  if (!maxReturnDate?.date) return []
-
   const safeLimit = Math.max(1, Math.min(limit, 100))
   const scanLimit = Math.min(Math.max(safeLimit * 50, 500), 5000)
   const universe = universeSqlCondition('ticker', universeFilter)
@@ -225,6 +228,13 @@ export async function getSampleCases(
       WHERE ${STAGE_MATCH_WHERE}
         ${universe.sql ? `AND ${universe.sql}` : ''}
         AND date <= ?
+        AND ${EXCLUDED_TICKER_WHERE}
+        -- 180 日の結果が Discovery 期間に終わる日だけ（短い期間はそれより前に終わる）
+        AND EXISTS (
+          SELECT 1 FROM forward_returns AS f180 INDEXED BY sqlite_autoindex_forward_returns_1
+          WHERE f180.ticker = daily_snapshots.ticker AND f180.date = daily_snapshots.date
+            AND f180.horizon_days = 180 AND f180.end_date <= ?
+        )
       ORDER BY date DESC, ticker ASC
       LIMIT ?
     ),
@@ -251,6 +261,6 @@ export async function getSampleCases(
     ORDER BY date DESC, ticker ASC
     LIMIT ?
     `,
-    [...stages, ...universe.params, maxReturnDate.date, scanLimit, safeLimit],
+    [...stages, ...universe.params, DISCOVERY_END, ...JP_SPLIT_EXCLUDED_TICKERS, DISCOVERY_END, scanLimit, safeLimit],
   )
 }

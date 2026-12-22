@@ -328,7 +328,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "911334eb27bae73b112566dbce259e5fce9a0873",
+      "git": "547954e27c3aab6066e2828698347344f8c417f4",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -363,7 +363,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "STATIC_REVIEWED_BROWSER_PENDING",
       "codexQa": "TARGETED_PASS",
-      "git": "91a7886330d4384858d4b20c41cf1bec0e16e4a7",
+      "git": "b6f0a97f6da90b135954fb182592eb2a01cde675",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -468,7 +468,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "91a7886330d4384858d4b20c41cf1bec0e16e4a7",
+      "git": "b6f0a97f6da90b135954fb182592eb2a01cde675",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -504,7 +504,7 @@
       "remaining": "Adjusted price, Stage and SMA analysis are complete; constituent holdings and weights remain unavailable.",
       "claude": "STATIC_REVIEWED_BROWSER_PENDING",
       "codexQa": "TARGETED_OR_HISTORICAL_EVIDENCE",
-      "git": "91a7886330d4384858d4b20c41cf1bec0e16e4a7",
+      "git": "547954e27c3aab6066e2828698347344f8c417f4",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "DATA: no approved ETF holdings source with redistribution rights.",
       "nextAction": "Connect an approved holdings source and preserve source date and weight lineage.",
@@ -649,7 +649,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "383cc22461672cb95b82d77887761ae6c6fd463c",
+      "git": "a57bfe4291163023b57611e64e566ce20f8a5718",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1218,7 +1218,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "STATIC_REVIEWED_BROWSER_PENDING",
       "codexQa": "TARGETED_PASS",
-      "git": "b85e29bafceacc1381975e1ce0d0af25787e0629",
+      "git": "f5d30123143b4e6476080678e981ac0b87fc4dd3",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1740,7 +1740,7 @@
       "remaining": "ETF price, Stage and SMA detail is complete; holdings remain visibly unavailable.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "BLOCKER_DOCUMENTED_EXTERNAL_EVIDENCE_NOT_TESTED",
-      "git": "91a7886330d4384858d4b20c41cf1bec0e16e4a7",
+      "git": "547954e27c3aab6066e2828698347344f8c417f4",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "DATA: an approved holdings feed with as-of dates is absent.",
       "nextAction": "Connect an approved issuer or licensed holdings source.",

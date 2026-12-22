@@ -696,7 +696,6 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
       US_ML_FEATURE_RECENT_DAYS: derivedRecentDays,
       ML_FEATURE_INCREMENTAL_UPSERT: derivedBaselineExists ? '1' : '0',
       ML_FEATURE_WRITE_LABELS: derivedBaselineExists ? '0' : '1',
-      ML_FEATURE_WRITE_RL_STATES: derivedBaselineExists ? '0' : '1',
       US_ML_LABEL_RECENT_DAYS: derivedRecentDays,
       ML_LABEL_INCREMENTAL_UPSERT: derivedBaselineExists ? '1' : '0',
       ML_LABEL_CHANGED_ONLY: derivedBaselineExists ? '1' : '0',

@@ -21,13 +21,13 @@ import { MlObjectiveValidationBoard } from '@/components/sectors/MlObjectiveVali
 import { MlSectorRankingBoard } from '@/components/sectors/MlSectorRankingBoard'
 import { getUniverseFilterMeta, parseUniverseFilter } from '@/lib/market-universe'
 import { MarginBadges } from '@/components/ui/MarginBadges'
-import { StageTag } from '@/components/ui/StageTag'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { StatStrip } from '@/components/ui/StatStrip'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const metadata: Metadata = {
   title: '業種分析 — StockBoard',
@@ -155,26 +155,6 @@ function buildSectorsHref(params: Record<string, string | number | null | undefi
   }
   const query = sp.toString()
   return `/sectors${query ? `?${query}` : ''}#sector-stocks`
-}
-
-function StageCode({ code }: { code: string | null | undefined }) {
-  if (!code) {
-    return <span className="text-[11px] font-bold text-[var(--color-text-tertiary)]">------</span>
-  }
-  return (
-    <span className="inline-flex items-center gap-0.5" aria-label={`6桁ステージ ${code}`}>
-      {code.split('').slice(0, 6).map((digit, index) => {
-        const stage = Number(digit)
-        return (
-          <StageTag
-            key={`${digit}-${index}`}
-            stage={Number.isFinite(stage) ? stage : null}
-            size="xs"
-          />
-        )
-      })}
-    </span>
-  )
 }
 
 function breadthRate(row: SectorHeatmapRow) {
@@ -703,7 +683,7 @@ function SectorConstituentBoard({
                   {fmtScore(row.pes)}
                 </td>
                 <td className="py-2 pr-2">
-                  <StageCode code={row.stageCode} />
+                  <StageCode stages={row.stageCode} />
                 </td>
               </tr>
             ))}
@@ -736,7 +716,7 @@ function SectorConstituentBoard({
               </div>
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-[var(--color-text-secondary)]">
-              <StageCode code={row.stageCode} />
+              <StageCode stages={row.stageCode} />
               <span>出来高 {fmtVol(row.volume)}</span>
               <span className={toneForScore(row.pms)}>PMS {fmtScore(row.pms)}</span>
               <span className={toneForScore(row.pfs)}>PFS {fmtScore(row.pfs)}</span>

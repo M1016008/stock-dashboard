@@ -15,6 +15,7 @@ import {
   type PhysicsStatus,
   type PullbackVerdict,
 } from '@/lib/ml/physics-analysis'
+import { StageCode } from '@/components/ui/StageCode'
 
 export type PhysicsMlCandidateView = {
   as_of_date: string
@@ -67,34 +68,6 @@ function directionTone(direction: PhysicsDirection | null | undefined): 'red' | 
   if (direction === 'down') return 'blue'
   if (direction === 'wait') return 'neutral'
   return 'red'
-}
-
-function stageDigitClass(digit: string): string {
-  const map: Record<string, string> = {
-    '1': 'border-red-200 bg-red-50 text-red-700',
-    '2': 'border-orange-200 bg-orange-50 text-orange-700',
-    '3': 'border-amber-200 bg-amber-50 text-amber-700',
-    '4': 'border-sky-200 bg-sky-50 text-sky-700',
-    '5': 'border-blue-200 bg-blue-50 text-blue-700',
-    '6': 'border-violet-200 bg-violet-50 text-violet-700',
-  }
-  return map[digit] ?? 'border-slate-200 bg-slate-50 text-slate-500'
-}
-
-function StageCode({ code }: { code: string | null | undefined }) {
-  const value = code && code.length >= 6 ? code : '------'
-  return (
-    <span className="inline-flex items-center gap-1" aria-label={`6桁ステージ ${value}`}>
-      {value.split('').slice(0, 6).map((digit, index) => (
-        <span
-          key={`${digit}-${index}`}
-          className={`inline-flex h-6 w-6 items-center justify-center rounded-[3px] border text-[11px] font-bold ${stageDigitClass(digit)}`}
-        >
-          {digit}
-        </span>
-      ))}
-    </span>
-  )
 }
 
 function Pill({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'red' | 'blue' | 'neutral' }) {
@@ -192,7 +165,7 @@ function PhysicsCandidateCard({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <StageCode code={profile?.stageCode} />
+        <StageCode stages={profile?.stageCode} size="sm" />
         <Pill>{profile?.maOrder ?? 'MA並び未生成'}</Pill>
         <PhysicsBadge status={candidate.analysis.physicsStatus}>{candidate.analysis.physicsStatus}</PhysicsBadge>
         <PhysicsBadge status={candidate.analysis.pullbackVerdict}>{candidate.analysis.pullbackVerdict}</PhysicsBadge>

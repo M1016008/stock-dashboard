@@ -200,7 +200,7 @@ const ENTRYPOINTS: Entry[] = [
     pages: ['app/us/analysis/transitions/page.tsx'],
     loading: [{ file: 'components/hex/StageTransitionScanner.tsx', patterns: [/role="status" aria-live="polite" aria-busy="true"/] }],
     empty: [
-      { file: 'app/us/analysis/transitions/page.tsx', patterns: [/現在の6軸パターンはまだ生成されていません/, /USパターン統計を生成中です/] },
+      { file: 'app/us/analysis/transitions/page.tsx', patterns: [/現在の6軸パターンはまだ生成されていません/] },
       { file: 'components/hex/StageTransitionScanner.tsx', patterns: [/<EmptyState outOfRange=/] },
     ],
     error: [{ file: 'components/hex/StageTransitionScanner.tsx', patterns: [/role="alert"/, /検索できませんでした/] }],
@@ -572,8 +572,11 @@ assert.equal((read(SCREENER).match(/role="alert"/g) ?? []).length, 2, 'screener 
 
 // 欠損は 0 ではない: 代表的な欠損表記がゼロ埋めに置き換わっていないこと
 assert.match(read('app/us/analysis/backtest/page.tsx'), /if \(value == null\) return '-'/)
-assert.match(read('app/us/analysis/transitions/page.tsx'), /if \(value == null\) return '-'/)
 assert.match(read(STOCK_CLIENT), /Number\.NaN preserves "unavailable"/)
+
+// 米国株は分割の係数の問題を直すまで過去の値動きを出さない（AGENTS.md）。USステージ遷移は pattern_stats を読まない
+assert.doesNotMatch(read('lib/server/us-analysis-dashboard.ts'), /pattern_stats/)
+assert.doesNotMatch(read('app/us/analysis/transitions/page.tsx'), /パターン統計|60営業日後/)
 
 const delegated = ENTRYPOINTS.filter((entry) => entry.sharedBoundary.length > 0).map((entry) => entry.id)
 const boundaryOnly = ENTRYPOINTS.filter((entry) => entry.error.length === 0).map((entry) => entry.id)
