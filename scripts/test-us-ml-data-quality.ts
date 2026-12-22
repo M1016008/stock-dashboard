@@ -84,13 +84,6 @@ async function testContinuityRepairRunner(): Promise<void> {
       horizon_days INTEGER NOT NULL,
       PRIMARY KEY (ticker, date, horizon_days)
     )`,
-    `CREATE TABLE rl_training_states_v2 (
-      ticker TEXT NOT NULL,
-      date TEXT NOT NULL,
-      horizon_days INTEGER NOT NULL,
-      action TEXT NOT NULL,
-      PRIMARY KEY (ticker, date, horizon_days, action)
-    )`,
     `CREATE TABLE ml_prediction_outcomes (
       as_of_date TEXT NOT NULL,
       horizon_days INTEGER NOT NULL,
@@ -109,7 +102,6 @@ async function testContinuityRepairRunner(): Promise<void> {
     { sql: "INSERT INTO forward_returns VALUES ('REUSED', '2019-03-01', 5, '2026-06-01')", args: [] },
     { sql: "INSERT INTO forward_returns VALUES ('REUSED', '2026-06-01', 1, '2026-06-02')", args: [] },
     { sql: "INSERT INTO ml_short_labels VALUES ('REUSED', '2019-03-01', 5)", args: [] },
-    { sql: "INSERT INTO rl_training_states_v2 VALUES ('REUSED', '2019-03-01', 5, 'wait')", args: [] },
     { sql: "INSERT INTO ml_prediction_outcomes VALUES ('2019-03-01', 5, 'long', 'REUSED')", args: [] },
   ], 'write')
   client.close()
@@ -136,7 +128,6 @@ async function testContinuityRepairRunner(): Promise<void> {
   assert.equal(await countRows(verify, 'SELECT COUNT(*) AS count FROM forward_extrema'), 1)
   assert.equal(await countRows(verify, 'SELECT COUNT(*) AS count FROM forward_returns'), 1)
   assert.equal(await countRows(verify, 'SELECT COUNT(*) AS count FROM ml_short_labels'), 0)
-  assert.equal(await countRows(verify, 'SELECT COUNT(*) AS count FROM rl_training_states_v2'), 0)
   assert.equal(await countRows(verify, 'SELECT COUNT(*) AS count FROM ml_prediction_outcomes'), 0)
   verify.close()
 }
@@ -426,17 +417,6 @@ async function testOrphanCleanup(): Promise<void> {
       vector_json TEXT NOT NULL,
       PRIMARY KEY (ticker, date, feature_set)
     )`,
-    `CREATE TABLE rl_training_states_v2 (
-      ticker TEXT NOT NULL,
-      date TEXT NOT NULL,
-      horizon_days INTEGER NOT NULL,
-      action TEXT NOT NULL,
-      state_json TEXT NOT NULL,
-      reward REAL,
-      next_state_json TEXT,
-      computed_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      PRIMARY KEY (ticker, date, horizon_days, action)
-    )`,
   ])
   await client.batch([
     {
@@ -459,21 +439,9 @@ async function testOrphanCleanup(): Promise<void> {
       args: [],
     },
     {
-      sql: `INSERT INTO rl_training_states_v2
-        (ticker, date, horizon_days, action, state_json)
-        VALUES ('ORPHAN', '2019-01-01', 5, 'wait', '{}')`,
-      args: [],
-    },
-    {
       sql: `INSERT INTO ml_short_labels
         (ticker, date, horizon_days, label_json)
         VALUES ('UNRELATED', '2018-01-01', 5, '{}')`,
-      args: [],
-    },
-    {
-      sql: `INSERT INTO rl_training_states_v2
-        (ticker, date, horizon_days, action, state_json)
-        VALUES ('UNRELATED', '2018-01-01', 5, 'wait', '{}')`,
       args: [],
     },
   ], 'write')
@@ -489,12 +457,8 @@ async function testOrphanCleanup(): Promise<void> {
 
   const verify = createClient({ url: `file:${databasePath}` })
   assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM ml_short_labels WHERE ticker = 'ORPHAN'"), 0)
-  // RL の状態の表は 2026-12 にやめた。ラベルの処理はこの表を書きも消しもしない。
-  assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM rl_training_states_v2 WHERE ticker = 'ORPHAN'"), 1)
   assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM ml_short_labels WHERE ticker = 'VALID'"), 1)
-  assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM rl_training_states_v2 WHERE ticker = 'VALID'"), 0)
   assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM ml_short_labels WHERE ticker = 'UNRELATED'"), 1)
-  assert.equal(await countRows(verify, "SELECT COUNT(*) AS count FROM rl_training_states_v2 WHERE ticker = 'UNRELATED'"), 1)
   verify.close()
 }
 

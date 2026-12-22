@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CalendarRange,
   ChevronDown,
@@ -16,6 +16,9 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react'
+import { StageCode } from '@/components/ui/StageCode'
+import { RankingTable, type RankingColumn } from '@/components/ui/RankingTable'
+import { RankingStockCell } from '@/components/ui/RankingStockCell'
 import { StageTag } from '@/components/ui/StageTag'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { PageTitle } from '@/components/layout/PageTitle'
@@ -163,29 +166,6 @@ function rankingText(value: number | null, ranking: PeriodExplorerRankingKey, ma
   if (definition.unit === 'percent') return fmtPercent(value)
   if (definition.unit === 'axes') return `${Math.round(value)}軸`
   return `${Math.round(value)}件`
-}
-
-function GroupedStageCode({ row }: { row: PeriodExplorerStockRow }) {
-  const groups: Array<{ label: string; axes: [PeriodExplorerAxisKey, PeriodExplorerAxisKey] }> = [
-    { label: '日', axes: ['dailyA', 'dailyB'] },
-    { label: '週', axes: ['weeklyA', 'weeklyB'] },
-    { label: '月', axes: ['monthlyA', 'monthlyB'] },
-  ]
-  return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" aria-label={`6軸ステージ ${row.stageCode ?? '未計算'}`}>
-      {groups.map((group, groupIndex) => (
-        <span key={group.label} className="inline-flex items-center gap-0.5">
-          {groupIndex > 0 && <span aria-hidden className="mr-1 text-[9px] text-[var(--color-border-strong)]">｜</span>}
-          <span className="mr-0.5 text-[9px] font-black text-[var(--color-text-tertiary)]">{group.label}</span>
-          {group.axes.map((axis) => (
-            <span key={axis} title={`${PERIOD_EXPLORER_AXIS_LABELS[axis]}: ${row.endStages[axis] == null ? '未計算' : `Stage ${row.endStages[axis]}`}`} tabIndex={0}>
-              <StageTag stage={row.endStages[axis]} size="xs" />
-            </span>
-          ))}
-        </span>
-      ))}
-    </span>
-  )
 }
 
 function firstIndexAtOrAfter(values: string[], target: string): number {
@@ -665,59 +645,44 @@ function StageFilterMenu({ params, onToggle }: { params: URLSearchParams; onTogg
   </details>
 }
 
-function SortButton({ children, sortKey, onSort, align = 'left' }: { children: ReactNode; sortKey: string; onSort: (key: string) => void; align?: 'left' | 'right' }) {
-  return <button type="button" onClick={() => onSort(sortKey)} className={`w-full whitespace-nowrap font-inherit hover:text-[var(--color-brand-800)] ${align === 'right' ? 'text-right' : 'text-left'}`}>{children}</button>
-}
-
 function StockResults({ market, rows, ranking, duplicateReturn, adoptedTo, tradingDays, historicalUs, onSort }: { market: PeriodExplorerMarket; rows: PeriodExplorerStockRow[]; ranking: PeriodExplorerRankingKey; duplicateReturn: boolean; adoptedTo: string; tradingDays: number; historicalUs: boolean; onSort: (key: string) => void }) {
   const isUs = market === 'US'
   const stockHref = (ticker: string) => `${isUs ? '/us/stock' : '/stock'}/${encodeURIComponent(ticker)}?date=${encodeURIComponent(adoptedTo)}#overview`
-  return <>
-    <div className="hidden overflow-x-auto sm:block">
-      <table className="w-full min-w-[1160px] table-fixed border-collapse text-[11px]">
-        <colgroup>
-          <col className="w-[44px]" /><col className="w-[238px]" /><col className="w-[104px]" /><col className="w-[205px]" /><col className="w-[86px]" />
-          {!duplicateReturn && <col className="w-[82px]" />}<col className="w-[150px]" /><col className="w-[96px]" /><col className="hidden w-[64px] min-[1360px]:table-column" /><col className="w-[102px]" /><col className="w-[108px]" /><col className="hidden w-[104px] min-[1360px]:table-column" />
-        </colgroup>
-        <thead className="sticky top-0 z-10 text-[11px] font-bold">
-          <tr className="border-b border-[var(--color-border-default)]">
-            <th className="whitespace-nowrap px-1.5 py-2 text-right">順位</th><th className="whitespace-nowrap px-2 py-2 text-left">銘柄</th>
-            <th className="whitespace-nowrap px-2 py-2 text-right"><SortButton sortKey="ranking" onSort={onSort} align="right">ランキング値</SortButton></th>
-            <th className="whitespace-nowrap px-2 py-2 text-left">6軸Stage</th><th className="whitespace-nowrap px-2 py-2 text-right"><SortButton sortKey="price" onSort={onSort} align="right">株価</SortButton></th>
-            {!duplicateReturn && <th className="whitespace-nowrap px-2 py-2 text-right"><SortButton sortKey="periodReturn" onSort={onSort} align="right">期間騰落率</SortButton></th>}
-            <th className="whitespace-nowrap px-2 py-2 text-left">業種</th><th className="whitespace-nowrap px-2 py-2 text-left [word-break:keep-all]">市場</th><th className="hidden whitespace-nowrap px-2 py-2 text-left [word-break:keep-all] min-[1360px]:table-cell">貸/信</th>
-            <th className="whitespace-nowrap px-2 py-2 text-right">{historicalUs ? '時価総額' : <SortButton sortKey="marketCap" onSort={onSort} align="right">時価総額</SortButton>}</th>
-            <th className="whitespace-nowrap px-2 py-2 text-right"><SortButton sortKey="avgTurnover" onSort={onSort} align="right">平均売買代金</SortButton></th>
-            <th className="hidden whitespace-nowrap px-2 py-2 text-right min-[1360px]:table-cell"><SortButton sortKey="avgVolume" onSort={onSort} align="right">平均出来高</SortButton></th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-[var(--color-border-subtle)]">
-          {rows.map((row) => <tr key={row.ticker} className="h-[58px] hover:bg-[#fff8e6]">
-            <td className="whitespace-nowrap px-1.5 py-2 text-right font-black tabular-nums text-[var(--color-text-tertiary)]">{row.rank}</td>
-            <td className="overflow-hidden px-2 py-2 text-left"><span className="flex min-w-0 items-center gap-1.5"><Link href={stockHref(row.ticker)} className="flex min-w-0 items-baseline gap-2 text-[var(--color-brand-950)] hover:text-[var(--color-brand-700)] hover:underline"><span className="shrink-0 font-mono text-[10px] font-bold text-[var(--color-brand-800)]">{row.ticker}</span><span className="truncate font-black">{row.name}</span></Link><StockPreviewTrigger ticker={row.ticker} market={market} analysisDate={adoptedTo} context="periodExplorer" />{row.historicalOnly && <span className="shrink-0 border border-[var(--color-border-soft)] px-1 py-0.5 text-[8px] font-bold text-[var(--color-text-tertiary)]">履歴</span>}</span></td>
-            <td className={`whitespace-nowrap px-2 py-2 text-right font-black tabular-nums ${tone(row.rankingValue)}`}>{rankingText(row.rankingValue, ranking, market)}</td>
-            <td className="overflow-hidden px-2 py-2"><GroupedStageCode row={row} /></td>
-            <td className="whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums">{isUs ? '$' : ''}{fmtNumber(row.endClose, isUs ? 2 : 1)}{isUs ? '' : '円'}</td>
-            {!duplicateReturn && <td className={`whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums ${tone(row.periodReturnPct)}`}>{fmtPercent(row.periodReturnPct)}</td>}
-            <td className="truncate px-2 py-2 text-left font-semibold" title={row.selectedSector ?? ''}>{row.selectedSector ?? '未分類'}</td>
-            <td className="px-2 py-2 text-left"><span className="inline-flex max-w-full whitespace-nowrap border border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[9px] font-bold [word-break:keep-all]">{row.marketSegment ?? '未設定'}</span></td><td className="hidden whitespace-nowrap px-2 py-2 text-left text-[10px] font-semibold [word-break:keep-all] min-[1360px]:table-cell">{row.marginType ?? '未設定'}</td>
-            <td className="whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums" title={row.marketCapBasis === 'pit' ? '終了日時点で公表済みの株式数' : row.marketCapBasis === 'current' ? '現在株式数による参考値' : '株式数未取得'}>{fmtCurrency(row.marketCap, market)}{row.marketCapBasis === 'current' && <sup className="ml-0.5 text-[8px] text-amber-700">現</sup>}</td>
-            <td className="whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums" title={observationCoverageTitle('売買代金', row.turnoverObservations, tradingDays)}>{fmtCurrency(row.avgTurnover, market)}<span className="block text-[8px] font-semibold text-[var(--color-text-tertiary)]">{observationCoverage(row.turnoverObservations, tradingDays)}</span></td><td className="hidden whitespace-nowrap px-2 py-2 text-right font-bold tabular-nums min-[1360px]:table-cell" title={observationCoverageTitle('出来高', row.volumeObservations, tradingDays)}>{fmtVolume(row.avgVolume)}<span className="block text-[8px] font-semibold text-[var(--color-text-tertiary)]">{observationCoverage(row.volumeObservations, tradingDays)}</span></td>
-          </tr>)}
-        </tbody>
-      </table>
-    </div>
-    <div className="divide-y divide-[var(--color-border-default)] sm:hidden">
-      {rows.map((row) => <article key={row.ticker} className="px-3 py-3">
-        <div className="flex items-start gap-2"><span className="w-7 shrink-0 text-right text-[11px] font-black tabular-nums text-[var(--color-text-tertiary)]">{row.rank}</span><div className="min-w-0 flex-1"><div className="flex min-w-0 items-center gap-1"><Link href={stockHref(row.ticker)} className="min-w-0 flex-1 truncate text-[13px] font-black text-[var(--color-brand-950)]"><span className="mr-1.5 font-mono text-[11px] text-[var(--color-brand-700)]">{row.ticker}</span>{row.name}</Link><StockPreviewTrigger ticker={row.ticker} market={market} analysisDate={adoptedTo} context="periodExplorer" /></div><p className={`mt-1 text-[20px] font-black tabular-nums ${tone(row.rankingValue)}`}>{rankingText(row.rankingValue, ranking, market)}</p></div></div>
-        <div className="mt-2 overflow-x-auto pl-9"><GroupedStageCode row={row} /></div>
-        <p className="mt-2 pl-9 text-[10px] font-semibold text-[var(--color-text-secondary)]">{row.selectedSector ?? '未分類'} ｜ {row.marketSegment ?? '未設定'} ｜ {row.marginType ?? '未設定'}</p>
-        <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 pl-9 text-[10px] font-semibold text-[var(--color-text-tertiary)]"><span>株価 <b className="text-[var(--color-text-primary)]">{isUs ? '$' : ''}{fmtNumber(row.endClose, isUs ? 2 : 1)}{isUs ? '' : '円'}</b></span>{!duplicateReturn && <span>騰落 <b className={tone(row.periodReturnPct)}>{fmtPercent(row.periodReturnPct)}</b></span>}<span>時価総額 <b className="text-[var(--color-text-primary)]">{fmtCurrency(row.marketCap, market)}</b></span><span>売買代金 <b className="text-[var(--color-text-primary)]">{fmtCurrency(row.avgTurnover, market)}</b> <small>{observationCoverage(row.turnoverObservations, tradingDays)}</small></span></div>
-      </article>)}
-    </div>
+  const price = (row: PeriodExplorerStockRow) => `${isUs ? '$' : ''}${fmtNumber(row.endClose, isUs ? 2 : 1)}${isUs ? '' : '円'}`
+  const stages = (row: PeriodExplorerStockRow) => <StageCode stages={PERIOD_EXPLORER_AXIS_KEYS.map((axis) => row.endStages[axis])} layout="grouped" />
+  const coverage = (observations: number | null) => <span className="block text-[8px] font-semibold text-[var(--color-text-tertiary)]">{observationCoverage(observations, tradingDays)}</span>
+  const columns: Array<RankingColumn<PeriodExplorerStockRow>> = [
+    { key: 'stock', label: '銘柄', width: 'w-[238px]', className: 'overflow-hidden', cell: (row) => <RankingStockCell market={market} ticker={row.ticker} name={row.name} href={stockHref(row.ticker)} analysisDate={adoptedTo} context="periodExplorer" badge={row.historicalOnly && <span className="shrink-0 border border-[var(--color-border-soft)] px-1 py-0.5 text-[8px] font-bold text-[var(--color-text-tertiary)]">履歴</span>} /> },
+    { key: 'ranking', label: 'ランキング値', width: 'w-[104px]', align: 'right', sortKey: 'ranking', className: (row) => `font-black tabular-nums ${tone(row.rankingValue)}`, cell: (row) => rankingText(row.rankingValue, ranking, market) },
+    { key: 'stage', label: '6軸Stage', width: 'w-[205px]', className: 'overflow-hidden', cell: stages },
+    { key: 'price', label: '株価', width: 'w-[86px]', align: 'right', sortKey: 'price', className: 'font-bold tabular-nums', cell: price },
+    ...(duplicateReturn ? [] : [{ key: 'periodReturn', label: '期間騰落率', width: 'w-[82px]', align: 'right', sortKey: 'periodReturn', className: (row) => `font-bold tabular-nums ${tone(row.periodReturnPct)}`, cell: (row) => fmtPercent(row.periodReturnPct) } satisfies RankingColumn<PeriodExplorerStockRow>]),
+    { key: 'sector', label: '業種', width: 'w-[150px]', className: 'truncate font-semibold', title: (row) => row.selectedSector ?? '', cell: (row) => row.selectedSector ?? '未分類' },
+    { key: 'segment', label: '市場', width: 'w-[96px]', cell: (row) => <span className="inline-flex max-w-full whitespace-nowrap border border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[9px] font-bold [word-break:keep-all]">{row.marketSegment ?? '未設定'}</span> },
+    { key: 'margin', label: '貸/信', width: 'w-[64px]', wideOnly: true, className: 'text-[10px] font-semibold [word-break:keep-all]', cell: (row) => row.marginType ?? '未設定' },
+    { key: 'marketCap', label: '時価総額', width: 'w-[102px]', align: 'right', sortKey: historicalUs ? undefined : 'marketCap', className: 'font-bold tabular-nums', title: (row) => row.marketCapBasis === 'pit' ? '終了日時点で公表済みの株式数' : row.marketCapBasis === 'current' ? '現在株式数による参考値' : '株式数未取得', cell: (row) => <>{fmtCurrency(row.marketCap, market)}{row.marketCapBasis === 'current' && <sup className="ml-0.5 text-[8px] text-amber-700">現</sup>}</> },
+    { key: 'turnover', label: '平均売買代金', width: 'w-[108px]', align: 'right', sortKey: 'avgTurnover', className: 'font-bold tabular-nums', title: (row) => observationCoverageTitle('売買代金', row.turnoverObservations, tradingDays), cell: (row) => <>{fmtCurrency(row.avgTurnover, market)}{coverage(row.turnoverObservations)}</> },
+    { key: 'volume', label: '平均出来高', width: 'w-[104px]', align: 'right', wideOnly: true, sortKey: 'avgVolume', className: 'font-bold tabular-nums', title: (row) => observationCoverageTitle('出来高', row.volumeObservations, tradingDays), cell: (row) => <>{fmtVolume(row.avgVolume)}{coverage(row.volumeObservations)}</> },
+  ]
+  const card = (row: PeriodExplorerStockRow) => <>
+    <div className="flex items-start gap-2"><span className="w-7 shrink-0 text-right text-[11px] font-black tabular-nums text-[var(--color-text-tertiary)]">{row.rank}</span><div className="min-w-0 flex-1"><div className="flex min-w-0 items-center gap-1"><Link href={stockHref(row.ticker)} className="min-w-0 flex-1 truncate text-[13px] font-black text-[var(--color-brand-950)]"><span className="mr-1.5 font-mono text-[11px] text-[var(--color-brand-700)]">{row.ticker}</span>{row.name}</Link><StockPreviewTrigger ticker={row.ticker} market={market} analysisDate={adoptedTo} context="periodExplorer" /></div><p className={`mt-1 text-[20px] font-black tabular-nums ${tone(row.rankingValue)}`}>{rankingText(row.rankingValue, ranking, market)}</p></div></div>
+    <div className="mt-2 overflow-x-auto pl-9">{stages(row)}</div>
+    <p className="mt-2 pl-9 text-[10px] font-semibold text-[var(--color-text-secondary)]">{row.selectedSector ?? '未分類'} ｜ {row.marketSegment ?? '未設定'} ｜ {row.marginType ?? '未設定'}</p>
+    <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 pl-9 text-[10px] font-semibold text-[var(--color-text-tertiary)]"><span>株価 <b className="text-[var(--color-text-primary)]">{price(row)}</b></span>{!duplicateReturn && <span>騰落 <b className={tone(row.periodReturnPct)}>{fmtPercent(row.periodReturnPct)}</b></span>}<span>時価総額 <b className="text-[var(--color-text-primary)]">{fmtCurrency(row.marketCap, market)}</b></span><span>売買代金 <b className="text-[var(--color-text-primary)]">{fmtCurrency(row.avgTurnover, market)}</b> <small>{observationCoverage(row.turnoverObservations, tradingDays)}</small></span></div>
   </>
+  return <RankingTable caption="期間ランキング（銘柄）" rows={rows} rowKey={(row) => row.ticker} rank={(row) => row.rank} columns={columns} minWidth="min-w-[1160px]" onSort={onSort} card={card} rowClassName="h-[58px]" />
 }
 
 function SectorResults({ market, taxonomies, rows, taxonomy, ranking, onFilter }: { market: PeriodExplorerMarket; taxonomies: Array<{ value: PeriodExplorerTaxonomy; label: string }>; rows: PeriodExplorerSectorRow[]; taxonomy: PeriodExplorerTaxonomy; ranking: PeriodExplorerRankingKey; onFilter: (sector: string) => void }) {
-  return <div className="overflow-x-auto"><table className="min-w-[760px] w-full border-collapse text-[11px]"><thead className="text-[11px] font-bold"><tr className="border-b border-[var(--color-border-default)]"><th className="w-12 px-3 py-2 text-right">順位</th><th className="px-3 py-2 text-left">{taxonomies.find((item) => item.value === taxonomy)?.label}</th><th className="w-32 px-3 py-2 text-right">ランキング値</th><th className="w-24 px-3 py-2 text-right">銘柄数</th><th className="w-28 px-3 py-2 text-right">平均騰落率</th><th className="w-28 px-3 py-2 text-right">中央値</th><th className="w-28 px-3 py-2 text-right">上昇比率</th><th className="w-32 px-3 py-2 text-right">Stage改善比率</th></tr></thead><tbody className="divide-y divide-[var(--color-border-subtle)]">{rows.map((row) => <tr key={row.sector} className="hover:bg-[var(--color-surface-subtle)]"><td className="px-3 py-2.5 text-right font-black tabular-nums text-[var(--color-text-tertiary)]">{row.rank}</td><td className="px-3 py-2.5 text-left"><button type="button" onClick={() => onFilter(row.sector)} className="font-black text-[var(--color-brand-900)] hover:underline">{row.sector}</button></td><td className={`px-3 py-2.5 text-right font-black tabular-nums ${tone(row.rankingValue)}`}>{rankingText(row.rankingValue, ranking, market)}</td><td className="px-3 py-2.5 text-right font-bold tabular-nums">{row.stocks}</td><td className={`px-3 py-2.5 text-right font-bold tabular-nums ${tone(row.avgReturnPct)}`}>{fmtPercent(row.avgReturnPct)}</td><td className={`px-3 py-2.5 text-right font-bold tabular-nums ${tone(row.medianReturnPct)}`}>{fmtPercent(row.medianReturnPct)}</td><td className="px-3 py-2.5 text-right font-bold tabular-nums">{fmtPercent(row.advancingRatePct)}</td><td className="px-3 py-2.5 text-right font-bold tabular-nums">{fmtPercent(row.stageImproveRatePct)}</td></tr>)}</tbody></table></div>
+  const percent = (key: 'avgReturnPct' | 'medianReturnPct', label: string): RankingColumn<PeriodExplorerSectorRow> => ({ key, label, width: 'w-[112px]', align: 'right', className: (row) => `font-bold tabular-nums ${tone(row[key])}`, cell: (row) => fmtPercent(row[key]) })
+  const columns: Array<RankingColumn<PeriodExplorerSectorRow>> = [
+    { key: 'sector', label: taxonomies.find((item) => item.value === taxonomy)?.label, className: 'truncate', title: (row) => row.sector, cell: (row) => <button type="button" onClick={() => onFilter(row.sector)} className="font-black text-[var(--color-brand-900)] hover:underline">{row.sector}</button> },
+    { key: 'ranking', label: 'ランキング値', width: 'w-[128px]', align: 'right', className: (row) => `font-black tabular-nums ${tone(row.rankingValue)}`, cell: (row) => rankingText(row.rankingValue, ranking, market) },
+    { key: 'stocks', label: '銘柄数', width: 'w-[96px]', align: 'right', className: 'font-bold tabular-nums', cell: (row) => row.stocks },
+    percent('avgReturnPct', '平均騰落率'),
+    percent('medianReturnPct', '中央値'),
+    { key: 'advancing', label: '上昇比率', width: 'w-[112px]', align: 'right', className: 'font-bold tabular-nums', cell: (row) => fmtPercent(row.advancingRatePct) },
+    { key: 'stageImprove', label: 'Stage改善比率', width: 'w-[128px]', align: 'right', className: 'font-bold tabular-nums', cell: (row) => fmtPercent(row.stageImproveRatePct) },
+  ]
+  return <RankingTable caption="期間ランキング（業種）" rows={rows} rowKey={(row) => row.sector} rank={(row) => row.rank} columns={columns} minWidth="min-w-[900px]" />
 }

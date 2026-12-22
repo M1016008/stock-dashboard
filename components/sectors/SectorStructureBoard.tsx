@@ -32,6 +32,7 @@ import {
   type SectorMaDirection,
   type SectorMaOrder,
 } from '@/lib/sector-constituents'
+import { StageCode } from '@/components/ui/StageCode'
 
 const GROUP_BATCH_SIZE = 60
 
@@ -335,17 +336,6 @@ function DominantChange({ row }: { row: SectorStructureRow }) {
   )
 }
 
-function StageCode({ code }: { code: string | null | undefined }) {
-  if (!code) return <span className="text-[10px] font-bold text-[var(--color-text-tertiary)]">------</span>
-  return (
-    <span className="inline-flex items-center gap-0.5" aria-label={`6桁ステージ ${code}`}>
-      {code.split('').slice(0, 6).map((digit, index) => (
-        <StageTag key={`${digit}-${index}`} stage={Number(digit)} size="xs" />
-      ))}
-    </span>
-  )
-}
-
 function ConstituentList({
   board,
   selectedCell,
@@ -413,7 +403,7 @@ function ConstituentList({
                       <span className="text-[11px] font-bold tabular-nums text-[var(--color-brand-800)]">{item.ticker}</span>
                       <span className="truncate text-[11px] font-semibold text-[var(--color-text-primary)]">{item.name ?? '名称未登録'}</span>
                     </div>
-                    <div className="mt-1"><StageCode code={item.stageCode} /></div>
+                    <div className="mt-1"><StageCode stages={item.stageCode} /></div>
                   </div>
                   <div className="shrink-0 text-right">
                     <div className="text-[11px] font-bold tabular-nums text-[var(--color-text-primary)]">{fmtPrice(item.price)}</div>
@@ -768,7 +758,7 @@ function SectorConstituentExplorer({
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1180px] table-fixed border-collapse">
             <thead className="bg-[var(--color-surface-subtle)] text-left text-[9px] font-bold text-[var(--color-text-tertiary)]">
-              <tr><th className="w-[165px] px-4 py-2">銘柄</th><th className="w-[150px] px-2 py-2">戦略一致</th><th className="w-[255px] px-2 py-2">注目理由</th><th className="w-[220px] px-2 py-2">最大リスク</th><th className="w-[180px] px-2 py-2">短期・物理状態</th><th className="w-[145px] px-2 py-2">6軸 / MA</th><th className="w-[100px] px-2 py-2 text-right">{board.requestedDate ? '基準値' : '現在値'}</th><th className="w-[90px] px-4 py-2 text-right">{board.requestedDate ? '当日' : '本日'}</th></tr>
+              <tr><th className="w-[165px] px-4 py-2">銘柄</th><th className="w-[150px] px-2 py-2">戦略一致</th><th className="w-[255px] px-2 py-2">注目理由</th><th className="w-[220px] px-2 py-2">最大リスク</th><th className="w-[180px] px-2 py-2">短期・物理状態</th><th className="w-[150px] px-2 py-2">6軸 / MA</th><th className="w-[100px] px-2 py-2 text-right">{board.requestedDate ? '基準値' : '現在値'}</th><th className="w-[90px] px-4 py-2 text-right">{board.requestedDate ? '当日' : '本日'}</th></tr>
             </thead>
             <tbody className="divide-y divide-[var(--color-border-soft)]">
               {page.items.map((item: SectorFilteredConstituent) => (
@@ -778,7 +768,7 @@ function SectorConstituentExplorer({
                   <td className="px-2 py-2.5 text-[9px] font-semibold leading-relaxed text-[var(--color-text-secondary)]">{item.strategyEvaluation.reasons.length > 0 ? item.strategyEvaluation.reasons.map((reason) => <span key={reason} className="block">・{reason}</span>) : <span className="text-[var(--color-text-tertiary)]">一致条件なし</span>}</td>
                   <td className="px-2 py-2.5 text-[9px] font-semibold leading-relaxed text-[var(--color-text-secondary)]">{item.strategyEvaluation.primaryRisk}</td>
                   <td className="px-2 py-2.5"><span className={`inline-flex rounded-[4px] border bg-white px-1.5 py-0.5 text-[9px] font-bold ${shortTermBadgeTone(item.shortTermCheckTone)}`}>{item.shortTermCheckLabel}</span><span className="ml-1 inline-flex rounded-[4px] border border-[var(--color-border-default)] bg-white px-1.5 py-0.5 text-[9px] font-bold text-[var(--color-text-secondary)]">{item.physicsStatus}</span><span className="mt-1 block text-[8px] font-semibold text-[var(--color-text-tertiary)]">{item.pullbackVerdict}{item.physicsStatusConfidence != null ? ` / 信頼${item.physicsStatusConfidence.toFixed(0)}%` : ''}</span><span className="mt-0.5 block text-[8px] font-semibold text-[var(--color-text-tertiary)]">ML補助: {item.mlSimilarCount > 0 ? `${item.mlSimilarCount}件 / 最高${item.mlTopSimilarity == null ? '---' : `${Math.round(item.mlTopSimilarity * 100)}%`}` : '高類似なし'}</span></td>
-                  <td className="px-2 py-2.5"><StageCode code={item.stageCode} /><span className="mt-1 block text-[8px] font-semibold text-[var(--color-text-tertiary)]">{MA_ORDER_LABELS[item.maOrder]} / ↑{item.maUpCount} ↓{item.maDownCount}</span></td>
+                  <td className="px-2 py-2.5"><StageCode stages={item.stageCode} /><span className="mt-1 block text-[8px] font-semibold text-[var(--color-text-tertiary)]">{MA_ORDER_LABELS[item.maOrder]} / ↑{item.maUpCount} ↓{item.maDownCount}</span></td>
                   <td className="px-2 py-2.5 text-right text-[11px] font-bold tabular-nums text-[var(--color-text-primary)]">{fmtPrice(item.price)}</td>
                   <td className={`px-4 py-2.5 text-right text-[11px] font-bold tabular-nums ${changeTone(item.changePct)}`}>{fmtChange(item.changePct)}</td>
                 </tr>

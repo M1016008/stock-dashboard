@@ -29,6 +29,7 @@ import {
   type ScreenerNaturalLanguageProposal,
 } from '@/lib/screener-natural-language'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
+import { StageCode } from '@/components/ui/StageCode'
 
 const STATE_KEY = 'stockboard_integrated_screener_state_v1'
 const SAVED_KEY = 'stockboard_integrated_screener_saved_v1'
@@ -108,19 +109,6 @@ function formatValue(row: IntegratedScreeningRow, key: ScreeningMetricKey): stri
   if (definition.valueType === 'boolean') return value ? 'あり' : 'なし'
   if (definition.valueType === 'number') return `${fmtNumber(Number(value))}${definition.unit ?? ''}`
   return String(value)
-}
-
-function stageTone(stage: number): string {
-  if (stage === 1 || stage === 6) return 'border-emerald-300 bg-emerald-50 text-emerald-800'
-  if (stage === 2 || stage === 5) return 'border-amber-300 bg-amber-50 text-amber-800'
-  return 'border-rose-300 bg-rose-50 text-rose-800'
-}
-
-function StageCode({ value }: { value: string | null }) {
-  if (!value || value.length !== 6) return <span className="text-[var(--color-text-muted)]">—</span>
-  return <span className="inline-flex gap-0.5" aria-label={`6ステージ ${value}`}>
-    {[...value].map((digit, index) => <span key={`${digit}-${index}`} className={`inline-flex h-5 w-5 items-center justify-center border text-[10px] font-black ${stageTone(Number(digit))}`}>{digit}</span>)}
-  </span>
 }
 
 function conditionSummary(condition: ScreeningCondition): string {
@@ -886,7 +874,7 @@ export function IntegratedScreener() {
                       </div>
                     </td>
                     <td className="whitespace-nowrap p-2 text-right font-mono font-bold">{row.price == null ? '—' : `¥${fmtNumber(row.price, 0)}`}</td>
-                    {visibleColumns.map((key) => <td key={key} className="whitespace-nowrap p-2 text-right font-mono">{key === 'stageCode' ? <StageCode value={row.stageCode} /> : formatValue(row, key)}</td>)}
+                    {visibleColumns.map((key) => <td key={key} className="whitespace-nowrap p-2 text-right font-mono">{key === 'stageCode' ? <StageCode stages={row.stageCode} size="sm" className="align-middle" /> : formatValue(row, key)}</td>)}
                   </tr>
                   {reasonOpen && <tr className="max-[640px]:hidden"><td colSpan={visibleColumns.length + 2} className="border-b border-[var(--color-brand-200)] p-0"><ReasonPanel reason={reasonByKey[reasonKey] ?? null} loading={reasonLoadingKey === reasonKey} error={reasonErrorByKey[reasonKey] || null} /></td></tr>}
                 </Fragment>
