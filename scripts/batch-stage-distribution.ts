@@ -136,20 +136,20 @@ async function runDaily(taxonomies: readonly StageDistributionTaxonomy[], lock: 
     const next = stageDistributionRowsSignature(accumulator.rowsForDate(MARKET, date))
     if (next !== await storedSignature(date, taxonomies)) changed.push(date)
   }
-  // 窓の最初の日より後で、daily_snapshots から日ごと消えた日の行も消す（入れる行は無い）。
+  // 窓の最初の日より後で daily_snapshots から日ごと消えた日は、どの分類の行も消す（入れる行は無い）。
+  const vanished = (await execAll<{ date: string }>(
+    `SELECT DISTINCT date FROM stage_distribution_daily WHERE market = ? AND date >= ?`, [MARKET, dates[0]]))
+    .map((row) => row.date).filter((date) => !dates.includes(date))
   const taxonomy = taxonomyPlaceholders(taxonomies)
-  const storedDates = await execAll<{ date: string }>(
-    `SELECT DISTINCT date FROM stage_distribution_daily WHERE market = ? AND taxonomy IN (${taxonomy.sql}) AND date >= ?`,
-    [MARKET, ...taxonomy.args, dates[0]])
-  for (const { date } of storedDates) if (!dates.includes(date)) changed.push(date)
-  changed.sort()
-  const rows = changed.length === 0 ? 0 : await writeDates(accumulator, changed, {
-    sql: `DELETE FROM stage_distribution_daily WHERE market = ? AND taxonomy IN (${taxonomy.sql}) AND date IN (${changed.map(() => '?').join(', ')})`,
-    args: [MARKET, ...taxonomy.args, ...changed],
+  const marks = (values: readonly string[]) => values.map(() => '?').join(', ')
+  const rows = changed.length + vanished.length === 0 ? 0 : await writeDates(accumulator, changed, {
+    sql: `DELETE FROM stage_distribution_daily WHERE market = ? AND ((taxonomy IN (${taxonomy.sql}) AND date IN (${marks(changed)})) OR date IN (${marks(vanished)}))`,
+    args: [MARKET, ...taxonomy.args, ...changed, ...vanished],
   }, lock)
   console.log(`stage distribution: read ${snapshots.length} snapshot rows over ${dates[0]}..${dates.at(-1)}; `
-    + `rewrote ${changed.length} of ${dates.length} dates (${rows} rows)${changed.length ? `: ${changed.join(', ')}` : ''}`)
-  return { status: 'ok' as const, dates: dates.length, changed: changed.length, rows }
+    + `rewrote ${changed.length} of ${dates.length} dates (${rows} rows)${changed.length ? `: ${changed.join(', ')}` : ''}`
+    + `${vanished.length ? `; removed ${vanished.length} dates no longer in daily_snapshots: ${vanished.join(', ')}` : ''}`)
+  return { status: 'ok' as const, dates: dates.length, changed: changed.length + vanished.length, rows }
 }
 
 async function runBackfill(taxonomies: readonly StageDistributionTaxonomy[], lock: UpdateLockHandle | null) {
@@ -190,9 +190,9 @@ async function runBackfill(taxonomies: readonly StageDistributionTaxonomy[], loc
     }, lock)
     console.log(`stage distribution backfill: wrote ${year} (${yearDates.length} dates)`)
   }
-  // daily_snapshots から年ごと消えた年の行も消す（年のループには入らないため）。
-  await execRun(`DELETE FROM stage_distribution_daily WHERE market = ? AND taxonomy IN (${taxonomy.sql}) AND substr(date, 1, 4) NOT IN (${years.map(() => '?').join(', ')})`,
-    [MARKET, ...taxonomy.args, ...years])
+  // daily_snapshots に無い日（年ごと・日ごと消えた日）は、どの分類の行も消す（年のループは今の分類の行しか消さない）。
+  await execRun(`DELETE FROM stage_distribution_daily WHERE market = ? AND date NOT IN (${dates.map(() => '?').join(', ')})`,
+    [MARKET, ...dates])
   console.log(`stage distribution backfill: ${readRows} snapshot rows, ${dates.length} dates, ${rows} rows `
     + `(${dates[0] ?? '-'}..${dates.at(-1) ?? '-'}, ${Math.round((Date.now() - startedAt) / 1000)} s)`)
   return { status: 'ok' as const, dates: dates.length, changed: dates.length, rows }

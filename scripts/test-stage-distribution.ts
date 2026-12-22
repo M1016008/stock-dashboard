@@ -195,12 +195,13 @@ async function dbChecks(): Promise<void> {
     }
   }
 
-  // 過去分の前は、毎日の分は表に触れない。
-  assert.match(run([]), /backfill has not finished yet/)
-  assert.equal((await stored(client)).length, 0)
+  // 過去分の前は、毎日の分は表に触れない。本番の最初の配置（表も過去分の記録も無い）でも、表を作らずに終わる（Codex #181）。
+  await client.execute(`DROP TABLE stage_distribution_daily`)
+  assert.match(run([], { SKIP_SCHEMA_ENSURE: '1' }), /backfill has not finished yet \(latest: none\)/) // 本番は migrate が動かない
+  assert.equal((await client.execute(`SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'stage_distribution_daily'`)).rows[0].n, 0)
 
   // 過去分: 7 行ずつ読んでも（年をまたいでも）、SQL で直接数えた答えと同じ。
-  const backfillOut = run(['--backfill'])
+  const backfillOut = run(['--backfill'], { SKIP_SCHEMA_ENSURE: '1' }) // 表は過去分が作る（本番と同じく migrate なし）
   assert.match(backfillOut, /wrote 2025 \(4 dates\)/)
   assert.match(backfillOut, /wrote 2026 \(12 dates\)/)
   const first = await stored(client)
@@ -241,16 +242,17 @@ async function dbChecks(): Promise<void> {
   run(['--backfill'], { STAGE_DISTRIBUTION_TAXONOMIES: 'sector33,class60' })
   assert.deepEqual(await stored(client), await expected(client, ['sector33', 'class60']))
 
-  // daily_snapshots から日ごと・年ごと消えた日の行も消える（Codex #181）。
+  // daily_snapshots から日ごと・年ごと消えた日の行も消える。今の設定に無い分類（ここでは 60 分類）の行も消える（Codex #181）。
   const both = { STAGE_DISTRIBUTION_TAXONOMIES: 'sector33,class60' }
   await client.execute({ sql: `DELETE FROM daily_snapshots WHERE date = ?`, args: [DATES.at(-1)!] })
-  assert.match(run([], { ...both, STAGE_DISTRIBUTION_SKIP_LOCK: '1' }), new RegExp(`: ${DATES.at(-1)}`))
+  assert.match(run([], { STAGE_DISTRIBUTION_SKIP_LOCK: '1' }), new RegExp(`removed 1 dates no longer in daily_snapshots: ${DATES.at(-1)}`))
   assert.deepEqual(await stored(client), await expected(client, ['sector33', 'class60']))
   assert.equal((await stored(client)).some((line) => line.split('|')[1] === DATES.at(-1)), false)
-  await client.execute(`DELETE FROM daily_snapshots WHERE date < '2026-01-01'`)
-  run(['--backfill'], both)
+  await client.execute({ sql: `DELETE FROM daily_snapshots WHERE date = ?`, args: [DATES[6]] }) // 残る年（2026）の中の 1 日
+  await client.execute(`DELETE FROM daily_snapshots WHERE date < '2026-01-01'`) // 年ごと
+  run(['--backfill'])
   assert.deepEqual(await stored(client), await expected(client, ['sector33', 'class60']))
-  assert.equal((await stored(client)).some((line) => line.split('|')[1] < '2026-01-01'), false)
+  assert.equal((await stored(client)).some((line) => line.split('|')[1] < '2026-01-01' || line.split('|')[1] === DATES[6]), false)
 
   // 元が空なら、過去分は前の行を残したまま失敗にする。最後の過去分が失敗の間、毎日の分は表に触れない（Codex #181）。
   const beforeEmpty = await stored(client)
@@ -260,6 +262,11 @@ async function dbChecks(): Promise<void> {
   await client.execute(`INSERT INTO daily_snapshots (ticker, date, daily_a_stage) VALUES ('A001', '2026-02-02', 1)`)
   assert.match(run([], both), /backfill has not finished yet \(latest: failed\)/)
   assert.deepEqual(await stored(client), beforeEmpty) // 新しい日（2026-02-02）も書かない
+  // 最後の過去分が流れている途中（running のまま）でも、毎日の分は表に触れない。
+  const fake = await client.execute(`INSERT INTO batch_runs (job_type, started_at, status) VALUES ('stage_distribution_backfill', unixepoch(), 'running') RETURNING id`)
+  assert.match(run([], both), /backfill has not finished yet \(latest: running\)/)
+  assert.deepEqual(await stored(client), beforeEmpty)
+  await client.execute({ sql: `DELETE FROM batch_runs WHERE id = ?`, args: [Number(fake.rows[0].id)] })
 
   // 記録: 過去分と毎日の分が batch_runs に残る。失敗は、空の元で流した最後の過去分だけ。
   const runs = (await client.execute(`SELECT job_type, status FROM batch_runs ORDER BY id`)).rows.map((row) => `${row.job_type}:${row.status}`)
