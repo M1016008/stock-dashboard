@@ -76,6 +76,8 @@ function pureChecks(): void {
   assert.ok(refresh.indexOf("runScript('scripts/batch-stage-distribution.ts', { STAGE_DISTRIBUTION_SKIP_LOCK: '1' })")
     > refresh.indexOf("runRequired('scripts/batch-sector-structure.ts'"))
   assert.equal(refresh.includes("runRequired('scripts/batch-stage-distribution.ts'"), false)
+  // 起動できない（spawn の error）時も、後の処理を止めない（Codex #181）。
+  assert.match(refresh, /runScript\('scripts\/batch-stage-distribution\.ts', \{ STAGE_DISTRIBUTION_SKIP_LOCK: '1' \}\)\s*\.catch\(/)
 }
 
 // ─── 2. 一時フォルダの DB で、毎日の分と過去分 ───
@@ -105,7 +107,7 @@ const stageFor = (tickerIndex: number, dateIndex: number, axisIndex: number): nu
   return value === 0 ? null : value
 }
 
-function run(args: string[], extraEnv: Record<string, string> = {}): string {
+function run(args: string[], extraEnv: Record<string, string> = {}, expectedStatus = 0): string {
   const result = spawnSync('./node_modules/.bin/tsx', ['scripts/batch-stage-distribution.ts', ...args], {
     cwd: process.cwd(),
     env: {
@@ -117,8 +119,8 @@ function run(args: string[], extraEnv: Record<string, string> = {}): string {
     },
     encoding: 'utf8', timeout: 180_000, maxBuffer: 16 * 1024 * 1024,
   })
-  assert.equal(result.status, 0, `${args.join(' ')}\n${result.stdout}\n${result.stderr}`)
-  return result.stdout
+  assert.equal(result.status, expectedStatus, `${args.join(' ')}\n${result.stdout}\n${result.stderr}`)
+  return result.stdout + result.stderr
 }
 
 type Stored = StageDistributionRow & { group_key: string; basis: string }
@@ -239,11 +241,33 @@ async function dbChecks(): Promise<void> {
   run(['--backfill'], { STAGE_DISTRIBUTION_TAXONOMIES: 'sector33,class60' })
   assert.deepEqual(await stored(client), await expected(client, ['sector33', 'class60']))
 
-  // 記録: 過去分と毎日の分が batch_runs に残る。
+  // daily_snapshots から日ごと・年ごと消えた日の行も消える（Codex #181）。
+  const both = { STAGE_DISTRIBUTION_TAXONOMIES: 'sector33,class60' }
+  await client.execute({ sql: `DELETE FROM daily_snapshots WHERE date = ?`, args: [DATES.at(-1)!] })
+  assert.match(run([], { ...both, STAGE_DISTRIBUTION_SKIP_LOCK: '1' }), new RegExp(`: ${DATES.at(-1)}`))
+  assert.deepEqual(await stored(client), await expected(client, ['sector33', 'class60']))
+  assert.equal((await stored(client)).some((line) => line.split('|')[1] === DATES.at(-1)), false)
+  await client.execute(`DELETE FROM daily_snapshots WHERE date < '2026-01-01'`)
+  run(['--backfill'], both)
+  assert.deepEqual(await stored(client), await expected(client, ['sector33', 'class60']))
+  assert.equal((await stored(client)).some((line) => line.split('|')[1] < '2026-01-01'), false)
+
+  // 元が空なら、過去分は前の行を残したまま失敗にする。最後の過去分が失敗の間、毎日の分は表に触れない（Codex #181）。
+  const beforeEmpty = await stored(client)
+  await client.execute(`DELETE FROM daily_snapshots`)
+  assert.match(run(['--backfill'], both, 1), /daily_snapshots has no rows/)
+  assert.deepEqual(await stored(client), beforeEmpty)
+  await client.execute(`INSERT INTO daily_snapshots (ticker, date, daily_a_stage) VALUES ('A001', '2026-02-02', 1)`)
+  assert.match(run([], both), /backfill has not finished yet \(latest: failed\)/)
+  assert.deepEqual(await stored(client), beforeEmpty) // 新しい日（2026-02-02）も書かない
+
+  // 記録: 過去分と毎日の分が batch_runs に残る。失敗は、空の元で流した最後の過去分だけ。
   const runs = (await client.execute(`SELECT job_type, status FROM batch_runs ORDER BY id`)).rows.map((row) => `${row.job_type}:${row.status}`)
   assert.ok(runs.includes('stage_distribution_backfill:success'))
   assert.ok(runs.includes('stage_distribution:success'))
-  assert.equal(runs.some((item) => item.endsWith(':running') || item.endsWith(':failed')), false)
+  assert.equal(runs.some((item) => item.endsWith(':running')), false)
+  assert.deepEqual(runs.filter((item) => item.endsWith(':failed')), ['stage_distribution_backfill:failed'])
+  assert.equal(runs.findLast((item) => item.startsWith('stage_distribution_backfill:')), 'stage_distribution_backfill:failed')
   client.close()
 }
 

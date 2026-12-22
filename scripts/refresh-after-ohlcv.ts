@@ -157,6 +157,10 @@ async function main(): Promise<void> {
     // 画面の集計なので、失敗しても後の特徴量・ML の更新は止めない（失敗は batch_runs に残る）。
     console.log('\n▶ scripts/batch-stage-distribution.ts')
     const stageDistribution = await runScript('scripts/batch-stage-distribution.ts', { STAGE_DISTRIBUTION_SKIP_LOCK: '1' })
+      .catch((error: unknown): RunResult => { // 起動できない（spawn の error）時も止めない
+        console.error(`scripts/batch-stage-distribution.ts could not start: ${error instanceof Error ? error.message : String(error)}`)
+        return { code: null, signal: null }
+      })
     if (stageDistribution.code !== 0) {
       console.error(`scripts/batch-stage-distribution.ts failed: code=${stageDistribution.code}, signal=${stageDistribution.signal ?? 'none'}; continuing`)
     }

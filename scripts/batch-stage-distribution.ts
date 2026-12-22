@@ -116,10 +116,12 @@ async function storedSignature(date: string, taxonomies: readonly StageDistribut
 }
 
 async function runDaily(taxonomies: readonly StageDistributionTaxonomy[], lock: UpdateLockHandle | null) {
-  const backfilled = await execGet<{ id: number }>(
-    `SELECT id FROM batch_runs WHERE job_type = ? AND status = 'success' LIMIT 1`, [BACKFILL_JOB_TYPE])
-  if (!backfilled) {
-    console.log('stage distribution: the backfill has not finished yet; the daily update does nothing until it has')
+  // 最後の過去分が成功しているときだけ。流し直しが途中で止まった（failed・running のまま）間は、年ごとに古い行と
+  // 新しい行が混ざっているので、毎日の分も止めて、過去分の流し直しを待つ。
+  const latestBackfill = await execGet<{ status: string }>(
+    `SELECT status FROM batch_runs WHERE job_type = ? ORDER BY id DESC LIMIT 1`, [BACKFILL_JOB_TYPE])
+  if (latestBackfill?.status !== 'success') {
+    console.log(`stage distribution: the backfill has not finished yet (latest: ${latestBackfill?.status ?? 'none'}); the daily update does nothing until it has`)
     return { status: 'waiting_for_backfill' as const, dates: 0, changed: 0, rows: 0 }
   }
   const dates = (await execAll<{ date: string }>(
@@ -134,7 +136,13 @@ async function runDaily(taxonomies: readonly StageDistributionTaxonomy[], lock: 
     const next = stageDistributionRowsSignature(accumulator.rowsForDate(MARKET, date))
     if (next !== await storedSignature(date, taxonomies)) changed.push(date)
   }
+  // 窓の最初の日より後で、daily_snapshots から日ごと消えた日の行も消す（入れる行は無い）。
   const taxonomy = taxonomyPlaceholders(taxonomies)
+  const storedDates = await execAll<{ date: string }>(
+    `SELECT DISTINCT date FROM stage_distribution_daily WHERE market = ? AND taxonomy IN (${taxonomy.sql}) AND date >= ?`,
+    [MARKET, ...taxonomy.args, dates[0]])
+  for (const { date } of storedDates) if (!dates.includes(date)) changed.push(date)
+  changed.sort()
   const rows = changed.length === 0 ? 0 : await writeDates(accumulator, changed, {
     sql: `DELETE FROM stage_distribution_daily WHERE market = ? AND taxonomy IN (${taxonomy.sql}) AND date IN (${changed.map(() => '?').join(', ')})`,
     args: [MARKET, ...taxonomy.args, ...changed],
@@ -168,9 +176,12 @@ async function runBackfill(taxonomies: readonly StageDistributionTaxonomy[], loc
     }
   }
   const dates = accumulator.dates()
+  // 元が空のとき（読む DB の取り違えなど）は、前の行を残したまま成功にしない。
+  if (dates.length === 0) throw new Error('stage distribution backfill: daily_snapshots has no rows; nothing was rewritten')
   const taxonomy = taxonomyPlaceholders(taxonomies)
+  const years = [...new Set(dates.map((date) => date.slice(0, 4)))]
   let rows = 0
-  for (const year of [...new Set(dates.map((date) => date.slice(0, 4)))]) {
+  for (const year of years) {
     // 年ごとに 1 つの取引。その年の前の行（今は daily_snapshots に無い日の行も）を消してから入れる。
     const yearDates = dates.filter((date) => date.startsWith(year))
     rows += await writeDates(accumulator, yearDates, {
@@ -179,6 +190,9 @@ async function runBackfill(taxonomies: readonly StageDistributionTaxonomy[], loc
     }, lock)
     console.log(`stage distribution backfill: wrote ${year} (${yearDates.length} dates)`)
   }
+  // daily_snapshots から年ごと消えた年の行も消す（年のループには入らないため）。
+  await execRun(`DELETE FROM stage_distribution_daily WHERE market = ? AND taxonomy IN (${taxonomy.sql}) AND substr(date, 1, 4) NOT IN (${years.map(() => '?').join(', ')})`,
+    [MARKET, ...taxonomy.args, ...years])
   console.log(`stage distribution backfill: ${readRows} snapshot rows, ${dates.length} dates, ${rows} rows `
     + `(${dates[0] ?? '-'}..${dates.at(-1) ?? '-'}, ${Math.round((Date.now() - startedAt) / 1000)} s)`)
   return { status: 'ok' as const, dates: dates.length, changed: dates.length, rows }
