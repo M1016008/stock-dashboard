@@ -6,13 +6,13 @@ import { CandlestickChart } from '@/components/charts/CandlestickChart'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
 import { SectionHeader } from '@/components/ui/SectionHeader'
-import { StageDots } from '@/components/ui/StageDots'
 import { StatStrip } from '@/components/ui/StatStrip'
 import {
   loadUsSectorEtfDetail,
   resolveUsSectorEtfTicker,
   type UsSectorEtfMovingAverageGroup,
 } from '@/lib/server/us-sector-etf-detail-read-model'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -252,7 +252,7 @@ export default async function UsSectorEtfDetailPage({ params, searchParams }: Pa
               title="6ステージ"
               description={`判定日 ${detail.stageDate ?? '—'} · ${detail.stageCode ?? '未算出'}`}
             />
-            <StageDots values={stageValues} size={24} />
+            <StageCode stages={stageValues} size="md" />
             <dl className="mt-3 grid grid-cols-3 gap-x-3 gap-y-2 sm:grid-cols-6 xl:grid-cols-3">
               {stageLabels.map((label, index) => (
                 <div key={label}>
@@ -293,7 +293,8 @@ export default async function UsSectorEtfDetailPage({ params, searchParams }: Pa
               interval="M"
               height={380}
               maLines={[12, 24, 60]}
-              historyData={detail.history}
+              historyData={detail.monthlyHistory}
+              initialVisiblePeriod="all"
               marketAsOfDate={detail.asOfDate}
             />
           </ChartBlock>

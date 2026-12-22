@@ -25,11 +25,6 @@ const AXES = [
   ['monthly_b', '月足B'],
 ] as const
 
-function fmtReturn(value: number | null): string {
-  if (value == null) return '-'
-  return `${value >= 0 ? '+' : ''}${value.toFixed(1)}%`
-}
-
 /** 6桁のステージ列はタグで、それ以外の形式はコードのまま表示する */
 function PatternCode({ code }: { code: string }) {
   if (!/^[1-6]{6}$/.test(code)) return <span className="font-mono text-[13px] font-semibold">{code}</span>
@@ -52,11 +47,6 @@ function fmtCount(count: number): string {
 /** 現在パターンへ今週到達した銘柄をスキャナーで開く */
 function scannerArrivalHref(code: string): string {
   return `/us/analysis/transitions?view=scanner&from=any&to=${code}&period=week`
-}
-
-function returnTone(value: number | null): string {
-  if (value == null || value === 0) return 'text-[var(--color-text-secondary)]'
-  return value > 0 ? 'text-[var(--color-price-up)]' : 'text-[var(--color-price-down)]'
 }
 
 function firstParam(value: string | string[] | undefined): string | null {
@@ -208,43 +198,6 @@ export default async function UsTransitionsPage({
                 </div>
               )
             })}
-          </div>
-        )}
-      </section>
-
-      <section aria-labelledby="us-pattern-stats-title" className="flex min-w-0 flex-col gap-3">
-        <SectionHeader
-          id="us-pattern-stats-title"
-          level={1}
-          title="60営業日後のパターン統計"
-          description="US全履歴。各パターンの60営業日後リターンの分位"
-        />
-        {analysis.patterns.length === 0 ? (
-          <EmptyState title="USパターン統計を生成中です" description="生成完了までは現在分布のみ利用できます。" />
-        ) : (
-          <div className="table-scroll rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white">
-            <table className="w-full min-w-[620px] text-left text-[13px]">
-              <thead className="text-[11px] text-[var(--color-text-tertiary)]">
-                <tr className="border-b border-[var(--color-border-default)]">
-                  <th className="px-4 py-2 font-semibold">パターン</th>
-                  <th className="px-3 py-2 text-right font-semibold">標本数</th>
-                  <th className="px-3 py-2 text-right font-semibold">25%</th>
-                  <th className="px-3 py-2 text-right font-semibold">中央値</th>
-                  <th className="px-4 py-2 text-right font-semibold">75%</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border-soft)]">
-                {analysis.patterns.map((row) => (
-                  <tr key={row.patternCode} className="hover:bg-[var(--color-surface-subtle)]">
-                    <td className="px-4 py-2"><PatternCode code={row.patternCode} /></td>
-                    <td className="px-3 py-2 text-right font-mono tabular-nums">{row.count.toLocaleString()}</td>
-                    <td className={`px-3 py-2 text-right font-mono tabular-nums ${returnTone(row.p25)}`}>{fmtReturn(row.p25)}</td>
-                    <td className={`px-3 py-2 text-right font-mono font-semibold tabular-nums ${returnTone(row.p50)}`}>{fmtReturn(row.p50)}</td>
-                    <td className={`px-4 py-2 text-right font-mono tabular-nums ${returnTone(row.p75)}`}>{fmtReturn(row.p75)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
           </div>
         )}
       </section>

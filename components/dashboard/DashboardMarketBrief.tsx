@@ -48,11 +48,14 @@ type BriefProps = {
   date: string | null
   universe: UniverseFilterValue
   scenarioInterval: string | null
+  /** 売買代金の範囲 (URL の値)。売買候補の件数を一覧と同じ範囲で数える */
+  jpTurnover: string | null
+  usTurnover: string | null
   mode: 'latest' | 'historical'
   resolvedDate: string | null
   universeLabel: string | null
 }
-export function DashboardMarketBrief({ date, universe, scenarioInterval, mode, resolvedDate, universeLabel }: BriefProps) {
+export function DashboardMarketBrief({ date, universe, scenarioInterval, jpTurnover, usTurnover, mode, resolvedDate, universeLabel }: BriefProps) {
   const historical = mode === 'historical'
   return (
     <section
@@ -80,7 +83,7 @@ export function DashboardMarketBrief({ date, universe, scenarioInterval, mode, r
         <h3 className="sr-only">今日の確認事項</h3>
         <div className="grid md:grid-cols-3">
           <Suspense fallback={<AgendaSkeleton />}>
-            <SignalsAgenda date={date} universe={universe} scenarioInterval={scenarioInterval} />
+            <SignalsAgenda date={date} universe={universe} scenarioInterval={scenarioInterval} jpTurnover={jpTurnover} usTurnover={usTurnover} />
           </Suspense>
           {historical ? (
             <div className="border-t border-[var(--color-border-soft)] px-4 py-2.5 md:col-span-2 md:border-l md:border-t-0">
@@ -339,13 +342,18 @@ async function SignalsAgenda({
   date,
   universe,
   scenarioInterval,
+  jpTurnover,
+  usTurnover,
 }: {
   date: string | null
   universe: UniverseFilterValue
   scenarioInterval: string | null
+  jpTurnover: string | null
+  usTurnover: string | null
 }) {
   try {
-    const data = await loadDashboardTradeSignals(date, universe, scenarioInterval)
+    // 一覧 (DashboardTradeSignalTable) と同じ引数なので、取得は React cache で 1 回にまとまる
+    const data = await loadDashboardTradeSignals(date, universe, scenarioInterval, 'ALL', jpTurnover, usTurnover)
     const buy = data.rows.filter((row) => row.side === 'buy').length
     const sell = data.rows.filter((row) => row.side === 'sell').length
     const high = data.rows.filter((row) => row.confidenceBand === 'high').length

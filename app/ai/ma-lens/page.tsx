@@ -41,6 +41,8 @@ import {
   type UniverseFilterValue,
 } from '@/lib/market-universe'
 import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
+import { StageCode } from '@/components/ui/StageCode'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -541,34 +543,6 @@ function classifyPullbackShape(profile: MlFeatureProfile): Pick<PullbackLensRow,
   return null
 }
 
-function stageDigitClass(digit: string): string {
-  const map: Record<string, string> = {
-    '1': 'border-red-200 bg-red-50 text-red-700',
-    '2': 'border-orange-200 bg-orange-50 text-orange-700',
-    '3': 'border-amber-200 bg-amber-50 text-amber-700',
-    '4': 'border-sky-200 bg-sky-50 text-sky-700',
-    '5': 'border-blue-200 bg-blue-50 text-blue-700',
-    '6': 'border-violet-200 bg-violet-50 text-violet-700',
-  }
-  return map[digit] ?? 'border-slate-200 bg-slate-50 text-slate-500'
-}
-
-function StageCode({ code }: { code: string | null | undefined }) {
-  const value = code && code.length >= 6 ? code : '------'
-  return (
-    <span className="inline-flex items-center gap-1" aria-label={`6桁ステージ ${value}`}>
-      {value.split('').slice(0, 6).map((digit, index) => (
-        <span
-          key={`${digit}-${index}`}
-          className={`inline-flex h-6 w-6 items-center justify-center rounded-[3px] border text-[11px] font-bold ${stageDigitClass(digit)}`}
-        >
-          {digit}
-        </span>
-      ))}
-    </span>
-  )
-}
-
 function Pill({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'red' | 'blue' | 'neutral' }) {
   const cls =
     tone === 'red'
@@ -642,7 +616,7 @@ function PhysicsFlowMiniCard({ row }: { row: ParsedPhysicsFlowRow }) {
           </Link>
           <div className="mt-1 text-[11px] font-semibold text-[var(--color-text-tertiary)]">{row.sector_large ?? '業種未設定'} / {fmtDate(row.date)}</div>
         </div>
-        <StageCode code={row.profile?.stageCode} />
+        <StageCode stages={row.profile?.stageCode} size="sm" />
       </div>
       <p className="mt-3 text-[12px] font-semibold leading-relaxed text-[var(--color-text-secondary)]">{row.analysis.summary}</p>
       <div className="mt-3 grid grid-cols-2 gap-2">
@@ -1182,7 +1156,7 @@ function CandidateCard({ candidate }: { candidate: ParsedCandidate }) {
       </div>
 
       <div className="mt-3">
-        <StageCode code={profile?.stageCode} />
+        <StageCode stages={profile?.stageCode} size="sm" />
       </div>
 
       <div className="mt-3 space-y-3">
@@ -1259,7 +1233,7 @@ function PullbackLensCard({ row }: { row: PullbackLensRow }) {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <StageCode code={row.profile.stageCode} />
+        <StageCode stages={row.profile.stageCode} size="sm" />
         <Pill>{row.profile.maOrder || 'MA並び未生成'}</Pill>
       </div>
 
@@ -1390,7 +1364,7 @@ function DecisionMiniCard({ row, mode }: { row: LongShortDecisionRow; mode: 'exp
           </Link>
           <div className="mt-1 text-[11px] font-semibold text-[var(--color-text-tertiary)]">{row.sector_large ?? '業種未設定'}</div>
         </div>
-        <StageCode code={row.profile?.stageCode} />
+        <StageCode stages={row.profile?.stageCode} size="sm" />
       </div>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -1531,7 +1505,7 @@ function LongShortComparisonPanel({ rows }: { rows: LongShortDecisionRow[] }) {
                   <div className="mt-1 text-[11px] font-semibold text-[var(--color-text-tertiary)]">{row.sector_large ?? '業種未設定'}</div>
                 </td>
                 <td className="px-3 py-2"><DecisionBadge decision={row.decision} /></td>
-                <td className="px-3 py-2"><StageCode code={row.profile?.stageCode} /></td>
+                <td className="px-3 py-2"><StageCode stages={row.profile?.stageCode} size="sm" /></td>
                 <td className="px-3 py-2 text-right font-bold tabular-nums text-red-700">{fmtScore(row.longEdge)}</td>
                 <td className="px-3 py-2 text-right font-bold tabular-nums text-blue-700">{fmtScore(row.shortEdge)}</td>
                 <td className="px-3 py-2 font-semibold">{row.profile?.maOrder ?? '-'}</td>
@@ -1907,9 +1881,9 @@ function SimilarPanel({ rows }: { rows: SimilarRow[] }) {
               <Pill>{Math.round(row.similarity_score * 100)}%類似</Pill>
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <StageCode code={base.stageCode} />
+              <StageCode stages={base.stageCode} size="sm" />
               <span className="text-[12px] font-bold text-[var(--color-text-tertiary)]">→</span>
-              <StageCode code={similar.stageCode} />
+              <StageCode stages={similar.stageCode} size="sm" />
             </div>
             <p className="mt-2 text-[11px] font-semibold leading-relaxed text-[var(--color-text-secondary)]">{reason.maAngle ?? reason.pricePosition ?? 'MA形状と6桁ステージの近さで抽出しました。'}</p>
           </div>
@@ -2018,6 +1992,8 @@ export default async function MaLensPage({
           <Link href="#historical-pattern-search" className="btn">過去パターン検索へ</Link>
         }
       />
+
+      <HistoricalPriceNote />
 
       <StatStrip
         label="学習データの状況"

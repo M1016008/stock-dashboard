@@ -7,8 +7,8 @@
 
 import Link from 'next/link'
 import { History } from 'lucide-react'
-import { StageTag } from '@/components/ui/StageTag'
 import type { UsMarketMomentumRow } from '@/lib/server/us-market-intelligence'
+import { StageCode } from '@/components/ui/StageCode'
 
 /* ---------- 日付 ---------- */
 
@@ -122,24 +122,10 @@ export const UNKNOWN_SECTOR_CODE = 'UNKNOWN'
 
 /* ---------- 6ステージ ---------- */
 
-const STAGE_AXES = [
-  ['日A', 'dailyAStage'],
-  ['日B', 'dailyBStage'],
-  ['週A', 'weeklyAStage'],
-  ['週B', 'weeklyBStage'],
-  ['月A', 'monthlyAStage'],
-  ['月B', 'monthlyBStage'],
-] as const
+const STAGE_KEYS = ['dailyAStage', 'dailyBStage', 'weeklyAStage', 'weeklyBStage', 'monthlyAStage', 'monthlyBStage'] as const
 
 export function StageStrip({ row }: { row: UsMarketMomentumRow }) {
-  const label = STAGE_AXES.map(([name, key]) => `${name}${row[key] ?? '−'}`).join(' ')
-  return (
-    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap" aria-label={`6ステージ ${label}`} title={label}>
-      {STAGE_AXES.map(([name, key]) => (
-        <StageTag key={name} stage={row[key]} size="xs" />
-      ))}
-    </span>
-  )
+  return <StageCode stages={STAGE_KEYS.map((key) => row[key])} className="shrink-0" />
 }
 
 /* ---------- 分類の開示 ---------- */

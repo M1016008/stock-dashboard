@@ -4,8 +4,8 @@ import { ChevronRight, ExternalLink } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { StatStrip } from '@/components/ui/StatStrip'
-import { StageDots } from '@/components/ui/StageDots'
 import { getSectorEtfBoard, type SectorEtfMetric } from '@/lib/queries/sector-etfs'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const metadata: Metadata = {
   title: '業界ETF分析 — StockBoard',
@@ -78,17 +78,7 @@ function EtfCard({ metric }: { metric: SectorEtfMetric }) {
         <div className="flex flex-wrap items-end justify-between gap-x-3 gap-y-2 border-t border-[var(--color-border-soft)] pt-2.5">
           <div>
             <div className="mb-1 text-[10px] font-semibold text-[var(--color-text-tertiary)]">6ステージ</div>
-            <StageDots
-              values={[
-                metric.stages.dailyA,
-                metric.stages.dailyB,
-                metric.stages.weeklyA,
-                metric.stages.weeklyB,
-                metric.stages.monthlyA,
-                metric.stages.monthlyB,
-              ]}
-              size={18}
-            />
+            <StageCode stages={[metric.stages.dailyA, metric.stages.dailyB, metric.stages.weeklyA, metric.stages.weeklyB, metric.stages.monthlyA, metric.stages.monthlyB]} />
           </div>
           <dl className="grid grid-cols-3 gap-x-3 text-right font-mono text-[12px] tabular-nums">
             <div>
