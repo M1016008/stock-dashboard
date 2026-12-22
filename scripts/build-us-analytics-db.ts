@@ -412,6 +412,13 @@ WHERE EXISTS (
       AND m.ma_5 IS NOT NULL
       AND ABS(d.ma_5 - m.ma_5) > 1e-9 * MAX(1.0, ABS(d.ma_5))
   )
+  -- 取る側に、写した最初の日より前の行が後から入ったとき（早い日の取り足し・0 行のまま done になった銘柄）。
+  -- 写す行と同じ決まり（SOURCE_PRICE_ELIGIBLE_SQL）で数えるので、写し直した後はもう見つからない。
+  OR (
+    SELECT MIN(m.date)
+    FROM src.market_ohlcv_daily m INDEXED BY market_ohlcv_market_ticker_date_idx
+    WHERE m.market = 'US' AND m.ticker = r.ticker AND ${SOURCE_PRICE_ELIGIBLE_SQL}
+  ) < COALESCE(r.first_price_date, '9999-12-31')
 ORDER BY r.ticker;
 DETACH DATABASE src;
 `)
