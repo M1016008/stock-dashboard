@@ -1,6 +1,6 @@
 // scripts/batch-ml-features.ts
 //
-// 6桁ステージとMA形状をML/RL用の特徴量・ラベルへ変換する。
+// 6桁ステージとMA形状をML用の特徴量・ラベルへ変換する。
 
 import { execAll, execBatch, execRun } from '@/lib/db/client'
 import { ohlcvHistoryAtLeastSql } from '@/lib/db/ohlcv-history-sql'
@@ -45,7 +45,6 @@ const INCREMENTAL_UPSERT = process.env.ML_FEATURE_INCREMENTAL_UPSERT === '1'
 const WRITE_LABELS = process.env.ML_FEATURE_WRITE_LABELS != null
   ? process.env.ML_FEATURE_WRITE_LABELS !== '0'
   : RECENT_DAYS <= 0
-const WRITE_RL_STATES = WRITE_LABELS && (process.env.ML_FEATURE_WRITE_RL_STATES !== '0')
 const HORIZONS = (process.env.ML_HORIZONS ?? ML_PRIMARY_HORIZON_LIST)
   .split(',')
   .map((value) => Number(value.trim()))
@@ -217,9 +216,9 @@ async function labels(ticker: string, minDate: string): Promise<Map<string, Labe
   return map
 }
 
-async function buildTicker(ticker: string): Promise<{ features: number; labels: number; states: number }> {
+async function buildTicker(ticker: string): Promise<{ features: number; labels: number }> {
   const rows = await history(ticker)
-  if (rows.length < Math.max(1, MIN_HISTORY_DAYS)) return { features: 0, labels: 0, states: 0 }
+  if (rows.length < Math.max(1, MIN_HISTORY_DAYS)) return { features: 0, labels: 0 }
   const ma5 = smaSeries(rows, 5)
   const ma25 = smaSeries(rows, 25)
   const ma75 = smaSeries(rows, 75)
@@ -237,13 +236,11 @@ async function buildTicker(ticker: string): Promise<{ features: number; labels: 
     : new Map<string, LabelRow[]>()
   const featureStmts: Array<{ sql: string; args: Array<string | number | null> }> = []
   const labelStmts: Array<{ sql: string; args: Array<string | number | null> }> = []
-  const stateStmts: Array<{ sql: string; args: Array<string | number | null> }> = []
   let featureCount = 0
   let labelCount = 0
-  let stateCount = 0
 
   const flush = async (all = false): Promise<void> => {
-    for (const statements of [featureStmts, labelStmts, stateStmts]) {
+    for (const statements of [featureStmts, labelStmts]) {
       while (statements.length >= CHUNK || (all && statements.length > 0)) {
         await execBatch(statements.splice(0, Math.min(CHUNK, statements.length)))
       }
@@ -357,55 +354,15 @@ async function buildTicker(ticker: string): Promise<{ features: number; labels: 
         args: [ticker, row.date, label.horizon_days, label.return_pct, label.max_return_pct, label.min_return_pct, upLabel, downLabel, reward, labelJson],
       })
       labelCount += 1
-      if (WRITE_RL_STATES && label.horizon_days === 40) {
-        stateStmts.push({
-          sql: `
-            INSERT INTO rl_training_states
-              (ticker, date, horizon_days, action, state_json, reward, next_state_json, computed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch())
-            ${INCREMENTAL_UPSERT ? `
-            ON CONFLICT(ticker, date, horizon_days, action) DO UPDATE SET
-              state_json = excluded.state_json,
-              reward = excluded.reward,
-              next_state_json = excluded.next_state_json,
-              computed_at = unixepoch()
-            WHERE rl_training_states.state_json IS NOT excluded.state_json
-               OR rl_training_states.reward IS NOT excluded.reward
-               OR rl_training_states.next_state_json IS NOT excluded.next_state_json
-            ` : 'ON CONFLICT(ticker, date, horizon_days, action) DO UPDATE SET state_json = excluded.state_json, reward = excluded.reward, next_state_json = excluded.next_state_json, computed_at = unixepoch()'}
-          `,
-          args: [ticker, row.date, label.horizon_days, 'watch_up', JSON.stringify(profile), label.max_return_pct, null],
-        })
-        stateCount += 1
-        stateStmts.push({
-          sql: `
-            INSERT INTO rl_training_states
-              (ticker, date, horizon_days, action, state_json, reward, next_state_json, computed_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch())
-            ${INCREMENTAL_UPSERT ? `
-            ON CONFLICT(ticker, date, horizon_days, action) DO UPDATE SET
-              state_json = excluded.state_json,
-              reward = excluded.reward,
-              next_state_json = excluded.next_state_json,
-              computed_at = unixepoch()
-            WHERE rl_training_states.state_json IS NOT excluded.state_json
-               OR rl_training_states.reward IS NOT excluded.reward
-               OR rl_training_states.next_state_json IS NOT excluded.next_state_json
-            ` : 'ON CONFLICT(ticker, date, horizon_days, action) DO UPDATE SET state_json = excluded.state_json, reward = excluded.reward, next_state_json = excluded.next_state_json, computed_at = unixepoch()'}
-          `,
-          args: [ticker, row.date, label.horizon_days, 'watch_down', JSON.stringify(profile), label.min_return_pct, null],
-        })
-        stateCount += 1
-      }
     }
 
-    if (featureStmts.length >= CHUNK || labelStmts.length >= CHUNK || stateStmts.length >= CHUNK) {
+    if (featureStmts.length >= CHUNK || labelStmts.length >= CHUNK) {
       await flush()
     }
   }
 
   await flush(true)
-  return { features: featureCount, labels: labelCount, states: stateCount }
+  return { features: featureCount, labels: labelCount }
 }
 
 async function main() {
@@ -413,10 +370,9 @@ async function main() {
   const codes = await tickers()
   let featureCount = 0
   let labelCount = 0
-  let stateCount = 0
   const started = Date.now()
   console.log(
-    `ml feature build: tickers=${codes.length}, recent_days=${RECENT_DAYS || 'all'}, min_history_days=${MIN_HISTORY_DAYS}, start=${START_DATE ?? '-'}, end=${END_DATE ?? '-'}, missing_only_date=${MISSING_ONLY_DATE ?? '-'}, active_only=${ACTIVE_ONLY ? 'on' : 'off'}, incremental_upsert=${INCREMENTAL_UPSERT ? 'on' : 'off'}, labels=${WRITE_LABELS ? 'on' : 'deferred'}, rl_states=${WRITE_RL_STATES ? 'on' : 'deferred'}, horizons=${HORIZONS.join('/')}`,
+    `ml feature build: tickers=${codes.length}, recent_days=${RECENT_DAYS || 'all'}, min_history_days=${MIN_HISTORY_DAYS}, start=${START_DATE ?? '-'}, end=${END_DATE ?? '-'}, missing_only_date=${MISSING_ONLY_DATE ?? '-'}, active_only=${ACTIVE_ONLY ? 'on' : 'off'}, incremental_upsert=${INCREMENTAL_UPSERT ? 'on' : 'off'}, labels=${WRITE_LABELS ? 'on' : 'deferred'}, horizons=${HORIZONS.join('/')}`,
   )
   if (TICKER_START || TICKER_END) console.log(`ml feature ticker range: ${TICKER_START ?? '-'}..${TICKER_END ?? '-'}`)
 
@@ -427,10 +383,9 @@ async function main() {
     const result = await buildTicker(ticker)
     featureCount += result.features
     labelCount += result.labels
-    stateCount += result.states
     if ((index + 1) % 100 === 0 || index === codes.length - 1) {
       const elapsed = ((Date.now() - started) / 60000).toFixed(1)
-      console.log(`ml features ${index + 1}/${codes.length}: features=${featureCount.toLocaleString()} labels=${labelCount.toLocaleString()} states=${stateCount.toLocaleString()} elapsed=${elapsed}m`)
+      console.log(`ml features ${index + 1}/${codes.length}: features=${featureCount.toLocaleString()} labels=${labelCount.toLocaleString()} elapsed=${elapsed}m`)
     }
   }
 }

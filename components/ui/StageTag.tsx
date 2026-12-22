@@ -10,9 +10,10 @@ interface StageTagProps {
   selected?: boolean
   ghost?: boolean   // 値なし表示
   className?: string
+  title?: string
 }
 
-export function StageTag({ stage, size = 'sm', selected, ghost, className }: StageTagProps) {
+export function StageTag({ stage, size = 'sm', selected, ghost, className, title }: StageTagProps) {
   const cls =
     size === 'xs' ? 'h-4 min-w-[18px] text-[9px] px-1' :
     size === 'md' ? 'h-6 min-w-[26px] text-[12px] px-1.5' :
@@ -25,6 +26,7 @@ export function StageTag({ stage, size = 'sm', selected, ghost, className }: Sta
           cls,
           className,
         )}
+        title={title}
       >
         −
       </span>
@@ -42,6 +44,7 @@ export function StageTag({ stage, size = 'sm', selected, ghost, className }: Sta
         className,
       )}
       style={{ backgroundColor: bg, color: text }}
+      title={title}
     >
       {stage}
     </span>
