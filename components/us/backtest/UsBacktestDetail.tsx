@@ -11,7 +11,7 @@ import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDownRight, ArrowUpRight, ExternalLink } from 'lucide-react'
 import { fmtUsd, usStockHref } from '@/components/us/UsMarketMomentumParts'
-import { HitFlags, Missing, SignedPct, StageRow } from '@/components/us/backtest/UsBacktestParts'
+import { HitFlags, Missing, SignedPct } from '@/components/us/backtest/UsBacktestParts'
 import { UsBacktestOutcomeChart } from '@/components/us/backtest/UsBacktestOutcomeChart'
 import {
   FOCUS_RING,
@@ -24,6 +24,7 @@ import {
   type UsBacktestMove,
   type UsBacktestResult,
 } from '@/components/us/backtest/usBacktestShared'
+import { StageCode } from '@/components/ui/StageCode'
 
 type DetailState =
   | { status: 'loading' }
@@ -149,7 +150,7 @@ export function UsBacktestDetail({
           <FactRow label="到達"><HitFlags hits={[[10, result.hit10], [20, result.hit20], [40, result.hit40]]} /></FactRow>
           <FactRow label="6ステージ">
             <span className="inline-flex flex-wrap items-center gap-1.5">
-              <StageRow stages={result.stages} />
+              <StageCode stages={result.stages} />
               {result.patternCode && <span className={`font-mono text-[11px] ${MUTED_TEXT}`}>{result.patternCode}</span>}
             </span>
           </FactRow>

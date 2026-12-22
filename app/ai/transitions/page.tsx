@@ -11,6 +11,7 @@ import Link from 'next/link'
 import { PatternSearchMock } from '@/components/ai/PatternSearchMock'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { SectionHeader } from '@/components/ui/SectionHeader'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { StatStrip } from '@/components/ui/StatStrip'
 import {
   getDefaultPatternCode,
@@ -83,6 +84,8 @@ export default async function TransitionsPage({
           <PatternSearchMock currentCode={code} topPatterns={top} />
         </div>
       </PageTitle>
+
+      <HistoricalPriceNote />
 
       <section aria-label="選択中パターン" className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3 border-b border-[var(--color-border-soft)] pb-4">
         <div className="min-w-0">

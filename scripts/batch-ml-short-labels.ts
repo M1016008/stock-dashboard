@@ -1,7 +1,6 @@
 // scripts/batch-ml-short-labels.ts
 //
 // forward_extrema から、短期〜月足目線のMLラベルを作る。
-// RL の状態の表（rl_training_states_v2）は 2026-12 にやめた（どこからも使わないため）。
 
 import { execAll, execRun } from '@/lib/db/client'
 import { ML_PHYSICS_DEFAULT_HORIZON_LIST } from '@/lib/backtest/ml-physics'

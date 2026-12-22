@@ -9,7 +9,6 @@ import { StatStrip } from '@/components/ui/StatStrip'
 import { EarningsStockChartDisclosure } from '@/components/earnings/EarningsStockChartDisclosure'
 import { IndustryBadges } from '@/components/ui/IndustryBadges'
 import { MarginBadges } from '@/components/ui/MarginBadges'
-import { StageDots } from '@/components/ui/StageDots'
 import {
   getEarningsCalendarDashboard,
   type EarningsCalendarFilters,
@@ -22,6 +21,7 @@ import {
   type EarningsPredictionConfidence,
   type EarningsTimeBucket,
 } from '@/lib/earnings-time'
+import { StageCode } from '@/components/ui/StageCode'
 
 type EarningsDashboard = Awaited<ReturnType<typeof getEarningsCalendarDashboard>>
 type EarningsRows = EarningsDashboard['rows']
@@ -238,7 +238,7 @@ function SixStageCell({ row }: { row: EarningsRows[number] }) {
           {stageCodeLabel(row)}
         </span>
       </div>
-      <StageDots values={stageValues(row)} size={18} />
+      <StageCode stages={stageValues(row)} />
       <div className="flex flex-wrap gap-1 text-[10px] font-semibold text-[var(--color-text-tertiary)]">
         <span>日 {stagePairLabel(row.daily_a_stage, row.daily_b_stage)}</span>
         <span>週 {stagePairLabel(row.weekly_a_stage, row.weekly_b_stage)}</span>
@@ -615,7 +615,7 @@ function EarningsTable({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <StageDots values={stageValues(row)} size={14} />
+              <StageCode stages={stageValues(row)} />
               <span className="font-mono text-[11px] font-bold tabular-nums text-[var(--color-text-secondary)]">{stageCodeLabel(row)}</span>
               <span className="text-[11px] tabular-nums text-[var(--color-text-tertiary)]">
                 平均出来高 {fmtVol(row.avgVolume10)} / {fmtVol(row.avgVolume30)} / {fmtVol(row.avgVolume60)}

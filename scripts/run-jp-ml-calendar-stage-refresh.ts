@@ -44,7 +44,6 @@ const phases: Phase[] = [
       // Targets are unchanged by calendar-stage correction. The dedicated short-label
       // phase below rebuilds its own v2 table exactly once.
       ML_FEATURE_WRITE_LABELS: '0',
-      ML_FEATURE_WRITE_RL_STATES: '0',
     },
   },
   {
