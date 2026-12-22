@@ -13,12 +13,13 @@ import { TriggerMiniChart } from '@/components/trigger-discovery/TriggerMiniChar
 import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import { fmtPct, fmtUsd, fmtVolume, usStockHref } from '@/components/us/UsMarketMomentumParts'
 import {
-  StageCells,
   StatusPill,
   UsTriggerScore,
 } from '@/components/us/trigger-discovery/UsTriggerControls'
 import { fmtUsdCompact, maPeriodCode } from '@/components/us/trigger-discovery/usTriggerDiscoveryShared'
 import type { UsTriggerResultListProps } from '@/components/us/trigger-discovery/UsTriggerResultsTable'
+import { StageCode } from '@/components/ui/StageCode'
+import { TRIGGER_DISCOVERY_STAGE_AXES } from '@/lib/trigger-discovery-contract'
 
 export function UsTriggerResultCards({
   response,
@@ -84,7 +85,7 @@ export function UsTriggerResultCards({
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <StageCells row={row} />
+                <StageCode stages={TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => row[axis])} />
                 <span className="min-w-0 truncate text-[10px] text-[var(--color-text-tertiary)]">{footer}</span>
               </div>
               {row.priceFreshness === 'STALE_ACCEPTED' && (

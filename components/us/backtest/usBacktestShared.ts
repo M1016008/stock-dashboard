@@ -175,9 +175,6 @@ export function isAbortError(error: unknown): boolean {
 
 export const STAGE_AXIS_LABELS = ['日A', '日B', '週A', '週B', '月A', '月B'] as const
 
-export function stageAriaLabel(stages: Array<number | null>): string {
-  return `6ステージ ${stages.map((value, index) => `${STAGE_AXIS_LABELS[index]}${value ?? '未取得'}`).join(' ')}`
-}
 
 /** 0..1 の比率を %。null は呼び出し側で N/A を出す */
 export function fmtRate(value: number | null): string | null {

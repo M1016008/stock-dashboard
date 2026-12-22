@@ -8,11 +8,11 @@ import { StockMlInsights } from '@/components/stock/StockMlInsights'
 import { Card, CardHeader } from '@/components/ui/Card'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { StatStrip } from '@/components/ui/StatStrip'
-import { StageDots } from '@/components/ui/StageDots'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
 import { CommodityNav } from '@/components/commodities/CommodityNav'
 import { COMMODITY_PRODUCT_LABELS, commodityGroupLabel } from '@/lib/commodities'
 import { getCommodityDetail, type CommodityMetric } from '@/lib/queries/commodities'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -88,7 +88,7 @@ function StagePanel({ metric }: { metric: CommodityMetric }) {
     <Card size="sm">
       <CardHeader title="6ステージ" hint={`判定日 ${metric.stageDate ?? '---'} / コード ${metric.stageCode ?? '------'}`} />
       <div className="flex flex-wrap items-center gap-3">
-        <StageDots values={values.map(([, value]) => value)} size={24} />
+        <StageCode stages={values.map(([, value]) => value)} size="md" />
         <StatusTag tone="brand">{metric.maTrendLabel}</StatusTag>
       </div>
       <Ledger className="mt-3 grid-cols-3 sm:grid-cols-6" items={values.map(([label, value]) => ({ label, value: value ? `S${value}` : '---' }))} />
@@ -268,7 +268,7 @@ export default async function CommodityDetailPage({ params }: PageProps) {
         <div className="min-w-0">
           <div className="flex items-center gap-3">
             <span className="text-[12px] font-semibold text-[var(--color-text-tertiary)]">6ステージ</span>
-            <StageDots values={stageValues} size={22} />
+            <StageCode stages={stageValues} size="sm" />
           </div>
           <Ledger
             className="mt-2 grid-cols-2"
@@ -301,7 +301,7 @@ export default async function CommodityDetailPage({ params }: PageProps) {
           </Card>
           <Card size="sm">
             <CardHeader title="月足" hint="12月 / 24月 / 60月 MA" />
-            <CandlestickChart ticker={metric.ticker} interval="M" height={360} maLines={[12, 24, 60]} market={metric.market} />
+            <CandlestickChart ticker={metric.ticker} interval="M" height={360} maLines={[12, 24, 60]} market={metric.market} fullHistory />
           </Card>
         </div>
       </section>

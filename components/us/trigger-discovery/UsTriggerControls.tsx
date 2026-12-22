@@ -9,16 +9,13 @@
 import { type ReactNode, useId } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, CircleHelp } from 'lucide-react'
 import { DataPopover } from '@/components/shared/DataPopover'
-import { StageTag } from '@/components/ui/StageTag'
 import {
-  TRIGGER_DISCOVERY_STAGE_AXES,
   type TriggerDiscoverySearchRequest,
   type TriggerDiscoverySearchRow,
   type TriggerDiscoverySortKey,
 } from '@/lib/trigger-discovery-contract'
 import type { TriggerStatus } from '@/lib/trigger-discovery-engine'
 import {
-  STAGE_AXIS_LABELS,
   STATUS_LABELS,
   STATUS_STYLES,
   fmtUsdCompact,
@@ -173,15 +170,6 @@ export function StatusPill({ status }: { status: TriggerStatus }) {
   return (
     <span className={`inline-flex h-5 items-center whitespace-nowrap rounded-[3px] border px-1.5 text-[10px] font-semibold ${STATUS_STYLES[status]}`}>
       {STATUS_LABELS[status]}
-    </span>
-  )
-}
-
-export function StageCells({ row }: { row: TriggerDiscoverySearchRow }) {
-  const label = TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => `${STAGE_AXIS_LABELS[axis]}${row[axis] ?? '不明'}`).join(' ')
-  return (
-    <span className="inline-flex items-center gap-0.5 whitespace-nowrap" role="img" aria-label={`6ステージ ${label}`} title={label}>
-      {TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => <StageTag key={axis} stage={row[axis]} size="xs" />)}
     </span>
   )
 }

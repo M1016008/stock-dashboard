@@ -12,7 +12,7 @@ import { Fragment, useId, useSyncExternalStore } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
 import { fmtUsd, usStockHref } from '@/components/us/UsMarketMomentumParts'
-import { HitFlags, Missing, SignalChips, SignedPct, StageRow } from '@/components/us/backtest/UsBacktestParts'
+import { HitFlags, Missing, SignalChips, SignedPct } from '@/components/us/backtest/UsBacktestParts'
 import { UsBacktestDetail } from '@/components/us/backtest/UsBacktestDetail'
 import {
   CONTROL,
@@ -27,6 +27,7 @@ import {
   type UsBacktestResult,
   type UsBacktestSort,
 } from '@/components/us/backtest/usBacktestShared'
+import { StageCode, StagePairs } from '@/components/ui/StageCode'
 
 const DESKTOP_QUERY = '(min-width: 1024px)'
 
@@ -160,10 +161,10 @@ function ResultsTable({ rows, expanded, onToggle, detailMove }: ListProps) {
       <thead className="border-b border-[var(--color-border-default)] text-[var(--color-text-secondary)]">
         <tr>
           <th scope="col" className={`${TH} pl-3 text-left`}>銘柄</th>
-          <th scope="col" className={`${TH} w-[132px] text-left`}>
+          <th scope="col" className={`${TH} w-[148px] text-left`}>
             <span className="block">6ステージ</span>
-            <span className="mt-0.5 flex gap-0.5 text-[9px] font-normal text-[var(--color-text-tertiary)]" aria-hidden>
-              {STAGE_AXIS_LABELS.map((axis) => <span key={axis} className="w-[18px] text-center">{axis}</span>)}
+            <span className="mt-0.5 block text-[9px] font-normal text-[var(--color-text-tertiary)]" aria-hidden>
+              <StagePairs cells={STAGE_AXIS_LABELS.map((axis) => <span key={axis} className="w-[18px] whitespace-normal text-center">{axis}</span>)} />
             </span>
           </th>
           <th scope="col" className={`${TH} w-[160px] text-left xl:w-[220px]`}>シグナル</th>
@@ -193,7 +194,7 @@ function ResultsTable({ rows, expanded, onToggle, detailMove }: ListProps) {
             <Fragment key={row.ticker}>
               <tr className={`align-middle ${open ? 'bg-[var(--color-brand-50)]' : 'hover:bg-[var(--color-surface-subtle)]'}`}>
                 <td className="min-w-0 py-1.5 pl-3 pr-2"><TickerCell row={row} /></td>
-                <td className="px-2 py-1.5"><StageRow stages={row.stages} /></td>
+                <td className="px-2 py-1.5"><StageCode stages={row.stages} /></td>
                 <td className="min-w-0 px-2 py-1.5"><SignalChips codes={row.signalCodes} max={3} /></td>
                 <td className="px-2 py-1.5 text-right font-mono tabular-nums">
                   <span className="block text-[var(--color-text-primary)]">{row.close == null ? <Missing /> : fmtUsd(row.close)}</span>
@@ -243,7 +244,7 @@ function ResultsList({ rows, expanded, onToggle, detailMove }: ListProps) {
                 <DetailButton row={row} open={open} onToggle={onToggle} />
               </div>
               <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <StageRow stages={row.stages} />
+                <StageCode stages={row.stages} />
                 <SignalChips codes={row.signalCodes} max={3} />
               </div>
               <dl className="m-0 grid min-w-0 grid-cols-2 gap-x-3 gap-y-1.5 sm:grid-cols-4">

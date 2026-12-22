@@ -2,6 +2,8 @@
 //
 // daily_snapshots × forward_returns をJOINし、6桁パターンコード
 // (日A日B週A週B月A月B) ごとに horizon 別の統計を保存する。
+// 使うのは、結果の期間の終わりが Discovery 期間 (DISCOVERY_END まで) に収まる行だけ。2023 年以降は封印中
+// (AGENTS.md)。分割の補正漏れの疑いがある 19 銘柄は除く (docs/operations/STATUS.md)。
 //
 // 使い方:
 //   USE_LOCAL_DB=1 npx tsx --env-file=.env.local scripts/batch-pattern-stats.ts
@@ -10,6 +12,7 @@
 import { db, client } from '@/lib/db/client'
 import { batchRuns } from '@/lib/db/schema'
 import { eq } from 'drizzle-orm'
+import { DISCOVERY_END, JP_SPLIT_EXCLUDED_TICKERS } from '@/lib/research/discovery-period'
 
 const DEFAULT_HORIZONS = [2, 3, 4, 5, 10, 15, 30, 60, 90, 180, 200]
 
@@ -60,6 +63,8 @@ async function aggregateHorizon(horizon: number): Promise<number> {
         INNER JOIN daily_snapshots s
           ON s.ticker = f.ticker AND s.date = f.date
         WHERE f.horizon_days = ?
+          AND f.end_date <= ?
+          AND f.ticker NOT IN (${JP_SPLIT_EXCLUDED_TICKERS.map(() => '?').join(', ')})
           AND s.daily_a_stage IS NOT NULL
           AND s.daily_b_stage IS NOT NULL
           AND s.weekly_a_stage IS NOT NULL
@@ -93,14 +98,14 @@ async function aggregateHorizon(horizon: number): Promise<number> {
       FROM ranked
       GROUP BY pattern_code
     `,
-      args: [horizon, horizon],
+      args: [horizon, DISCOVERY_END, ...JP_SPLIT_EXCLUDED_TICKERS, horizon],
     },
   ])
   return Number(results[1]?.rowsAffected ?? 0)
 }
 
 async function aggregate(): Promise<number> {
-  console.log(`pattern_stats horizon単位の原子的再構築: horizons=${HORIZONS.join(',')}`)
+  console.log(`pattern_stats horizon単位の原子的再構築: horizons=${HORIZONS.join(',')} 結果の終わり<=${DISCOVERY_END} 除外=${JP_SPLIT_EXCLUDED_TICKERS.length}銘柄`)
   await ensureIndexes()
 
   let rowsInserted = 0

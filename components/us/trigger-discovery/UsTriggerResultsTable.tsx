@@ -15,7 +15,6 @@ import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import { fmtPct, fmtUsd, fmtVolume, usStockHref } from '@/components/us/UsMarketMomentumParts'
 import {
   SortButton,
-  StageCells,
   StatusPill,
   UsTriggerScore,
 } from '@/components/us/trigger-discovery/UsTriggerControls'
@@ -32,6 +31,7 @@ import {
   type TriggerDiscoverySortKey,
 } from '@/lib/trigger-discovery-contract'
 import type { UsTriggerDiscoverySearchResponse } from '@/lib/us-trigger-discovery-contract'
+import { StageCode, StagePairs } from '@/components/ui/StageCode'
 
 export interface UsTriggerChartState {
   chart?: TriggerDiscoveryMiniChart
@@ -133,10 +133,10 @@ export function UsTriggerResultsTable({
               <SortButton label="平均出来高" ariaLabel="平均出来高" sortKey="averageVolume" align="end" {...sortProps} />
             </th>
             {showExchange && <th scope="col" className={`${TH} hidden w-[76px] text-left min-[1360px]:table-cell`}>取引所</th>}
-            <th scope="col" className={`${TH} w-[136px] text-left`}>
+            <th scope="col" className={`${TH} w-[148px] text-left`}>
               <span className="block">6ステージ</span>
-              <span className="mt-0.5 flex gap-0.5 text-[9px] font-normal text-[var(--color-text-tertiary)]" aria-hidden>
-                {TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => <span key={axis} className="w-[18px] text-center">{STAGE_AXIS_LABELS[axis]}</span>)}
+              <span className="mt-0.5 block text-[9px] font-normal text-[var(--color-text-tertiary)]" aria-hidden>
+                <StagePairs cells={TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => <span key={axis} className="w-[18px] whitespace-normal text-center">{STAGE_AXIS_LABELS[axis]}</span>)} />
               </span>
             </th>
             <th scope="col" className={`${TH} w-10 text-center`}><span className="sr-only">ウォッチリスト</span></th>
@@ -199,7 +199,7 @@ export function UsTriggerResultsTable({
                 {showExchange && (
                   <td className={`hidden truncate px-2 py-1 text-[11px] text-[var(--color-text-secondary)] min-[1360px]:table-cell`} title={row.market ?? undefined}>{row.market ?? '—'}</td>
                 )}
-                <td className="px-2 py-1"><StageCells row={row} /></td>
+                <td className="px-2 py-1"><StageCode stages={TRIGGER_DISCOVERY_STAGE_AXES.map((axis) => row[axis])} /></td>
                 <td className="px-1 py-1 text-center"><WatchlistButton ticker={row.ticker} market="US" size="sm" /></td>
               </tr>
             )

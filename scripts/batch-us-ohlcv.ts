@@ -14,6 +14,7 @@ import {
   formatUsDailyCoverageSla,
   httpStatusOf,
   isProviderTickerNotFoundError,
+  nonBlockingEndedUsOhlcvFailures,
   planUsSourceAvailabilityRun,
   resolveUsPermanentPromotionLimits,
   summarizeUsOhlcvOutcomes,
@@ -467,6 +468,17 @@ async function main() {
   const succeeded = processed.succeeded
   const failed = processed.transientFailed
   const deferred = processed.deferred
+  // The whole universe's newest end_date, so a TICKERS run judges an ended ticker the same way.
+  const newestUniverseEndDate = (await execGet<{ endDate: string | null }>(
+    `SELECT MAX(end_date) AS endDate FROM market_universe WHERE market = ?`,
+    [MARKET],
+  ))?.endDate ?? null
+  const endedFailures = nonBlockingEndedUsOhlcvFailures(
+    targets.filter((target) => errorsByTicker.has(target.ticker)),
+    SLA_TARGET_DATE,
+    newestUniverseEndDate,
+  )
+  const blockingFailed = failed - endedFailures.length
   const status = usOhlcvRunStatus({
     succeeded,
     failed,
@@ -484,7 +496,7 @@ async function main() {
     failed,
     rowsInserted,
     errorSummary: JSON.stringify([...errorsByTicker.values()].slice(0, 20)),
-    payloadJson: JSON.stringify(runPayload(true)),
+    payloadJson: JSON.stringify({ ...runPayload(true), endedBeforeTargetFailedTickers: endedFailures }),
   }).where(eq(marketDataRuns.id, run.id))
   const latest = await execGet<{ date: string | null }>(
     `SELECT MAX(date) AS date FROM market_ohlcv_daily WHERE market = ?`,
@@ -509,9 +521,15 @@ async function main() {
       + 'no ticker was promoted this run and evidence was kept for review',
     )
   }
-  if (failed > 0 || deferred > 0) {
+  if (endedFailures.length > 0) {
+    console.warn(
+      `US OHLCV: ${endedFailures.join(', ')} still failed but ended before ${SLA_TARGET_DATE} `
+      + '(provider end_date); the run stays partial without stopping the update',
+    )
+  }
+  if (blockingFailed > 0 || deferred > 0) {
     throw new Error(
-      `US OHLCV incomplete after targeted retries: failed=${failed}, deferred=${deferred}; `
+      `US OHLCV incomplete after targeted retries: failed=${blockingFailed}, deferred=${deferred}; `
       + 'the update orchestrator will retry only tickers that are still missing the target date',
     )
   }
