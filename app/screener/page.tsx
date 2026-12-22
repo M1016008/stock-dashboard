@@ -8,7 +8,7 @@ import { Columns3, Filter, RotateCcw } from 'lucide-react'
 import { toTvSymbol, buildTvWatchlistText } from '@/lib/tv-format'
 import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
-import { StageDots } from '@/components/ui/StageDots'
+import { StageCode } from '@/components/ui/StageCode'
 import { MarketDateCalendar } from '@/components/ui/MarketDateCalendar'
 import { useMarketDates } from '@/lib/client/market-dates'
 import { SavedViewManager } from '@/components/ui/SavedViewManager'
@@ -2167,9 +2167,7 @@ function LegacyScreenerPage() {
                         </td>
                         <td style={{ ...tdR, color: daysColor(nextBusinessDays) }}>{fmtBusinessDaysUntil(nextBusinessDays)}</td>
                         <td style={{ ...td, whiteSpace: 'nowrap' }}>
-                          <StageDots
-                            values={[r.daily_a_stage, r.daily_b_stage, r.weekly_a_stage, r.weekly_b_stage, r.monthly_a_stage, r.monthly_b_stage]}
-                          />
+                          <StageCode stages={[r.daily_a_stage, r.daily_b_stage, r.weekly_a_stage, r.weekly_b_stage, r.monthly_a_stage, r.monthly_b_stage]} />
                         </td>
                       </tr>
                     )

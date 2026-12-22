@@ -7,7 +7,6 @@ import {
   marketMomentumRankingHref,
   type MarketMomentumGroupId,
 } from '@/lib/market-momentum-groups'
-import { StageTag } from '@/components/ui/StageTag'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import {
   GroupLabel,
@@ -16,6 +15,7 @@ import {
   type DashboardTone,
   signedTextClass,
 } from '@/components/dashboard/DashboardPrimitives'
+import { StageCode } from '@/components/ui/StageCode'
 
 type MomentumSummaryRow = {
   date: string | null
@@ -549,7 +549,7 @@ function MomentumLane({
                 <StockPreviewTrigger ticker={row.ticker} analysisDate={analysisDate} context="home" />
               </div>
               <div className="mt-1 flex min-w-0 items-center gap-2">
-                <StageSix row={row} />
+                <StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} />
                 <span className="min-w-0 truncate text-[10px] font-semibold text-[var(--color-text-tertiary)]">
                   {row.sector17Name ?? '業種未分類'}
                 </span>
@@ -580,26 +580,6 @@ function MomentumLane({
 }
 
 /** 6ステージ (日A 日B 週A 週B 月A 月B) を並びだけで示す。順序はヘッダー凡例と共通 */
-function StageSix({ row }: { row: MomentumRankingRow }) {
-  const stages = [
-    { label: '日A', value: row.dailyAStage },
-    { label: '日B', value: row.dailyBStage },
-    { label: '週A', value: row.weeklyAStage },
-    { label: '週B', value: row.weeklyBStage },
-    { label: '月A', value: row.monthlyAStage },
-    { label: '月B', value: row.monthlyBStage },
-  ]
-  return (
-    <span className="inline-flex shrink-0 items-center gap-px" aria-label={stages.map((s) => `${s.label} ${s.value ?? '未算出'}`).join(' / ')}>
-      {stages.map((item, index) => (
-        <span key={item.label} className={`inline-flex ${index === 2 || index === 4 ? 'ml-1' : ''}`} title={`${item.label}: ${item.value ?? '未算出'}`}>
-          <StageTag stage={item.value} size="xs" />
-        </span>
-      ))}
-    </span>
-  )
-}
-
 function SectorRow({ row, rank, universe }: { row: MomentumGroupRow; rank: number; universe: UniverseFilterValue }) {
   const pmsPlus = ratio(row.positivePms, row.count)
   const pfsPlus = ratio(row.positivePfs, row.count)

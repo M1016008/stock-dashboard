@@ -7,6 +7,14 @@ import { getUsDisplayName } from '@/lib/us-symbol-aliases'
 import { type UniverseFilterValue, universeSqlCondition } from '@/lib/market-universe'
 import { US_SEC_SIC_TAXONOMY } from '@/lib/us-classification'
 import {
+  countTurnoverBands,
+  inTurnoverRange,
+  TURNOVER_BANDS,
+  TURNOVER_DEFAULT_ID,
+  type TurnoverCounts,
+  type TurnoverSelection,
+} from '@/lib/turnover-bands'
+import {
   buildStockScenarioProjection,
   defaultProjectionHorizon,
   normalizeProjectionInterval,
@@ -120,6 +128,8 @@ export interface DashboardTradeSignalRow {
   volume: number | null
   avgVolume: number | null
   avgVolumeLabel: string
+  /** 直近 20 営業日の「終値 × 出来高」の平均 (円・ドル) */
+  avgTurnover: number | null
   industryName: string
   industryDetail: string | null
   industry17: string
@@ -175,6 +185,11 @@ export interface DashboardScenarioSignal {
 
 export interface DashboardTradeSignalResult {
   rows: DashboardTradeSignalRow[]
+  /** 市場ごとに選んでいる売買代金の範囲と、向きごとの候補の数 (取得した市場だけ) */
+  turnover: Partial<Record<DashboardTradeSignalMarket, {
+    selection: TurnoverSelection
+    counts: Record<DashboardTradeSignalSide, TurnoverCounts>
+  }>>
   jpDate: string | null
   usDate: string | null
   generatedAt: string
@@ -193,6 +208,7 @@ type RawSignalRow = {
   prev_price: number | null
   volume: number | null
   avg_volume: number | null
+  avg_turnover: number | null
   sector17_name: string | null
   sector33_name: string | null
   market_segment: string | null
@@ -749,6 +765,7 @@ function buildCandidate(row: RawSignalRow, side: DashboardTradeSignalSide): Dash
     volume: row.volume,
     avgVolume: row.avg_volume,
     avgVolumeLabel: row.market === 'US' ? '20日平均' : '30日平均',
+    avgTurnover: row.avg_turnover,
     industryName: industryName(row),
     industryDetail: industryDetail(row),
     industry17: row.market === 'US' ? row.sector || '未分類' : row.sector17_name || '未分類',
@@ -1030,11 +1047,13 @@ async function enrichScenarioSignals(
   })
 }
 
-function selectDashboardTradeRows(rows: DashboardTradeSignalRow[]): DashboardTradeSignalRow[] {
+type TurnoverSelections = Record<DashboardTradeSignalMarket, TurnoverSelection>
+
+function selectDashboardTradeRows(rows: DashboardTradeSignalRow[], turnover: TurnoverSelections): DashboardTradeSignalRow[] {
   return (['JP', 'US'] as const).flatMap((market) => (
     (['buy', 'sell'] as const).flatMap((side) => (
       rows
-        .filter((row) => row.market === market && row.side === side)
+        .filter((row) => row.market === market && row.side === side && inTurnoverRange(row.avgTurnover, turnover[market]))
         .sort((a, b) => {
           if (b.confidenceScore !== a.confidenceScore) return b.confidenceScore - a.confidenceScore
           return (b.avgVolume ?? 0) - (a.avgVolume ?? 0)
@@ -1069,8 +1088,23 @@ async function loadJpRows(date: string | null, universe: UniverseFilterValue): P
       WHERE market = 'JP'
         AND date <= (SELECT date FROM target)
     ),
+    turnover_start AS (
+      SELECT MIN(date) AS date
+      FROM (
+        SELECT date
+        FROM ohlcv_daily
+        WHERE date <= (SELECT date FROM target)
+        GROUP BY date
+        ORDER BY date DESC
+        LIMIT 20
+      )
+    ),
     avg30 AS (
-      SELECT ticker, AVG(volume) AS avg_volume
+      -- 終値・出来高はどちらも補正済みなので、掛けると補正前の売買代金と同じ
+      SELECT
+        ticker,
+        AVG(volume) AS avg_volume,
+        AVG(CASE WHEN date >= (SELECT date FROM turnover_start) THEN close * volume END) AS avg_turnover
       FROM ohlcv_daily
       WHERE date IN (
         SELECT date
@@ -1107,6 +1141,7 @@ async function loadJpRows(date: string | null, universe: UniverseFilterValue): P
       prev.close AS prev_price,
       cur.volume,
       avg30.avg_volume,
+      avg30.avg_turnover,
       u.sector17_name,
       u.sector33_name,
       u.market_segment,
@@ -1321,6 +1356,18 @@ async function loadUsRows(date: string | null): Promise<{ rows: RawSignalRow[]; 
           LIMIT 20
         ) v
       ) AS avg_volume,
+      (
+        SELECT AVG(t.turnover)
+        FROM (
+          SELECT COALESCE(close * volume, adj_close * adj_volume) AS turnover
+          FROM market_ohlcv_daily INDEXED BY market_ohlcv_market_ticker_date_idx
+          WHERE market = 'US'
+            AND ticker = s.ticker
+            AND date <= s.date
+          ORDER BY date DESC
+          LIMIT 20
+        ) t
+      ) AS avg_turnover,
       NULL AS sector17_name,
       NULL AS sector33_name,
       NULL AS market_segment,
@@ -1385,25 +1432,37 @@ export async function getDashboardTradeSignals(params: {
   scenarioInterval?: string | null
   forceRefresh?: boolean
   market?: DashboardTradeSignalMarket | 'ALL'
+  /** 売買代金の範囲。無い市場は「すべて」(日本株 1 億円以上・米国株 $1M 以上) */
+  turnover?: Partial<TurnoverSelections>
 } = {}): Promise<DashboardTradeSignalResult> {
   const scenarioInterval = normalizeProjectionInterval(params.scenarioInterval)
   const scenarioHorizonDays = defaultProjectionHorizon(scenarioInterval)
   const market = params.market ?? 'ALL'
   const includeJp = market !== 'US'
   const includeUs = market !== 'JP' && !params.universe
+  const turnover: TurnoverSelections = {
+    JP: params.turnover?.JP ?? TURNOVER_BANDS.JP[0],
+    US: params.turnover?.US ?? TURNOVER_BANDS.US[0],
+  }
   const cacheDates = await resolveTradeSignalCacheDates(params.date ?? null, includeJp, includeUs)
   const cacheKey = [
-    'v5',
+    'v6',
     `m:${market}`,
     `jp:${cacheDates.jpDate ?? 'none'}`,
     `us:${cacheDates.usDate ?? 'none'}`,
     `u:${cacheUniverseKey(params.universe ?? null)}`,
     `i:${scenarioInterval}`,
     `h:${scenarioHorizonDays}`,
+    `t:${turnover.JP.id}:${turnover.US.id}`,
   ].join('|')
-  const historicalCached = params.date ? historicalSignalCache.get(cacheKey) : null
-  if (historicalCached) return historicalCached
-  const cached = params.forceRefresh ? null : await readTradeSignalCache(cacheKey)
+  // DB の表に書くのは、最新日の「すべて」(既定の表示) だけ。過去日と、ほかの売買代金の範囲
+  // (自分で設定した範囲は値が自由) は、表が増え続けないよう、この処理のメモリにだけ置く。
+  const memoryOnly = Boolean(params.date)
+    || turnover.JP.id !== TURNOVER_DEFAULT_ID
+    || turnover.US.id !== TURNOVER_DEFAULT_ID
+  const memoryCached = memoryOnly ? historicalSignalCache.get(cacheKey) : null
+  if (memoryCached) return memoryCached
+  const cached = params.forceRefresh || (memoryOnly && !params.date) ? null : await readTradeSignalCache(cacheKey)
   if (cached) {
     return {
       ...cached,
@@ -1431,9 +1490,20 @@ export async function getDashboardTradeSignals(params: {
     if (sell) candidates.push(sell)
   }
 
-  const displayCandidates = selectDashboardTradeRows(candidates)
+  const turnoverSummary: DashboardTradeSignalResult['turnover'] = {}
+  for (const [included, key] of [[includeJp, 'JP'], [includeUs, 'US']] as const) {
+    if (!included) continue
+    const counts = (side: DashboardTradeSignalSide) => countTurnoverBands(
+      key,
+      candidates.filter((row) => row.market === key && row.side === side).map((row) => row.avgTurnover),
+      turnover[key],
+    )
+    turnoverSummary[key] = { selection: turnover[key], counts: { buy: counts('buy'), sell: counts('sell') } }
+  }
+
+  const displayCandidates = selectDashboardTradeRows(candidates, turnover)
   const scenarioCandidates = await enrichScenarioSignals(displayCandidates, params.date ?? null, scenarioInterval, scenarioHorizonDays)
-  const rows = selectDashboardTradeRows(scenarioCandidates).map((row) => {
+  const rows = selectDashboardTradeRows(scenarioCandidates, turnover).map((row) => {
     if (!params.date || !row.date) return row
     const separator = row.href.includes('?') ? '&' : '?'
     return { ...row, href: `${row.href}${separator}date=${encodeURIComponent(row.date)}` }
@@ -1441,6 +1511,7 @@ export async function getDashboardTradeSignals(params: {
 
   const result = {
     rows,
+    turnover: turnoverSummary,
     jpDate: jp.date,
     usDate: us.date,
     generatedAt: new Date().toISOString(),
@@ -1449,9 +1520,8 @@ export async function getDashboardTradeSignals(params: {
     scenarioIntervalLabel: dashboardScenarioIntervalLabel(scenarioInterval),
     scenarioHorizonDays,
   }
-  // Historical rows are immutable but request-time reads must remain write-free.
-  // A dedicated batch may materialize them later if long-lived caching is needed.
-  if (params.date) writeHistoricalSignalCache(cacheKey, result)
+  // Historical dates and non-default turnover ranges stay in process memory (see memoryOnly).
+  if (memoryOnly) writeHistoricalSignalCache(cacheKey, result)
   else await writeTradeSignalCache(cacheKey, result)
   return result
 }

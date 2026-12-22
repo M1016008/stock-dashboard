@@ -20,10 +20,10 @@ import {
 import { PageTitle } from '@/components/layout/PageTitle'
 import { IndustryBadges } from '@/components/ui/IndustryBadges'
 import { MarginBadges } from '@/components/ui/MarginBadges'
-import { StageDots } from '@/components/ui/StageDots'
 import { BacktestHighlightChart, type HighlightChartPoint } from '@/components/charts/BacktestHighlightChart'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
+import { StageCode } from '@/components/ui/StageCode'
 
 type DateOption = {
   date: string
@@ -884,17 +884,7 @@ export default function BacktestPage() {
                             </div>
                           </td>
                           <td>
-                            <StageDots
-                              size={18}
-                              values={[
-                                row.daily_a_stage,
-                                row.daily_b_stage,
-                                row.weekly_a_stage,
-                                row.weekly_b_stage,
-                                row.monthly_a_stage,
-                                row.monthly_b_stage,
-                              ]}
-                            />
+                            <StageCode stages={[row.daily_a_stage, row.daily_b_stage, row.weekly_a_stage, row.weekly_b_stage, row.monthly_a_stage, row.monthly_b_stage]} />
                           </td>
                           <td>
                             <div className="bt-tags">
