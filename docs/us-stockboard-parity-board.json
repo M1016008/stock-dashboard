@@ -71,7 +71,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "d43529e74dd80a128bff25423fd6be5a56d2e481",
+      "git": "2b00f8a5ee72da1a98d035de054c4efb6eb40994",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -649,7 +649,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "d43529e74dd80a128bff25423fd6be5a56d2e481",
+      "git": "2b00f8a5ee72da1a98d035de054c4efb6eb40994",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1364,7 +1364,7 @@
       "remaining": "Long entry drafts and downside watch are implemented; executable short orders and broker-specific historical borrow evidence are unavailable.",
       "claude": "REVIEWED",
       "codexQa": "PASS",
-      "git": "d43529e74dd80a128bff25423fd6be5a56d2e481",
+      "git": "2b00f8a5ee72da1a98d035de054c4efb6eb40994",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "DATA: broker borrow inventory, locate cost, and historical availability are not available.",
       "nextAction": "Connect an approved broker source before presenting executable or historical short orders.",
