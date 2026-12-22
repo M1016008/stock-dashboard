@@ -6,6 +6,7 @@ import { ArrowRight, LoaderCircle, RotateCcw, X } from 'lucide-react'
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceDot, ReferenceLine, Tooltip, XAxis, YAxis } from 'recharts'
 import { MeasuredChartFrame } from '@/components/charts/MeasuredChartFrame'
 import { TriggerScoreCell } from '@/components/trigger-discovery/TriggerScoreCell'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { StageTag } from '@/components/ui/StageTag'
 import type { TriggerHistoricalScanEvent, TriggerHistoricalScanResponse } from '@/lib/trigger-discovery-historical-scan-contract'
 import type { TriggerPathHorizonResult, TriggerPathPoint, TriggerPathProfile, TriggerPathResponse } from '@/lib/trigger-path-contract'
@@ -216,6 +217,8 @@ function LoadedFollowUp({ response, criteria }: {
   ]
   return (
     <div className="space-y-6 px-4 pb-10 pt-5 sm:px-6">
+      {/* 全画面で開くので、ページの上の注意書きが見えない。値動きの数字の上にも置く */}
+      <HistoricalPriceNote />
       <section aria-label={`${anchorLabel}から最新までの概況`}>
         <div className="grid grid-cols-2 gap-x-4 gap-y-4 border-b border-[var(--color-border-soft)] pb-4 sm:grid-cols-4">
           {topValues.map(([label, value]) => <div key={label}><div className="text-[11px] text-[var(--color-text-secondary)]">{label}</div><div className="mt-1 whitespace-nowrap text-[17px] font-semibold tabular-nums text-[var(--color-text-primary)] sm:text-[19px]">{value}</div></div>)}
