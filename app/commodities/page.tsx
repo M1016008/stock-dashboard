@@ -4,11 +4,11 @@ import { ChevronRight, ExternalLink } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { StatStrip } from '@/components/ui/StatStrip'
-import { StageDots } from '@/components/ui/StageDots'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
 import { CommodityNav } from '@/components/commodities/CommodityNav'
 import { COMMODITY_PRODUCT_LABELS, COMMODITY_REFERENCE_LINKS, commodityGroupLabel } from '@/lib/commodities'
 import { getCommodityBoard, type CommodityMetric } from '@/lib/queries/commodities'
+import { StageCode } from '@/components/ui/StageCode'
 
 export const metadata: Metadata = {
   title: 'コモディティ分析 — StockBoard',
@@ -85,17 +85,7 @@ function CommodityCard({ metric }: { metric: CommodityMetric }) {
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-3 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className="text-[11px] text-[var(--color-text-tertiary)]">6ステージ</span>
-          <StageDots
-            values={[
-              metric.stages.dailyA,
-              metric.stages.dailyB,
-              metric.stages.weeklyA,
-              metric.stages.weeklyB,
-              metric.stages.monthlyA,
-              metric.stages.monthlyB,
-            ]}
-            size={18}
-          />
+          <StageCode stages={[metric.stages.dailyA, metric.stages.dailyB, metric.stages.weeklyA, metric.stages.weeklyB, metric.stages.monthlyA, metric.stages.monthlyB]} />
         </div>
         <span className="status-tag">{metric.maTrendLabel}</span>
       </div>

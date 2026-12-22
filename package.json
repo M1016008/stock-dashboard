@@ -265,6 +265,7 @@
     "test:ml-horizons": "tsx scripts/test-ml-horizons.ts",
     "test:ml-physics-sector-context": "tsx scripts/test-ml-physics-sector-context.ts",
     "test:ml-classic-candidates": "tsx scripts/test-ml-classic-candidates.ts",
+    "test:pattern-stats-cutoff": "tsx scripts/test-pattern-stats-discovery-cutoff.ts",
     "test:forward-extrema": "tsx scripts/test-forward-extrema.ts",
     "verify:forward-extrema": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-forward-extrema-coverage.ts",
     "verify:ml-labels": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-ml-label-coverage.ts",
