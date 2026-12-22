@@ -45,7 +45,7 @@ for (const file of ['app/us/analysis/backtest/page.tsx', 'app/us/analysis/ml-len
   assert.match(noteUse(file), /<HistoricalPriceNote market="US" \/>/, `${file} shows the US note`)
 }
 for (const file of [
-  'app/period-explorer/PeriodExplorerClient.tsx',
+  'app/explore/ranking/PeriodExplorerClient.tsx',
   'components/stock/StockMovePeriods.tsx',
   'components/stock/HistoricalAnalysisModeBar.tsx',
   'components/stock/StockMlInsights.tsx',

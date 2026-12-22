@@ -8,7 +8,6 @@
 import type { Metadata } from 'next'
 import { Suspense } from 'react'
 import { PageTitle } from '@/components/layout/PageTitle'
-import { AiResearchShortcuts } from '@/components/dashboard/AiResearchShortcuts'
 import { DashboardWorkspace } from '@/components/dashboard/DashboardWorkspace'
 import { DashboardEarningsAlerts } from '@/components/dashboard/DashboardEarningsAlerts'
 import { PhysicalMomentumMarket } from '@/components/dashboard/PhysicalMomentumMarket'
@@ -41,7 +40,7 @@ export const fetchCache = 'force-no-store'
 // - unavailable: 範囲外・不正な日付では最新データを出さず、表示できる期間を案内する
 //
 // 構成 (上から): AS OF → 今日の市場 (状態 / 市場区分 / 今日の変化 / 今日の確認事項)
-//   → 01 市場マップ → 02 売買候補 → 03 シナリオ進捗 → 04 決算・材料 → 05 次の分析
+//   → 01 市場マップ → 02 売買候補 → 03 シナリオ進捗 → 04 決算・材料
 // Hero と各セクションは同じローダー (React cache) を共有するため、取得は 1 リクエストにつき 1 回。
 export default async function DashboardPage({
   searchParams,
@@ -181,14 +180,6 @@ export default async function DashboardPage({
                     <KabutanMaterialNews compact />
                   </Suspense>
                 </div>
-              ),
-            },
-            {
-              ...meta('research'),
-              content: (
-                <Suspense fallback={<DashboardSectionFallback section="research" />}>
-                  <AiResearchShortcuts universe={universeFilter} />
-                </Suspense>
               ),
             },
           ]}

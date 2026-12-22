@@ -18,6 +18,8 @@ import {
 } from '@/lib/commodities'
 import { execAll } from '@/lib/db/client'
 import { calculateAngle } from '@/lib/hex-stage'
+import type { Timescale } from '@/lib/queries/hex'
+import { matchesStageAxisFilter, type StageAxisFilter } from '@/lib/server/screener/filters'
 import { analyzePhysicsProfile, type PhysicsAnalysis } from '@/lib/ml/physics-analysis'
 
 export interface CommodityStages {
@@ -143,6 +145,8 @@ export interface CommodityScreenerParams {
   productType?: CommodityProductType | 'all'
   leverage?: 'core' | 'leveraged' | 'all'
   stage?: string
+  /** The six stage axes, same query names as the JP and US screens (`daily_a=1,2`). */
+  stages?: StageAxisFilter
   q?: string
   sort?: string
   dir?: 'asc' | 'desc'
@@ -754,6 +758,10 @@ export async function getCommodityBoard(): Promise<CommodityBoard> {
   }
 }
 
+const STAGE_AXIS_FIELDS: Record<Timescale, keyof CommodityStages> = {
+  daily_a: 'dailyA', daily_b: 'dailyB', weekly_a: 'weeklyA', weekly_b: 'weeklyB', monthly_a: 'monthlyA', monthly_b: 'monthlyB',
+}
+
 function normalizeScreenerParams(params: CommodityScreenerParams = {}): Required<CommodityScreenerParams> {
   return {
     market: params.market === 'JP' || params.market === 'US' ? params.market : 'ALL',
@@ -761,6 +769,7 @@ function normalizeScreenerParams(params: CommodityScreenerParams = {}): Required
     productType: params.productType && params.productType !== 'all' ? params.productType : 'all',
     leverage: params.leverage === 'leveraged' || params.leverage === 'all' ? params.leverage : 'core',
     stage: params.stage ?? 'all',
+    stages: params.stages ?? {},
     q: params.q?.trim() ?? '',
     sort: params.sort ?? 'return20',
     dir: params.dir === 'asc' ? 'asc' : 'desc',
@@ -813,6 +822,7 @@ export async function getCommodityScreener(params: CommodityScreenerParams = {})
   if (normalized.group !== 'all') rows = rows.filter((item) => item.group === normalized.group)
   if (normalized.productType !== 'all') rows = rows.filter((item) => item.productType === normalized.productType)
   if (normalized.stage !== 'all') rows = rows.filter((item) => item.stageCode?.startsWith(normalized.stage) || item.stageCode?.includes(normalized.stage))
+  rows = rows.filter((item) => matchesStageAxisFilter((axis) => item.stages[STAGE_AXIS_FIELDS[axis]], normalized.stages))
   if (q) {
     rows = rows.filter((item) => (
       item.ticker.includes(q)
