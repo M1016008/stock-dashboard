@@ -1,5 +1,6 @@
 'use client'
 
+import { marketDatesUrl } from '@/lib/client/market-dates'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -450,7 +451,7 @@ export default function BacktestPage() {
 
   useEffect(() => {
     let cancelled = false
-    fetch(`/api/backtest/dates?horizon=${horizon}`, { cache: 'no-store' })
+    fetch(marketDatesUrl({ market: 'jp', kind: 'backtest', horizon }), { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (cancelled) return

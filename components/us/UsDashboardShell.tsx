@@ -7,6 +7,7 @@
 // 切替完了後は contentKey が変わるため、前の日付のデータが新しい日付のラベルの下に残らない。
 // 見出し・セクション構成・日付の取得先だけを米国株のものにする。
 
+import { marketDatesUrl } from '@/lib/client/market-dates'
 import { createContext, useContext, useMemo, useState } from 'react'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { DashboardDateSelectorControl } from '@/components/dashboard/DashboardDateSelector'
@@ -15,7 +16,7 @@ import { UsAnalysisNav } from '@/components/us/UsAnalysisNav'
 import { UsDashboardPendingSections, UsMarketBriefSkeleton } from '@/components/us/UsDashboardSkeletons'
 
 /** 米国株の営業日 (market_daily_snapshots US)。API 側で上限は丸められる */
-const US_DATES_ENDPOINT = '/api/us/hex/available-dates?limit=10000'
+const US_DATES_ENDPOINT = marketDatesUrl({ market: 'us', limit: 5000 })
 const US_SESSION_LABEL = '米国終値'
 
 type PendingContextValue = {
