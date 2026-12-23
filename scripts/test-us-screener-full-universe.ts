@@ -17,7 +17,7 @@ Object.assign(process.env, {
 
 async function main() {
   const { execRun } = await import('@/lib/db/client')
-  const { GET } = await import('@/app/api/us/screener/route')
+  const { GET } = await import('@/app/api/screener/route')
   const date = '2026-01-02'
 
   await execRun(`
@@ -85,7 +85,7 @@ async function main() {
 
   async function request(params: Record<string, string>) {
     const search = new URLSearchParams({ date, quality: 'all', limit: '10', ...params })
-    const response = await GET(new NextRequest(`http://local.test/api/us/screener?${search}`))
+    const response = await GET(new NextRequest(`http://local.test/api/screener?area=us&${search}`))
     return { response, data: await response.json() as Record<string, any> }
   }
 

@@ -89,9 +89,9 @@ function ratio(count: number, total: number): number | null {
 
 /** 表示している日付を引き継いでスクリーナーを開く (最新表示のときは日付を付けない) */
 function usScreenerHref(params: Record<string, string>, date: string | null): string {
-  const search = new URLSearchParams(params)
+  const search = new URLSearchParams({ area: 'us', ...params })
   if (date) search.set('date', date)
-  return `/us/screener?${search.toString().replace(/%2C/g, ',')}`
+  return `/explore?${search.toString().replace(/%2C/g, ',')}`
 }
 
 function usStockHref(ticker: string, date: string | null, hash = ''): string {
@@ -705,7 +705,7 @@ function NextAnalysisAgenda() {
   const links = [
     { href: '/us/analysis/ml-lens', label: 'US AI Lens' },
     { href: '/ai/research?market=US', label: 'AI銘柄リサーチ' },
-    { href: '/us/stage-screener', label: 'ステージスクリーナー' },
+    { href: '/explore?area=us&view=matrix', label: 'ステージスクリーナー' },
   ]
   return (
     <AgendaCell title="次の分析" meta="現在の情報で確認" bordered>

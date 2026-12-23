@@ -1,5 +1,5 @@
 import { addUniverseToHref, type UniverseFilterValue } from '@/lib/market-universe'
-import { exploreAreaHref, exploreTabFromPath, exploreTabLabel, parseExploreArea, type ExploreArea } from '@/components/explore/explore-links'
+import { exploreAreaHref, exploreTabFromPath, exploreTabLabel, parseExploreArea, parseExploreView, type ExploreArea } from '@/components/explore/explore-links'
 import { PAGE_CATALOG, type HeaderArea, type PageId } from './navigation'
 
 export type MarketSwitchOption = {
@@ -121,11 +121,13 @@ export function buildMarketSwitchLinks({
   pathname,
   marketParam,
   areaParam = null,
+  viewParam = null,
   universe = null,
 }: {
   pathname: string
   marketParam: string | null | undefined
   areaParam?: string | null
+  viewParam?: string | null
   universe?: UniverseFilterValue
 }): MarketSwitchLink[] {
   const currentArea = resolveHeaderArea(pathname, marketParam, areaParam)
@@ -136,7 +138,7 @@ export function buildMarketSwitchLinks({
     const active = option.area === currentArea
     // 「銘柄探索」の中では、画面の中の市場の切替（ExploreNav）と同じ行き先にする
     if (exploreTab && !active) {
-      const href = exploreAreaHref(exploreTab, EXPLORE_AREA_BY_HEADER_AREA[option.area])
+      const href = exploreAreaHref(exploreTab, EXPLORE_AREA_BY_HEADER_AREA[option.area], parseExploreView(viewParam))
       const sameTab = exploreTabFromPath(hrefPath(href)) === exploreTab
       return {
         area: option.area,

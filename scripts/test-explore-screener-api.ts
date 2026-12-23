@@ -27,7 +27,6 @@ async function main() {
   assert.equal(matchesStageAxisFilter(() => null, {}), true, 'no filter keeps every row')
 
   const { GET } = await import('@/app/api/screener/route')
-  const commodityRoute = await import('@/app/api/commodities/screener/route')
   const call = async (handler: (request: NextRequest) => Promise<Response>, url: string) => {
     const response = await handler(new NextRequest(`http://local.test${url}`))
     return { status: response.status, data: await response.json() as Record<string, any> }
@@ -42,9 +41,7 @@ async function main() {
   assert.ok(Array.isArray(jp.data.results), 'the Japan screen keeps its response shape')
 
   const commodity = await call(GET, '/api/screener?area=commodity&limit=5&market=JP')
-  const commodityOld = await call(commodityRoute.GET, '/api/commodities/screener?limit=5&market=JP')
   assert.equal(commodity.status, 200)
-  assert.deepEqual(commodity.data, commodityOld.data, 'the old commodity path returns the same body')
   assert.equal(commodity.data.params.market, 'JP', 'market stays the commodity listing filter')
   assert.ok(commodity.data.rows.length > 0)
   const staged = await call(GET, '/api/screener?area=commodity&daily_a=1')
@@ -52,9 +49,10 @@ async function main() {
   assert.deepEqual(staged.data.rows, [], 'commodities without a stage drop out of a stage filter')
 
   const read = (file: string) => fs.readFileSync(file, 'utf8')
-  assert.match(read('app/us/screener/UsScreenerClient.tsx'), /fetch\(`\/api\/screener\?area=us&\$\{params\}`/)
-  assert.match(read('app/api/us/screener/route.ts'), /return usScreenerResponse\(new URL\(request\.url\)\.searchParams\)/)
-  assert.match(read('app/api/commodities/screener/route.ts'), /return commodityScreenerResponse\(new URL\(request\.url\)\.searchParams\)/)
+  assert.match(read('components/us/UsScreenerClient.tsx'), /fetch\(`\/api\/screener\?area=us&\$\{params\}`/)
+  // 古い 2 本は消した（12/20 オーナー決定: 外の設定に古い名前が無いことを確かめた後）
+  assert.equal(fs.existsSync('app/api/us/screener/route.ts'), false)
+  assert.equal(fs.existsSync('app/api/commodities/screener/route.ts'), false)
   assert.match(read('scripts/audit-us-route-states-browser.ts'), /blockedPath: '\/api\/screener\?area=us'/)
 
   console.log('explore screener API tests: ok')

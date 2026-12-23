@@ -7,6 +7,9 @@ export type ExploreArea = 'jp' | 'us' | 'commodity'
 export type ExploreTab = 'screen' | 'ranking' | 'ma' | 'saved'
 
 export const EXPLORE_AREA_PARAM = 'area'
+/** 「条件で絞る」の見せ方。`view=matrix` はステージ行列（もとのステージスクリーナー）。無ければ一覧 */
+export const EXPLORE_VIEW_PARAM = 'view'
+export type ExploreView = 'list' | 'matrix'
 
 export const EXPLORE_AREAS = [
   { area: 'jp', label: '日本株' },
@@ -21,17 +24,33 @@ export const EXPLORE_TABS = [
   { tab: 'saved', label: '保存した条件' },
 ] as const satisfies ReadonlyArray<{ tab: ExploreTab; label: string }>
 
-// /explore にまだ移していないタブは今の画面を開く（条件で絞る・MA 接近・保存した条件は後の PR で移す）。
+// /explore にまだ移していない画面は今の画面を開く（日本株の一覧・MA 接近・保存した条件は後の PR で移す）。
 // null はその市場で開ける画面が無いこと（商品はランキング・MA 接近のデータが無い。保存した条件の一覧はまだ無い）。
 const TAB_HREFS: Record<ExploreTab, Record<ExploreArea, string | null>> = {
-  screen: { jp: '/screener', us: '/us/screener', commodity: '/commodities/screener' },
+  screen: { jp: '/screener', us: `/explore?${EXPLORE_AREA_PARAM}=us`, commodity: `/explore?${EXPLORE_AREA_PARAM}=commodity` },
   ranking: { jp: '/explore/ranking', us: `/explore/ranking?${EXPLORE_AREA_PARAM}=us`, commodity: null },
   ma: { jp: '/ma25m-monitor', us: '/us/ma25m-monitor', commodity: null },
   saved: { jp: null, us: null, commodity: null },
 }
 
+// ステージ行列は日本株と米国株だけ（商品の行列の読み元は無い）
+const MATRIX_HREFS: Record<ExploreArea, string | null> = {
+  jp: `/explore?${EXPLORE_VIEW_PARAM}=matrix`,
+  us: `/explore?${EXPLORE_AREA_PARAM}=us&${EXPLORE_VIEW_PARAM}=matrix`,
+  commodity: null,
+}
+
 export function parseExploreArea(value: string | null | undefined): ExploreArea {
   return value === 'us' || value === 'commodity' ? value : 'jp'
+}
+
+export function parseExploreView(value: string | null | undefined): ExploreView {
+  return value === 'matrix' ? 'matrix' : 'list'
+}
+
+/** 「条件で絞る」の一覧・行列の行き先。null はその市場に行列が無いこと */
+export function exploreViewHref(area: ExploreArea, view: ExploreView): string | null {
+  return view === 'matrix' ? MATRIX_HREFS[area] : TAB_HREFS.screen[area]
 }
 
 /** /explore の中なら area の市場（AI の引き出しの文脈用。ここの `market` は絞り込みなので見ない）。外なら null */
@@ -52,8 +71,12 @@ export function exploreTabHref(tab: ExploreTab, area: ExploreArea): string | nul
   return TAB_HREFS[tab][area]
 }
 
-/** 市場を切り替えた行き先。同じタブがその市場に無ければ「条件で絞る」へ（商品はそこだけ開ける） */
-export function exploreAreaHref(tab: ExploreTab, area: ExploreArea): string {
+/**
+ * 市場を切り替えた行き先。同じタブがその市場に無ければ「条件で絞る」へ（商品はそこだけ開ける）。
+ * ステージ行列を見ているときは、行列のある市場なら行列のまま切り替える。
+ */
+export function exploreAreaHref(tab: ExploreTab, area: ExploreArea, view: ExploreView = 'list'): string {
+  if (tab === 'screen' && view === 'matrix' && MATRIX_HREFS[area]) return MATRIX_HREFS[area]
   return TAB_HREFS[tab][area] ?? TAB_HREFS.screen[area]!
 }
 

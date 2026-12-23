@@ -9,8 +9,8 @@ import {
 import { parseStageAxisFilter } from '@/lib/server/screener/filters'
 
 /**
- * The commodity screen of /api/screener?area=commodity (and of the old /api/commodities/screener,
- * kept until the Gateway check). `market` stays the commodity's own JP|US listing filter.
+ * The commodity screen of /api/screener?area=commodity. `market` stays the commodity's own JP|US
+ * listing filter.
  */
 export async function commodityScreenerResponse(searchParams: URLSearchParams): Promise<NextResponse> {
   try {

@@ -27,6 +27,10 @@ const nextConfig: NextConfig = {
     return [
       { source: '/period-explorer', destination: '/explore/ranking', permanent: false },
       { source: '/us/period-explorer', destination: '/explore/ranking?area=us', permanent: false },
+      { source: '/us/screener', destination: '/explore?area=us', permanent: false },
+      { source: '/commodities/screener', destination: '/explore?area=commodity', permanent: false },
+      { source: '/stage-screener', destination: '/explore?view=matrix', permanent: false },
+      { source: '/us/stage-screener', destination: '/explore?area=us&view=matrix', permanent: false },
     ]
   },
   async headers() {

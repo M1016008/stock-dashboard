@@ -223,7 +223,7 @@ async function loadFacets(
   return facets
 }
 
-/** The US screen of /api/screener?area=us (and of the old /api/us/screener, kept until the Gateway check). */
+/** The US screen of /api/screener?area=us. */
 export async function usScreenerResponse(searchParams: URLSearchParams): Promise<NextResponse> {
   try {
     const requestedDate = parseUsScreenerRequestedDate(searchParams.get('date'))
