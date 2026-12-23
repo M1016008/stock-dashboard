@@ -7,6 +7,7 @@ import { Bot, ChevronRight, Loader2, MessageSquareText, Send, Sparkles, X } from
 import type { AssistantChatResponse, AssistantConversationMessage, AssistantPageContext, AssistantResultRow } from '@/lib/assistant/types'
 import { decodePathSegment } from '@/lib/url-path'
 import { isSmaDynamicsFixturePreviewPath } from '@/lib/sma-dynamics-preview-path'
+import { EXPLORE_AREA_PARAM, exploreAreaMarket } from '@/components/explore/explore-links'
 
 interface AssistantStatusResponse {
   enabled: boolean
@@ -25,7 +26,10 @@ interface AssistantChatEntry {
 function marketFromContext(
   pathname: string,
   marketParam: string | null,
+  areaParam: string | null,
 ): AssistantPageContext['market'] {
+  const exploreMarket = exploreAreaMarket(pathname, areaParam)
+  if (exploreMarket) return exploreMarket
   if (marketParam === 'US' || marketParam === 'JP' || marketParam === 'COMMODITY') {
     return marketParam
   }
@@ -313,7 +317,7 @@ export function AssistantDrawer() {
     pathname,
     search: searchParams.toString(),
     ticker,
-    market: marketFromContext(pathname, searchParams.get('market')),
+    market: marketFromContext(pathname, searchParams.get('market'), searchParams.get(EXPLORE_AREA_PARAM)),
     universe: searchParams.get('universe'),
   }), [pathname, searchParams, ticker])
   const suggestions = useMemo(() => {
@@ -325,7 +329,7 @@ export function AssistantDrawer() {
         'この銘柄と同じ形で、まだ初動っぽい候補を探して',
       ]
     }
-    if (pathname.startsWith('/us') || searchParams.get('market') === 'US') {
+    if (context.market === 'US') {
       return [
         '米国株の物理ML上昇候補を探して',
         '米国株でPMSが弱い下落警戒候補',
@@ -339,7 +343,7 @@ export function AssistantDrawer() {
       return ['日経225で好転候補を探して', '下落警戒が強い貸借銘柄', '出来高が多い順で候補を出して']
     }
     return ['日経225で初動候補を探して', '下落警戒が強い銘柄', '良さそうな銘柄を相談したい']
-  }, [pathname, searchParams, ticker])
+  }, [context.market, pathname, ticker])
 
   useEffect(() => {
     if (!open) return
