@@ -415,7 +415,6 @@ const CONTROL_BUTTONS = SMA_LAB_TIMEFRAMES.length + SMA_LAB_PERIODS.length + 8 +
   const statusBar = read('components/layout/DataStatusBar.tsx')
   assert.match(statusBar, /if \(fixtureOnlyPreview\) return[\s\S]+void load\(\)/, 'dev preview exits before status polling')
   assert.match(read('components/layout/Header.tsx'), /if \(fixtureOnlyPreview\) return null/)
-  assert.match(read('components/assistant/AssistantDrawer.tsx'), /isSmaDynamicsFixturePreviewPath\(pathname\)/)
   for (const file of ['components/layout/Header.tsx', 'components/layout/DataStatusBar.tsx']) {
     assert.match(read(file), /fixtureOnlyPreview = isSmaDynamicsFixturePreviewPath\(pathname\)/, `${file} uses the exact-path helper`)
   }
@@ -427,7 +426,7 @@ const CONTROL_BUTTONS = SMA_LAB_TIMEFRAMES.length + SMA_LAB_PERIODS.length + 8 +
   assert.ok(previewBranch >= 0 && previewBranch < proxy.indexOf('anyStorageFatal() || anyStorageUncertain()'), 'preview is classified before storage latch checks')
   assert.ok(explicitRejection > previewBranch && explicit404 > explicitRejection, 'production/share preview returns an explicit HTTP 404')
   assert.doesNotMatch(proxy, /startsWith\('\/dev\/'\)/, 'no blanket /dev/ bypass')
-  for (const file of ['components/layout/Header.tsx', 'components/layout/DataStatusBar.tsx', 'components/assistant/AssistantDrawer.tsx']) {
+  for (const file of ['components/layout/Header.tsx', 'components/layout/DataStatusBar.tsx']) {
     assert.doesNotMatch(read(file), /startsWith\('\/dev\/'\)/, `${file} has no blanket /dev/ exemption`)
   }
   assert.equal(isSmaDynamicsFixturePreviewPath('/dev/sma-dynamics'), true)

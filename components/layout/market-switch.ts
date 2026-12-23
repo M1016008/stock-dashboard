@@ -35,7 +35,6 @@ export const MARKET_COUNTERPARTS = [
   { jp: 'periodExplorer', us: 'usPeriodExplorer' },
   { jp: 'stageScreener', us: 'usStageScreener' },
   { jp: 'triggerDiscovery', us: 'usTriggerDiscovery' },
-  { jp: 'aiResearch', us: 'usAiResearch' },
   { jp: 'maLens', us: 'usMlLens' },
   { jp: 'transitions', us: 'usTransitions' },
   { jp: 'backtest', us: 'usBacktest' },
@@ -72,10 +71,9 @@ function isUnder(pathname: string, root: string): boolean {
 const EXPLORE_AREA_BY_HEADER_AREA: Record<HeaderArea, ExploreArea> = { jp: 'jp', us: 'us', commodities: 'commodity' }
 
 /**
- * Which market a URL belongs to. `market` is only honoured on the shared
- * routes whose pages read it (/ai/*); elsewhere it is a page
- * filter (e.g. JP market segment on /explore/ranking) and must be ignored.
- * The /explore screens carry their market in `area` instead.
+ * Which market a URL belongs to. `market` is a page filter (e.g. JP market
+ * segment on /explore/ranking) and never switches the market; the /explore
+ * screens carry their market in `area` instead.
  */
 export function resolveHeaderArea(
   pathname: string,
@@ -86,15 +84,8 @@ export function resolveHeaderArea(
     const area = parseExploreArea(areaParam)
     return area === 'commodity' ? 'commodities' : area
   }
-  if (isUnder(pathname, '/commodities') || (pathname.startsWith('/ai/') && marketParam === 'COMMODITY')) {
-    return 'commodities'
-  }
-  if (
-    isUnder(pathname, '/us')
-    || (pathname.startsWith('/ai/') && marketParam === 'US')
-  ) {
-    return 'us'
-  }
+  if (isUnder(pathname, '/commodities')) return 'commodities'
+  if (isUnder(pathname, '/us')) return 'us'
   return 'jp'
 }
 

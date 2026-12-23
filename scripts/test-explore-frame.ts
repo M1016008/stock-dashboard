@@ -5,7 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import nextConfig from '../next.config'
 import { ExploreNav } from '@/components/explore/ExploreNav'
-import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreAreaMarket, exploreTabFromPath, exploreTabHref, exploreViewHref, parseExploreArea, parseExploreView, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
+import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreTabFromPath, exploreTabHref, exploreViewHref, parseExploreArea, parseExploreView, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
 import { buildMarketSwitchLinks, resolveHeaderArea } from '@/components/layout/market-switch'
 
 // area の読み方。market（画面の絞り込み）とは別の名前で、知らない値は日本株
@@ -21,12 +21,6 @@ assert.equal(exploreTabFromPath('/period-explorer'), null)
 // ランキングは /explore に移した。商品のランキング・MA 接近は無く、保存した条件の一覧はまだ無い
 assert.equal(exploreTabHref('ranking', 'jp'), '/explore/ranking')
 assert.equal(exploreTabHref('ranking', 'us'), '/explore/ranking?area=us')
-// AI の引き出しの市場: /explore の中は area で決め、market（絞り込み）は見ない（Codex R4）
-assert.equal(exploreAreaMarket('/explore/ranking', 'us'), 'US')
-assert.equal(exploreAreaMarket('/explore', 'commodity'), 'COMMODITY')
-assert.equal(exploreAreaMarket('/explore/ranking', null), 'JP')
-assert.equal(exploreAreaMarket('/us/stock/AAPL', 'us'), null, 'outside /explore the drawer keeps its own rules')
-assert.match(readFileSync('components/assistant/AssistantDrawer.tsx', 'utf8'), /const exploreMarket = exploreAreaMarket\(pathname, areaParam\)\s+if \(exploreMarket\) return exploreMarket/)
 assert.equal(exploreTabHref('ranking', 'commodity'), null)
 assert.equal(exploreTabHref('ma', 'commodity'), null)
 for (const { area } of EXPLORE_AREAS) assert.equal(exploreTabHref('saved', area), null)
@@ -93,6 +87,8 @@ void Promise.resolve(nextConfig.redirects!()).then((redirects) => assert.deepEqu
   { source: '/commodities/screener', destination: '/explore?area=commodity', permanent: false },
   { source: '/stage-screener', destination: '/explore?view=matrix', permanent: false },
   { source: '/us/stage-screener', destination: '/explore?area=us&view=matrix', permanent: false },
+  { source: '/ai/research', has: [{ type: 'query', key: 'market', value: 'US' }], destination: '/explore?area=us', permanent: false },
+  { source: '/ai/research', destination: '/explore', permanent: false },
 ])).then(() => console.log('explore frame tests passed'))
 
 // 画面: 商品は「条件で絞る」へ。期間ランキングは /explore/ranking の上で URL を書き換える

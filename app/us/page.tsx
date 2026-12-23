@@ -704,7 +704,6 @@ async function MlAgenda({ date, linkDate }: { date: string; linkDate: string | n
 function NextAnalysisAgenda() {
   const links = [
     { href: '/us/analysis/ml-lens', label: 'US AI Lens' },
-    { href: '/ai/research?market=US', label: 'AI銘柄リサーチ' },
     { href: '/explore?area=us&view=matrix', label: 'ステージスクリーナー' },
   ]
   return (

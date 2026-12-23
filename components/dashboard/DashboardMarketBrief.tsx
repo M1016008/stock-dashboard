@@ -89,7 +89,7 @@ export function DashboardMarketBrief({ date, universe, scenarioInterval, jpTurno
             <div className="border-t border-[var(--color-border-soft)] px-4 py-2.5 md:col-span-2 md:border-l md:border-t-0">
               <div className="text-[11px] font-bold text-[var(--color-text-secondary)]">この日付で表示しない項目</div>
               <p className="mt-1 text-[11px] font-semibold leading-relaxed text-[var(--color-text-tertiary)]">
-                シナリオ進捗・決算注意・材料・次の分析は現在の情報をもとにした内容のため、過去日では表示しません。
+                シナリオ進捗・決算注意・材料は現在の情報をもとにした内容のため、過去日では表示しません。
               </p>
             </div>
           ) : (
