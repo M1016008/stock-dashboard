@@ -22,6 +22,7 @@ import { RankingStockCell } from '@/components/ui/RankingStockCell'
 import { StageTag } from '@/components/ui/StageTag'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { ExploreNav } from '@/components/explore/ExploreNav'
 import {
   PERIOD_EXPLORER_AXIS_KEYS,
@@ -454,6 +455,8 @@ export function PeriodExplorerClient({ market = 'JP', calendarDates, defaultFrom
       >
         <ExploreNav tab="ranking" area={isUs ? 'us' : 'jp'} />
       </PageTitle>
+
+      <HistoricalPriceNote market={market} />
 
       <section className="border-b border-[var(--color-border-soft)] pb-3" aria-label="期間">
         <div className="flex flex-wrap items-end gap-2">

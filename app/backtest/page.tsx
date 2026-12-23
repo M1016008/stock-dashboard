@@ -18,6 +18,7 @@ import {
   Target,
 } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { IndustryBadges } from '@/components/ui/IndustryBadges'
 import { MarginBadges } from '@/components/ui/MarginBadges'
 import { BacktestHighlightChart, type HighlightChartPoint } from '@/components/charts/BacktestHighlightChart'
@@ -664,6 +665,8 @@ export default function BacktestPage() {
         title="過去検証"
         subtitle="6桁ステージと移動平均線の形から、過去のシグナルの成績と現在の候補銘柄をつなげて確認します。"
       />
+
+      <HistoricalPriceNote />
 
       <div className="backtest-shell">
         <section className="backtest-toolbar calendar-mode">
