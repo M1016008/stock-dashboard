@@ -148,6 +148,7 @@
     "test:stage-code": "tsx scripts/test-stage-code.ts",
     "test:ranking-table": "tsx scripts/test-ranking-table.ts",
     "test:explore-frame": "tsx scripts/test-explore-frame.ts",
+    "test:explore-screener-api": "tsx scripts/test-explore-screener-api.ts",
     "test:feature-native-periods": "tsx scripts/test-feature-native-period-sampler.ts",
     "test:stage-transition-scanner": "tsx scripts/test-stage-transition-scanner.ts",
     "test:six-stage-event-path-research": "tsx scripts/test-six-stage-event-path-research.ts",

@@ -106,6 +106,16 @@ async function main() {
     assert.equal(data.hasMore, false, `hasMore must reflect all matches for ${JSON.stringify(filter)}`)
   }
 
+  // The screens call /api/screener?area=us: same rows, computed on a cache miss (a filter not asked above).
+  const explore = await import('@/app/api/screener/route')
+  const byArea = await explore.GET(new NextRequest(`http://local.test/api/screener?area=us&${new URLSearchParams({ date, quality: 'all', limit: '10', pmsMin: '0.5' })}`))
+  const byAreaData = await byArea.json() as Record<string, any>
+  assert.equal(byArea.status, 200)
+  assert.equal(byAreaData.market, 'US')
+  assert.equal(byAreaData.cache.status, 'miss')
+  assert.deepEqual(byAreaData.rows.map((row: { ticker: string }) => row.ticker), ['S05001'])
+  assert.deepEqual((await request({ pmsMin: '0.5' })).data.rows, byAreaData.rows)
+
   const sorted = await request({ sort: 'acceleration', dir: 'desc', limit: '1' })
   assert.equal(sorted.response.status, 200)
   assert.equal(sorted.data.rows[0]?.ticker, 'S05001')
