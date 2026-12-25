@@ -87,7 +87,7 @@
           "app/us/error.tsx",
           "components/us/UsRouteErrorState.tsx",
           "app/us/trade/workbench/page.tsx",
-          "app/us/ma25m-monitor/page.tsx"
+          "components/explore/ma/UsMonthlyMaMonitor.tsx"
         ],
         "testPaths": [
           "scripts/test-us-route-states.ts",
@@ -1413,8 +1413,10 @@
           "responsive"
         ],
         "implementationPaths": [
-          "app/us/ma25m-monitor/page.tsx",
-          "app/api/us/ma25m-monitor/route.ts",
+          "app/explore/ma/page.tsx",
+          "components/explore/ma/UsMonthlyMaMonitor.tsx",
+          "app/api/ma25m-monitor/route.ts",
+          "lib/server/ma-monitor/us.ts",
           "app/api/us/ma25m-monitor/[ticker]/route.ts",
           "lib/us-ma25m-monitor.ts",
           "lib/server/us-monthly-ma-generation.ts"

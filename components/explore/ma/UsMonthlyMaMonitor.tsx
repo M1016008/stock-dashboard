@@ -1,10 +1,17 @@
 'use client'
 
+// components/explore/ma/UsMonthlyMaMonitor.tsx
+// 米国株の月足 MA 監視（/explore/ma?area=us、API は /api/ma25m-monitor?area=us）。
+// もとは app/us/ma25m-monitor/page.tsx（/us/ma25m-monitor は next.config.ts で飛ばす）。
+
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { ArrowDownToLine, ArrowUpFromLine, ChevronLeft, ChevronRight, LoaderCircle, RotateCcw } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpFromLine, LoaderCircle, RotateCcw } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { ExploreNav } from '@/components/explore/ExploreNav'
+import { EXPLORE_AREA_PARAM } from '@/components/explore/explore-links'
+import { formatPct as pct, MA_PERIOD_OPTIONS as PERIODS, MonitorPager, ScoreBadge, SelectField } from '@/components/explore/ma/MaMonitorParts'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
 import { StageCode } from '@/components/ui/StageCode'
 import { StatStrip } from '@/components/ui/StatStrip'
@@ -88,16 +95,6 @@ type MonitorResponse = {
   limitations: string[]
 }
 
-const PERIODS = [
-  ['all', 'すべて'],
-  ['3', '3M'],
-  ['5', '5M'],
-  ['10', '10M'],
-  ['15', '15M'],
-  ['20', '20M'],
-  ['25', '25M'],
-] as const
-
 const STATUSES = [
   ['signals', '重要シグナル'],
   ['all', '全観測'],
@@ -125,11 +122,6 @@ function price(value: number): string {
   }).format(value)
 }
 
-function pct(value: number | null, digits = 2): string {
-  if (value == null || !Number.isFinite(value)) return '—'
-  return `${value > 0 ? '+' : ''}${value.toFixed(digits)}%`
-}
-
 function compact(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—'
   return new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value)
@@ -146,27 +138,6 @@ function withSelected(options: string[], selected: string): string[] {
 }
 
 const EMPTY_FILTER_OPTIONS: MonitorResponse['filterOptions'] = { exchanges: [], sectors: [] }
-
-function SelectField({
-  label,
-  value,
-  onChange,
-  children,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  children: React.ReactNode
-}) {
-  return (
-    <label className="grid min-w-0 gap-1 text-[11px] font-semibold text-[var(--color-text-secondary)]">
-      {label}
-      <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} className="h-9 min-w-0 px-2 text-[12px]">
-        {children}
-      </select>
-    </label>
-  )
-}
 
 function SignalBadges({ row, contactThreshold }: { row: MonitorRow; contactThreshold: number }) {
   const badges: string[] = []
@@ -222,7 +193,7 @@ function friendlyMaError(reason: unknown): { message: string; detail: string | n
   }
 }
 
-export default function UsMonthlyMaMonitorPage() {
+export function UsMonthlyMaMonitor() {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -253,7 +224,9 @@ export default function UsMonthlyMaMonitorPage() {
     setError('')
     setErrorDetail(null)
     setData(null)
-    fetch(`/api/us/ma25m-monitor?${queryString}`, { cache: 'no-store', signal: controller.signal })
+    const apiQuery = new URLSearchParams(queryString)
+    apiQuery.set(EXPLORE_AREA_PARAM, 'us')
+    fetch(`/api/ma25m-monitor?${apiQuery}`, { cache: 'no-store', signal: controller.signal })
       .then(async (response) => {
         const payload = await response.json().catch(() => ({}))
         if (!response.ok) throw new MaMonitorRequestError(typeof payload.error === 'string' ? payload.error : `http_${response.status}`, response.status)
@@ -303,13 +276,14 @@ export default function UsMonthlyMaMonitorPage() {
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
       <PageTitle
-        eyebrow="米国株・テクニカル"
+        eyebrow="銘柄探索"
         title="月足MAモニター"
         subtitle="調整済み日足と米国営業日列から、月足MAへの接近・接触・クロスを確認します。"
         badge="US"
         meta={data ? `基準日 ${data.date} · Generation ${data.source.sourceGeneration ?? '未確認'} · ${data.source.priceBasis}` : error ? '利用不可' : '読込中'}
-        rightSlot={<Link href="/ma25m-monitor" className="btn">日本株版</Link>}
-      />
+      >
+        <ExploreNav tab="ma" area="us" />
+      </PageTitle>
 
       <Notice tone="neutral" title="15か月線の計算基準">
         3・5・10・15・20・25か月線を表示します。15か月線は当日Snapshotの10か月線と10か月前の完了月末Snapshotの5か月線から算出します。当月は形成中として当日の調整終値を含み、必要な値が欠ける場合は補完せず未計算にします。
@@ -402,7 +376,7 @@ export default function UsMonthlyMaMonitorPage() {
                   </td>
                   <td className="px-2 py-2 text-right"><strong>{compact(row.currentVolume)}</strong><div className="text-[10px]">20日 {compact(row.avgVolume20)}</div><div>{row.volumeRatio20 == null ? '—' : `${row.volumeRatio20.toFixed(2)}倍`}</div></td>
                   <td className="px-2 py-2"><div>タッチ {age(row.touchAgeSessions)}</div><div>{row.lastCrossDirection === 'up' ? '上抜け' : row.lastCrossDirection === 'down' ? '下抜け' : 'クロス'} {age(row.crossAgeSessions)}</div></td>
-                  <td className="px-2 py-2 text-center"><span className="inline-flex h-9 min-w-11 items-center justify-center rounded-[4px] bg-[var(--color-brand-800)] px-1 font-mono text-[14px] font-bold text-white">{row.approachScore.toFixed(1)}</span></td>
+                  <td className="px-2 py-2 text-center"><ScoreBadge score={row.approachScore} /></td>
                 </tr>
               ))}
             </tbody>
@@ -418,7 +392,7 @@ export default function UsMonthlyMaMonitorPage() {
                   <div className="truncate text-[13px] font-semibold">{row.name}</div>
                   <div className="truncate text-[10px] text-[var(--color-text-tertiary)]">{row.sector ?? '分類未登録'}</div>
                 </div>
-                <span className="rounded-[4px] bg-[var(--color-brand-800)] px-2 py-1 font-mono font-bold text-white">{row.approachScore.toFixed(1)}</span>
+                <ScoreBadge score={row.approachScore} />
               </div>
               <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
                 <div><small>{row.period}M MA</small><strong className="block">{price(row.maValue)}</strong></div>
@@ -444,11 +418,7 @@ export default function UsMonthlyMaMonitorPage() {
           </div>
         )}
         {!busy && rows.length === 0 && <EmptyState title="該当銘柄はありません" description="状態や月足MAの条件を変更してください。" />}
-        <nav aria-label="ページ送り" className="flex items-center justify-between border-t border-[var(--color-border-soft)] px-3 py-2">
-          <button type="button" className="btn" disabled={offset <= 0} onClick={() => update({ offset: String(Math.max(0, offset - limit)) }, false)}><ChevronLeft size={14} aria-hidden />前へ</button>
-          <span className="font-mono text-[12px]">{total ? `${offset + 1}–${Math.min(offset + limit, total)} / ${total}` : '0件'}</span>
-          <button type="button" className="btn" disabled={offset + limit >= total} onClick={() => update({ offset: String(offset + limit) }, false)}>次へ<ChevronRight size={14} aria-hidden /></button>
-        </nav>
+        <MonitorPager offset={offset} limit={limit} total={total} onOffset={(next) => update({ offset: String(next) }, false)} />
       </section>}
 
       {data && (

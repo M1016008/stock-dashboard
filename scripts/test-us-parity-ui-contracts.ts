@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 const root = process.cwd()
 const source = (path: string) => readFileSync(resolve(root, path), 'utf8')
 
-const maMonitor = source('app/us/ma25m-monitor/page.tsx')
+const maMonitor = source('components/explore/ma/UsMonthlyMaMonitor.tsx')
 assert.match(maMonitor, /const requestSequence = useRef\(0\)/)
 assert.match(maMonitor, /const sequence = \+\+requestSequence\.current/)
 assert.match(maMonitor, /setData\(null\)/)

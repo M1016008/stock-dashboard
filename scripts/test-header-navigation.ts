@@ -72,7 +72,8 @@ assert.equal(PAGE_CATALOG.dailyClose.href, '/reports/daily-close')
 assert.equal(PAGE_CATALOG.usDailyClose.href, '/us/daily-close')
 assert.equal(PAGE_CATALOG.usSectorEtfs.href, '/us/sector-etfs')
 assert.equal(PAGE_CATALOG.usTradeWorkbench.href, '/us/trade/workbench')
-assert.equal(PAGE_CATALOG.usMa25mMonitor.href, '/us/ma25m-monitor')
+assert.equal(PAGE_CATALOG.ma25mMonitor.href, '/explore/ma')
+assert.equal(PAGE_CATALOG.usMa25mMonitor.href, '/explore/ma?area=us')
 
 assert.ok(navPageIds('jp').includes('sectors'), 'Industry analysis must remain under Market & Industry.')
 assert.ok(navPageIds('jp').includes('periodExplorer'), 'Period Explorer must be available under stock discovery.')
@@ -138,7 +139,9 @@ const areaCases: Array<[string, string | null, HeaderArea, string?]> = [
   ['/ai/ma-lens', 'US', 'jp'],
   ['/ai/transitions', 'COMMODITY', 'jp'],
   // On JP pages `market` is a market-segment filter, not a market switch.
-  ['/ma25m-monitor', 'US', 'jp'],
+  ['/explore/ma', 'US', 'jp'],
+  ['/explore/ma', null, 'us', 'us'],
+  ['/explore/ma', null, 'commodities', 'commodity'],
   ['/large-holders', 'US', 'jp'],
   ['/watchlist', 'US', 'jp'],
   // Prefix matching must respect path segments.
@@ -201,6 +204,8 @@ const expectedCounterparts: Array<[string, string | null, Record<HeaderArea, str
   ['/hex-stage', null, { jp: '/', us: '/us', commodities: '/commodities' }],
   // 「銘柄探索」は同じタブのまま area を替える（market=プライム などの絞り込みは持って行かない）。商品のランキングは無いので「条件で絞る」へ
   ['/explore/ranking', 'プライム', { jp: '/', us: '/explore/ranking?area=us', commodities: '/explore?area=commodity' }],
+  // MA 接近も同じ。日本株の月足 MA 監視の market は市場区分の絞り込み
+  ['/explore/ma', 'プライム', { jp: '/', us: '/explore/ma?area=us', commodities: '/explore?area=commodity' }],
   ['/themes', null, { jp: '/', us: '/us', commodities: '/commodities' }],
   ['/themes/ai', null, { jp: '/', us: '/us', commodities: '/commodities' }],
   ['/sector-etfs/1615', null, { jp: '/', us: '/us', commodities: '/commodities' }],
@@ -219,6 +224,11 @@ assert.deepEqual(
   switchHrefs('/explore/ranking', null, null, 'us'),
   { jp: '/explore/ranking', us: '/us', commodities: '/explore?area=commodity' },
   'US ranking must switch to the JP ranking and fall back to the commodity screen.',
+)
+assert.deepEqual(
+  switchHrefs('/explore/ma', null, null, 'us'),
+  { jp: '/explore/ma', us: '/us', commodities: '/explore?area=commodity' },
+  'US monthly MA must switch to the JP monthly MA and fall back to the commodity screen.',
 )
 // 条件で絞る: 一覧は一覧のまま、ステージ行列は行列のまま市場を替える（商品は行列が無いので一覧）
 function exploreSwitch(areaParam: string | null, viewParam: string | null) {

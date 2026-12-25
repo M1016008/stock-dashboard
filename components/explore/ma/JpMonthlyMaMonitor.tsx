@@ -1,5 +1,8 @@
 'use client'
 
+// components/explore/ma/JpMonthlyMaMonitor.tsx
+// 日本株の月足 MA 監視（/explore/ma）。もとは app/ma25m-monitor/page.tsx（/ma25m-monitor は next.config.ts で飛ばす）。
+
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
@@ -8,8 +11,6 @@ import {
   ArrowUpFromLine,
   ChevronDown,
   ChevronUp,
-  ChevronLeft,
-  ChevronRight,
   Layers3,
   LoaderCircle,
   RotateCcw,
@@ -17,6 +18,8 @@ import {
 } from 'lucide-react'
 import { StageCode } from '@/components/ui/StageCode'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { ExploreNav } from '@/components/explore/ExploreNav'
+import { formatPct, MA_PERIOD_OPTIONS, MonitorPager, ScoreBadge, SelectField } from '@/components/explore/ma/MaMonitorParts'
 import { StatStrip } from '@/components/ui/StatStrip'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
 
@@ -107,16 +110,6 @@ type MonitorResponse = {
   message?: string
 }
 
-const PERIOD_OPTIONS = [
-  ['all', 'すべて'],
-  ['3', '3M'],
-  ['5', '5M'],
-  ['10', '10M'],
-  ['15', '15M'],
-  ['20', '20M'],
-  ['25', '25M'],
-] as const
-
 const STATUS_OPTIONS = [
   ['all', '重要シグナル'],
   ['approaching', '接近中'],
@@ -179,11 +172,6 @@ function formatPrice(value: number): string {
   return new Intl.NumberFormat('ja-JP', { maximumFractionDigits: value < 100 ? 2 : 1 }).format(value)
 }
 
-function formatPct(value: number | null, digits = 2): string {
-  if (value == null || !Number.isFinite(value)) return '—'
-  return `${value > 0 ? '+' : ''}${value.toFixed(digits)}%`
-}
-
 function formatVolume(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—'
   return new Intl.NumberFormat('ja-JP', {
@@ -243,27 +231,6 @@ function StatusBadge({ label, tone }: { label: string; tone: string }) {
   return <span className={`inline-flex h-5 items-center whitespace-nowrap rounded-[3px] border px-1.5 text-[9px] font-bold ${classes[tone] ?? classes.gray}`}>{label}</span>
 }
 
-function SelectField({
-  label,
-  value,
-  onChange,
-  children,
-}: {
-  label: string
-  value: string | number
-  onChange: (value: string) => void
-  children: React.ReactNode
-}) {
-  return (
-    <label className="grid min-w-0 gap-1 text-[11px] font-semibold text-[var(--color-text-secondary)]">
-      {label}
-      <select aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} className="h-9 min-w-0 px-2 text-[12px] text-[var(--color-text-primary)]">
-        {children}
-      </select>
-    </label>
-  )
-}
-
 function OptionRows({ options, allLabel = 'すべて' }: { options: FilterOption[]; allLabel?: string }) {
   return (
     <>
@@ -273,7 +240,7 @@ function OptionRows({ options, allLabel = 'すべて' }: { options: FilterOption
   )
 }
 
-export default function Ma25mMonitorPage() {
+export function JpMonthlyMaMonitor() {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -282,7 +249,7 @@ export default function Ma25mMonitorPage() {
   const [error, setError] = useState('')
   const [isPending, startTransition] = useTransition()
   const queryString = searchParams.toString()
-  const period = PERIOD_OPTIONS.some(([value]) => value === searchParams.get('period')) ? searchParams.get('period')! : 'all'
+  const period = MA_PERIOD_OPTIONS.some(([value]) => value === searchParams.get('period')) ? searchParams.get('period')! : 'all'
   const status = STATUS_OPTIONS.some(([value]) => value === searchParams.get('status')) ? searchParams.get('status')! : 'all'
   const contactPct = boundedParam(searchParams.get('contactPct'), 2, 0.1, 10)
   const minScore = boundedParam(searchParams.get('minScore'), 0, 0, 100)
@@ -373,11 +340,13 @@ export default function Ma25mMonitorPage() {
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
       <PageTitle
-        eyebrow="監視"
+        eyebrow="銘柄探索"
         title="月足MA監視"
         subtitle="月足の移動平均へ接近・接触した銘柄と、複数MAが集まる集中帯への接近を、接近スコア順に確認します。"
         meta={<span>基準日 <strong className="font-semibold text-[var(--color-text-primary)]">{data?.date ?? '—'}</strong></span>}
-      />
+      >
+        <ExploreNav tab="ma" area="jp" />
+      </PageTitle>
 
       <StatStrip
         label="監視状況"
@@ -388,7 +357,7 @@ export default function Ma25mMonitorPage() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="text-[12px] font-bold text-[var(--color-text-secondary)]">対象MA</span>
           <div className="view-tabs" role="group" aria-label="対象MA">
-            {PERIOD_OPTIONS.map(([value, label]) => (
+            {MA_PERIOD_OPTIONS.map(([value, label]) => (
               <button key={value} type="button" onClick={() => selectPeriod(value)} aria-pressed={period === value} data-active={period === value} className="view-tab min-w-12">
                 {label}
               </button>
@@ -601,7 +570,7 @@ export default function Ma25mMonitorPage() {
                       <div className={`mt-1 font-mono text-[11px] font-bold ${volumeTone}`}>{volumeRatio == null ? '—' : `${volumeRatio.toFixed(2)}倍`}</div>
                     </td>
                     <td className="px-2 py-2"><TouchCrossCell row={row} /></td>
-                    <td className="px-2 py-2 text-center"><ScoreBadge row={row} /></td>
+                    <td className="px-2 py-2 text-center"><ScoreBadge score={row.approachScore} cluster={row.signalKind === 'cluster'} /></td>
                   </tr>
                 )
               })}
@@ -625,7 +594,7 @@ export default function Ma25mMonitorPage() {
                     <span className="block truncate text-[13px] font-semibold text-[var(--color-text-primary)]">{row.name}</span>
                     <span className="block truncate text-[11px] text-[var(--color-text-tertiary)]">{row.sector33Name ?? row.sector17Name ?? '業種未分類'}{row.marginType ? ` · ${row.marginType}` : ''}</span>
                   </Link>
-                  <ScoreBadge row={row} />
+                  <ScoreBadge score={row.approachScore} cluster={row.signalKind === 'cluster'} />
                 </div>
                 <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] tabular-nums">
                   <div className="min-w-0">
@@ -659,15 +628,7 @@ export default function Ma25mMonitorPage() {
           )}
         </ul>
 
-        <nav aria-label="ページ送り" className="flex items-center justify-between gap-2 border-t border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-2">
-          <button type="button" disabled={offset <= 0} onClick={() => updateParams({ offset: String(Math.max(0, offset - limit)) }, false)} className="btn">
-            <ChevronLeft size={14} aria-hidden /> 前へ
-          </button>
-          <span className="font-mono text-[12px] tabular-nums text-[var(--color-text-secondary)]">{total ? `${offset + 1}–${Math.min(offset + limit, total)} / ${total}` : '0件'}</span>
-          <button type="button" disabled={offset + limit >= total} onClick={() => updateParams({ offset: String(offset + limit) }, false)} className="btn">
-            次へ <ChevronRight size={14} aria-hidden />
-          </button>
-        </nav>
+        <MonitorPager offset={offset} limit={limit} total={total} onOffset={(next) => updateParams({ offset: String(next) }, false)} />
       </section>
     </div>
   )
@@ -698,17 +659,5 @@ function TouchCrossCell({ row }: { row: MonitorRow }) {
       <span className="font-mono">{shortDate(row.lastCrossDate)}</span>
       <span className="text-right text-[var(--color-text-tertiary)]">{ageLabel(row.crossAgeSessions)}</span>
     </div>
-  )
-}
-
-function ScoreBadge({ row }: { row: MonitorRow }) {
-  const isCluster = row.signalKind === 'cluster'
-  return (
-    <span
-      className={`inline-flex h-9 min-w-11 shrink-0 items-center justify-center rounded-[4px] px-1 font-mono text-[14px] font-bold text-white ${isCluster ? 'bg-yellow-700' : 'bg-[var(--color-brand-800)]'}`}
-      title="接近スコア"
-    >
-      {row.approachScore.toFixed(1)}
-    </span>
   )
 }
