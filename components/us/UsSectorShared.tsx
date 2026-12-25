@@ -130,7 +130,7 @@ export function usSectorsHref(params: {
   return `/us/sectors${query ? `?${query}` : ''}${hash}`
 }
 
-/** 最新日のスクリーナーへ。/api/us/screener の sector (= sector_name 完全一致) を使う */
+/** 最新日のスクリーナーへ。/api/screener?area=us の sector (= sector_name 完全一致) を使う */
 export function usSectorScreenerHref(sectorLabel: string): string {
   return usScreenerHref({ sector: sectorLabel, sort: 'pms', dir: 'desc' })
 }

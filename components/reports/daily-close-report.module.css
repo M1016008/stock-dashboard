@@ -1097,7 +1097,6 @@
 
   :global(body):has(.workspace) :global(.site-header-stack),
   :global(body):has(.workspace) > :global(footer),
-  :global(body):has(.workspace) > :global(button[aria-label="AI銘柄リサーチを開く"]),
   .toolbar,
   .reportNotes {
     display: none !important;
