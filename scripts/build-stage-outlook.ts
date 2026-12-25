@@ -75,6 +75,7 @@ async function build(lock: Awaited<ReturnType<typeof acquireExclusiveUpdateLock>
     lastHeartbeat = Date.now()
   }
   for (let ticker = await nextTicker(''); ticker != null; ticker = await nextTicker(ticker)) {
+    await keepLock() // 飛ばす銘柄（除く銘柄・期間に値の無い銘柄）が続いても送る
     if (excluded.has(ticker)) continue
     const prices = await execAll<{ date: string; close: number }>(
       `SELECT date, close FROM ohlcv_daily WHERE ticker = ? AND date >= ? AND date <= ? ORDER BY date`,
@@ -94,11 +95,11 @@ async function build(lock: Awaited<ReturnType<typeof acquireExclusiveUpdateLock>
     if (MAX_MBPS > 0) {
       const earliestMs = (readDays * ESTIMATED_BYTES_PER_DAY) / (MAX_MBPS * 1_000_000) * 1_000
       for (let waitMs = earliestMs - (Date.now() - startedAt); waitMs > 0; waitMs = earliestMs - (Date.now() - startedAt)) {
-        await sleep(Math.min(waitMs, HEARTBEAT_EVERY_MS))
+        // 待ちは次の heartbeat の時刻で区切る（60 秒ごとに送る）
+        await sleep(Math.min(waitMs, Math.max(1_000, HEARTBEAT_EVERY_MS - (Date.now() - lastHeartbeat))))
         await keepLock()
       }
     }
-    await keepLock()
     if (tickers % 500 === 0) {
       console.log(`stage outlook: read ${tickers} tickers, ${readDays} days (${Math.round((Date.now() - startedAt) / 1000)} s)`)
     }
