@@ -70,12 +70,15 @@ async function loadMarketDates(): Promise<string[]> {
 
 async function computeTicker(ticker: string, marketDates: string[]): Promise<number> {
   const [existing, rawRows] = await Promise.all([
-    execGet<{ maxDate: string | null; maxMetricDate: string | null }>(
+    execGet<{ maxDate: string | null; maxMetricDate: string | null; latestMa5: number | null }>(
       `SELECT
          MAX(date) AS maxDate,
-         MAX(CASE WHEN avg_volume_20 IS NOT NULL THEN date END) AS maxMetricDate
+         MAX(CASE WHEN avg_volume_20 IS NOT NULL THEN date END) AS maxMetricDate,
+         (SELECT latest.ma_5 FROM market_daily_snapshots latest
+           WHERE latest.market = ? AND latest.ticker = ?
+           ORDER BY latest.date DESC LIMIT 1) AS latestMa5
        FROM market_daily_snapshots WHERE market = ? AND ticker = ?`,
-      [MARKET, ticker],
+      [MARKET, ticker, MARKET, ticker],
     ),
     execAll<UsRawOhlcvRow>(
       `SELECT
@@ -97,6 +100,16 @@ async function computeTicker(ticker: string, marketDates: string[]): Promise<num
     buildSnapshotCalculations(rows, { includeWarmup: true }).map((calculation) => [calculation.date, calculation]),
   )
   const periodMetrics = computeUsScreenerPeriodMetrics(rows, marketDates)
+  // 分割があると、価格を取る側は全期間を調整済みの値で取り直すので、前回までの日の値も変わる。
+  // 前回保存した最後の日の 5 日線が、今の値で計算したものと食い違えば、全期間を作り直す
+  // （古い日のスナップショットが分割前の水準のまま残らないように）。
+  const latestStored = existing?.maxDate ? calculationsByDate.get(existing.maxDate) : undefined
+  const historyChanged = existing?.latestMa5 != null
+    && latestStored?.ma_5 != null
+    && Math.abs(existing.latestMa5 - latestStored.ma_5) > 1e-9 * Math.max(1, Math.abs(existing.latestMa5))
+  if (historyChanged) {
+    console.log(`${ticker}: price history changed since the last snapshot run; recomputing all snapshots`)
+  }
   const inserts: Array<typeof marketDailySnapshots.$inferInsert> = []
   for (let i = 0; i < rows.length; i += 1) {
     const row = rows[i]
@@ -105,7 +118,7 @@ async function computeTicker(ticker: string, marketDates: string[]): Promise<num
       && row.date === existing.maxDate
       && existing.maxMetricDate !== existing.maxDate,
     )
-    if (!REBUILD && existing?.maxDate && row.date <= existing.maxDate && !latestNeedsMetricBackfill) continue
+    if (!REBUILD && !historyChanged && existing?.maxDate && row.date <= existing.maxDate && !latestNeedsMetricBackfill) continue
     const calculation = calculationsByDate.get(row.date)
     if (!calculation) continue
     const {
