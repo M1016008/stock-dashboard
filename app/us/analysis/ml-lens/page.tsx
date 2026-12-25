@@ -4,6 +4,7 @@ import { Database, Network } from 'lucide-react'
 import { PhysicsMlCandidatesPanel } from '@/components/ml/PhysicsMlCandidatesPanel'
 import { UsAnalysisNav } from '@/components/us/UsAnalysisNav'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { StatStrip } from '@/components/ui/StatStrip'
 import { Notice } from '@/components/ui/EmptyState'
 import {
@@ -48,6 +49,8 @@ export default async function UsMlLensPage() {
       >
         <UsAnalysisNav current="/us/analysis/ml-lens" />
       </PageTitle>
+
+      <HistoricalPriceNote market="US" />
 
       {/* 各レイヤーの基準日。日付がずれているレイヤーは結果の読み方に注意する */}
       <StatStrip

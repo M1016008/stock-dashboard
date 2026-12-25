@@ -45,6 +45,7 @@ import {
   resolveHeaderArea,
   type MarketSwitchLink,
 } from '@/components/layout/market-switch'
+import { EXPLORE_AREA_PARAM, EXPLORE_VIEW_PARAM, parseExploreView } from '@/components/explore/explore-links'
 
 interface ClockData {
   date: string
@@ -649,7 +650,9 @@ export function Header() {
   const fixtureOnlyPreview = isSmaDynamicsFixturePreviewPath(pathname)
   const searchParams = useSearchParams()
   const requestedMarket = searchParams.get('market')
-  const area = resolveHeaderArea(pathname, requestedMarket)
+  const requestedArea = searchParams.get(EXPLORE_AREA_PARAM)
+  const requestedView = searchParams.get(EXPLORE_VIEW_PARAM)
+  const area = resolveHeaderArea(pathname, requestedMarket, requestedArea)
   const isUsArea = area === 'us'
   const isCommodityArea = area === 'commodities'
   const navItems: readonly NavigationEntry[] = NAVIGATION_BY_AREA[area]
@@ -662,7 +665,7 @@ export function Header() {
   const clocks = useClocks()
   const activeUniverse = area === 'jp' ? parseUniverseFilter(searchParams.get(UNIVERSE_FILTER_PARAM)) : null
   const activeUniverseMeta = getUniverseFilterMeta(activeUniverse)
-  const marketSwitchLinks = buildMarketSwitchLinks({ pathname, marketParam: requestedMarket, universe: activeUniverse })
+  const marketSwitchLinks = buildMarketSwitchLinks({ pathname, marketParam: requestedMarket, areaParam: requestedArea, viewParam: requestedView, universe: activeUniverse })
 
   useEffect(() => {
     const getStatus = () => {
@@ -697,12 +700,17 @@ export function Header() {
   useEffect(() => {
     setOpenMenu(null)
     setClocksOpen(false)
-  }, [pathname, requestedMarket])
+  }, [pathname, requestedArea, requestedMarket])
 
   const isActive = (href: string) => {
     const path = hrefPath(href)
     if (path === '/') return pathname === '/'
     if (path === '/us') return pathname === '/us'
+    // 「銘柄探索」の中は同じ道で、一覧と行列は ?view で分かれる（市場は出ているメニューの市場）
+    if (path === '/explore' || path.startsWith('/explore/')) {
+      return pathname === path
+        && parseExploreView(new URLSearchParams(href.split('?')[1] ?? '').get(EXPLORE_VIEW_PARAM)) === parseExploreView(requestedView)
+    }
     return pathname === path || pathname.startsWith(`${path}/`)
   }
 

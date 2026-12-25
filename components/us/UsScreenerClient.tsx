@@ -9,7 +9,8 @@ import { StageCode } from '@/components/ui/StageCode'
 import { SavedViewManager } from '@/components/ui/SavedViewManager'
 import { TwoYearLineFilterControl, TwoYearLineResultBadge } from '@/components/screener/TwoYearLineFilter'
 import { PageTitle } from '@/components/layout/PageTitle'
-import { UsAnalysisNav } from '@/components/us/UsAnalysisNav'
+import { UsDataCoverageStrip } from '@/components/us/UsDataCoverageStrip'
+import { ExploreNav } from '@/components/explore/ExploreNav'
 import { replaceCurrentUrlFilters } from '@/lib/client/url-filter-state'
 import { formatShortTermStrength } from '@/lib/short-term-check'
 import { parseTwoYearLineFilter, parseTwoYearLinePatternFilter, type TwoYearLineFilter, type TwoYearLinePatternFilter } from '@/lib/two-year-line-registry'
@@ -584,7 +585,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
     setMessage(null)
     setFetchError(null)
     const timer = window.setTimeout(() => {
-      fetch(`/api/us/screener?${params}`, { cache: 'no-store', signal: controller.signal })
+      fetch(`/api/screener?area=us&${params}`, { cache: 'no-store', signal: controller.signal })
         .then(async (res) => {
           const data = await res.json().catch(() => ({}))
           if (!res.ok) {
@@ -877,14 +878,15 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
   return (
     <div className="flex w-full min-w-0 flex-col gap-5">
       <PageTitle
-        eyebrow="米国株"
+        eyebrow="銘柄探索"
         title="USスクリーナー"
         subtitle="Tiingo由来の株価と日次スナップショットを、HEXステージ(複数系統は AND)・業種・流動性・物理指標で絞り込みます。価格基準の移行状況はデータ鮮度で確認できます。"
         badge={historical ? '過去日表示' : undefined}
         badgeTone="warning"
         meta={<span>AS OF {asOfDate ?? unavailableRequestedDate ?? '-'} 米国終値</span>}
       >
-        <UsAnalysisNav current="/us/screener" />
+        <ExploreNav tab="screen" area="us" />
+        <UsDataCoverageStrip scope="screener" />
       </PageTitle>
       <div className="min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white">
       <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-2 ${historical ? 'border-amber-200 bg-amber-50/40' : 'border-[var(--color-border-default)]'}`}>

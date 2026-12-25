@@ -254,7 +254,7 @@ export const scenarios: BenchScenario[] = [
   {
     ...common, id: 'us-screener/computed-filter-sort-page', title: 'US screener computed PMS filter and sort over full fixture universe', market: 'US',
     async request(context) {
-      return context.callRoute('app/api/us/screener/route.ts', `http://local.test/api/us/screener?date=${latest}&quality=all&pmsMin=0&sort=acceleration&dir=desc&limit=50`, { key: 'us-computed' })
+      return context.callRoute('app/api/screener/route.ts', `http://local.test/api/screener?area=us&date=${latest}&quality=all&pmsMin=0&sort=acceleration&dir=desc&limit=50`, { key: 'us-computed' })
     }, describe: describeRows,
   },
   {
@@ -312,8 +312,8 @@ export const scenarios: BenchScenario[] = [
     },
     async request(context) {
       return context.callRoute(
-        'app/api/us/screener/route.ts',
-        `http://local.test/api/us/screener?date=${latest}&quality=all&twoYearLine=either&twoYearPattern=either&sort=twoYearLineAngleDeg&dir=desc&limit=50`,
+        'app/api/screener/route.ts',
+        `http://local.test/api/screener?area=us&date=${latest}&quality=all&twoYearLine=either&twoYearPattern=either&sort=twoYearLineAngleDeg&dir=desc&limit=50`,
         { key: 'two-year-US' },
       )
     }, describe: describeRows,

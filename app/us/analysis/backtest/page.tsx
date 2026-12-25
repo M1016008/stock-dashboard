@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { Notice } from '@/components/ui/EmptyState'
 import { UsAnalysisNav } from '@/components/us/UsAnalysisNav'
@@ -53,6 +54,8 @@ export default async function UsBacktestPage() {
       >
         <UsAnalysisNav current="/us/analysis/backtest" />
       </PageTitle>
+
+      <HistoricalPriceNote market="US" />
 
       <UsBacktestExplorer horizons={US_BACKTEST_HORIZONS} defaultHorizon={40} />
 

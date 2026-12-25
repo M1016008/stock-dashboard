@@ -40,7 +40,7 @@ assert.equal(withCard.match(/<article class="px-3 py-3">カード [AB]<\/article
 assert.doesNotMatch(html, /<article/)
 
 // 期間ランキングは銘柄と業種の両方の表をこの部品で出し、自前の <table> を持たない
-const period = readFileSync('app/period-explorer/PeriodExplorerClient.tsx', 'utf8')
+const period = readFileSync('app/explore/ranking/PeriodExplorerClient.tsx', 'utf8')
 assert.equal(period.match(/<RankingTable /g)?.length, 2)
 assert.doesNotMatch(period, /<table|function SortButton/)
 assert.match(period, /<RankingStockCell /)
