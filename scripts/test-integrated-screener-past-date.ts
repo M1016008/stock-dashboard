@@ -45,6 +45,23 @@ async function main() {
   assert.doesNotMatch(String(body.message), /[A-Za-z]{4,}/, 'the message on the screen is Japanese only')
   assert.equal(logged.length, 0, 'a past date without data is not a server error')
 
+  // 基準日の後ろに余計な文字があっても、返すのは日付だけ（Codex #192 R1）
+  console.error = (...args: unknown[]) => { logged.push(args) }
+  try {
+    response = await POST(new NextRequest('http://local.test/api/integrated-screener', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ asOf: '2025-01-02<b>x</b>', conditions: [] }),
+    }))
+  } finally {
+    console.error = originalError
+  }
+  assert.equal(response.status, 404)
+  const trimmed = await response.json() as Record<string, unknown>
+  assert.equal(trimmed.asOf, '2025-01-02')
+  assert.doesNotMatch(String(trimmed.message), /</)
+  assert.equal(logged.length, 0)
+
   // ほかの失敗は今までどおり 500 と記録（表を消して、最新の日を読めなくする）
   await execRun('DELETE FROM daily_snapshots')
   console.error = (...args: unknown[]) => { logged.push(args) }
@@ -62,7 +79,9 @@ async function main() {
 
   // 画面は API の message をそのまま出す
   const screen = readFileSync('components/screener/IntegratedScreener.tsx', 'utf8')
-  assert.match(screen, /fetch\('\/api\/integrated-screener'[\s\S]*?if \(!result\.ok\) throw new Error\(payload\.message \?\? '統合スクリーナーの取得に失敗しました。'\)/)
+  // 失敗したら前の検索の行と件数を消してから文を出す（Codex #192 R1）
+  assert.match(screen, /fetch\('\/api\/integrated-screener'[\s\S]*?if \(!result\.ok\) \{[\s\S]{0,120}setResponse\(null\)[\s\S]{0,40}throw new Error\(payload\.message \?\? '統合スクリーナーの取得に失敗しました。'\)/)
+  assert.match(screen, /\{loading \|\| !response \? '—' : response\.total\.toLocaleString\('ja-JP'\)\}/)
 
   console.log('integrated screener past date: PASS')
 }
