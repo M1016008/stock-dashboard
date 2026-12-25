@@ -363,6 +363,7 @@
     "test:sector-stage-distribution": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-sector-stage-distribution.ts",
     "test:sector-constituent-filters": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-sector-constituent-filters.ts",
     "test:hex-sector-selector": "tsx scripts/test-hex-sector-selector.ts",
+    "test:classify-release-diff": "tsx scripts/test-classify-release-diff.ts",
     "batch:listed-info": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-listed-info.ts",
     "batch:shares-outstanding": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-shares-outstanding.ts",
     "batch:credit-short": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-credit-short.ts",
