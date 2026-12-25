@@ -363,6 +363,8 @@
     "test:sector-stage-distribution": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-sector-stage-distribution.ts",
     "test:sector-constituent-filters": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-sector-constituent-filters.ts",
     "test:hex-sector-selector": "tsx scripts/test-hex-sector-selector.ts",
+    "build:stage-outlook": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/build-stage-outlook.ts",
+    "test:stage-outlook": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-stage-outlook.ts",
     "batch:listed-info": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-listed-info.ts",
     "batch:shares-outstanding": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-shares-outstanding.ts",
     "batch:credit-short": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-credit-short.ts",

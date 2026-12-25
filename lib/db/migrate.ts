@@ -4,6 +4,7 @@
 //
 // schema.ts に新しいテーブルを追加したら、ここにも追記する。
 
+import { STAGE_OUTLOOK_DDL } from '../stage-outlook'
 import type { Client } from '@libsql/client'
 
 const STATEMENTS = [
@@ -2754,6 +2755,8 @@ const STATEMENTS = [
     PRIMARY KEY (mode, table_name, partition_key)
   )`,
   `CREATE INDEX IF NOT EXISTS turso_sync_partitions_status_idx ON turso_sync_partitions(mode, status, table_name)`,
+  // ─── 次の6ステージの見込み（計画書 (b)。本番の定期処理は SKIP_SCHEMA_ENSURE=1 なので、作る道具も同じ文で表を作る） ───
+  ...STAGE_OUTLOOK_DDL,
 ]
 
 /** 廃止されたテーブル。存在していれば DROP する（再実行しても無害）。 */

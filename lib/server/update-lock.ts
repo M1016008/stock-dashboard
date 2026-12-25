@@ -19,6 +19,7 @@ export const EXCLUSIVE_UPDATE_JOB_TYPES = [
   'stage_transitions',
   'sector_structure',
   'large_holder_daily',
+  'stage_outlook_build',
 ] as const
 
 export const JP_STOCKBOARD_UPDATE_JOB_TYPES = [
@@ -34,6 +35,7 @@ export const JP_STOCKBOARD_UPDATE_JOB_TYPES = [
   'stage_transitions',
   'sector_structure',
   'large_holder_daily',
+  'stage_outlook_build',
 ] as const
 
 export const US_ISOLATED_UPDATE_JOB_TYPES = [
@@ -90,6 +92,7 @@ const SQLITE_WRITER_PROCESS_PATTERNS = [
   /scripts\/batch-stage-transitions\.(?:ts|js)\b/,
   /scripts\/batch-sector-structure\.(?:ts|js)\b/,
   /scripts\/(?:run-large-holder-operations|ingest-large-holders|audit-large-holder-instruments)\.(?:ts|js)\b/,
+  /scripts\/build-stage-outlook\.(?:ts|js)\b/,
 ] as const
 
 type ProcessRow = {
