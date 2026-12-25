@@ -116,6 +116,9 @@ const pending: Promise<void>[] = []
   assert.ok(analogCovered)
   assert.deepEqual(buildHistoricalAnalogChartSeries(older, '2D', '2026-02-02', '2026-02-09', marketSessions), analogCovered)
   assert.equal(buildHistoricalAnalogChartSeries(rows, '2D', '2026-02-02', '2026-02-09', withoutFeb2), null)
+  // 暦より前に終わる期間は、暦の後の足を代わりに光らせない（Codex #191 R2）。日足は今までどおり
+  assert.equal(buildHistoricalAnalogChartSeries(older, '2D', '2025-12-29', '2025-12-30', marketSessions), null)
+  assert.equal(buildHistoricalAnalogChartSeries(older, 'D', '2025-12-29', '2025-12-30', marketSessions)?.highlightStart, '2025-12-29')
   const candlestickSource = fs.readFileSync(path.join(process.cwd(), 'components/charts/CandlestickChart.tsx'), 'utf8')
   assert.match(candlestickSource, /resampleOhlcvOnCoveredTradingSessions\(analysisRows, effectiveSpec, fetchedMarketSessions\) \?\? \[\]/)
   for (const source of [candlestickSource, fs.readFileSync(path.join(process.cwd(), 'lib/server/ohlcv-history-route.ts'), 'utf8'), fs.readFileSync(path.join(process.cwd(), 'lib/ml/historical-analog-chart.ts'), 'utf8')]) {
