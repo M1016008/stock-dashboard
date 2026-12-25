@@ -7,6 +7,7 @@ import nextConfig from '../next.config'
 import { ExploreNav } from '@/components/explore/ExploreNav'
 import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreTabFromPath, exploreTabHref, exploreViewHref, parseExploreArea, parseExploreView, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
 import { buildMarketSwitchLinks, resolveHeaderArea } from '@/components/layout/market-switch'
+import { hasAnyStage, screenerField, SCREENER_FIELDS, toggleStage } from '@/lib/explore/screener-fields'
 
 // area の読み方。market（画面の絞り込み）とは別の名前で、知らない値は日本株
 assert.equal(parseExploreArea('us'), 'us')
@@ -108,6 +109,40 @@ const jpScreen = readFileSync('components/screener/JpScreenerClient.tsx', 'utf8'
 assert.match(jpScreen, /<ExploreNav tab="screen" area="jp" \/>/)
 for (const file of ['components/screener/JpScreenerClient.tsx', 'components/screener/IntegratedScreener.tsx']) {
   assert.doesNotMatch(readFileSync(file, 'utf8'), /['`"]\/screener/, `${file} must not link to the old /screener`)
+}
+
+// 絞り込みの段: 番号と見出しは欄の定義から出す。市場で使えない段は飛ばして番号を詰める
+assert.deepEqual(
+  SCREENER_FIELDS.filter((field) => field.areas.includes('jp')).map((field) => field.id),
+  ['segment', 'sector', 'margin', 'volume', 'earnings', 'ma200', 'marketCap', 'shortTerm', 'physical', 'twoYearLine', 'stage'],
+)
+assert.deepEqual(
+  SCREENER_FIELDS.filter((field) => field.areas.includes('us')).map((field) => field.id),
+  ['exchange', 'sector', 'assetQuality', 'volume', 'earnings', 'ma200', 'marketCap', 'shortTerm', 'physical', 'twoYearLine', 'stage'],
+)
+assert.deepEqual(screenerField('jp', 'margin'), { step: 3, label: '貸借/信用で絞り込み（任意）' })
+assert.deepEqual(screenerField('us', 'assetQuality'), { step: 3, label: '資産種別・価格データ品質で絞り込み（任意）' })
+assert.deepEqual(screenerField('us', 'sector'), { step: 2, label: '業種で絞り込み（株式）' })
+assert.equal(screenerField('jp', 'marketCap').label, '時価総額で絞り込み（任意 / 複数選択可）')
+assert.equal(screenerField('jp', 'stage').step, 11)
+assert.equal(screenerField('us', 'stage').step, 11)
+assert.throws(() => screenerField('us', 'margin'))
+assert.throws(() => screenerField('jp', 'exchange'))
+// ステージの付け外し: 軸の中は小さい順、空の軸は消す
+assert.deepEqual(toggleStage({}, 'daily_a', 3), { daily_a: [3] })
+assert.deepEqual(toggleStage({ daily_a: [3] }, 'daily_a', 1), { daily_a: [1, 3] })
+assert.deepEqual(toggleStage({ daily_a: [3], weekly_b: [2] }, 'daily_a', 3), { weekly_b: [2] })
+assert.equal(hasAnyStage({}), false)
+assert.equal(hasAnyStage({ daily_a: [] }), false)
+assert.equal(hasAnyStage({ monthly_b: [6] }), true)
+// 日本株・米国株の一覧は同じ部品を使い、手元に段・チップ・ステージ軸の部品を持たない
+const usScreen = readFileSync('components/us/UsScreenerClient.tsx', 'utf8')
+for (const [area, client] of [['jp', jpScreen], ['us', usScreen]] as const) {
+  assert.match(client, /from '@\/components\/explore\/ScreenerFilterParts'/)
+  assert.equal((client.match(new RegExp(`<FilterSection area="${area}" field="`, 'g')) ?? []).length, 11, `${area} must render all 11 fields`)
+  assert.match(client, /<StageAxesFilter value=\{stages\} onChange=\{setStages\}/)
+  assert.doesNotMatch(client, /^function (Section|Chip|NumberFilter|AxisCard|MomentumNumberInput)\b/m)
+  assert.doesNotMatch(client, /<Section step=|^const AXES\b/m)
 }
 assert.match(screen, /<HexStageMapView market=\{us \? 'US' : 'JP'\} \/>/)
 const commodityScreen = readFileSync('components/commodities/CommodityScreener.tsx', 'utf8')

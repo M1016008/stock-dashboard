@@ -88,7 +88,7 @@ assert.match(screenerClient, /earningsLocked && HISTORICAL_EARNINGS_SORTS\.has\(
 assert.match(screenerClient, /cleared\.push\('次回決算までの期間'\)[\s\S]*setEarningsWindowDays\(''\)/)
 assert.match(screenerClient, /cleared\.push\('決算の発表時間'\)[\s\S]*setEarningsTimeBucket\(''\)/)
 assert.match(screenerClient, /HISTORICAL_EARNINGS_SORTS\.has\(sort\)\) \{\s*cleared\.push\('並び順/)
-assert.match(screenerClient, /label="次回決算までで絞り込み・並び替え" locked=\{historicalLocked \? '[^']*当時の決算予定を保存していない/)
+assert.match(screenerClient, /<FilterSection area="us" field="earnings" locked=\{historicalLocked \? '[^']*当時の決算予定を保存していない/)
 assert.match(screenerClient, /<option value="earningsNextDate" disabled=\{earningsLocked\}>/)
 assert.equal((screenerClient.match(/active=\{(?:earningsWindowDays === value|earningsTimeBucket === value|sort === 'earningsNextDate' && dir === '(?:asc|desc)')\}\s+disabled=\{earningsLocked\}/g) ?? []).length, 4)
 // Latest-day explicit earnings unavailability locks the same controls as historical mode, with accurate copy.

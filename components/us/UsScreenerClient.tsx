@@ -11,6 +11,8 @@ import { TwoYearLineFilterControl, TwoYearLineResultBadge } from '@/components/s
 import { PageTitle } from '@/components/layout/PageTitle'
 import { UsDataCoverageStrip } from '@/components/us/UsDataCoverageStrip'
 import { ExploreNav } from '@/components/explore/ExploreNav'
+import { ChoiceChips, Chip, FilterSection, NumberFilter, StageAxesFilter } from '@/components/explore/ScreenerFilterParts'
+import { STAGE_AXES, type StageSelection } from '@/lib/explore/screener-fields'
 import { replaceCurrentUrlFilters } from '@/lib/client/url-filter-state'
 import { formatShortTermStrength } from '@/lib/short-term-check'
 import { parseTwoYearLineFilter, parseTwoYearLinePatternFilter, type TwoYearLineFilter, type TwoYearLinePatternFilter } from '@/lib/two-year-line-registry'
@@ -80,8 +82,6 @@ type Row = {
   twoYearLinePriceBasisVersion?: string | null
 }
 
-type AxisKey = 'daily_a' | 'daily_b' | 'weekly_a' | 'weekly_b' | 'monthly_a' | 'monthly_b'
-type StageSelection = Partial<Record<AxisKey, number[]>>
 
 type UsScreenerView = {
   query: string
@@ -182,14 +182,6 @@ function usStockHref(ticker: string, date: string | null): string {
 
 const SORT_VALUES = new Set(['ticker', 'exchange', 'sector', 'industry', 'price', 'changePct', 'return5d', 'return20d', 'return60d', 'return120d', 'ma200Gap', 'ma200Angle', 'volume', 'avgVolume20', 'marketCap', 'stageCode', 'pms', 'pfs', 'pes', 'acceleration', 'force', 'shortTermCheckScore', 'shortTermCheckLabel', 'earningsNextDate', 'earningsDays', 'twoYearLineAngleDeg', 'twoYearLineLastCandleRisePct', 'twoYearLineConfirmedDistancePriority'])
 const COLUMN_MODE_KEY = 'stockboard_us_screener_columns_v1'
-const AXES: { key: AxisKey; label: string; color: string }[] = [
-  { key: 'daily_a', label: '日足A', color: '#ef4444' },
-  { key: 'daily_b', label: '日足B', color: '#f59e0b' },
-  { key: 'weekly_a', label: '週足A', color: '#22c55e' },
-  { key: 'weekly_b', label: '週足B', color: '#3b82f6' },
-  { key: 'monthly_a', label: '月足A', color: '#a855f7' },
-  { key: 'monthly_b', label: '月足B', color: '#ec4899' },
-]
 const EXCHANGES = ['NASDAQ', 'NYSE', 'NYSE ARCA', 'NYSE AMERICAN', 'AMEX']
 const VOLUME_OPTIONS = [
   { value: '', label: '全て' },
@@ -343,7 +335,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
   const [stageCode, setStageCode] = useState(searchParams.get('stageCode') || '')
   const [stages, setStages] = useState<StageSelection>(() => {
     const initial: StageSelection = {}
-    for (const axis of AXES) {
+    for (const axis of STAGE_AXES) {
       const values = (searchParams.get(axis.key) ?? '')
         .split(',')
         .map(Number)
@@ -440,7 +432,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
     if (sicClassificationEnabled && industryGroup.trim()) sp.set('industryGroup', industryGroup.trim())
     if (sicClassificationEnabled && industry.trim()) sp.set('industry', industry.trim())
     if (stageCode.trim()) sp.set('stageCode', stageCode.trim())
-    for (const axis of AXES) {
+    for (const axis of STAGE_AXES) {
       const values = stages[axis.key]
       if (values?.length) sp.set(axis.key, values.join(','))
     }
@@ -550,7 +542,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
     const updates: Record<string, string | null> = {}
     const ownedKeys = [
       'date', 'limit', 'sort', 'dir', 'q', 'exchange', 'sector', 'industryGroup', 'industry', 'stageCode',
-      ...AXES.map((axis) => axis.key),
+      ...STAGE_AXES.map((axis) => axis.key),
       'avgVolumeMin', 'priceMin', 'priceMax', 'assetType', 'quality', 'ma200Trend', 'ma200Direction',
       'pmsMin', 'pfsMin', 'pesMin', 'accelerationPositive', 'forcePositive', 'stage23Candidate',
       'shortTermCheck', 'physicalStatus', 'earningsWindowDays', 'earningsTimeBucket',
@@ -776,7 +768,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
       : '',
     industry.trim() ? `詳細産業: ${industry.trim()}` : '',
     stageCode.trim() ? `6ステージ: ${stageCode.trim()}` : '',
-    ...AXES.flatMap((axis) => stages[axis.key]?.length ? [`${axis.label}: ${stages[axis.key]?.join('/')}`] : []),
+    ...STAGE_AXES.flatMap((axis) => stages[axis.key]?.length ? [`${axis.label}: ${stages[axis.key]?.join('/')}`] : []),
     avgVolumeMin.trim() ? `20日平均出来高 ≥ ${avgVolumeMin}` : '',
     priceMin.trim() ? `価格 ≥ ${priceMin}` : '',
     priceMax.trim() ? `価格 ≤ ${priceMax}` : '',
@@ -837,7 +829,6 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
           .map((row) => row.industry)
           .filter((value): value is string => Boolean(value)),
   )).sort()
-  const hasAnyStage = AXES.some((axis) => Boolean(stages[axis.key]?.length))
   const hasMarketCapData = rows.some((row) => row.market_cap != null)
   const unavailableRequestedDate = unavailableDateReason
     ? requestedDate ?? initialAsOf.requestedDate
@@ -1080,14 +1071,11 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
             </button>
           </div>
 
-          <Section step={1} label="取引所で絞り込み（任意）" locked={historicalLocked ? lockReason : undefined}>
-            <div className="flex flex-wrap gap-1.5">
-              <Chip active={!exchange} onClick={() => setExchange('')}>全て</Chip>
-              {exchangeOptions.map((value) => <Chip key={value} active={exchange === value} disabled={historicalLocked} onClick={() => setExchange(exchange === value ? '' : value)}>{value}</Chip>)}
-            </div>
-          </Section>
+          <FilterSection area="us" field="exchange" locked={historicalLocked ? lockReason : undefined}>
+            <ChoiceChips value={exchange} empty="" allLabel="全て" options={exchangeOptions.map((value) => ({ value, label: value, disabled: historicalLocked }))} onChange={setExchange} />
+          </FilterSection>
 
-          <Section step={2} label="業種で絞り込み（株式）" locked={historicalLocked ? lockReason : undefined}>
+          <FilterSection area="us" field="sector" locked={historicalLocked ? lockReason : undefined}>
             <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-[minmax(180px,0.8fr)_minmax(240px,1fr)_minmax(280px,1.2fr)_auto]">
               <label className="flex min-w-0 flex-col gap-1 text-[11px] font-bold text-[var(--color-text-secondary)]">
                 セクター
@@ -1153,9 +1141,9 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
                 </div>
               )}
             </div>
-          </Section>
+          </FilterSection>
 
-          <Section step={3} label="資産種別・価格データ品質で絞り込み（任意）">
+          <FilterSection area="us" field="assetQuality">
             <div className="flex flex-wrap gap-1.5">
               {[
                 { value: '', label: '全ての資産' },
@@ -1205,15 +1193,15 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
                 <div>履歴200日未満の銘柄は除外せず、品質欄に注意表示します。</div>
               </div>
             </div>
-          </Section>
+          </FilterSection>
 
-          <Section step={4} label="出来高下限で絞り込み（任意）">
+          <FilterSection area="us" field="volume">
             <div className="flex flex-wrap gap-1.5">
               {VOLUME_OPTIONS.map((option) => <Chip key={option.value || 'all'} active={avgVolumeMin === option.value} onClick={() => setAvgVolumeMin(option.value)}>{option.label}</Chip>)}
             </div>
-          </Section>
+          </FilterSection>
 
-          <Section step={5} label="次回決算までで絞り込み・並び替え" locked={historicalLocked ? '過去日は使えません · 当時の決算予定を保存していないため' : earningsUnavailable ? '現在は使えません · 決算予定を利用できないため' : undefined}>
+          <FilterSection area="us" field="earnings" locked={historicalLocked ? '過去日は使えません · 当時の決算予定を保存していないため' : earningsUnavailable ? '現在は使えません · 決算予定を利用できないため' : undefined}>
             <div className="flex flex-wrap gap-1.5">
               {[
                 ['', '全て'],
@@ -1277,23 +1265,17 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
                   ? `正式ソース: Finnhub / 最終同期 ${fmtSyncTime(earningsMeta.updatedAt)} / 推定日は表示していません。`
                   : 'Finnhub決算予定の最終同期時刻を確認できません。決算条件と並び替えは選べますが、予定が古い可能性があります。推定日は表示しません。'}
             </div>
-          </Section>
+          </FilterSection>
 
-          <Section step={6} label="200日移動平均線で絞り込み・並び替え（任意）">
-            <div className="flex flex-wrap gap-1.5">
-              <Chip active={!ma200Direction} onClick={() => setMa200Direction('')}>全て</Chip>
-              <Chip active={ma200Direction === 'up'} onClick={() => setMa200Direction(ma200Direction === 'up' ? '' : 'up')}>上向き</Chip>
-              <Chip active={ma200Direction === 'flat'} onClick={() => setMa200Direction(ma200Direction === 'flat' ? '' : 'flat')}>横ばい</Chip>
-              <Chip active={ma200Direction === 'down'} onClick={() => setMa200Direction(ma200Direction === 'down' ? '' : 'down')}>下向き</Chip>
-              <Chip active={!ma200Trend} onClick={() => setMa200Trend('')}>株価位置: 全て</Chip>
-              <Chip active={ma200Trend === 'above'} onClick={() => setMa200Trend(ma200Trend === 'above' ? '' : 'above')}>200日線より上</Chip>
-              <Chip active={ma200Trend === 'below'} onClick={() => setMa200Trend(ma200Trend === 'below' ? '' : 'below')}>200日線より下</Chip>
+          <FilterSection area="us" field="ma200">
+            <ChoiceChips value={ma200Direction} empty="" allLabel="全て" options={[{ value: 'up', label: '上向き' }, { value: 'flat', label: '横ばい' }, { value: 'down', label: '下向き' }]} onChange={setMa200Direction}>
+              <ChoiceChips value={ma200Trend} empty="" allLabel="株価位置: 全て" options={[{ value: 'above', label: '200日線より上' }, { value: 'below', label: '200日線より下' }]} onChange={setMa200Trend} />
               <Chip active={sort === 'ma200Angle' && dir === 'desc'} onClick={() => { setSort('ma200Angle'); setDir('desc') }}>上向きが強い順</Chip>
               <Chip active={sort === 'ma200Angle' && dir === 'asc'} onClick={() => { setSort('ma200Angle'); setDir('asc') }}>下向きが強い順</Chip>
-            </div>
-          </Section>
+            </ChoiceChips>
+          </FilterSection>
 
-          <Section step={7} label="時価総額で絞り込み（任意）" locked={historicalLocked ? lockReason : undefined}>
+          <FilterSection area="us" field="marketCap" locked={historicalLocked ? lockReason : undefined}>
             <div className="flex flex-wrap gap-1.5">
               {MCAP_BINS.map((bin) => <Chip key={bin.key || 'all'} active={marketCapBin === bin.key} disabled={Boolean(bin.key) && (historicalLocked || !hasMarketCapData)} onClick={() => setMarketCapBin(bin.key)}>{bin.label}</Chip>)}
             </div>
@@ -1307,33 +1289,29 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
                 発行済株式数が未連携のため、時価総額フィルターは無効です。価格・ステージ等の検索には影響しません。
               </div>
             )}
-          </Section>
+          </FilterSection>
 
-          <Section step={8} label="短期チェックで絞り込み（任意）">
-            <div className="flex flex-wrap gap-1.5">
-              <Chip active={!shortTermCheck} onClick={() => setShortTermCheck('')}>全て</Chip>
-              {SHORT_TERM_OPTIONS.map((value) => <Chip key={value} active={shortTermCheck === value} onClick={() => setShortTermCheck(shortTermCheck === value ? '' : value)}>{value}</Chip>)}
-            </div>
-          </Section>
+          <FilterSection area="us" field="shortTerm">
+            <ChoiceChips value={shortTermCheck} empty="" allLabel="全て" options={SHORT_TERM_OPTIONS.map((value) => ({ value, label: value }))} onChange={setShortTermCheck} />
+          </FilterSection>
 
-          <Section step={9} label="Physical Momentumで絞り込み（任意）">
+          <FilterSection area="us" field="physical">
             <div className="grid gap-2 sm:grid-cols-3">
               <NumberFilter label="PMS >=" value={pmsMin} onChange={setPmsMin} />
               <NumberFilter label="PFS >=" value={pfsMin} onChange={setPfsMin} />
               <NumberFilter label="PES >=" value={pesMin} onChange={setPesMin} />
             </div>
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              <Chip active={!physicalStatus} onClick={() => setPhysicalStatus('')}>物理状態: 全て</Chip>
-              {PHYSICAL_STATUS_OPTIONS.map((value) => <Chip key={value} active={physicalStatus === value} onClick={() => setPhysicalStatus(physicalStatus === value ? '' : value)}>{value}</Chip>)}
+            <div className="mt-2">
+              <ChoiceChips value={physicalStatus} empty="" allLabel="物理状態: 全て" options={PHYSICAL_STATUS_OPTIONS.map((value) => ({ value, label: value }))} onChange={setPhysicalStatus} />
             </div>
             <div className="mt-2 flex flex-wrap gap-1.5">
               <Chip active={accelerationPositive} onClick={() => setAccelerationPositive(!accelerationPositive)}>Acceleration &gt; 0</Chip>
               <Chip active={forcePositive} onClick={() => setForcePositive(!forcePositive)}>Force &gt; 0</Chip>
               <Chip active={stage23Candidate} onClick={() => setStage23Candidate(!stage23Candidate)}>Stage2→3候補</Chip>
             </div>
-          </Section>
+          </FilterSection>
 
-          <Section step={10} label="24か月足ラインで絞り込み（任意）">
+          <FilterSection area="us" field="twoYearLine">
             <TwoYearLineFilterControl
               value={twoYearLine}
               onChange={(value) => {
@@ -1350,38 +1328,11 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
               onAngleMinChange={setTwoYearAngleMin}
               onAngleMaxChange={setTwoYearAngleMax}
             />
-          </Section>
+          </FilterSection>
 
-          <Section step={11} label="HEXステージで絞り込み（任意 / 複数系統 AND）">
-            <div className="mb-2 flex justify-end">
-              <Chip active={false} disabled={!hasAnyStage} onClick={() => setStages({})}>× 全てクリア</Chip>
-            </div>
-            <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
-              {AXES.map((axis) => (
-                <AxisCard
-                  key={axis.key}
-                  axis={axis}
-                  selected={stages[axis.key] ?? []}
-                  onToggle={(stage) => setStages((current) => {
-                    const next = { ...current }
-                    const selectedStages = next[axis.key] ?? []
-                    const values = selectedStages.includes(stage)
-                      ? selectedStages.filter((value) => value !== stage)
-                      : [...selectedStages, stage].sort()
-                    if (values.length > 0) next[axis.key] = values
-                    else delete next[axis.key]
-                    return next
-                  })}
-                  onClear={() => setStages((current) => {
-                    const next = { ...current }
-                    delete next[axis.key]
-                    return next
-                  })}
-                />
-              ))}
-            </div>
-            {hasAnyStage && <div className="mt-2 border border-blue-200 bg-blue-50 px-3 py-2 text-[11px] font-bold text-blue-900">同じ軸の選択はOR、異なる軸はANDで判定します。</div>}
-          </Section>
+          <FilterSection area="us" field="stage">
+            <StageAxesFilter value={stages} onChange={setStages} />
+          </FilterSection>
         </div>
       )}
 
@@ -1652,136 +1603,6 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
         </div>
       )}
       </div>
-    </div>
-  )
-}
-
-function Section({
-  step,
-  label,
-  locked,
-  children,
-}: {
-  step: number
-  label: string
-  /** 過去日で使えないときの理由。指定時は見出しの横に小さく示す */
-  locked?: string
-  children: React.ReactNode
-}) {
-  return (
-    <section className="min-w-0 border-t border-[var(--color-border-soft)] pt-3 first:border-t-0 first:pt-0">
-      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-[4px] bg-[var(--color-surface-muted)] px-1 font-mono text-[11px] font-semibold text-[var(--color-text-secondary)]">
-          {step}
-        </span>
-        <h2 className={`text-[13px] font-bold ${locked ? 'text-[var(--color-text-tertiary)]' : 'text-[var(--color-text-primary)]'}`}>{label}</h2>
-        {locked && (
-          <span className="border border-amber-200 bg-amber-50 px-1.5 py-px text-[10px] font-bold text-[#92400e]">
-            {locked}
-          </span>
-        )}
-      </div>
-      <div className="min-w-0 sm:pl-7">{children}</div>
-    </section>
-  )
-}
-
-function Chip({
-  active,
-  disabled,
-  onClick,
-  children,
-}: {
-  active: boolean
-  disabled?: boolean
-  onClick: () => void
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      aria-pressed={active}
-      className={`min-h-8 rounded-[4px] border px-2.5 py-1 text-[12px] font-semibold transition-colors ${
-        active
-          ? 'border-[var(--color-brand-800)] bg-[var(--color-brand-800)] text-white'
-          : 'border-[var(--color-border-default)] bg-white text-[var(--color-text-secondary)] hover:border-[var(--color-border-strong)] hover:text-[var(--color-text-primary)]'
-      } disabled:cursor-not-allowed disabled:opacity-40`}
-    >
-      {children}
-    </button>
-  )
-}
-
-function NumberFilter({
-  label,
-  value,
-  onChange,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-}) {
-  return (
-    <label className="flex items-center gap-2 text-[11px] font-bold text-[var(--color-text-secondary)]">
-      {label}
-      <input
-        type="number"
-        step="0.1"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder="例: 1.0"
-        className="h-8 min-w-0 flex-1 px-2 font-mono text-[13px]"
-      />
-    </label>
-  )
-}
-
-function AxisCard({
-  axis,
-  selected,
-  onToggle,
-  onClear,
-}: {
-  axis: { key: AxisKey; label: string; color: string }
-  selected: number[]
-  onToggle: (stage: number) => void
-  onClear: () => void
-}) {
-  return (
-    <div className="flex min-w-0 items-center gap-1.5 rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white p-1.5">
-      <div className="flex min-w-[58px] items-center gap-1.5">
-        <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: axis.color }} />
-        <span className="whitespace-nowrap text-[12px] font-bold">{axis.label}</span>
-      </div>
-      <div className="flex min-w-0 flex-1 gap-0.5">
-        {[1, 2, 3, 4, 5, 6].map((stage) => {
-          const active = selected.includes(stage)
-          return (
-            <button
-              key={stage}
-              type="button"
-              onClick={() => onToggle(stage)}
-              className="h-7 min-w-0 flex-1 rounded-[3px] border font-mono text-[12px] font-bold"
-              style={{
-                background: active ? axis.color : 'var(--color-surface-subtle)',
-                color: active ? '#fff' : 'var(--color-text-secondary)',
-                borderColor: active ? axis.color : 'var(--color-border-default)',
-              }}
-              aria-pressed={active}
-              aria-label={`${axis.label} ステージ${stage}`}
-            >
-              {stage}
-            </button>
-          )
-        })}
-      </div>
-      {selected.length > 0 && (
-        <button type="button" onClick={onClear} className="h-7 rounded-[3px] border border-[var(--color-border-default)] px-1.5 text-[11px] font-semibold text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]" aria-label={`${axis.label}をクリア`}>
-          ×
-        </button>
-      )}
     </div>
   )
 }
