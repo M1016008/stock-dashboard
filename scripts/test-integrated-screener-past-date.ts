@@ -80,7 +80,7 @@ async function main() {
   // 画面は API の message をそのまま出す
   const screen = readFileSync('components/screener/IntegratedScreener.tsx', 'utf8')
   // 失敗したら前の検索の行と件数を消してから文を出す（Codex #192 R1）
-  assert.match(screen, /fetch\('\/api\/integrated-screener'[\s\S]*?if \(!result\.ok\) \{[\s\S]{0,120}setResponse\(null\)[\s\S]{0,40}throw new Error\(payload\.message \?\? '統合スクリーナーの取得に失敗しました。'\)/)
+  assert.match(screen, /fetch\('\/api\/integrated-screener'[\s\S]*?if \(!result\.ok\) throw new Error\(payload\.message \?\? '統合スクリーナーの取得に失敗しました。'\)[\s\S]{0,120}\.catch\(\(cause\) => \{\s*if \(\(cause as Error\)\.name === 'AbortError'\) return[\s\S]{0,120}setResponse\(null\)\s*setError\(/)
   assert.match(screen, /\{loading \|\| !response \? '—' : response\.total\.toLocaleString\('ja-JP'\)\}/)
 
   console.log('integrated screener past date: PASS')

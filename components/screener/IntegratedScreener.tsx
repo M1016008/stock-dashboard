@@ -395,14 +395,13 @@ export function IntegratedScreener() {
         body: JSON.stringify({ asOf: state.asOf || null, conditions: state.conditions, sort: state.sort, direction: state.direction, limit: 100, offset: state.page * 100 }),
       }).then(async (result) => {
         const payload = await result.json() as IntegratedScreeningResponse & { message?: string }
-        if (!result.ok) {
-          // 前の検索の行を、選んだ条件・基準日の結果に見せない
-          setResponse(null)
-          throw new Error(payload.message ?? '統合スクリーナーの取得に失敗しました。')
-        }
+        if (!result.ok) throw new Error(payload.message ?? '統合スクリーナーの取得に失敗しました。')
         setResponse(payload)
       }).catch((cause) => {
-        if ((cause as Error).name !== 'AbortError') setError(cause instanceof Error ? cause.message : String(cause))
+        if ((cause as Error).name === 'AbortError') return
+        // 前の検索の行を、選んだ条件・基準日の結果に見せない（通信の失敗も同じ）
+        setResponse(null)
+        setError(cause instanceof Error ? cause.message : String(cause))
       }).finally(() => setLoading(false))
     }, 180)
     return () => { window.clearTimeout(timer); controller.abort() }
