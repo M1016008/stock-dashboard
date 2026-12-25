@@ -8,7 +8,7 @@ import {
   parseTimeframeSpec,
   requiresTradingSessionCalendar,
   resampleOhlcv,
-  resampleOhlcvWithTradingSessions,
+  resampleOhlcvOnCoveredTradingSessions,
   specToIntervalCode,
   type TimeframeSpec,
 } from '@/lib/timeframes'
@@ -96,7 +96,7 @@ export async function buildOhlcvHistoryResponse(options: OhlcvHistoryResponseOpt
     : []
   const output = timeframeSpec
     ? requiresTradingSessionCalendar(timeframeSpec)
-      ? resampleOhlcvWithTradingSessions(history, timeframeSpec, timeframeSessions)
+      ? resampleOhlcvOnCoveredTradingSessions(history, timeframeSpec, timeframeSessions) ?? []
       : resampleOhlcv(history, timeframeSpec)
     : history
 

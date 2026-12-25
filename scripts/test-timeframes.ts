@@ -15,6 +15,8 @@ import {
   specToIntervalCode,
 } from '@/lib/timeframes'
 import { getJpTradingDates } from '@/lib/server/jp-market-calendar'
+import { buildOhlcvHistoryResponse, parseOhlcvHistoryQuery } from '@/lib/server/ohlcv-history-route'
+import { buildHistoricalAnalogChartSeries } from '@/lib/ml/historical-analog-chart'
 import type { OHLCV } from '@/types/stock'
 
 const rows: OHLCV[] = [
@@ -72,6 +74,7 @@ for (const option of CHART_INTERVAL_OPTIONS.filter((item) => item.code !== '2D' 
   )
 }
 assert.equal(CHART_INTERVAL_OPTIONS.length, 14)
+const pending: Promise<void>[] = []
 
 // 銘柄の値動きが、暦（基準の銘柄の売買日。米国株は SPY で 1993 年から）より古くからある場合（AAPL は 1980 年から）。
 // 本番のログ: /api/physical-momentum の 2D で「Trading-year session index is required」が 500（12/25 の点検）。
@@ -107,6 +110,38 @@ assert.equal(CHART_INTERVAL_OPTIONS.length, 14)
   const momentumRoute = fs.readFileSync(path.join(process.cwd(), 'app/api/physical-momentum/[ticker]/route.ts'), 'utf8')
   assert.match(momentumRoute, /resampleOhlcvOnCoveredTradingSessions\(prices, spec, marketSessions\)[\s\S]{0,80}if \(!candles\) continue/)
   assert.doesNotMatch(momentumRoute, /resampleOhlcvWithTradingSessions\(/)
+
+  // 同じ件が残っていた 3 か所（Codex #191 R1）: 個別銘柄のチャート（全期間を読み、2D は画面の中で区切る）・過去の似た形のチャート・履歴の API
+  const analogCovered = buildHistoricalAnalogChartSeries(rows, '2D', '2026-02-02', '2026-02-09', marketSessions)
+  assert.ok(analogCovered)
+  assert.deepEqual(buildHistoricalAnalogChartSeries(older, '2D', '2026-02-02', '2026-02-09', marketSessions), analogCovered)
+  assert.equal(buildHistoricalAnalogChartSeries(rows, '2D', '2026-02-02', '2026-02-09', withoutFeb2), null)
+  const candlestickSource = fs.readFileSync(path.join(process.cwd(), 'components/charts/CandlestickChart.tsx'), 'utf8')
+  assert.match(candlestickSource, /resampleOhlcvOnCoveredTradingSessions\(analysisRows, effectiveSpec, fetchedMarketSessions\) \?\? \[\]/)
+  for (const source of [candlestickSource, fs.readFileSync(path.join(process.cwd(), 'lib/server/ohlcv-history-route.ts'), 'utf8'), fs.readFileSync(path.join(process.cwd(), 'lib/ml/historical-analog-chart.ts'), 'utf8')]) {
+    assert.doesNotMatch(source, /resampleOhlcvWithTradingSessions/)
+  }
+  pending.push((async () => {
+    const respond = async (history: OHLCV[], sessions: string[]) => {
+      const query = parseOhlcvHistoryQuery('http://local.test/api/us/history/AAPL?period=all&interval=2D')
+      assert.ok(!(query instanceof Response))
+      const response = await buildOhlcvHistoryResponse({
+        query,
+        ticker: 'AAPL',
+        market: 'US',
+        history,
+        priceBasisVersion: 'test',
+        metaCalendarFallbackFromDate: null,
+        loadSessionDates: async (fromDate) => sessions.filter((date) => date >= fromDate),
+        loadLatestSessionDate: async () => sessions.at(-1) ?? null,
+      })
+      return { status: response.status, body: await response.json() as unknown }
+    }
+    const covered = await respond(rows, marketSessions)
+    assert.equal(covered.status, 200)
+    assert.deepEqual(await respond(older, marketSessions), covered)
+    assert.deepEqual(await respond(rows, withoutFeb2), { status: 200, body: [] })
+  })())
 }
 
 const fiveDay = resampleOhlcv(rows, { timeframe: 'day', multiplier: 5 }, tradingViewContext).map(candleKey)
@@ -224,4 +259,7 @@ assert.match(chartSource('components/earnings/EarningsStockChartDisclosure.tsx')
 assert.match(chartSource('app/us/sector-etfs/[ticker]/page.tsx'), /historyData=\{detail\.monthlyHistory\}\s+initialVisiblePeriod="all"/)
 assert.doesNotMatch(chartSource('components/stock-preview/StockPreviewTrigger.tsx'), /fullHistory|historyPeriod/, 'the stock popup keeps its own period')
 
-console.log('timeframe resampling tests passed')
+Promise.all(pending).then(() => console.log('timeframe resampling tests passed')).catch((error) => {
+  console.error(error)
+  process.exit(1)
+})

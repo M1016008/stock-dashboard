@@ -4,7 +4,7 @@ import {
   intervalToSpec,
   requiresTradingSessionCalendar,
   resampleOhlcv,
-  resampleOhlcvWithTradingSessions,
+  resampleOhlcvOnCoveredTradingSessions,
   smaSeries,
 } from '@/lib/timeframes'
 
@@ -104,9 +104,8 @@ function aggregateRows(
   marketSessions: readonly string[],
 ): AggregateRow[] {
   const spec = intervalToSpec(interval)
-  if (requiresTradingSessionCalendar(spec) && marketSessions.length === 0) return []
   const grouped = requiresTradingSessionCalendar(spec)
-    ? resampleOhlcvWithTradingSessions(rows, spec, marketSessions)
+    ? resampleOhlcvOnCoveredTradingSessions(rows, spec, marketSessions) ?? []
     : resampleOhlcv(rows, spec)
   let sourceCursor = 0
 
