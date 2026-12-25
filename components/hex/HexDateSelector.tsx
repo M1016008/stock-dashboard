@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { MarketDateCalendar, type MarketDateOption } from '@/components/ui/MarketDateCalendar'
+import { marketDatesUrl } from '@/lib/client/market-dates'
 
 interface Props {
   dates: MarketDateOption[]
@@ -24,7 +25,7 @@ export function HexDateSelector({ dates, requestedDate, selectedDate, latestDate
     if (loadedAll || loading) return
     setLoading(true)
     try {
-      const res = await fetch('/api/hex/available-dates?limit=10000', { cache: 'no-store' })
+      const res = await fetch(marketDatesUrl({ market: 'jp', limit: 10000 }), { cache: 'no-store' })
       if (!res.ok) throw new Error(`hex dates failed: ${res.status}`)
       const json = await res.json() as { dates?: MarketDateOption[] }
       if (Array.isArray(json.dates) && json.dates.length > 0) {

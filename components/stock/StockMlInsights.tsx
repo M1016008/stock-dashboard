@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import { StageTag } from '@/components/ui/StageTag'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { BacktestHighlightChart, type HighlightChartPoint, type StageMarkerPoint } from '@/components/charts/BacktestHighlightChart'
 import { MlReliabilityStrip } from '@/components/ml/MlReliabilityStrip'
 import { loadUsMlStatus } from '@/components/us/stock-detail/usMlStatusResource'
@@ -935,6 +936,7 @@ export function StockMlInsights({
             </div>
           </div>
         )}
+        {(caseStudies.length > 0 || predictions.length > 0) && <HistoricalPriceNote market={market} />}
         {caseStudies.length > 0 && (
           <div style={{ marginTop: 4, borderTop: '1px solid var(--border-subtle)', paddingTop: 10 }}>
             <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>

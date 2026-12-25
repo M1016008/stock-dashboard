@@ -45,7 +45,7 @@ assert.equal(usDataCoverageScopeForRoute('/us/unknown'), null, 'unknown routes m
 for (const href of US_ANALYSIS_DATE_CONTEXT_HREFS) {
   assert.equal(
     usAnalysisNavHref(href, '2026-10-09'),
-    `${href}?date=2026-10-09`,
+    `${href}${href.includes('?') ? '&' : '?'}date=2026-10-09`,
     `${href} must preserve the historical date context`,
   )
 }
@@ -57,9 +57,10 @@ for (const href of [
 ]) {
   assert.equal(usAnalysisNavHref(href, '2026-10-09'), href, `${href} must keep its independent route semantics`)
 }
-assert.equal(usAnalysisNavHref('/us/screener', '2026-02-29'), '/us/screener', 'invalid calendar dates must not propagate')
-assert.equal(usAnalysisNavHref('/us/screener', null), '/us/screener', 'latest mode must keep the canonical URL')
-assert.equal(usAnalysisNavHref('/us/screener/extra', '2026-10-09'), '/us/screener/extra', 'route matching must be exact')
+assert.equal(usAnalysisNavHref('/explore?area=us', '2026-02-29'), '/explore?area=us', 'invalid calendar dates must not propagate')
+assert.equal(usAnalysisNavHref('/explore?area=us', null), '/explore?area=us', 'latest mode must keep the canonical URL')
+assert.equal(usAnalysisNavHref('/explore?area=us&view=list', '2026-10-09'), '/explore?area=us&view=list', 'route matching must be exact')
+assert.equal(usAnalysisNavHref('/explore?area=us&view=matrix', '2026-10-09'), '/explore?area=us&view=matrix&date=2026-10-09', 'the matrix keeps its view')
 
 // 各ページの UsAnalysisNav current が nav の route と一致し、scope が引けること。
 const NAV_PAGES = [
@@ -67,8 +68,6 @@ const NAV_PAGES = [
   'components/us/UsDashboardShell.tsx',
   'app/us/market-momentum/page.tsx',
   'app/us/sectors/page.tsx',
-  'app/us/screener/UsScreenerClient.tsx',
-  'app/us/stage-screener/page.tsx',
   'app/us/trigger-discovery/page.tsx',
   'app/us/analysis/ml-lens/page.tsx',
   'app/us/analysis/transitions/page.tsx',
@@ -82,6 +81,16 @@ for (const page of NAV_PAGES) {
     assert.ok(usDataCoverageScopeForRoute(route), `${page}: ${route} must resolve to a coverage scope`)
     pageRoutes.add(route)
   }
+}
+// 「銘柄探索」(/explore) へ移した 2 つは ExploreNav の下に帯を直接置く（UsAnalysisNav は出さない）
+const EXPLORE_STRIPS: Array<[string, string, UsDataCoverageScope]> = [
+  ['/explore?area=us', 'components/us/UsScreenerClient.tsx', 'screener'],
+  ['/explore?area=us&view=matrix', 'app/explore/page.tsx', 'stage-screener'],
+]
+for (const [href, file, scope] of EXPLORE_STRIPS) {
+  assert.equal(usDataCoverageScopeForRoute(href), scope, `${href} keeps its coverage scope`)
+  assert.match(read(file), new RegExp(`<ExploreNav [^>]*/>\\s*(\\{us && )?<UsDataCoverageStrip scope="${scope}"`), `${file} must render the ${scope} strip under ExploreNav`)
+  pageRoutes.add(href)
 }
 for (const href of US_ANALYSIS_NAV_HREFS) {
   assert.ok(pageRoutes.has(href), `nav route ${href} must be rendered by a page`)
@@ -108,7 +117,7 @@ assert.match(src.nav, /sm:hidden[^>]*>[\s\S]*横にスワイプして全9機能�
 
 // 既存の route 固有 as-of / 日付表示を削除しない。
 const EXISTING_FACTS: Array<[string, RegExp]> = [
-  ['app/us/screener/UsScreenerClient.tsx', /AS OF \{asOfDate/],
+  ['components/us/UsScreenerClient.tsx', /AS OF \{asOfDate/],
   ['app/us/analysis/ml-lens/page.tsx', /label="データ基準日"/],
   ['app/us/analysis/transitions/page.tsx', /基準日 \{analysis\.date/],
   ['app/us/analysis/backtest/page.tsx', /サービング統計 \{analysis\.servingDate/],

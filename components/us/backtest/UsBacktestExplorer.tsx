@@ -9,6 +9,7 @@
 // - dates / query はそれぞれ AbortController で前のリクエストを打ち切る (競合した応答を表示しない)
 // - 選んだ基準日が新しい期間で未確定なら、その期間の最新の確定済み基準日へ移し、その旨を示す
 
+import { marketDatesUrl } from '@/lib/client/market-dates'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
@@ -74,7 +75,7 @@ export function UsBacktestExplorer({
   useEffect(() => {
     const controller = new AbortController()
     setDates((current) => ({ status: 'loading', data: current.data }))
-    fetchJson<UsBacktestDatesResponse>(`/api/us/backtest/dates?horizon=${horizon}`, controller.signal)
+    fetchJson<UsBacktestDatesResponse>(marketDatesUrl({ market: 'us', kind: 'backtest', horizon }), controller.signal)
       .then((data) => {
         const current = selectionRef.current
         const keep = current != null && data.dates.some((item) => item.date === current.date)

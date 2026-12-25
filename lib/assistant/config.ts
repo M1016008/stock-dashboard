@@ -1,8 +1,8 @@
-import type { AssistantOpenAIStatus } from '@/lib/assistant/types'
+// OpenAI の設定（シナリオの説明・統合スクリーナーの自然文・過去検証のコメント・米国の状態の表示が読む）。
+// 全ページの AI の引き出しは 12/20 に消した。
 
 export const DEFAULT_ASSISTANT_MODEL = 'gpt-5.4-mini'
 export const ASSISTANT_REQUEST_TIMEOUT_MS = 9_000
-export const ASSISTANT_MAX_OUTPUT_TOKENS = 700
 
 const PLACEHOLDER_KEY_PATTERNS = [
   /^your_openai_api_key$/i,
@@ -17,7 +17,7 @@ export interface AssistantOpenAIConfig {
   configured: boolean
   apiKey: string | null
   model: string | null
-  reason?: AssistantOpenAIStatus['reason']
+  reason?: 'disabled' | 'missing_api_key' | 'placeholder_api_key'
 }
 
 export function isPlaceholderOpenAIKey(value: string): boolean {
@@ -40,15 +40,4 @@ export function getAssistantOpenAIConfig(): AssistantOpenAIConfig {
     return { enabled: true, configured: false, apiKey: null, model: null, reason: 'placeholder_api_key' }
   }
   return { enabled: true, configured: true, apiKey: rawKey, model }
-}
-
-export function assistantOpenAIStatusFromConfig(config: AssistantOpenAIConfig): AssistantOpenAIStatus {
-  return {
-    enabled: config.enabled,
-    configured: config.configured,
-    attempted: false,
-    used: false,
-    model: config.configured ? config.model : null,
-    reason: config.reason,
-  }
 }

@@ -11,7 +11,6 @@ import {
   LayoutDashboard,
   Landmark,
   ListFilter,
-  MessageSquareText,
   Radar,
   Search,
   Star,
@@ -131,7 +130,7 @@ export const PAGE_CATALOG = {
     searchTerms: '日本株 条件検索 24か月足 2年足 上昇終値ライン',
   },
   periodExplorer: {
-    href: '/period-explorer',
+    href: '/explore/ranking',
     label: '期間ランキング',
     description: '任意期間の値動き・Stage・流動性から候補を探索',
     icon: CalendarRange,
@@ -140,22 +139,13 @@ export const PAGE_CATALOG = {
     searchTerms: '期間分析 騰落率 出来高 業種ランキング',
   },
   stageScreener: {
-    href: '/stage-screener',
+    href: '/explore?view=matrix',
     label: 'ステージスクリーナー',
     description: '日・週・月のステージ行列で抽出',
     icon: Hexagon,
     commandVerb: '探す',
     commandBadge: '探索',
     searchTerms: 'HEX 6ステージ 銘柄抽出',
-  },
-  aiResearch: {
-    href: '/ai/research',
-    label: 'AI銘柄リサーチ',
-    description: '会話を条件化しDB根拠で候補表示',
-    icon: MessageSquareText,
-    commandVerb: '相談',
-    commandBadge: '探索',
-    searchTerms: '自然言語 会話 スクリーニング',
   },
   hexStage: {
     href: '/hex-stage',
@@ -311,7 +301,7 @@ export const PAGE_CATALOG = {
     searchTerms: '米国株 大引け 日次 市況 breadth movers volume earnings',
   },
   usScreener: {
-    href: '/us/screener',
+    href: '/explore?area=us',
     label: 'USスクリーナー',
     description: '条件で米国株を抽出',
     icon: Search,
@@ -320,7 +310,7 @@ export const PAGE_CATALOG = {
     searchTerms: '米国株 条件検索 24か月足 2年足 上昇終値ライン',
   },
   usPeriodExplorer: {
-    href: '/us/period-explorer',
+    href: '/explore/ranking?area=us',
     label: 'US期間ランキング',
     description: '任意期間の値動き・Stage・流動性から米国株を探索',
     icon: CalendarRange,
@@ -329,7 +319,7 @@ export const PAGE_CATALOG = {
     searchTerms: '米国株 期間分析 騰落率 出来高 SEC 業種ランキング',
   },
   usStageScreener: {
-    href: '/us/stage-screener',
+    href: '/explore?area=us&view=matrix',
     label: 'USステージスクリーナー',
     description: '日・週・月のステージ行列で抽出',
     icon: Hexagon,
@@ -345,15 +335,6 @@ export const PAGE_CATALOG = {
     commandVerb: '探す',
     commandBadge: 'US探索',
     searchTerms: '米国株 Trigger Discovery 月足 MA 接近 条件',
-  },
-  usAiResearch: {
-    href: '/ai/research?market=US',
-    label: 'US AI銘柄リサーチ',
-    description: '米国株を自然言語で探索',
-    icon: MessageSquareText,
-    commandVerb: '相談',
-    commandBadge: 'US探索',
-    searchTerms: '米国株 AI 会話',
   },
   usMlLens: {
     href: '/us/analysis/ml-lens',
@@ -410,7 +391,7 @@ export const PAGE_CATALOG = {
     searchTerms: '商品 ホーム 金 原油',
   },
   commoditiesScreener: {
-    href: '/commodities/screener',
+    href: '/explore?area=commodity',
     label: '商品スクリーナー',
     description: 'コモディティETFを条件で探索',
     icon: Search,
@@ -468,8 +449,9 @@ export const NAVIGATION_BY_AREA = {
       shortLabel: '探索',
       icon: Search,
       sections: [
-        { id: 'filters', label: '条件から探す', pageIds: ['screener', 'periodExplorer', 'stageScreener'], column: 1 },
-        { id: 'conversation', label: '対話で探す', pageIds: ['aiResearch'], column: 2 },
+        { id: 'filters', label: '条件で絞る', pageIds: ['screener', 'stageScreener'], column: 1 },
+        { id: 'ranking', label: 'ランキング', pageIds: ['periodExplorer'], column: 1 },
+        { id: 'ma', label: 'MA 接近', pageIds: ['ma25mMonitor', 'triggerDiscovery'], column: 2 },
       ],
     },
     {
@@ -491,7 +473,7 @@ export const NAVIGATION_BY_AREA = {
       shortLabel: '監視',
       icon: Star,
       sections: [
-        { id: 'continuous-monitoring', label: '継続監視', pageIds: ['watchlist', 'ma25mMonitor', 'triggerDiscovery'], column: 1 },
+        { id: 'continuous-monitoring', label: '継続監視', pageIds: ['watchlist'], column: 1 },
         { id: 'ownership', label: '開示を確認', pageIds: ['largeHolders'], column: 1 },
       ],
     },
@@ -517,8 +499,9 @@ export const NAVIGATION_BY_AREA = {
       shortLabel: '探索',
       icon: Search,
       sections: [
-        { id: 'us-filters', label: '条件から探す', pageIds: ['usScreener', 'usPeriodExplorer', 'usStageScreener'], column: 1 },
-        { id: 'us-conversation', label: '対話で探す', pageIds: ['usAiResearch'], column: 2 },
+        { id: 'us-filters', label: '条件で絞る', pageIds: ['usScreener', 'usStageScreener'], column: 1 },
+        { id: 'us-ranking', label: 'ランキング', pageIds: ['usPeriodExplorer'], column: 1 },
+        { id: 'us-ma', label: 'MA 接近', pageIds: ['usMa25mMonitor', 'usTriggerDiscovery'], column: 2 },
       ],
     },
     {
@@ -539,7 +522,7 @@ export const NAVIGATION_BY_AREA = {
       shortLabel: '監視',
       icon: Star,
       sections: [
-        { id: 'us-continuous-monitoring', label: '継続監視', pageIds: ['watchlist', 'usMa25mMonitor', 'usTriggerDiscovery'], column: 1 },
+        { id: 'us-continuous-monitoring', label: '継続監視', pageIds: ['watchlist'], column: 1 },
       ],
     },
   ],
@@ -555,6 +538,6 @@ export const PAGE_CATALOG_ENTRIES = Object.entries(PAGE_CATALOG) as Array<
 
 export const QUICK_COMMAND_PAGE_IDS_BY_AREA = {
   jp: ['dashboard', 'marketMomentum', 'screener', 'maLens', 'watchlist'],
-  us: ['usDashboard', 'usMarketMomentum', 'usScreener', 'usMlLens', 'usAiResearch', 'watchlist'],
+  us: ['usDashboard', 'usMarketMomentum', 'usScreener', 'usMlLens', 'watchlist'],
   commodities: ['commoditiesDashboard', 'commoditiesScreener'],
 } as const satisfies Record<HeaderArea, readonly PageId[]>
