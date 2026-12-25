@@ -1,4 +1,5 @@
-// app/screener/page.tsx
+// components/screener/JpScreenerClient.tsx
+// 日本株の「条件で絞る」（統合スクリーナー｜従来テクニカル）。/explore（area=jp）が出す。前は /screener の画面だった
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
@@ -15,6 +16,7 @@ import { SavedViewManager } from '@/components/ui/SavedViewManager'
 import { IntegratedScreener } from '@/components/screener/IntegratedScreener'
 import { TwoYearLineFilterControl, TwoYearLineResultBadge } from '@/components/screener/TwoYearLineFilter'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { ExploreNav } from '@/components/explore/ExploreNav'
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { replaceCurrentUrlFilters } from '@/lib/client/url-filter-state'
 import { getUniverseFilterMeta, parseUniverseFilter, UNIVERSE_FILTER_PARAM } from '@/lib/market-universe'
@@ -1026,14 +1028,14 @@ function LegacyScreenerPage() {
     setTwoYearAngleMin('')
     setTwoYearAngleMax('')
     setSort({ key: 'marketCap', dir: 'desc' })
-    router.replace('/screener')
+    router.replace('/explore')
   }
 
   function removeUrlParams(...keys: string[]) {
     const params = new URLSearchParams(searchParams.toString())
     for (const key of keys) params.delete(key)
     const qs = params.toString()
-    router.replace(`/screener${qs ? `?${qs}` : ''}`)
+    router.replace(`/explore${qs ? `?${qs}` : ''}`)
   }
 
   function clearFilterChip(key: string) {
@@ -3150,7 +3152,7 @@ const thR: React.CSSProperties = { ...th, textAlign: 'right' }
 const td: React.CSSProperties = { padding: '8px 12px', fontSize: '12px', color: 'var(--text-primary)', whiteSpace: 'nowrap' }
 const tdR: React.CSSProperties = { ...td, textAlign: 'right', fontFamily: 'var(--font-mono)' }
 
-export default function ScreenerPage() {
+export function JpScreenerClient() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const mode = searchParams.get('mode') === 'legacy' ? 'legacy' : 'integrated'
@@ -3158,7 +3160,7 @@ export default function ScreenerPage() {
     const params = new URLSearchParams(searchParams.toString())
     if (next === 'legacy') params.set('mode', 'legacy')
     else params.delete('mode')
-    router.replace(`/screener${params.size > 0 ? `?${params.toString()}` : ''}`, { scroll: false })
+    router.replace(`/explore${params.size > 0 ? `?${params.toString()}` : ''}`, { scroll: false })
   }
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
@@ -3169,6 +3171,7 @@ export default function ScreenerPage() {
           ? '業績・バリュエーション・株主還元・市場構造・テクニカルを、同じ基準日で横断して絞り込みます。'
           : '最新スナップショットを、6ステージ・移動平均・物理指標などテクニカル条件で絞り込みます（複数の軸はAND）。'}
       >
+        <ExploreNav tab="screen" area="jp" />
         <ViewTabs
           label="スクリーナーの種類"
           current={mode}

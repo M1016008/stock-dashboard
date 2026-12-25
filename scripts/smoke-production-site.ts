@@ -56,7 +56,7 @@ const pages: Check[] = [
   '/materials',
   '/mtf-close-calendar',
   '/explore/ranking',
-  '/screener',
+  '/explore',
   '/sector-etfs',
   '/sector-etfs/1617',
   '/sectors',

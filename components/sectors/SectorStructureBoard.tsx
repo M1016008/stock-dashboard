@@ -691,7 +691,7 @@ function SectorConstituentExplorer({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <Link href={`/screener?${screenerParams.toString()}`} prefetch={false} className="inline-flex h-8 items-center gap-1 rounded-[5px] border border-[var(--color-border-default)] px-2.5 text-[10px] font-bold text-[var(--color-brand-800)] hover:bg-[var(--color-surface-subtle)]" title="分類と6軸ステージを引き継いで開く">
+          <Link href={`/explore?${screenerParams.toString()}`} prefetch={false} className="inline-flex h-8 items-center gap-1 rounded-[5px] border border-[var(--color-border-default)] px-2.5 text-[10px] font-bold text-[var(--color-brand-800)] hover:bg-[var(--color-surface-subtle)]" title="分類と6軸ステージを引き継いで開く">
             詳細スクリーナー<ExternalLink size={12} />
           </Link>
           <button type="button" onClick={resetFilters} className="inline-flex h-8 items-center gap-1 rounded-[5px] border border-[var(--color-border-default)] px-2.5 text-[10px] font-bold text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)]">
@@ -1227,7 +1227,7 @@ export function SectorStructureBoard({ board }: { board: SectorStructureBoardDat
               <div className="flex min-w-0 items-center gap-2">
                 <h3 className="truncate font-bold text-[var(--color-brand-900)]">{selectedRow.groupName}</h3>
                 <TrendStructureBadge score={selectedRow.trendStructureScore} />
-                <Link href={`/screener?${screenerParams.toString()}`} prefetch={false} title="スクリーナーで開く" className="shrink-0 text-[var(--color-brand-700)] hover:text-[var(--color-brand-900)]"><ExternalLink size={14} /></Link>
+                <Link href={`/explore?${screenerParams.toString()}`} prefetch={false} title="スクリーナーで開く" className="shrink-0 text-[var(--color-brand-700)] hover:text-[var(--color-brand-900)]"><ExternalLink size={14} /></Link>
               </div>
               <div className="mt-2"><TrendStructureMeter score={selectedRow.trendStructureScore} /></div>
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] font-semibold text-[var(--color-text-tertiary)]">

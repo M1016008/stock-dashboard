@@ -144,7 +144,7 @@ export function screenerHrefForMarketMomentumGroup(
     if (value != null && String(value).trim() !== '') sp.set(key, String(value))
   }
   const query = sp.toString()
-  return `/screener${query ? `?${query}` : ''}`
+  return `/explore${query ? `?${query}` : ''}`
 }
 
 export function marketMomentumGroupSql(

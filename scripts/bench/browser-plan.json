@@ -3,7 +3,7 @@
   "pages": [
     { "id": "home-jp", "path": "/" },
     { "id": "home-us", "path": "/us" },
-    { "id": "screener-jp", "path": "/screener?screen=%7B%22asOf%22%3A%222027-12-30%22%2C%22conditions%22%3A%5B%5D%2C%22sort%22%3A%22marketCap%22%2C%22direction%22%3A%22desc%22%2C%22columns%22%3A%5B%22marketCap%22%2C%22revenueGrowth%22%2C%22roe%22%2C%22forwardPer%22%2C%22pbr%22%2C%22forecastDividendYield%22%2C%22sectorStructureScore%22%2C%22stageCode%22%5D%2C%22page%22%3A0%7D" },
+    { "id": "screener-jp", "path": "/explore?screen=%7B%22asOf%22%3A%222027-12-30%22%2C%22conditions%22%3A%5B%5D%2C%22sort%22%3A%22marketCap%22%2C%22direction%22%3A%22desc%22%2C%22columns%22%3A%5B%22marketCap%22%2C%22revenueGrowth%22%2C%22roe%22%2C%22forwardPer%22%2C%22pbr%22%2C%22forecastDividendYield%22%2C%22sectorStructureScore%22%2C%22stageCode%22%5D%2C%22page%22%3A0%7D" },
     { "id": "screener-us", "path": "/explore?area=us" },
     { "id": "stage-screener-jp", "path": "/explore?view=matrix" },
     { "id": "stage-screener-us", "path": "/explore?area=us&view=matrix", "allowFailures": ["/api/us/hex"], "allowConsole": ["/api/us/hex"], "interactions": [{ "type": "assertText", "contains": "トレンドステージマップを取得できませんでした" }] },

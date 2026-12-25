@@ -26,11 +26,11 @@ assert.equal(exploreTabHref('ma', 'commodity'), null)
 for (const { area } of EXPLORE_AREAS) assert.equal(exploreTabHref('saved', area), null)
 assert.equal(exploreAreaHref('ranking', 'commodity'), '/explore?area=commodity')
 
-// 条件で絞る: 米国・商品は /explore、日本株の一覧はまだ /screener（PR 9）。ステージ行列は ?view=matrix（商品には無い）
+// 条件で絞る: 3 つの市場とも /explore（日本株の一覧は PR 9 で /screener から移した）。ステージ行列は ?view=matrix（商品には無い）
 assert.equal(parseExploreView('matrix'), 'matrix')
 assert.equal(parseExploreView('MATRIX'), 'list')
 assert.equal(parseExploreView(null), 'list')
-assert.equal(exploreTabHref('screen', 'jp'), '/screener')
+assert.equal(exploreTabHref('screen', 'jp'), '/explore')
 assert.equal(exploreTabHref('screen', 'us'), '/explore?area=us')
 assert.equal(exploreTabHref('screen', 'commodity'), '/explore?area=commodity')
 assert.equal(exploreViewHref('jp', 'matrix'), '/explore?view=matrix')
@@ -87,6 +87,7 @@ void Promise.resolve(nextConfig.redirects!()).then((redirects) => assert.deepEqu
   { source: '/commodities/screener', destination: '/explore?area=commodity', permanent: false },
   { source: '/stage-screener', destination: '/explore?view=matrix', permanent: false },
   { source: '/us/stage-screener', destination: '/explore?area=us&view=matrix', permanent: false },
+  { source: '/screener', destination: '/explore', permanent: false },
   { source: '/ai/research', has: [{ type: 'query', key: 'market', value: 'US' }], destination: '/explore?area=us', permanent: false },
   { source: '/ai/research', destination: '/explore', permanent: false },
 ])).then(() => console.log('explore frame tests passed'))
@@ -98,15 +99,21 @@ const client = readFileSync('app/explore/ranking/PeriodExplorerClient.tsx', 'utf
 assert.match(client, /<ExploreNav tab="ranking" area=\{isUs \? 'us' : 'jp'\} \/>/)
 assert.doesNotMatch(client, /['`]\/(us\/)?period-explorer/)
 
-// 条件で絞る: 商品の行列は一覧へ、日本株の一覧は /screener へ（area・view 以外の問い合わせは付けて渡す）
+// 条件で絞る: 商品の行列は一覧へ。日本株の一覧は /explore の上で出し、URL も /explore のまま書き換える
 const screen = readFileSync('app/explore/page.tsx', 'utf8')
 assert.match(screen, /if \(view === 'matrix'\) redirect\(exploreViewHref\('commodity', 'list'\)!\)/)
-assert.match(screen, /if \(area === 'jp'\) redirect\(jpListHref\(params\)\)/)
+assert.match(screen, /if \(area === 'jp'\) return <JpScreenerClient \/>/)
+assert.doesNotMatch(screen, /jpListHref|['`]\/screener/)
+const jpScreen = readFileSync('components/screener/JpScreenerClient.tsx', 'utf8')
+assert.match(jpScreen, /<ExploreNav tab="screen" area="jp" \/>/)
+for (const file of ['components/screener/JpScreenerClient.tsx', 'components/screener/IntegratedScreener.tsx']) {
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /['`"]\/screener/, `${file} must not link to the old /screener`)
+}
 assert.match(screen, /<HexStageMapView market=\{us \? 'US' : 'JP'\} \/>/)
 const commodityScreen = readFileSync('components/commodities/CommodityScreener.tsx', 'utf8')
 assert.match(commodityScreen, /<form className="panel" action="\/explore" aria-label="絞り込み条件">\s*<input type="hidden" name="area" value="commodity" \/>/)
 // 古い画面のファイルは消した（URL は飛ばしで残る）
-for (const old of ['app/us/screener/page.tsx', 'app/commodities/screener/page.tsx', 'app/stage-screener/page.tsx', 'app/us/stage-screener/page.tsx']) {
+for (const old of ['app/screener/page.tsx', 'app/screener/layout.tsx', 'app/us/screener/page.tsx', 'app/commodities/screener/page.tsx', 'app/stage-screener/page.tsx', 'app/us/stage-screener/page.tsx']) {
   assert.throws(() => readFileSync(old), `${old} must be removed`)
 }
 
