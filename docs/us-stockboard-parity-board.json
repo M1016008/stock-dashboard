@@ -1268,8 +1268,8 @@
           "performance"
         ],
         "implementationPaths": [
-          "app/us/trigger-discovery/page.tsx",
-          "app/api/us/trigger-discovery/search/route.ts"
+          "components/explore/trigger/UsTriggerDiscovery.tsx",
+          "lib/server/us-trigger-discovery-search.ts"
         ],
         "testPaths": [
           "scripts/test-us-trigger-discovery.ts",

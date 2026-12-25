@@ -246,18 +246,19 @@ const ENTRYPOINTS: Entry[] = [
   },
   {
     id: 'trigger-discovery',
-    path: '/us/trigger-discovery',
-    pages: ['app/us/trigger-discovery/page.tsx'],
+    // 「銘柄探索」の MA 接近（/explore/ma?view=trigger）へ移した（app/us の外）。読み込みの失敗は app/error.tsx が受ける
+    path: '/explore/ma?area=us&view=trigger',
+    pages: ['app/explore/ma/page.tsx'],
     loading: [
-      routeSkeleton('app/us/trigger-discovery/loading.tsx'),
-      { file: 'app/us/trigger-discovery/UsTriggerDiscoveryClient.tsx', patterns: [/aria-busy=\{loading\}/, /'検索しています'/] },
+      { file: 'app/explore/ma/page.tsx', patterns: [/<Suspense fallback=\{<PageLoadingSkeleton title=\{`\$\{us \? 'US' : ''\}条件トリガーを読み込んでいます`\}/] },
+      { file: 'components/explore/trigger/UsTriggerDiscoveryClient.tsx', patterns: [/aria-busy=\{loading\}/, /'検索しています'/] },
     ],
-    empty: [{ file: 'app/us/trigger-discovery/page.tsx', patterns: [/if \(!options\.latestAsOf\)/, /米国株の価格データがまだありません/] }],
+    empty: [{ file: 'components/explore/trigger/UsTriggerDiscovery.tsx', patterns: [/if \(!options\.latestAsOf\)/, /米国株の価格データがまだありません/] }],
     error: [
-      { file: 'app/us/trigger-discovery/page.tsx', patterns: [/role="alert"/, /US条件トリガーを準備できませんでした/] },
-      { file: 'app/us/trigger-discovery/UsTriggerDiscoveryClient.tsx', patterns: [/<Notice tone="error" role="alert" title="検索できませんでした">/] },
+      { file: 'components/explore/trigger/UsTriggerDiscovery.tsx', patterns: [/role="alert"/, /US条件トリガーを準備できませんでした/] },
+      { file: 'components/explore/trigger/UsTriggerDiscoveryClient.tsx', patterns: [/<Notice tone="error" role="alert" title="検索できませんでした">/] },
     ],
-    sharedBoundary: [],
+    sharedBoundary: [{ file: 'app/explore/ma/page.tsx', patterns: [/\{us \? <UsTriggerDiscovery \/> : <JpTriggerDiscovery \/>\}/] }],
   },
   {
     id: 'mtf-close-calendar',

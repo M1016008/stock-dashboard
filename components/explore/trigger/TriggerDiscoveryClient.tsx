@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react'
 import { DataPopover } from '@/components/shared/DataPopover'
+import { ExploreNav } from '@/components/explore/ExploreNav'
 import { StageCode, StagePairs } from '@/components/ui/StageCode'
 import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import { TriggerMiniChart } from '@/components/trigger-discovery/TriggerMiniChart'
@@ -1126,6 +1127,9 @@ export function TriggerDiscoveryClient({ options }: Props) {
           <span className="inline-flex items-center gap-1.5 text-[11px] tabular-nums text-[var(--color-text-tertiary)]">
             <CalendarDays size={13} aria-hidden /> 最新データ {options.latestAsOf ?? '—'}
           </span>
+        </div>
+        <div className="mt-3">
+          <ExploreNav tab="ma" area="jp" view="trigger" />
         </div>
       </header>
 

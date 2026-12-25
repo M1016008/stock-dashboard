@@ -74,6 +74,8 @@ assert.equal(PAGE_CATALOG.usSectorEtfs.href, '/us/sector-etfs')
 assert.equal(PAGE_CATALOG.usTradeWorkbench.href, '/us/trade/workbench')
 assert.equal(PAGE_CATALOG.ma25mMonitor.href, '/explore/ma')
 assert.equal(PAGE_CATALOG.usMa25mMonitor.href, '/explore/ma?area=us')
+assert.equal(PAGE_CATALOG.triggerDiscovery.href, '/explore/ma?view=trigger')
+assert.equal(PAGE_CATALOG.usTriggerDiscovery.href, '/explore/ma?area=us&view=trigger')
 
 assert.ok(navPageIds('jp').includes('sectors'), 'Industry analysis must remain under Market & Industry.')
 assert.ok(navPageIds('jp').includes('periodExplorer'), 'Period Explorer must be available under stock discovery.')
@@ -192,8 +194,6 @@ const expectedCounterparts: Array<[string, string | null, Record<HeaderArea, str
   ['/us/daily-close', null, { jp: '/reports/daily-close', us: '/us', commodities: '/commodities' }],
   // スクリーナーとステージ行列は 3 つの市場とも /explore（日本株の一覧は PR 9 で移した）
   ['/explore', null, { jp: '/', us: '/explore?area=us', commodities: '/explore?area=commodity' }],
-  ['/trigger-discovery', null, { jp: '/', us: '/us/trigger-discovery', commodities: '/commodities' }],
-  ['/us/trigger-discovery', null, { jp: '/trigger-discovery', us: '/us', commodities: '/commodities' }],
   ['/ai/ma-lens', null, { jp: '/', us: '/us/analysis/ml-lens', commodities: '/commodities' }],
   ['/us/analysis/ml-lens', null, { jp: '/ai/ma-lens', us: '/us', commodities: '/commodities' }],
   ['/ai/transitions', null, { jp: '/', us: '/us/analysis/transitions', commodities: '/commodities' }],
@@ -239,6 +239,15 @@ assert.deepEqual(exploreSwitch('us', null), { jp: '/explore', us: '/us', commodi
 assert.deepEqual(exploreSwitch('commodity', null), { jp: '/explore', us: '/explore?area=us', commodities: '/commodities' })
 assert.deepEqual(exploreSwitch(null, 'matrix'), { jp: '/', us: '/explore?area=us&view=matrix', commodities: '/explore?area=commodity' })
 assert.deepEqual(exploreSwitch('us', 'matrix'), { jp: '/explore?view=matrix', us: '/us', commodities: '/explore?area=commodity' })
+// MA 接近: 条件トリガー（?view=trigger）は条件トリガーのまま市場を替える（商品は条件トリガーが無いので「条件で絞る」）
+function maSwitch(areaParam: string | null, viewParam: string | null) {
+  const links = buildMarketSwitchLinks({ pathname: '/explore/ma', marketParam: null, areaParam, viewParam })
+  return Object.fromEntries(links.map((link) => [link.area, link.href])) as Record<HeaderArea, string>
+}
+assert.deepEqual(maSwitch(null, 'trigger'), { jp: '/', us: '/explore/ma?area=us&view=trigger', commodities: '/explore?area=commodity' })
+assert.deepEqual(maSwitch('us', 'trigger'), { jp: '/explore/ma?view=trigger', us: '/us', commodities: '/explore?area=commodity' })
+assert.deepEqual(maSwitch('us', 'matrix'), { jp: '/explore/ma', us: '/us', commodities: '/explore?area=commodity' }, 'matrix は条件で絞るの中だけ')
+assert.deepEqual(exploreSwitch('us', 'trigger'), { jp: '/explore', us: '/us', commodities: '/explore?area=commodity' }, 'trigger は MA 接近の中だけ')
 
 const lensLinks = buildMarketSwitchLinks({ pathname: '/us/analysis/ml-lens', marketParam: null })
 assert.deepEqual(
@@ -321,8 +330,8 @@ const css = fs.readFileSync(path.join(root, 'app/globals.css'), 'utf8')
 assert.match(header, /resolveHeaderArea\(pathname, requestedMarket, requestedArea\)/, 'Header area must come from the shared resolver.')
 assert.match(header, /const requestedArea = searchParams\.get\(EXPLORE_AREA_PARAM\)/)
 assert.match(header, /buildMarketSwitchLinks\(\{ pathname, marketParam: requestedMarket, areaParam: requestedArea, viewParam: requestedView, universe: activeUniverse \}\)/)
-// メニューの今いる所: /explore の中は道が同じなので、一覧と行列は ?view で見分ける
-assert.match(header, /if \(path === '\/explore' \|\| path\.startsWith\('\/explore\/'\)\) \{\s*return pathname === path\s*&& parseExploreView\(new URLSearchParams\(href\.split\('\?'\)\[1\] \?\? ''\)\.get\(EXPLORE_VIEW_PARAM\)\) === parseExploreView\(requestedView\)/)
+// メニューの今いる所: /explore の中は道が同じなので、一覧と行列・月足 MA と条件トリガーは ?view で見分ける（タブごとの読み方）
+assert.match(header, /if \(path === '\/explore' \|\| path\.startsWith\('\/explore\/'\)\) \{\s*const tab = exploreTabFromPath\(path\)\s*return pathname === path\s*&& exploreViewKey\(tab, new URLSearchParams\(href\.split\('\?'\)\[1\] \?\? ''\)\.get\(EXPLORE_VIEW_PARAM\)\) === exploreViewKey\(tab, requestedView\)/)
 assert.equal((header.match(/<MarketSwitch /g) ?? []).length, 1, 'The market switch must render once for every viewport.')
 assert.match(header, /<nav\s+aria-label="市場切替"/, 'The market switch must be a labelled navigation landmark.')
 assert.match(header, /aria-current=\{link\.active \? 'true' : undefined\}/, 'The active market must expose aria-current.')

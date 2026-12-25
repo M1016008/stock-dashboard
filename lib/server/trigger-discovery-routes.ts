@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import type { MarketCode } from '@/lib/markets'
+import { EXPLORE_AREA_PARAM } from '@/components/explore/explore-links'
 import {
   SAVED_TRIGGER_CONTRACT_VERSION,
   SavedTriggerValidationError,
@@ -37,11 +38,26 @@ import {
   updateTriggerNotificationSettings,
 } from '@/lib/server/trigger-notification-settings'
 
-// Shared handlers for the JP (/api/trigger-discovery/saved/**) and US
-// (/api/us/trigger-discovery/saved/**) saved Trigger routes. Route segment
-// config stays in each route.ts; only the handler bodies live here.
+// Shared handlers for the saved Trigger routes (/api/trigger-discovery/saved/**).
+// ?area=us is the US market, no area or area=jp is JP, any other area is 400 —
+// the same switch as /api/ma25m-monitor. Route segment config stays in each
+// route.ts; only the handler bodies live here.
 
 export type TriggerDiscoveryRouteMarket = Extract<MarketCode, 'JP' | 'US'>
+
+/**
+ * 条件トリガーの API の市場。?area=us は米国株、無い・jp は日本株、ほかの値は null（400 にする。/api/ma25m-monitor と同じ）。
+ * `market` は市場区分の絞り込みに使うので area。
+ */
+export function triggerRouteMarket(request: Request): TriggerDiscoveryRouteMarket | null {
+  const area = new URL(request.url).searchParams.get(EXPLORE_AREA_PARAM)
+  if (area === 'us') return 'US'
+  return area === null || area === 'jp' ? 'JP' : null
+}
+
+export function invalidTriggerAreaResponse(): NextResponse {
+  return NextResponse.json({ error: 'invalid_area' }, { status: 400 })
+}
 
 type SavedTriggerRouteContext = { params: Promise<{ id: string }> }
 
@@ -287,8 +303,8 @@ export function savedTriggerNotificationSettingsHandlers(market: TriggerDiscover
   return { GET, PUT }
 }
 
-// Shared pieces of the JP (/api/trigger-discovery/search) and US
-// (/api/us/trigger-discovery/search) search routes. Each route keeps its own
+// Shared pieces of the JP and US (?area=us, lib/server/us-trigger-discovery-search.ts)
+// search in /api/trigger-discovery/search. Each route keeps its own
 // cache globals, cache key, engine options and response envelope.
 
 type ParsedTriggerDiscoverySearch = ReturnType<typeof parseTriggerDiscoverySearchRequest>

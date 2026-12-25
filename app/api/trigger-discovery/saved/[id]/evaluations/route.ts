@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { invalidTriggerAreaResponse, triggerRouteMarket } from '@/lib/server/trigger-discovery-routes'
 import { listSavedTriggerEvaluations } from '@/lib/server/trigger-evaluations'
 import { SavedTriggerNotFoundError } from '@/lib/server/saved-trigger-definitions'
 import { TRIGGER_EVALUATION_CONTRACT_VERSION } from '@/lib/trigger-evaluation'
@@ -10,12 +11,15 @@ export const fetchCache = 'force-no-store'
 
 type RouteContext = { params: Promise<{ id: string }> }
 
-export async function GET(_request: Request, context: RouteContext) {
+// ?area=us は米国株の保存済み Trigger の評価履歴
+export async function GET(request: Request, context: RouteContext) {
+  const market = triggerRouteMarket(request)
+  if (!market) return invalidTriggerAreaResponse()
   try {
     const { id } = await context.params
     return NextResponse.json({
       contractVersion: TRIGGER_EVALUATION_CONTRACT_VERSION,
-      evaluations: await listSavedTriggerEvaluations(id),
+      evaluations: await listSavedTriggerEvaluations(id, market),
     }, { headers: { 'Cache-Control': 'private, max-age=0, must-revalidate' } })
   } catch (error) {
     if (error instanceof SavedTriggerValidationError) {
