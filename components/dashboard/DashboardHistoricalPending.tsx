@@ -12,7 +12,7 @@ import {
 } from '@/components/dashboard/DashboardSectionFallback'
 
 /** app/page.tsx の既定順と揃える */
-const LATEST_SECTIONS: DashboardSectionId[] = ['momentum', 'signals', 'trade-overview', 'events', 'research']
+const LATEST_SECTIONS: DashboardSectionId[] = ['momentum', 'signals', 'trade-overview', 'events']
 const HISTORICAL_SECTIONS: DashboardSectionId[] = ['momentum', 'signals']
 
 function targetLabel(target: string | null) {

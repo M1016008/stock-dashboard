@@ -1,5 +1,6 @@
 'use client'
 
+import { marketDatesUrl } from '@/lib/client/market-dates'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import {
@@ -17,6 +18,7 @@ import {
   Target,
 } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { IndustryBadges } from '@/components/ui/IndustryBadges'
 import { MarginBadges } from '@/components/ui/MarginBadges'
 import { BacktestHighlightChart, type HighlightChartPoint } from '@/components/charts/BacktestHighlightChart'
@@ -450,7 +452,7 @@ export default function BacktestPage() {
 
   useEffect(() => {
     let cancelled = false
-    fetch(`/api/backtest/dates?horizon=${horizon}`, { cache: 'no-store' })
+    fetch(marketDatesUrl({ market: 'jp', kind: 'backtest', horizon }), { cache: 'no-store' })
       .then((res) => res.json())
       .then((data) => {
         if (cancelled) return
@@ -663,6 +665,8 @@ export default function BacktestPage() {
         title="過去検証"
         subtitle="6桁ステージと移動平均線の形から、過去のシグナルの成績と現在の候補銘柄をつなげて確認します。"
       />
+
+      <HistoricalPriceNote />
 
       <div className="backtest-shell">
         <section className="backtest-toolbar calendar-mode">

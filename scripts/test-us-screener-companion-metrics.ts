@@ -48,9 +48,9 @@ async function main() {
     ) VALUES ('US',?,'2026-01-02',1,1,1,1,1,1,99,95,90,80,70,1000000,90,89,200)`, [ticker])
   }
 
-  const { GET } = await import('@/app/api/us/screener/route')
+  const { GET } = await import('@/app/api/screener/route')
   const response = await GET(new NextRequest(
-    'http://local.test/api/us/screener?date=2026-01-02&sort=pms&dir=desc&limit=10',
+    'http://local.test/api/screener?area=us&date=2026-01-02&sort=pms&dir=desc&limit=10',
   ))
   assert.equal(response.status, 200)
   const body = await response.json() as {

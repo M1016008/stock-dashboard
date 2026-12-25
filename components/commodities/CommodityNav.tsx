@@ -9,7 +9,7 @@ export function CommodityNav({ current }: { current: 'board' | 'screener' | null
       current={current ?? ''}
       items={[
         { key: 'board', href: '/commodities', label: '分類別ボード', icon: <LayoutGrid size={14} aria-hidden /> },
-        { key: 'screener', href: '/commodities/screener', label: 'スクリーナー', icon: <Filter size={14} aria-hidden /> },
+        { key: 'screener', href: '/explore?area=commodity', label: 'スクリーナー', icon: <Filter size={14} aria-hidden /> },
       ]}
     />
   )

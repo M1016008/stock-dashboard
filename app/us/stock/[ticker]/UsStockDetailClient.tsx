@@ -215,14 +215,14 @@ export function UsStockDetailClient({
   if (status === 'error' || !quote) {
     return (
       <div className="flex w-full min-w-0 flex-col gap-4">
-        <Link href="/us/screener" prefetch={false} className="btn self-start" data-variant="ghost" data-size="sm">
+        <Link href="/explore?area=us" prefetch={false} className="btn self-start" data-variant="ghost" data-size="sm">
           <ArrowLeft size={14} aria-hidden /> USスクリーナーへ戻る
         </Link>
         <div className="rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white">
           <EmptyState
             title={`${normalizedTicker} の米国株データが見つかりません。`}
             description={<>{error ?? '米国株の日次データが未取得です。'} ティッカーとデータ更新状況を確認してください。</>}
-            action={<Link href="/us/screener" prefetch={false} className="btn" data-size="sm">スクリーナーで探す</Link>}
+            action={<Link href="/explore?area=us" prefetch={false} className="btn" data-size="sm">スクリーナーで探す</Link>}
           />
         </div>
       </div>
@@ -237,7 +237,7 @@ export function UsStockDetailClient({
       <header className="stock-detail-sticky border-b border-[var(--color-border-default)] bg-white">
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-3 pt-0.5">
           <div className="flex min-w-0 flex-1 basis-[360px] flex-col gap-1.5">
-            <Link href="/us/screener" prefetch={false} className="inline-flex items-center gap-1 self-start text-[12px] font-bold text-[var(--color-brand-700)] hover:underline">
+            <Link href="/explore?area=us" prefetch={false} className="inline-flex items-center gap-1 self-start text-[12px] font-bold text-[var(--color-brand-700)] hover:underline">
               <ArrowLeft size={13} aria-hidden /> 米国株 / USスクリーナー
             </Link>
             <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">

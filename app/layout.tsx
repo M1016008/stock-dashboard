@@ -4,7 +4,6 @@ import { Suspense } from 'react'
 import { Header } from '@/components/layout/Header'
 import { DataStatusBar } from '@/components/layout/DataStatusBar'
 import { FreshDataRefresher } from '@/components/layout/FreshDataRefresher'
-import { AssistantDrawer } from '@/components/assistant/AssistantDrawer'
 import { FriendReadonlyAccessBoundary } from '@/components/layout/FriendReadonlyAccessBoundary'
 import { FRIEND_READ_ONLY_ACCESS_MODE } from '@/lib/friend-readonly-policy'
 import './globals.css'
@@ -47,7 +46,6 @@ export default async function RootLayout({
         <footer className="page-wide pb-8 pt-3 text-[11px] text-[var(--color-text-tertiary)]">
           表示内容は過去データに基づく統計的観測です。投資判断は自己責任で行ってください。
         </footer>
-        {!friendReadonly && <AssistantDrawer />}
       </body>
     </html>
   )
