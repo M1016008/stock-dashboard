@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import HexMap from '@/components/hex/HexMap'
 import { MarketDateCalendar } from '@/components/ui/MarketDateCalendar'
+import { useMarketDates } from '@/lib/client/market-dates'
 import { replaceCurrentUrlFilters } from '@/lib/client/url-filter-state'
 import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
 import { getUniverseFilterMeta, parseUniverseFilter, UNIVERSE_FILTER_PARAM } from '@/lib/market-universe'
@@ -55,11 +56,6 @@ interface Stock {
 }
 
 type Timeframe = 'daily' | 'weekly' | 'monthly'
-
-interface AvailableDate {
-  date: string
-  tickers: number
-}
 
 interface UsUniverseScope {
   activeAll: number
@@ -112,7 +108,7 @@ export default function HexStageMapView({ market = 'JP' }: { market?: 'JP' | 'US
   const [selectedCategory, setSelectedCategory] = useState<string>(() => searchParams.get('sector') ?? '')
   const [selectedSubCategory, setSelectedSubCategory] = useState<string>(() => searchParams.get('industry') ?? '')
   const [selectedAssetType, setSelectedAssetType] = useState<string>(() => isUs ? searchParams.get('assetType') ?? '' : '')
-  const [availableDates, setAvailableDates] = useState<AvailableDate[]>([])
+  const availableDates = useMarketDates({ market: isUs ? 'us' : 'jp', limit: 5000 })
   const [legendOpen, setLegendOpen] = useState(false)
 
   useEffect(() => {
@@ -130,18 +126,6 @@ export default function HexStageMapView({ market = 'JP' }: { market?: 'JP' | 'US
     const query = params.toString()
     router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
   }
-
-  useEffect(() => {
-    let cancelled = false
-    fetch(`${isUs ? '/api/us/hex' : '/api/hex'}/available-dates?limit=5000`, { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d) => {
-        if (cancelled) return
-        setAvailableDates(d.dates ?? [])
-      })
-      .catch(() => { /* 無視 */ })
-    return () => { cancelled = true }
-  }, [isUs])
 
   useEffect(() => {
     let cancelled = false

@@ -86,15 +86,14 @@ export function usStockHref(ticker: string, date: string | null): string {
   return `/us/stock/${encodeURIComponent(ticker)}${date ? `?date=${encodeURIComponent(date)}` : ''}`
 }
 
-/** /us/screener の既存クエリ (sort, dir, pmsMin, pfsMin, exchange, sector, industryGroup, industry, date) だけを使う */
+/** 米国株のスクリーナー (/explore?area=us) の既存クエリ (sort, dir, pmsMin, pfsMin, exchange, sector, industryGroup, industry, date) だけを使う */
 export function usScreenerHref(params: Record<string, string | null | undefined>, date: string | null = null): string {
-  const search = new URLSearchParams()
+  const search = new URLSearchParams({ area: 'us' })
   for (const [key, value] of Object.entries(params)) {
     if (value != null && value !== '') search.set(key, value)
   }
   if (date) search.set('date', date)
-  const query = search.toString()
-  return `/us/screener${query ? `?${query}` : ''}`
+  return `/explore?${search.toString()}`
 }
 
 /* ---------- StockBoard SIC division の短縮名 (表示専用) ---------- */

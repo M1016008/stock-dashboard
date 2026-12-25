@@ -22,6 +22,7 @@ import {
   YAxis,
 } from "recharts";
 import { SixStageAdvancedFeatureDiscovery } from "@/components/research/SixStageAdvancedFeatureDiscovery";
+import { HistoricalPriceNote } from "@/components/ui/HistoricalPriceNote";
 
 type Market = "JP" | "US";
 type Direction = "LONG" | "SHORT";
@@ -737,6 +738,8 @@ export function SixStageRealEventPathLab() {
           )}
         </div>
       </header>
+
+      <HistoricalPriceNote />
 
       <div className="grid gap-2 border-l-4 border-amber-600 bg-amber-50 px-4 py-3 text-[12px] text-amber-950 md:grid-cols-2">
         <p>

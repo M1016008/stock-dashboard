@@ -17,7 +17,7 @@ Object.assign(process.env, {
 
 async function main() {
   const { execRun } = await import('@/lib/db/client')
-  const { GET } = await import('@/app/api/us/screener/route')
+  const { GET } = await import('@/app/api/screener/route')
   const date = '2026-01-02'
 
   await execRun(`
@@ -85,7 +85,7 @@ async function main() {
 
   async function request(params: Record<string, string>) {
     const search = new URLSearchParams({ date, quality: 'all', limit: '10', ...params })
-    const response = await GET(new NextRequest(`http://local.test/api/us/screener?${search}`))
+    const response = await GET(new NextRequest(`http://local.test/api/screener?area=us&${search}`))
     return { response, data: await response.json() as Record<string, any> }
   }
 
@@ -105,6 +105,16 @@ async function main() {
     assert.deepEqual(data.rows.map((row: { ticker: string }) => row.ticker), ['S05001'])
     assert.equal(data.hasMore, false, `hasMore must reflect all matches for ${JSON.stringify(filter)}`)
   }
+
+  // The screens call /api/screener?area=us: same rows, computed on a cache miss (a filter not asked above).
+  const explore = await import('@/app/api/screener/route')
+  const byArea = await explore.GET(new NextRequest(`http://local.test/api/screener?area=us&${new URLSearchParams({ date, quality: 'all', limit: '10', pmsMin: '0.5' })}`))
+  const byAreaData = await byArea.json() as Record<string, any>
+  assert.equal(byArea.status, 200)
+  assert.equal(byAreaData.market, 'US')
+  assert.equal(byAreaData.cache.status, 'miss')
+  assert.deepEqual(byAreaData.rows.map((row: { ticker: string }) => row.ticker), ['S05001'])
+  assert.deepEqual((await request({ pmsMin: '0.5' })).data.rows, byAreaData.rows)
 
   const sorted = await request({ sort: 'acceleration', dir: 'desc', limit: '1' })
   assert.equal(sorted.response.status, 200)

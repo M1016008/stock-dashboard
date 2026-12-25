@@ -65,7 +65,7 @@ assert.throws(
 )
 assert.doesNotThrow(() => assertUsScreenerHistoricalFilters(historical, { sort: 'ticker' }))
 
-const route = fs.readFileSync('app/api/us/screener/route.ts', 'utf8')
+const route = fs.readFileSync('lib/server/screener/us.ts', 'utf8')
 assert.match(route, /const earningsAnchorDate = pit\.mode === 'LATEST' \? todayInNewYork\(\) : date/)
 assert.match(route, /earningsImportCutoff/)
 assert.match(route, /const earningsImportCutoff = earningsCoverage\.ok \? '' : 'AND 1 = 0'/)
@@ -76,8 +76,8 @@ assert.doesNotMatch(route, /AND u\.active = 1/)
 assert.doesNotMatch(route, /MAX\(CASE WHEN/)
 assert.match(route, /WHERE market = 'US' AND date <= \?/)
 
-const page = fs.readFileSync('app/us/screener/page.tsx', 'utf8')
-const client = fs.readFileSync('app/us/screener/UsScreenerClient.tsx', 'utf8')
+const page = fs.readFileSync('app/explore/page.tsx', 'utf8')
+const client = fs.readFileSync('components/us/UsScreenerClient.tsx', 'utf8')
 assert.match(
   page,
   /getUsDashboardAsOfState\(requestedDate\)/,

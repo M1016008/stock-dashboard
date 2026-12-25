@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
@@ -1127,6 +1128,8 @@ export function TriggerDiscoveryClient({ options }: Props) {
           </span>
         </div>
       </header>
+
+      <HistoricalPriceNote />
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-[var(--color-border)] py-2">
         <nav aria-label="Trigger Discoveryの検索モード" className="inline-flex shrink-0 items-center gap-0.5 rounded-[4px] border border-[var(--color-border)] bg-white p-0.5">

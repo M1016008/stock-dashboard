@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import {
   commodityGroupFromSearchParam,
   commodityLeverageFromSearchParam,
@@ -6,21 +6,21 @@ import {
   commodityProductFromSearchParam,
   getCommodityScreener,
 } from '@/lib/queries/commodities'
+import { parseStageAxisFilter } from '@/lib/server/screener/filters'
 
-export const dynamic = 'force-dynamic'
-export const revalidate = 0
-export const fetchCache = 'force-no-store'
-export const maxDuration = 30
-
-export async function GET(request: NextRequest) {
+/**
+ * The commodity screen of /api/screener?area=commodity. `market` stays the commodity's own JP|US
+ * listing filter.
+ */
+export async function commodityScreenerResponse(searchParams: URLSearchParams): Promise<NextResponse> {
   try {
-    const { searchParams } = new URL(request.url)
     const result = await getCommodityScreener({
       market: commodityMarketFromSearchParam(searchParams.get('market')),
       group: commodityGroupFromSearchParam(searchParams.get('group')),
       productType: commodityProductFromSearchParam(searchParams.get('productType')),
       leverage: commodityLeverageFromSearchParam(searchParams.get('leverage')),
       stage: searchParams.get('stage') ?? 'all',
+      stages: parseStageAxisFilter(searchParams),
       q: searchParams.get('q') ?? '',
       sort: searchParams.get('sort') ?? 'return20',
       dir: searchParams.get('dir') === 'asc' ? 'asc' : 'desc',

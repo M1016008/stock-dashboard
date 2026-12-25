@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { NextResponse } from 'next/server'
 import { execAll, execGet } from '@/lib/db/client'
 import { execUsAnalyticsAll, hasUsAnalyticsDb } from '@/lib/db/us-analytics'
 import { sicMajorGroupFromCode, US_SEC_SIC_TAXONOMY } from '@/lib/us-classification'
@@ -16,10 +16,7 @@ import {
   UsScreenerPitError,
   type UsScreenerPitContract,
 } from '@/lib/us-screener-pit'
-
-export const dynamic = 'force-dynamic'
-export const revalidate = 0
-export const fetchCache = 'force-no-store'
+import { parseStageAxisFilter, STAGE_AXES } from '@/lib/server/screener/filters'
 
 const SORT_KEYS = new Set([
   'ticker',
@@ -57,16 +54,6 @@ const US_SCREENER_CACHE_NAMESPACE = 'us-screener-v10'
 const US_SCREENER_FACETS_CACHE_NAMESPACE = 'us-screener-facets-v2'
 const EARNINGS_WINDOWS = new Set([14, 30, 60, 90, 180])
 const EARNINGS_TIME_BUCKETS = new Set(['before_open', 'market_hours', 'after_close', 'unknown'])
-const STAGE_AXES = [
-  'daily_a',
-  'daily_b',
-  'weekly_a',
-  'weekly_b',
-  'monthly_a',
-  'monthly_b',
-] as const
-type StageAxis = typeof STAGE_AXES[number]
-
 type UsScreenerPayload = {
   market: 'US'
   date: string
@@ -124,18 +111,6 @@ function numericParam(searchParams: URLSearchParams, key: string): number | null
   if (!raw) return null
   const value = Number(raw)
   return Number.isFinite(value) ? value : null
-}
-
-function stageParams(searchParams: URLSearchParams): Partial<Record<StageAxis, number[]>> {
-  const result: Partial<Record<StageAxis, number[]>> = {}
-  for (const axis of STAGE_AXES) {
-    const values = (searchParams.get(axis) ?? '')
-      .split(',')
-      .map((value) => Number(value.trim()))
-      .filter((value) => Number.isInteger(value) && value >= 1 && value <= 6)
-    if (values.length > 0) result[axis] = Array.from(new Set(values)).sort()
-  }
-  return result
 }
 
 function physicalStatusLabel(row: Record<string, unknown>): string {
@@ -248,9 +223,9 @@ async function loadFacets(
   return facets
 }
 
-export async function GET(request: NextRequest) {
+/** The US screen of /api/screener?area=us. */
+export async function usScreenerResponse(searchParams: URLSearchParams): Promise<NextResponse> {
   try {
-    const { searchParams } = new URL(request.url)
     const requestedDate = parseUsScreenerRequestedDate(searchParams.get('date'))
     const latestDate = (await execGet<{ date: string | null }>(
       `SELECT MAX(date) AS date
@@ -292,7 +267,7 @@ export async function GET(request: NextRequest) {
     const industry = searchParams.get('industry')?.trim()
     const exchange = searchParams.get('exchange')?.trim()
     const stageCode = searchParams.get('stageCode')?.trim()
-    const stages = stageParams(searchParams)
+    const stages = parseStageAxisFilter(searchParams)
     const assetType = searchParams.get('assetType')?.trim()
     const quality = searchParams.get('quality') === 'all' ? 'all' : 'standard'
     const ma200Trend = searchParams.get('ma200Trend') === 'above'

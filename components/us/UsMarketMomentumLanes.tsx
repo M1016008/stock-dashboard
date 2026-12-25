@@ -30,7 +30,7 @@ export const US_LANE_META: Record<UsMomentumLane, {
   score: ScoreKey
   secondary: ScoreKey
   tone: DashboardTone
-  /** /us/screener の既存クエリで近い並びを開く (しきい値は以上/以下のため完全一致ではない) */
+  /** 米国株のスクリーナーの既存クエリで近い並びを開く (しきい値は以上/以下のため完全一致ではない) */
   screener: Record<string, string>
   screenerLabel: string
 }> = {

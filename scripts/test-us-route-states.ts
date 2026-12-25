@@ -52,18 +52,19 @@ const ENTRYPOINTS: Entry[] = [
     sharedBoundary: [{ file: 'app/us/page.tsx', patterns: [/const asOf = await getUsDashboardAsOfState\(requested\)/] }],
   },
   {
+    // スクリーナーとステージ行列は「銘柄探索」(/explore) に移した。想定外の失敗は app/us/error.tsx ではなく app/error.tsx が受ける
     id: 'screener',
-    path: '/us/screener',
-    pages: ['app/us/screener/page.tsx'],
-    loading: [{ file: 'app/us/screener/UsScreenerClient.tsx', patterns: [/'USデータを確認しています\.\.\.'/, /'検索中…'/] }],
+    path: '/explore?area=us',
+    pages: ['app/explore/page.tsx'],
+    loading: [{ file: 'components/us/UsScreenerClient.tsx', patterns: [/'USデータを確認しています\.\.\.'/, /'検索中…'/] }],
     // 0 件・未生成は表のセルで説明し、取得失敗とは同時に出さない
     empty: [{
-      file: 'app/us/screener/UsScreenerClient.tsx',
+      file: 'components/us/UsScreenerClient.tsx',
       patterns: [/指定した条件に該当する銘柄はありません/, /USデータが未取得です/, /USステージデータが未生成です/, /\{rows\.length === 0 && !fetchError && \(/],
     }],
     // 取得失敗は空結果と別の状態として持ち、表の外の alert と再試行で伝える。422 と決算鮮度 503 は専用状態
     error: [{
-      file: 'app/us/screener/UsScreenerClient.tsx',
+      file: 'components/us/UsScreenerClient.tsx',
       patterns: [
         /const \[fetchError, setFetchError\] = useState<ScreenerErrorKind \| null>\(null\)/,
         /res\.status === 503 && data\.error === 'us_earnings_unavailable'/,
@@ -80,9 +81,9 @@ const ENTRYPOINTS: Entry[] = [
         /const modeClass = fetchError\s*\? 'border-red-200 bg-red-50 text-\[var\(--color-market-red-dark\)\]'/,
       ],
     }],
-    sharedBoundary: [{ file: 'app/us/screener/page.tsx', patterns: [/const asOf = await getUsDashboardAsOfState\(requestedDate\)/] }],
+    sharedBoundary: [{ file: 'app/explore/page.tsx', patterns: [/const asOf = await getUsDashboardAsOfState\(requestedDate\)/] }],
     forbidden: [{
-      file: 'app/us/screener/UsScreenerClient.tsx',
+      file: 'components/us/UsScreenerClient.tsx',
       // 失敗時に API の message や例外文を表示へ流さない。成功応答の message も既知の 2 種以外はそのまま出さない
       patterns: [/setMessage\(error/, /error\.message/, /throw new Error\(/, /^\s*return message\s*$/m, /\{message\}/],
     }],
@@ -107,15 +108,16 @@ const ENTRYPOINTS: Entry[] = [
   },
   {
     id: 'period-explorer',
-    path: '/us/period-explorer',
-    pages: ['app/us/period-explorer/page.tsx'],
+    // 「銘柄探索」へ移した（app/us の外）。読み込みの失敗は app/error.tsx が受ける
+    path: '/explore/ranking?area=us',
+    pages: ['app/explore/ranking/page.tsx'],
     loading: [
-      { file: 'app/us/period-explorer/page.tsx', patterns: [/<Suspense fallback=\{<PageLoadingSkeleton/] },
-      { file: 'app/period-explorer/PeriodExplorerClient.tsx', patterns: [/期間データを集計しています/] },
+      { file: 'app/explore/ranking/page.tsx', patterns: [/<Suspense fallback=\{<PageLoadingSkeleton/] },
+      { file: 'app/explore/ranking/PeriodExplorerClient.tsx', patterns: [/期間データを集計しています/] },
     ],
-    empty: [{ file: 'app/period-explorer/PeriodExplorerClient.tsx', patterns: [/response\.total === 0/, /条件に一致する銘柄がありません/] }],
-    error: [{ file: 'app/period-explorer/PeriodExplorerClient.tsx', patterns: [/role="alert"/, /\{error\}/] }],
-    sharedBoundary: [{ file: 'app/us/period-explorer/page.tsx', patterns: [/await getPeriodExplorerCalendar\('US'\)/] }],
+    empty: [{ file: 'app/explore/ranking/PeriodExplorerClient.tsx', patterns: [/response\.total === 0/, /条件に一致する銘柄がありません/] }],
+    error: [{ file: 'app/explore/ranking/PeriodExplorerClient.tsx', patterns: [/role="alert"/, /\{error\}/] }],
+    sharedBoundary: [{ file: 'app/explore/ranking/page.tsx', patterns: [/const market = area === 'us' \? 'US' : 'JP'/, /await getPeriodExplorerCalendar\(market\)/] }],
   },
   {
     id: 'sector-etfs',
@@ -155,10 +157,10 @@ const ENTRYPOINTS: Entry[] = [
   },
   {
     id: 'stage-screener',
-    path: '/us/stage-screener',
-    pages: ['app/us/stage-screener/page.tsx'],
+    path: '/explore?area=us&view=matrix',
+    pages: ['app/explore/page.tsx'],
     loading: [
-      { file: 'app/us/stage-screener/page.tsx', patterns: [/<Suspense fallback=\{<LoadingStageMap \/>\}>/, /role="status"/] },
+      { file: 'app/explore/page.tsx', patterns: [/<Suspense fallback=\{<LoadingStageMap \/>\}>/, /role="status"/] },
       { file: 'components/hex/HexStageMapView.tsx', patterns: [/\{loading && \(\s*<div role="status" aria-live="polite" aria-busy="true"[^>]*>\s*読み込み中…/] },
     ],
     empty: [{ file: 'components/hex/HexStageMapView.tsx', patterns: [/!loading && !error && filteredData\.length === 0/, /該当する銘柄がありません/] }],
@@ -365,7 +367,7 @@ function listPages(dir: string): string[] {
 }
 
 const actualPages = listPages('app/us').sort()
-const inventoriedPages = [...new Set(ENTRYPOINTS.flatMap((entry) => entry.pages))].sort()
+const inventoriedPages = [...new Set(ENTRYPOINTS.flatMap((entry) => entry.pages))].filter((page) => page.startsWith('app/us/')).sort()
 assert.deepEqual(
   actualPages,
   inventoriedPages,
@@ -563,7 +565,7 @@ assertBefore(MTF, /条件に該当 \{loading/, '{error && (', 'MTF alert follows
 assertBefore(MTF, '{error && (', 'aria-label="同時に確定する本数で絞り込み"', 'MTF alert must render above the filter rows')
 assert.equal((read(MTF).match(/role="alert"/g) ?? []).length, 1, 'MTF calendar shows the failure in exactly one place')
 
-const SCREENER = 'app/us/screener/UsScreenerClient.tsx'
+const SCREENER = 'components/us/UsScreenerClient.tsx'
 assertBefore(SCREENER, "loading ? '検索中…' : fetchError ? '取得失敗'", '{fetchError && (', 'screener alert follows the result status')
 assertBefore(SCREENER, '{fetchError && (', '{filtersOpen && (', 'screener alert must render above the expanded filter panel')
 assertBefore(SCREENER, '{fetchError && (', '<table', 'screener alert must render outside/above the scrolling table')

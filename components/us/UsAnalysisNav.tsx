@@ -13,8 +13,8 @@ const ITEMS = [
   { href: '/us', label: 'ダッシュボード', icon: LayoutDashboard, coverageScope: 'dashboard' },
   { href: '/us/market-momentum', label: 'モメンタム', icon: Gauge, coverageScope: 'market-momentum' },
   { href: '/us/sectors', label: 'セクター', icon: Layers, coverageScope: 'sectors' },
-  { href: '/us/screener', label: 'スクリーナー', icon: ListFilter, coverageScope: 'screener' },
-  { href: '/us/stage-screener', label: 'ステージスクリーナー', icon: Hexagon, coverageScope: 'stage-screener' },
+  { href: '/explore?area=us', label: 'スクリーナー', icon: ListFilter, coverageScope: 'screener' },
+  { href: '/explore?area=us&view=matrix', label: 'ステージスクリーナー', icon: Hexagon, coverageScope: 'stage-screener' },
   { href: '/us/trigger-discovery', label: '条件トリガー', icon: Crosshair, coverageScope: 'trigger-discovery' },
   { href: '/us/analysis/ml-lens', label: 'US AI Lens', icon: Activity, coverageScope: 'ml-lens' },
   { href: '/us/analysis/transitions', label: 'ステージ遷移', icon: GitCompareArrows, coverageScope: 'transitions' },
@@ -30,8 +30,8 @@ export const US_ANALYSIS_DATE_CONTEXT_HREFS = new Set<string>([
   '/us',
   '/us/market-momentum',
   '/us/sectors',
-  '/us/screener',
-  '/us/stage-screener',
+  '/explore?area=us',
+  '/explore?area=us&view=matrix',
 ])
 
 function isIsoCalendarDate(value: string): boolean {
@@ -48,8 +48,10 @@ function isIsoCalendarDate(value: string): boolean {
 
 export function usAnalysisNavHref(route: string, date: string | null): string {
   if (!date || !isIsoCalendarDate(date) || !US_ANALYSIS_DATE_CONTEXT_HREFS.has(route)) return route
-  const params = new URLSearchParams({ date })
-  return `${route}?${params.toString()}`
+  const [path, query = ''] = route.split('?')
+  const params = new URLSearchParams(query)
+  params.set('date', date)
+  return `${path}?${params.toString()}`
 }
 
 // current route → scope。未知の route では帯を出さない (推測で scope を当てない)。

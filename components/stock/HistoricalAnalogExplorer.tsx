@@ -31,6 +31,7 @@ import {
 } from '@/lib/ml/historical-analog-chart'
 import { CHART_INTERVAL_OPTIONS, type TimeframeUnit } from '@/lib/timeframes'
 import { getUsSecondaryName } from '@/lib/us-symbol-aliases'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 
 type Market = 'JP' | 'US'
 
@@ -991,6 +992,9 @@ export function HistoricalAnalogExplorer({
                 <span className="shrink-0 border border-amber-300 bg-amber-100 px-2 py-1 text-[9px] font-black text-amber-800">
                   黄色 = 指定期間
                 </span>
+              </div>
+              <div className="px-3 py-2">
+                <HistoricalPriceNote market={market} />
               </div>
               <div className="grid gap-2 border-b border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-2">
                 <div className="flex flex-col gap-2 lg:flex-row lg:items-start lg:justify-between">
