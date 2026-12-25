@@ -14,10 +14,14 @@ export type SavedView<T> = {
 /** スクリーナーの保存（このブラウザの localStorage）。「保存した条件」の一覧も読む */
 export const SCREENER_VIEW_STORAGE_KEYS = { jp: 'stockboard_jp_screener_views', us: 'stockboard_us_screener_views' } as const
 
+/** 形の違う項目（手で変えた・途中まで書かれた）は除く。開いたときに当てて画面が落ちないように */
 export function readSavedViews<T>(storageKey: string): Array<SavedView<T>> {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]')
-    return Array.isArray(parsed) ? parsed : []
+    return Array.isArray(parsed)
+      ? parsed.filter((item) => typeof item?.id === 'string' && typeof item.name === 'string'
+        && item.value != null && typeof item.value === 'object')
+      : []
   } catch {
     return []
   }
@@ -35,6 +39,7 @@ export function SavedViewManager<T>({
   const [views, setViews] = useState<Array<SavedView<T>>>([])
   const [name, setName] = useState('')
   const [selectedId, setSelectedId] = useState('')
+  const [notFound, setNotFound] = useState(false)
 
   useEffect(() => {
     const stored = readSavedViews<T>(storageKey)
@@ -45,6 +50,8 @@ export function SavedViewManager<T>({
     if (view) {
       setSelectedId(view.id)
       onApply(view.value)
+    } else if (requested) {
+      setNotFound(true)
     }
     // onApply は開いたときに 1 回だけ使う
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -78,6 +85,11 @@ export function SavedViewManager<T>({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
+      {notFound && (
+        <span role="status" className="w-full text-[11px] font-semibold text-[var(--color-price-up-strong)]">
+          開こうとしたビューが見つかりませんでした（削除されたか、別のブラウザで保存したものです）。
+        </span>
+      )}
       <select
         value={selectedId}
         onChange={(event) => {

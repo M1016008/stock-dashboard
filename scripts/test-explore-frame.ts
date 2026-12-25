@@ -8,6 +8,7 @@ import { ExploreNav } from '@/components/explore/ExploreNav'
 import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreMaViewHref, exploreTabFromPath, exploreTabHref, exploreViewHref, exploreViewKey, parseExploreArea, parseExploreMaView, parseExploreView, savedConditionHref, savedConditionScreenHref, takeSavedConditionParam, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
 import { buildMarketSwitchLinks, resolveHeaderArea } from '@/components/layout/market-switch'
 import { ChoiceChips, Chip } from '@/components/explore/ScreenerFilterParts'
+import { readSavedViews } from '@/components/ui/SavedViewManager'
 import { hasAnyStage, screenerField, SCREENER_FIELDS, toggleStage } from '@/lib/explore/screener-fields'
 
 // area の読み方。market（画面の絞り込み）とは別の名前で、知らない値は日本株
@@ -268,6 +269,7 @@ assert.equal(savedConditionScreenHref('trigger', 'us'), '/explore/ma?area=us&vie
 const savedPage = readFileSync('app/explore/saved/page.tsx', 'utf8')
 assert.match(savedPage, /if \(area === 'commodity'\) redirect\(exploreAreaHref\('saved', 'commodity'\)\)/)
 assert.match(savedPage, /return <SavedConditionsClient area=\{area\} \/>/)
+assert.match(savedPage, /return parseExploreArea\(Array\.isArray\(value\) \? value\[0\] : value\)/, 'a repeated area must use the first value, as the header does')
 const savedClient = readFileSync('components/explore/saved/SavedConditionsClient.tsx', 'utf8')
 assert.match(savedClient, /<ExploreNav tab="saved" area=\{area\} \/>/)
 assert.match(savedClient, /readSavedViews\(SCREENER_VIEW_STORAGE_KEYS\[area\]\)/)
@@ -276,12 +278,34 @@ assert.match(savedClient, /load\(triggerDiscoveryApiUrl\('saved', area === 'us' 
 assert.doesNotMatch(savedClient, /method: '(POST|PUT|PATCH|DELETE)'|localStorage\.setItem/, '一覧は読むだけ（保存・変更・削除は各画面）')
 const savedViews = readFileSync('components/ui/SavedViewManager.tsx', 'utf8')
 assert.match(savedViews, /const requested = takeSavedConditionParam\(\)\n\s*const view = requested \? stored\.find\(\(item\) => item\.id === requested\) : undefined/)
-assert.match(readFileSync('components/screener/IntegratedScreener.tsx', 'utf8'), /requestedSavedId\.current = takeSavedConditionParam\(\)[^]*?const requested = definitions\.find\(\(item\) => item\.id === requestedSavedId\.current\)[^]*?openSavedDefinition\(requested\)/)
+assert.match(savedViews, /\} else if \(requested\) \{\n\s*setNotFound\(true\)/, '見つからないビューは知らせる（別の条件のまま黙らない）')
+const integratedScreener = readFileSync('components/screener/IntegratedScreener.tsx', 'utf8')
+assert.match(integratedScreener, /requestedSavedId\.current = takeSavedConditionParam\(\)[^]*?const requested = definitions\.find\(\(item\) => item\.id === requestedId\)[^]*?openSavedDefinition\(requested\)\n\s*\} else if \(requestedId\) \{\n\s*setSavedError\(/)
 assert.match(jpTrigger, /const requestedSaved = takeSavedConditionParam\(\)\n\s*if \(requestedSaved\) \{\n\s*void loadSavedTrigger\(requestedSaved\)/)
 assert.match(jpTrigger, /fetch\(`\/api\/trigger-discovery\/saved\/\$\{encodeURIComponent\(id\)\}`/, 'the id from the URL must be encoded')
-assert.match(readFileSync('components/us/trigger-discovery/UsSavedTriggerBar.tsx', 'utf8'), /const requested = takeSavedConditionParam\(\)\n\s*if \(requested\) void loadSelected\(requested\)/)
+// Strict Mode で効果が 2 回動いても、2 回目に同じ id で読み直す（URL からはもう消えている）
+assert.match(readFileSync('components/us/trigger-discovery/UsSavedTriggerBar.tsx', 'utf8'), /requestedSavedId\.current \?\?= takeSavedConditionParam\(\)\n\s*if \(requestedSavedId\.current\) void loadSelected\(requestedSavedId\.current\)/)
 for (const [file, key] of [['components/screener/JpScreenerClient.tsx', 'jp'], ['components/us/UsScreenerClient.tsx', 'us']] as const) {
   assert.match(readFileSync(file, 'utf8'), new RegExp(`storageKey=\\{SCREENER_VIEW_STORAGE_KEYS\\.${key}\\}`), `${file} must use the shared storage key`)
+}
+// 形の違うビューは読まない（開いて当てたときに画面が落ちないように）
+{
+  const g = globalThis as unknown as { window?: unknown }
+  const previous = g.window
+  const stored: Record<string, string> = {
+    good: JSON.stringify([{ id: 'a', name: 'A', value: { x: 1 }, updatedAt: 1 }, { id: 'b', name: 'B' }, { id: 'c', name: 'C', value: null }, null, 'x', { id: 1, name: 'D', value: {} }]),
+    broken: '{',
+    object: '{"id":"a"}',
+  }
+  g.window = { localStorage: { getItem: (key: string) => stored[key] ?? null } }
+  try {
+    assert.deepEqual(readSavedViews('good').map((view) => view.id), ['a'])
+    assert.deepEqual(readSavedViews('broken'), [])
+    assert.deepEqual(readSavedViews('object'), [])
+    assert.deepEqual(readSavedViews('missing'), [])
+  } finally {
+    g.window = previous
+  }
 }
 // ?saved= を読んで URL から消す（history.state は残す）
 {

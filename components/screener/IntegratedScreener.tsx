@@ -368,11 +368,14 @@ export function IntegratedScreener() {
         if (cancelled) return
         const definitions = payload.definitions ?? []
         setSaved(definitions)
-        const requested = definitions.find((item) => item.id === requestedSavedId.current)
+        const requestedId = requestedSavedId.current
         requestedSavedId.current = null
+        const requested = definitions.find((item) => item.id === requestedId)
         if (requested) {
           setState({ ...requested.state, asOf: requested.state.asOf ?? '', page: 0 })
           openSavedDefinition(requested)
+        } else if (requestedId) {
+          setSavedError('開こうとした保存条件が見つかりませんでした（削除された可能性があります）。')
         }
       } catch (cause) {
         if (!cancelled) setSavedError(cause instanceof Error ? cause.message : String(cause))

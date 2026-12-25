@@ -11,7 +11,8 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>
 
 async function savedArea(searchParams: SearchParams | undefined) {
   const value = searchParams ? (await searchParams)[EXPLORE_AREA_PARAM] : undefined
-  return parseExploreArea(typeof value === 'string' ? value : null)
+  // 重なった area は先頭を使う（ヘッダーの市場の切替と同じ）
+  return parseExploreArea(Array.isArray(value) ? value[0] : value)
 }
 
 export async function generateMetadata({ searchParams }: { searchParams?: SearchParams }): Promise<Metadata> {
