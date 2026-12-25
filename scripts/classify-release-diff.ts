@@ -141,12 +141,13 @@ function importMap(text: string | null, file: string): Map<string, Set<string>> 
         const names: string[] = clause.name ? [clause.name.text] : []
         const bindings = clause.namedBindings
         if (bindings && ts.isNamespaceImport(bindings)) names.push(`* as ${bindings.name.text}`)
-        if (bindings && ts.isNamedImports(bindings)) for (const el of bindings.elements) if (!el.isTypeOnly) names.push(el.name.text)
+        // 読み込む名前で数える（`{ keep as look }` の keep。手元の名前だけを比べると、同じ手元の名前のまま中身を替えられる）
+        if (bindings && ts.isNamedImports(bindings)) for (const el of bindings.elements) if (!el.isTypeOnly) names.push((el.propertyName ?? el.name).text)
         if (names.length > 0) add(node.moduleSpecifier.text, names)
       }
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && !node.isTypeOnly) {
       const clause = node.exportClause
-      const names = !clause ? ['*'] : ts.isNamedExports(clause) ? clause.elements.filter((el) => !el.isTypeOnly).map((el) => el.name.text) : [`* as ${clause.name.text}`]
+      const names = !clause ? ['*'] : ts.isNamedExports(clause) ? clause.elements.filter((el) => !el.isTypeOnly).map((el) => (el.propertyName ?? el.name).text) : [`* as ${clause.name.text}`]
       if (names.length > 0) add(node.moduleSpecifier.text, names)
     } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword
       || (ts.isIdentifier(node.expression) && node.expression.text === 'require'))) {

@@ -103,6 +103,9 @@ assert.deepEqual([...new Set(notAncestor.reasons.map((r) => r.rule))], ['5'])
 // 6: 新しく import したファイルに書く形（1 段）
 check('new import of a write file', 'FULL', ['6'], { 'components/Card.tsx': "import { save } from '@/lib/server/store'\n" + card + 'export const s = save\n' })
 check('name added to a multi-line import', 'FULL', ['6'], { 'components/Card.tsx': card.replace('  look,\n', '  look,\n  keep,\n') })
+// 手元の名前は同じまま、読み込む名前だけを書く関数に替える（Codex PR189-R1）
+check('aliased import swapped to a write function', 'FULL', ['6'], { 'components/Card.tsx': card.replace('  look,\n', '  keep as look,\n') })
+check('local rename only', 'LIGHT', [], { 'components/Card.tsx': card.replace('  look,\n', '  look as seen,\n').replace('look()', 'seen()') })
 check('non-literal dynamic import', 'FULL', ['6'], { 'components/Card.tsx': card + 'export const load = (name: string) => import(name)\n' })
 
 // 道具として: JSON を出す。判定できないときは FULL で終わりの番号 1

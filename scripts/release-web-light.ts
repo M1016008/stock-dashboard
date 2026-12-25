@@ -270,6 +270,12 @@ export function stateProblems(sys: LightSys, record: PrepareRecord, expect: { he
   if (!(freeKib(record.owc) >= MIN_OWC_FREE_KIB)) problems.push('OWC free < 500 GiB')
   const timeWait = runOk(sys, 'state', '/usr/sbin/netstat', ['-an', '-p', 'tcp']).split('\n').filter((line) => /\bTIME_WAIT\b/.test(line)).length
   if (timeWait >= MAX_TIME_WAIT) problems.push(`TIME_WAIT ${timeWait}`)
+  // 止めて戻す処理が読み込まれていること（読み込まれていなければ、戻さないまま DONE になる）
+  for (const label of PAUSED_AGENTS) if (sys.run('/bin/launchctl', ['print', `gui/${sys.uid}/${label}`]).status !== 0) problems.push(`${label} is not loaded`)
+  // 入れる版と戻す版のビルドが準備のときのままか（名札まで。中身は証明の道具が確かめる）。戻す道を配置の前に確かめておく
+  for (const build of [record.candidateBuild, record.rollbackBuild]) {
+    try { if (JSON.stringify(readBuild(build.artifact, build.runtime)) !== JSON.stringify(build)) problems.push(`${build.artifact} changed since prepare`) } catch { problems.push(`${build.artifact} is missing`) }
+  }
   return problems
 }
 
@@ -297,6 +303,8 @@ export function release(sys: LightSys, argv: readonly string[]): 'DONE' {
   if (approval.action !== action) problems.push(`approval is for ${approval.action}`)
   const stopFile = path.join(path.dirname(approvalFile), 'STOP_LIGHT_RELEASE')
   must(problems.length === 0, 'approval', problems.join('; '))
+  // 当日に動かすのは準備の候補の checkout（toolDir）の道具。準備のときのまま（HEAD が候補・変更なし）であること
+  must(git(sys, record.toolDir, ['rev-parse', 'HEAD']) === record.candidate && git(sys, record.toolDir, ['status', '--porcelain']) === '', 'tool-dir', 'tool dir HEAD or status changed since prepare')
   // 4: 当日も判定をもう一度走らせ、準備のときと同じ LIGHT であること
   const today = sys.run(NODE, ['--import', 'tsx', 'scripts/classify-release-diff.ts', '--base', record.base, '--candidate', record.candidate, '--repo', record.toolDir], { cwd: record.toolDir, env: { ...process.env, PATH: PATH_ENV } })
   const classification = classificationProblems(record.classification, { verdict: String(lastJson(today.stdout)?.verdict ?? ''), json: today.stdout })
@@ -312,10 +320,15 @@ export function release(sys: LightSys, argv: readonly string[]): 'DONE' {
   }
   const target = action === 'deploy' ? record.candidateBuild : record.rollbackBuild
   const live = action === 'deploy' ? record.rollbackBuild : record.candidateBuild
-  const headBefore = action === 'deploy' ? record.base : record.candidate
+  // 戻しは、O6 の前に止まった配置（Web は候補、release ディレクトリは base のまま）からも打てる
+  const relHead = action === 'rollback' ? git(sys, record.releaseRoot, ['rev-parse', 'HEAD']) : ''
+  const headBefore = action === 'deploy' || relHead === record.base ? record.base : record.candidate
   const headAfter = action === 'deploy' ? record.candidate : record.base
   const state = stateProblems(sys, record, { head: headBefore, buildId: live.buildId, runtime: live.runtime })
   must(state.length === 0, 'state', state.join('; '))
+  // 確かめの間に置かれたやめる印・時刻の窓でも止まる（claim の直前にもう一度。待たない）
+  const last = [stopFileProblem(stopFile), ...scheduleProblems(sys, approval, readAgents(sys))].filter(Boolean)
+  must(last.length === 0, 'schedule', `just before the claim: ${last.join('; ')}`)
   // 2: 1 回だけ（ここから先は本番を替える。失敗しても打ち直さない）
   must(claimSingleRun(path.join(record.workDir, 'claims'), sha256(approvalText), action), 'claim', 'this approval was already used')
   let step = 'o4b'
@@ -325,6 +338,7 @@ export function release(sys: LightSys, argv: readonly string[]): 'DONE' {
   let paused: string[] = []
   let deployTried = false
   let deployStatus = ''
+  let movedToBase = false
   const webBuild = () => { try { return fs.readFileSync(path.join(rel, '.next-live', 'BUILD_ID'), 'utf8').trim() } catch { return null } }
   sys.say(formatNotice({ phase: 'start', step: action, webBuildId: webBuild(), detail: `${live.buildId} -> ${target.buildId}` }))
   try {
@@ -334,15 +348,16 @@ export function release(sys: LightSys, argv: readonly string[]): 'DONE' {
       fs.writeFileSync(path.join(record.workDir, `prev-link-${action}-${sys.now()}.txt`), `${prevTarget}\n`, { flag: 'wx' })
       fs.unlinkSync(prev)
     }
-    if (action === 'rollback') {
+    if (action === 'rollback' && headBefore !== record.base) {
       // 5 の 1: release ディレクトリを base に戻す（定期処理は止めない。差は定期処理に届かないファイルだけ）
       step = 'checkout-base'
       git(sys, rel, ['checkout', '--detach', record.base])
+      movedToBase = true
       must(git(sys, rel, ['rev-parse', 'HEAD']) === record.base && git(sys, rel, ['status', '--porcelain']) === '', step, 'release root is not clean at base')
     }
     step = 'pause'
     for (const label of PAUSED_AGENTS) {
-      if (sys.run('/bin/launchctl', ['print', `gui/${sys.uid}/${label}`]).status !== 0) continue
+      must(sys.run('/bin/launchctl', ['print', `gui/${sys.uid}/${label}`]).status === 0, step, `${label} is not loaded`)
       runOk(sys, step, '/bin/launchctl', ['bootout', `gui/${sys.uid}/${label}`])
       paused.push(label)
       let gone = false
@@ -406,7 +421,7 @@ export function release(sys: LightSys, argv: readonly string[]): 'DONE' {
     }
     // O4b を戻すのは、配置が本番を変えていないときだけ（P3a の O4b-R と同じ条件）
     const untouched = !deployTried || (deployStatus === 'PRECHECK_FAILED' && webBuild() === live.buildId && !isLink(prev))
-    if (untouched && action === 'rollback') attempt('release root back to candidate', () => {
+    if (untouched && movedToBase) attempt('release root back to candidate', () => {
       if (git(sys, rel, ['rev-parse', 'HEAD']) !== record.base) return
       git(sys, rel, ['checkout', '--detach', record.candidate])
       notes.push('release root back to candidate')

@@ -4,6 +4,9 @@
 //    頭の 5 行と `run interval` の行。state の行だけ差し替える（deploy-web-analog-only.ts:57 と同じく最初の `state = ` を読む）
 //  - 練習の 3 つの結果: P3a の本物の練習の出力（12/21 10:14、rehearse-out.txt）の写しから、道具が読む項目だけを残した
 //  - 証明・配置の出力: create-sma-release-preflight-proof.ts:303-304、deploy-web-analog-only.ts:389-408 の出力の形
+//  - 配置の道具が自分で戻したとき（ROLLED_BACK_UNHEALTHY）の本番の形: lib/release/web-analog-transaction.ts:293-318
+//    （Web の版と束のリンクを前に戻す。.node_modules-release-prev は束のリンクへ戻すので、O4b で外した後は残らない）
+//  - git・df・netstat・curl・pgrep の出力: 本物の記録の写しは無い（道具が読む列と行だけを、コマンドの出力の形から作った推測）
 //  - 処理の間隔・時刻: installer のコードの既定値（data-freshness-guard 900 秒、kabutan-material-news 3600 秒、web-health 60 秒、
 //    trigger-historical-scan 300 秒、db-maintenance 12:30・15:28、earnings-refresh 14:08（P3a の手順書の 2.））
 import assert from 'node:assert/strict'
@@ -134,6 +137,7 @@ function makeSys(w: World): LightSys {
           if (w.deployResult === 'PRECHECK_FAILED') return bad(JSON.stringify({ status: 'PRECHECK_FAILED', servicesMayBeSigstopped: false, automaticRetryAllowed: false }, null, 2))
           // 配置の道具は Web を切り替え、出ていく束へ .node_modules-release-prev を作り直す
           const outgoing = fs.readlinkSync(p('rel/node_modules'))
+          const outgoingBuild = fs.readFileSync(p('rel/.next-live/BUILD_ID'))
           fs.writeFileSync(p('rel/.next-live/BUILD_ID'), fs.readFileSync(path.join(env.STOCKBOARD_RELEASE_ARTIFACT!, 'BUILD_ID')))
           fs.unlinkSync(p('rel/node_modules'))
           fs.symlinkSync(path.join(env.STOCKBOARD_RELEASE_RUNTIME!, 'node_modules'), p('rel/node_modules'))
@@ -142,7 +146,12 @@ function makeSys(w: World): LightSys {
             fs.writeFileSync(p('state/sma-release-journal.json'), '{}')
             return bad(JSON.stringify({ status: 'HOLD', unresolvedPaths: [p('state/sma-release-journal.json')], automaticRetryAllowed: false }, null, 2))
           }
-          if (w.deployResult === 'ROLLED_BACK_UNHEALTHY') return bad(JSON.stringify({ status: 'ROLLED_BACK_UNHEALTHY', servicesMayBeSigstopped: false }, null, 2))
+          if (w.deployResult === 'ROLLED_BACK_UNHEALTHY') {
+            fs.writeFileSync(p('rel/.next-live/BUILD_ID'), outgoingBuild)
+            fs.unlinkSync(p('rel/node_modules'))
+            fs.renameSync(p('rel/.node_modules-release-prev'), p('rel/node_modules'))
+            return bad(JSON.stringify({ status: 'ROLLED_BACK_UNHEALTHY', servicesMayBeSigstopped: false }, null, 2))
+          }
           return ok(JSON.stringify({ status: 'SUCCESS', candidateBuild: env.STOCKBOARD_EXPECTED_CANDIDATE_BUILD_ID, agentStatePreserved: true, rolledBack: false }))
         }
       }
@@ -231,20 +240,11 @@ scenario('配置が自分で戻した（ROLLED_BACK_UNHEALTHY）: O4b は戻さ�
   w.deployResult = 'ROLLED_BACK_UNHEALTHY'
   assert.equal(main(sys, ['--deploy', `--approval=${file}`]), 1)
   assert.doesNotMatch(w.notices.at(-1)!, /o4b restored/)
-  assert.match(w.notices.at(-1)!, /web-health resumed/)
+  assert.match(w.notices.at(-1)!, /^LIGHT_RELEASE_STOP step=deploy web=LiveBuild /)
   assert.equal(w.head, BASE)
-  // 配置の道具が本番を替えた後なら、出ていくリンクが無くても O4b は戻さない（戻すのは、本番が替わっていないときだけ）
-  const w2 = makeWorld(); const s2 = makeSys(w2); const { file: f2 } = setup(w2)
-  w2.deployResult = 'ROLLED_BACK_UNHEALTHY'
-  const run = s2.run.bind(s2)
-  s2.run = (cmd, args, options) => {
-    const result = run(cmd, args, options)
-    if (args.some((arg) => String(arg).includes('deploy-web-analog-only'))) fs.unlinkSync(path.join(w2.dir, 'rel/.node_modules-release-prev'))
-    return result
-  }
-  assert.equal(main(s2, ['--deploy', `--approval=${f2}`]), 1)
-  assert.ok(!fs.existsSync(path.join(w2.dir, 'rel/.node_modules-release-prev')) && !isLinkAt(path.join(w2.dir, 'rel/.node_modules-release-prev')))
-  fs.rmSync(w2.dir, { recursive: true, force: true })
+  assert.equal(fs.readlinkSync(path.join(w.dir, 'rel/node_modules')), path.join(w.dir, 'live-runtime/node_modules'))
+  // 配置の道具が本番を替えた後なので、出ていくリンクが無くても O4b は戻さない（戻すのは、本番が替わっていないときだけ）
+  assert.ok(!fs.existsSync(path.join(w.dir, 'rel/.node_modules-release-prev')) && !isLinkAt(path.join(w.dir, 'rel/.node_modules-release-prev')))
 })
 
 scenario('戻しで配置の道具が自分で戻した: release ディレクトリは base のまま（候補に戻さない）', (w, sys) => {
@@ -257,6 +257,50 @@ scenario('戻しで配置の道具が自分で戻した: release ディレクト
   assert.equal(main(sys, ['--rollback', `--approval=${file}`]), 1)
   assert.equal(w.head, BASE)
   assert.doesNotMatch(w.notices.at(-1)!, /release root back to candidate|o4b restored/)
+})
+
+scenario('配置の後の画面の確かめで止まった（PAGE_NG、health は 200）: Web は候補・release は base のまま、--rollback で戻せる（Codex PR189-R1）', (w, sys) => {
+  const { file } = setup(w)
+  w.curlFail = [4] // (H) の health 2 本の後、画面の 2 本目
+  assert.equal(main(sys, ['--deploy', `--approval=${file}`]), 1)
+  assert.match(w.notices.at(-1)!, /^LIGHT_RELEASE_STOP step=check web=CandBuild .*PAGE_NG .*web-health resumed/)
+  assert.equal(w.head, BASE)
+  const { file: back } = setup(w, 'rollback')
+  const calls = w.calls.length
+  assert.equal(main(sys, ['--rollback', `--approval=${back}`]), 0, w.notices.join('\n'))
+  assert.equal(w.head, BASE)
+  assert.equal(fs.readFileSync(path.join(w.dir, 'rel/.next-live/BUILD_ID'), 'utf8'), 'LiveBuild')
+  assert.ok(!w.calls.slice(calls).some((call) => call.startsWith('git checkout')))
+  assert.ok(w.loaded.has('com.stockboard.web-health'))
+})
+
+scenario('準備の後に変わったもの・止めて戻す処理が無い・確かめの間のやめる印で、1 回だけの印を取らずに止まる（Codex PR189-R1）', (w, sys) => {
+  const { file, record } = setup(w)
+  const claims = () => fs.existsSync(path.join(record.workDir, 'claims')) ? fs.readdirSync(path.join(record.workDir, 'claims')).length : 0
+  const run = sys.run.bind(sys)
+  // 当日の道具の checkout が変わった
+  sys.run = (cmd, args, options) => (options?.cwd === record.toolDir && args[0] === 'status' ? { status: 0, stdout: ' M scripts/release-web-light.ts\n', stderr: '' } : run(cmd, args, options))
+  assert.equal(main(sys, ['--deploy', `--approval=${file}`]), 1)
+  assert.match(w.notices.at(-1)!, /step=tool-dir .*production unchanged/)
+  sys.run = run
+  // web-health が初めから読み込まれていない
+  w.loaded.delete('com.stockboard.web-health')
+  assert.equal(main(sys, ['--deploy', `--approval=${file}`]), 1)
+  assert.match(w.notices.at(-1)!, /step=state .*com.stockboard.web-health is not loaded.*production unchanged/)
+  w.loaded.add('com.stockboard.web-health')
+  // 戻すためのビルドが消えた
+  const manifest = path.join(record.rollbackBuild.artifact, 'SMA_RELEASE_MANIFEST.json')
+  const kept = fs.readFileSync(manifest)
+  fs.rmSync(manifest)
+  assert.equal(main(sys, ['--deploy', `--approval=${file}`]), 1)
+  assert.match(w.notices.at(-1)!, /step=state .*rollback-artifact is missing/)
+  fs.writeFileSync(manifest, kept)
+  // 状態の確かめ（df）の間にやめる印が置かれた
+  sys.run = (cmd, args, options) => { if (path.basename(cmd) === 'df') fs.writeFileSync(path.join(path.dirname(file), 'STOP_LIGHT_RELEASE'), ''); return run(cmd, args, options) }
+  assert.equal(main(sys, ['--deploy', `--approval=${file}`]), 1)
+  assert.match(w.notices.at(-1)!, /step=schedule .*just before the claim: stop file present/)
+  assert.deepEqual(changed(w), [])
+  assert.equal(claims(), 0)
 })
 
 scenario('配置が HOLD（記録が残る）: 何も戻さず、web-health も止めたまま知らせる', (w, sys) => {
