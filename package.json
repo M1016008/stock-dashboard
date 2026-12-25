@@ -364,6 +364,7 @@
     "test:sector-structure-universe": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-sector-structure-universe.ts",
     "test:sector-stage-distribution": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-sector-stage-distribution.ts",
     "test:stage-distribution": "tsx scripts/test-stage-distribution.ts",
+    "test:stage-distribution-read": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-stage-distribution-read.ts",
     "test:sector-constituent-filters": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-sector-constituent-filters.ts",
     "test:hex-sector-selector": "tsx scripts/test-hex-sector-selector.ts",
     "batch:listed-info": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-listed-info.ts",

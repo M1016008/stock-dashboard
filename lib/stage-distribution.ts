@@ -7,6 +7,10 @@ import { JP_SPLIT_EXCLUDED_TICKERS } from './research/discovery-period'
 // 数え方を変えたら版を上げ、過去分を作り直す（basis 列に入る。古い版の行が混ざっていないかを画面の側で見分けられる）。
 export const STAGE_DISTRIBUTION_BASIS = 'current_classification_v1'
 
+// 過去分の処理の batch_runs の job_type。最後の過去分が success のときだけ、毎日の分が動き、画面も表を読む
+// （流し直しの途中は、年ごとに古い行と新しい行が混ざるため）。
+export const STAGE_DISTRIBUTION_BACKFILL_JOB_TYPE = 'stage_distribution_backfill'
+
 // 表と索引。lib/db/migrate.ts と、作る処理（本番では SKIP_SCHEMA_ENSURE=1 で migrate が動かない）の両方が使う。
 export const STAGE_DISTRIBUTION_DDL = [
   `CREATE TABLE IF NOT EXISTS stage_distribution_daily (
