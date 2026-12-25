@@ -61,6 +61,8 @@ export type UsMonthlyMaSourceIdentity = {
 }
 
 // 一覧: SPY の直近 N 回の取引日（本文の sessions と同じ）の値動きと Snapshot だけを、日ごとに索引で読む。
+// Snapshot は、本文が 15 か月線に使う「10 か月前の月末」（anchor_snapshot。月ごとに SPY のその月の最後の取引日）も見る。
+// 作り直しは銘柄ごとに古い日から 300 行ずつ書くので、10 か月前だけが先に書かれる間がある（Codex R1）。
 export const US_MONTHLY_MA_LIST_IDENTITY_SQL = `WITH latest AS (
   SELECT MAX(s.date) AS date
   FROM market_daily_snapshots s
@@ -80,11 +82,24 @@ export const US_MONTHLY_MA_LIST_IDENTITY_SQL = `WITH latest AS (
   FROM sessions
   CROSS JOIN market_ohlcv_daily p INDEXED BY market_ohlcv_market_date_ticker_idx
   WHERE p.market = 'US' AND p.date = sessions.date
+), anchor_dates AS (
+  SELECT DISTINCT (
+    SELECT MAX(calendar.date)
+    FROM market_ohlcv_daily calendar
+    WHERE calendar.market = 'US' AND calendar.ticker = 'SPY'
+      AND calendar.date >= date(month_keys.monthKey || '-01', '-10 months')
+      AND calendar.date < date(month_keys.monthKey || '-01', '-9 months')
+  ) AS date
+  FROM (SELECT DISTINCT substr(date, 1, 7) AS monthKey FROM sessions) month_keys
+), snapshot_dates AS (
+  SELECT date FROM sessions
+  UNION
+  SELECT date FROM anchor_dates WHERE date IS NOT NULL
 ), snapshots AS (
   SELECT MAX(s.computed_at) AS snapshotMaxComputedAt
-  FROM sessions
+  FROM snapshot_dates
   CROSS JOIN market_daily_snapshots s INDEXED BY market_snapshots_market_date_ticker_idx
-  WHERE s.market = 'US' AND s.date = sessions.date
+  WHERE s.market = 'US' AND s.date = snapshot_dates.date
 )
 SELECT latest.date AS latestDate,
   (SELECT MIN(date) FROM sessions) AS sessionStart,

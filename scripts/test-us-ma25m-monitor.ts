@@ -283,6 +283,11 @@ function verifyBoundedSourceIdentity(): void {
     for (const ticker of ['SPY', 'AAA', 'BBB']) insertPrice.run(ticker, date)
     for (const ticker of ['AAA', 'BBB']) insertSnapshot.run(ticker, date)
   }
+  // 10 か月前の月末（15 か月線の anchor）。読む 31 回は 2026-08・09 なので、2025-10・11 の SPY の最後の取引日
+  for (const date of ['2025-10-15', '2025-10-31', '2025-11-28']) {
+    insertPrice.run('SPY', date)
+    insertSnapshot.run('AAA', date)
+  }
   // SPY より先に取り込まれた日（Snapshot はまだない）は、最新日にも暦にも入らない
   insertPrice.run('AAA', '2026-12-31')
   insertPrice.run('SPY', '2026-12-31')
@@ -298,6 +303,15 @@ function verifyBoundedSourceIdentity(): void {
     snapshotMaxComputedAt: 50,
   })
   const baseKey = usMonthlyMaSourceKey(list())
+  // 10 か月前の月末の Snapshot は見る（作り直しで先に書かれる）。その月のほかの日は日付しか使わないので見ない
+  db.prepare(`UPDATE market_daily_snapshots SET computed_at = 400 WHERE ticker = 'AAA' AND date = '2025-10-15'`).run()
+  assert.equal(list().snapshotMaxComputedAt, 50)
+  for (const anchor of ['2025-10-31', '2025-11-28']) {
+    db.prepare(`UPDATE market_daily_snapshots SET computed_at = 410 WHERE ticker = 'AAA' AND date = ?`).run(anchor)
+    assert.equal(list().snapshotMaxComputedAt, 410, anchor)
+    db.prepare(`UPDATE market_daily_snapshots SET computed_at = 50 WHERE ticker = 'AAA' AND date = ?`).run(anchor)
+  }
+  assert.equal(usMonthlyMaSourceKey(list()), baseKey)
   // 画面が読まない日（31 回より前）の取り込み・Snapshot の計算では変わらない
   db.prepare(`UPDATE market_ohlcv_daily SET imported_at = 999 WHERE ticker = 'AAA' AND date = ?`).run(dates.at(-32)!)
   db.prepare(`UPDATE market_daily_snapshots SET computed_at = 999 WHERE ticker = 'AAA' AND date = ?`).run(dates.at(-32)!)
