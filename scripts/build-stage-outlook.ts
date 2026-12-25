@@ -33,6 +33,8 @@ if (MAX_MBPS_TEXT.trim() === '' || !Number.isFinite(MAX_MBPS) || MAX_MBPS < 0) {
 const ESTIMATED_BYTES_PER_DAY = 280
 // 行は JSON にまとめ、5,000 行ごとに 1 つの文（json_each）で入れる（scripts/batch-stage-distribution.ts と同じ理由）。
 const INSERT_ROWS_PER_STATEMENT = 5_000
+// ロックの期限（45 分）を切らさないよう、読む間は時間で heartbeat を送る（銘柄の数では送らない。読むのが遅くても切れない）
+const HEARTBEAT_EVERY_MS = 60_000
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
@@ -66,6 +68,12 @@ async function build(lock: Awaited<ReturnType<typeof acquireExclusiveUpdateLock>
   const accumulator = new StageOutlookAccumulator(calendar.length)
   let tickers = 0
   let readDays = 0
+  let lastHeartbeat = Date.now()
+  const keepLock = async () => {
+    if (Date.now() - lastHeartbeat < HEARTBEAT_EVERY_MS) return
+    await lock?.heartbeat()
+    lastHeartbeat = Date.now()
+  }
   for (let ticker = await nextTicker(''); ticker != null; ticker = await nextTicker(ticker)) {
     if (excluded.has(ticker)) continue
     const prices = await execAll<{ date: string; close: number }>(
@@ -85,12 +93,14 @@ async function build(lock: Awaited<ReturnType<typeof acquireExclusiveUpdateLock>
     readDays += prices.length
     if (MAX_MBPS > 0) {
       const earliestMs = (readDays * ESTIMATED_BYTES_PER_DAY) / (MAX_MBPS * 1_000_000) * 1_000
-      const waitMs = earliestMs - (Date.now() - startedAt)
-      if (waitMs > 0) await sleep(waitMs)
+      for (let waitMs = earliestMs - (Date.now() - startedAt); waitMs > 0; waitMs = earliestMs - (Date.now() - startedAt)) {
+        await sleep(Math.min(waitMs, HEARTBEAT_EVERY_MS))
+        await keepLock()
+      }
     }
+    await keepLock()
     if (tickers % 500 === 0) {
       console.log(`stage outlook: read ${tickers} tickers, ${readDays} days (${Math.round((Date.now() - startedAt) / 1000)} s)`)
-      await lock?.heartbeat()
     }
   }
   // スナップショットが空・ステージがすべて決まらないなどで場面が 1 つも無いときも、前の行を残したまま成功にしない。
