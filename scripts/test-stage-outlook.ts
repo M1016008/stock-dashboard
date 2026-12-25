@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { execAll, execRun } from '@/lib/db/client'
+import { execAll, execGet, execRun } from '@/lib/db/client'
+import { acquireExclusiveUpdateLock } from '@/lib/server/update-lock'
 import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import {
   STAGE_OUTLOOK_DEFINITION,
@@ -67,6 +68,13 @@ function pureChecks(): void {
   assert.deepEqual([t2h20.nDown, t2h20.nExcluded], [2, 0]) // 0・1 本目 → 20・21 本目、どちらも下がった
   assert.throws(() => accumulator.addTicker('T001', days), /added twice/)
   assert.throws(() => new StageOutlookAccumulator(40).addTicker('T009', [plain[1], plain[0]]), /not in date order/)
+
+  // 空白がちょうど 10 営業日なら数える（11 営業日で除くのは上の T001）。6 本目の前に 10 日の空白、0・1 本目の 10 本先は 10・11 本目
+  const edge = new StageOutlookAccumulator(40)
+  edge.addTicker('T010', Array.from({ length: 12 }, (_, k): StageOutlookDay => ({
+    dayIndex: k < 6 ? k : k + 10, date: `2022-03-${String(k + 1).padStart(2, '0')}`, close: 300 + k, code: '444444' })))
+  const e10 = edge.summaryRows().find((row) => row.code === '444444' && row.horizonDays === 10)!
+  assert.deepEqual([e10.nUp, e10.nExcluded], [2, 0])
 }
 
 // ─── 2. 作る道具（一時の DB） ───
@@ -211,6 +219,15 @@ async function dbChecks(): Promise<void> {
   // 本番は SKIP_SCHEMA_ENSURE=1 で migrate が動かないので、表が無くても道具が作る
   await execRun(`DROP TABLE stage_code_outlook_summary`)
   await execRun(`DROP TABLE stage_code_outlook_next`)
+  const tables = async () => (await execAll<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'stage_code_outlook_%'`)).length
+  // 読む速さの上限が数でない・負なら、何もせずに止まる（上限なしにしない）
+  for (const value of ['abc', '-1', '']) assert.match(run(1, { STAGE_OUTLOOK_MAX_MBPS: value }), /STAGE_OUTLOOK_MAX_MBPS must be a number >= 0/)
+  // ほかの書き手がロックを持っている間は、表も作らずに止まる（表を作るのはロックを取った後）
+  const other = await acquireExclusiveUpdateLock('stage_transitions')
+  assert.ok(other)
+  assert.match(run(1, { SKIP_SCHEMA_ENSURE: '1' }), /stage outlook deferred: another update writer is active/)
+  await other.release()
+  assert.equal(await tables(), 0)
   const first = run(0, { SKIP_SCHEMA_ENSURE: '1' })
   assert.match(first, new RegExp(`stage outlook: ${STAGE_OUTLOOK_DEFINITION.replace(/[.]/g, '\\.')}: 5 tickers`)) // 1663 は読まない
   const built = await stored()
@@ -237,15 +254,34 @@ async function dbChecks(): Promise<void> {
   assert.notDeepEqual(await stored(), built)
   assert.deepEqual(await stored(), { summary: (await reference()).summary, next: (await reference()).next })
 
-  // 元が空のときは失敗にして、前の行を残す
+  // 書く途中で止まったら（2 つ目の表に入れる文が失敗）、2 つの表とも前の行のまま（消すのと入れるのは 1 つの取引）
   const before = await stored()
+  await execRun(`CREATE TRIGGER stage_outlook_test_abort BEFORE INSERT ON stage_code_outlook_next BEGIN SELECT RAISE(ABORT, 'stage outlook test abort'); END`)
+  assert.match(run(1), /stage outlook test abort/)
+  await execRun(`DROP TRIGGER stage_outlook_test_abort`)
+  assert.deepEqual(await stored(), before)
+
+  // ステージが 6 つそろう日が 1 つも無い（スナップショットが空など）ときも失敗にして、前の行を残す（この後の試験は元の値を使わない）
+  await execRun(`UPDATE daily_snapshots SET daily_a_stage = NULL WHERE date >= ? AND date <= ?`, [STAGE_OUTLOOK_START, STAGE_OUTLOOK_END])
+  assert.match(run(1), /no day has all six stages in the period; nothing was rewritten/)
+  assert.deepEqual(await stored(), before)
+
+  // 記録の行（batch_runs）を書けないときも、ロックは返す
+  await execRun(`CREATE TRIGGER stage_outlook_test_runs BEFORE INSERT ON batch_runs WHEN NEW.job_type = 'stage_outlook_build'
+    BEGIN SELECT RAISE(ABORT, 'stage outlook test batch_runs'); END`)
+  assert.match(run(1), /stage outlook test batch_runs/)
+  await execRun(`DROP TRIGGER stage_outlook_test_runs`)
+  assert.equal((await execGet<{ status: string }>(`SELECT status FROM update_locks WHERE job_type = 'stage_outlook_build'`))?.status, 'idle')
+  assert.deepEqual(await stored(), before)
+
+  // 元が空のときは失敗にして、前の行を残す
   await execRun(`DELETE FROM ohlcv_daily WHERE date >= ? AND date <= ?`, [STAGE_OUTLOOK_START, STAGE_OUTLOOK_END])
   assert.match(run(1), /ohlcv_daily has no rows in the period; nothing was rewritten/)
   assert.deepEqual(await stored(), before)
 
   const runs = (await execAll<{ job_type: string; status: string }>(`SELECT job_type, status FROM batch_runs ORDER BY id`))
     .map((row) => `${row.job_type}:${row.status}`)
-  assert.deepEqual(runs, [...Array(4).fill('stage_outlook_build:success'), 'stage_outlook_build:failed'])
+  assert.deepEqual(runs, [...Array(4).fill('stage_outlook_build:success'), ...Array(3).fill('stage_outlook_build:failed')])
 }
 
 // ─── 3. つなぎ（ロックの一覧と表の形） ───

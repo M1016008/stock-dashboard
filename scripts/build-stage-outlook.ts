@@ -24,7 +24,12 @@ import {
 } from '@/lib/stage-outlook'
 
 // 読む速さの上限（MB/秒）。1 行あたりの大きさは、終値の行とスナップショットの行を合わせた見積もり。0 なら上限なし（試験用）。
-const MAX_MBPS = Number(process.env.STAGE_OUTLOOK_MAX_MBPS ?? 30)
+// 数でない・負の値は、上限なしにせず止める（打ち間違いで OWC を速く読まないため）。
+const MAX_MBPS_TEXT = process.env.STAGE_OUTLOOK_MAX_MBPS ?? '30'
+const MAX_MBPS = Number(MAX_MBPS_TEXT)
+if (MAX_MBPS_TEXT.trim() === '' || !Number.isFinite(MAX_MBPS) || MAX_MBPS < 0) {
+  throw new Error(`stage outlook: STAGE_OUTLOOK_MAX_MBPS must be a number >= 0 (got "${MAX_MBPS_TEXT}")`)
+}
 const ESTIMATED_BYTES_PER_DAY = 280
 // 行は JSON にまとめ、5,000 行ごとに 1 つの文（json_each）で入れる（scripts/batch-stage-distribution.ts と同じ理由）。
 const INSERT_ROWS_PER_STATEMENT = 5_000
@@ -88,6 +93,8 @@ async function build(lock: Awaited<ReturnType<typeof acquireExclusiveUpdateLock>
       await lock?.heartbeat()
     }
   }
+  // スナップショットが空・ステージがすべて決まらないなどで場面が 1 つも無いときも、前の行を残したまま成功にしない。
+  if (accumulator.scenes === 0) throw new Error('stage outlook: no day has all six stages in the period; nothing was rewritten')
   const summary = accumulator.summaryRows()
   const next = accumulator.nextRows()
   await execBatch([
@@ -108,21 +115,25 @@ async function build(lock: Awaited<ReturnType<typeof acquireExclusiveUpdateLock>
 
 async function main(): Promise<void> {
   await ensureReady()
-  for (const statement of STAGE_OUTLOOK_DDL) await execRun(statement)
   const lock = await acquireExclusiveUpdateLock(STAGE_OUTLOOK_BUILD_JOB_TYPE)
   if (!lock) throw new Error('stage outlook deferred: another update writer is active')
-  const [run] = await db.insert(batchRuns).values({
-    jobType: STAGE_OUTLOOK_BUILD_JOB_TYPE, startedAt: new Date(), status: 'running',
-  }).returning({ id: batchRuns.id })
+  let run: { id: number } | undefined
   try {
+    // 表を作るのも、記録の行を書くのも、ロックを取った後（失敗してもロックは finally で返す）
+    for (const statement of STAGE_OUTLOOK_DDL) await execRun(statement)
+    ;[run] = await db.insert(batchRuns).values({
+      jobType: STAGE_OUTLOOK_BUILD_JOB_TYPE, startedAt: new Date(), status: 'running',
+    }).returning({ id: batchRuns.id })
     const result = await build(lock)
     await db.update(batchRuns).set({
       finishedAt: new Date(), status: 'success', succeeded: result.scenes, rowsInserted: result.rows, errorSummary: null,
     }).where(eq(batchRuns.id, run.id))
   } catch (error) {
-    await db.update(batchRuns).set({
-      finishedAt: new Date(), status: 'failed', failed: 1, errorSummary: error instanceof Error ? error.message : String(error),
-    }).where(eq(batchRuns.id, run.id))
+    if (run) {
+      await db.update(batchRuns).set({
+        finishedAt: new Date(), status: 'failed', failed: 1, errorSummary: error instanceof Error ? error.message : String(error),
+      }).where(eq(batchRuns.id, run.id))
+    }
     throw error
   } finally {
     await lock.release()
