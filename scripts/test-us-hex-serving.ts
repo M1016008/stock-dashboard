@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import {
   US_HEX_HISTORICAL_ROWS_SQL,
+  US_HEX_MOMENTUM_GENERATION_SQL,
+  US_HEX_PRICE_GENERATION_SQL,
   US_HEX_ROWS_SQL,
   buildUsHexRow,
   compactUsHexRow,
@@ -59,7 +61,8 @@ db.exec(`
     ticker TEXT NOT NULL,
     date TEXT NOT NULL,
     close REAL,
-    adj_close REAL
+    adj_close REAL,
+    imported_at INTEGER NOT NULL DEFAULT 0
   );
   CREATE INDEX market_ohlcv_market_date_ticker_idx
     ON market_ohlcv_daily(market, date, ticker);
@@ -148,6 +151,51 @@ assert.equal((US_HEX_ROWS_SQL.match(/JOIN market_ohlcv_daily/g) ?? []).length, 1
 assert.match(US_HEX_ROWS_SQL, /INDEXED BY market_ohlcv_market_date_ticker_idx/)
 assert.doesNotMatch(US_HEX_ROWS_SQL, /LEFT JOIN market_ohlcv_daily/)
 
+// 世代（キャッシュの鍵）は、画面が読む値動きの日（今の日と比べる 6 つの日）の行だけを見る。
+// 米国株の値動きを古い日まで全部たどると、本番の大きさでは Web が数分止まった（12/25 の本番の点検）。
+type PriceGeneration = { priceDates: string | null; priceRows: number; priceImportedAt: number | null }
+const priceGeneration = () => db.prepare(US_HEX_PRICE_GENERATION_SQL)
+  .get(...usHexRowsParams('2026-10-09', true)) as unknown as PriceGeneration
+db.prepare(`UPDATE market_ohlcv_daily SET imported_at = 100`).run()
+const anchorDates = '2025-12-31,2026-04-09,2026-07-09,2026-09-09,2026-10-02,2026-10-08,2026-10-09'
+assert.deepEqual({ ...priceGeneration() }, { priceDates: anchorDates, priceRows: 7, priceImportedAt: 100 })
+// 画面が読まない日（10/05 は 1 週前の 10/02 より後で、前の日の 10/08 より前）の取り込みでは変わらない
+db.prepare(`INSERT INTO market_ohlcv_daily (market, ticker, date, close, imported_at) VALUES ('US', 'AAA', '2026-10-05', 95, 999)`).run()
+assert.deepEqual({ ...priceGeneration() }, { priceDates: anchorDates, priceRows: 7, priceImportedAt: 100 })
+// 読む日の行を取り込み直すと変わる（3 か月前の 7/09）
+db.prepare(`UPDATE market_ohlcv_daily SET imported_at = 200 WHERE ticker = 'AAA' AND date = '2026-07-09'`).run()
+assert.equal(priceGeneration().priceImportedAt, 200)
+// 読む日の行が増えると、取り込みの時刻が古くても行の数で変わる
+db.prepare(`INSERT INTO market_ohlcv_daily (market, ticker, date, close, imported_at) VALUES ('US', 'BBB', '2026-10-09', 10, 1)`).run()
+assert.equal(priceGeneration().priceRows, 8)
+const pricePlan = (db.prepare(`EXPLAIN QUERY PLAN ${US_HEX_PRICE_GENERATION_SQL}`)
+  .all(...usHexRowsParams('2026-10-09', true)) as Array<{ detail: string }>).map((row) => row.detail)
+assert.ok(pricePlan.some((detail) => /SEARCH p USING INDEX market_ohlcv_market_date_ticker_idx \(market=\? AND date=\?\)/.test(detail)), pricePlan.join('\n'))
+// 値動きの表を日の範囲で表の行まで読むのは、MAX(date) の covering index だけにする
+assert.ok(!pricePlan.some((detail) => /market_ohlcv_daily USING INDEX .*date<\?/.test(detail)), pricePlan.join('\n'))
+db.prepare(`DELETE FROM market_ohlcv_daily WHERE date = '2026-10-05' OR (ticker = 'BBB' AND date = '2026-10-09')`).run()
+
+// 勢いの世代は、画面が読む日（基準日以前の最新の 1 日）の行だけを見る
+const momentumDb = new DatabaseSync(':memory:')
+momentumDb.exec(`
+  CREATE TABLE physical_momentum_metrics (market TEXT, symbol TEXT, date TEXT, physical_momentum_score REAL, updated_at INT);
+  CREATE INDEX physical_momentum_market_date_idx ON physical_momentum_metrics(market, date);
+  INSERT INTO physical_momentum_metrics VALUES
+    ('US', 'AAA', '2026-10-07', 1, 500),
+    ('US', 'AAA', '2026-10-08', 1, 10),
+    ('US', 'BBB', '2026-10-08', 2, 20),
+    ('US', 'AAA', '2026-10-09', 3, 900),
+    ('JP', '7203', '2026-10-08', 4, 700);
+`)
+assert.deepEqual({ ...momentumDb.prepare(US_HEX_MOMENTUM_GENERATION_SQL).get('2026-10-08') as object },
+  { momentumDate: '2026-10-08', momentumGeneration: 20 })
+assert.deepEqual({ ...momentumDb.prepare(US_HEX_MOMENTUM_GENERATION_SQL).get('2026-10-01') as object },
+  { momentumDate: null, momentumGeneration: null })
+const momentumPlan = (momentumDb.prepare(`EXPLAIN QUERY PLAN ${US_HEX_MOMENTUM_GENERATION_SQL}`)
+  .all('2026-10-08') as Array<{ detail: string }>).map((row) => row.detail)
+assert.ok(!momentumPlan.some((detail) => /^SCAN physical_momentum_metrics|physical_momentum_metrics USING INDEX .*date<\?/.test(detail)), momentumPlan.join('\n'))
+momentumDb.close()
+
 // SQL fixture → route と同じ行構築 → columnar wire → decode が compact 行と一致すること
 const momentum = new Map<string, number | null>([['AAA', -1.25]])
 const built = rows.map((row) => buildUsHexRow(row, 'weekly', momentum))
@@ -182,6 +230,10 @@ assert.match(routeSource, /const cached = historical \? null : cache\.get\(cache
 assert.match(routeSource, /cached && cached\.expiresAt > Date\.now\(\)[\s\S]*readGeneration\(date, historical\)[\s\S]*sameGeneration\(startingGeneration, completedGeneration\)/)
 assert.match(routeSource, /sameGeneration\(startingGeneration, completedGeneration\)/)
 assert.match(routeSource, /setBoundedCache\(cacheKey/)
+assert.match(routeSource, /US_HEX_PRICE_GENERATION_SQL,\s*usHexRowsParams\(date, true\)/)
+assert.match(routeSource, /US_HEX_MOMENTUM_GENERATION_SQL/)
+assert.doesNotMatch(routeSource, /MAX\(imported_at\) FROM market_ohlcv_daily/)
+assert.doesNotMatch(routeSource, /MAX\(updated_at\) AS momentumGeneration/)
 assert.match(servingSource, /delete compact\.ml_candidate_direction/)
 assert.match(viewSource, /params\.set\(US_HEX_WIRE_PARAM, US_HEX_WIRE_REQUEST\)/)
 assert.doesNotMatch(viewSource, /params\.set\('compact', '1'\)/)
