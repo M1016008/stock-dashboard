@@ -725,6 +725,14 @@ async function replaceServingGeneration(input: {
   }
 }
 
+/** A past date whose screen was not certified while it was current: it cannot be rebuilt from point-in-time inputs. */
+export class HistoricalScreeningUnavailableError extends Error {
+  constructor(readonly asOf: string) {
+    super(`Historical integrated screener data for ${asOf} is not backed by a certified point-in-time generation.`)
+    this.name = 'HistoricalScreeningUnavailableError'
+  }
+}
+
 export async function buildScreeningServingDate(requestedAsOf?: string | null, force = false): Promise<ScreeningServingBuildResult> {
   const startedAt = Date.now()
   // Without a requested date the screen is keyed by the data's own date, not the calendar day. Readers take the latest
@@ -773,7 +781,7 @@ export async function buildScreeningServingDate(requestedAsOf?: string | null, f
       && Number(existing.row_count) > 0
       && existing.source_version.startsWith(CERTIFIED_PIT_SOURCE_PREFIX)
     if (certified) return rememberStableServingResult(asBuildResult(existing), startingVersion)
-    throw new Error(`Historical integrated screener data for ${asOf} is not backed by a certified point-in-time generation.`)
+    throw new HistoricalScreeningUnavailableError(asOf)
   }
 
   const source = await readScreeningSourceState(asOf, startingVersion)
