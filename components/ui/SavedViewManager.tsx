@@ -14,17 +14,29 @@ export type SavedView<T> = {
 /** スクリーナーの保存（このブラウザの localStorage）。「保存した条件」の一覧も読む */
 export const SCREENER_VIEW_STORAGE_KEYS = { jp: 'stockboard_jp_screener_views', us: 'stockboard_us_screener_views' } as const
 
-/** 形の違う項目（手で変えた・途中まで書かれた）は除く。開いたときに当てて画面が落ちないように */
-export function readSavedViews<T>(storageKey: string): Array<SavedView<T>> {
+function readStoredItems(storageKey: string): unknown[] {
   try {
     const parsed = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]')
-    return Array.isArray(parsed)
-      ? parsed.filter((item) => typeof item?.id === 'string' && typeof item.name === 'string'
-        && item.value != null && typeof item.value === 'object')
-      : []
+    return Array.isArray(parsed) ? parsed : []
   } catch {
     return []
   }
+}
+
+function isSavedView(item: unknown): boolean {
+  const view = item as Partial<SavedView<unknown>> | null
+  return typeof view?.id === 'string' && typeof view.name === 'string' && view.value != null && typeof view.value === 'object'
+}
+
+/** 形の違う項目（手で変えた・途中まで書かれた）は除く。開いたときに当てて画面が落ちないように */
+export function readSavedViews<T>(storageKey: string): Array<SavedView<T>> {
+  return readStoredItems(storageKey).filter(isSavedView) as Array<SavedView<T>>
+}
+
+/** 読むときに除いた項目は消さずに後ろへ残す（保存・削除で消えないように） */
+export function writeSavedViews<T>(storageKey: string, next: Array<SavedView<T>>) {
+  const skipped = readStoredItems(storageKey).filter((item) => !isSavedView(item))
+  window.localStorage.setItem(storageKey, JSON.stringify([...next, ...skipped]))
 }
 
 export function SavedViewManager<T>({
@@ -59,7 +71,7 @@ export function SavedViewManager<T>({
 
   const persist = (next: Array<SavedView<T>>) => {
     setViews(next)
-    window.localStorage.setItem(storageKey, JSON.stringify(next))
+    writeSavedViews(storageKey, next)
   }
 
   const save = () => {

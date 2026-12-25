@@ -8,7 +8,7 @@ import { ExploreNav } from '@/components/explore/ExploreNav'
 import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreMaViewHref, exploreTabFromPath, exploreTabHref, exploreViewHref, exploreViewKey, parseExploreArea, parseExploreMaView, parseExploreView, savedConditionHref, savedConditionScreenHref, takeSavedConditionParam, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
 import { buildMarketSwitchLinks, resolveHeaderArea } from '@/components/layout/market-switch'
 import { ChoiceChips, Chip } from '@/components/explore/ScreenerFilterParts'
-import { readSavedViews } from '@/components/ui/SavedViewManager'
+import { readSavedViews, writeSavedViews } from '@/components/ui/SavedViewManager'
 import { hasAnyStage, screenerField, SCREENER_FIELDS, toggleStage } from '@/lib/explore/screener-fields'
 
 // area の読み方。market（画面の絞り込み）とは別の名前で、知らない値は日本株
@@ -307,6 +307,26 @@ for (const [file, key] of [['components/screener/JpScreenerClient.tsx', 'jp'], [
     g.window = previous
   }
 }
+// 保存・削除で書き直すときも、読むときに除いた項目は消さない（Codex PR12-R2 の P1）
+{
+  const g = globalThis as unknown as { window?: unknown }
+  const previous = g.window
+  const bad = [{ id: 'b', name: 'B' }, { id: 'c', name: 'C', value: null }, 'x']
+  const stored: Record<string, string> = {
+    mixed: JSON.stringify([{ id: 'a', name: 'A', value: { x: 1 }, updatedAt: 1 }, ...bad]),
+  }
+  g.window = { localStorage: { getItem: (key: string) => stored[key] ?? null, setItem: (key: string, value: string) => { stored[key] = value } } }
+  try {
+    writeSavedViews('mixed', [{ id: 'n', name: 'N', value: { y: 2 }, updatedAt: 2 }])
+    assert.deepEqual(JSON.parse(stored.mixed), [{ id: 'n', name: 'N', value: { y: 2 }, updatedAt: 2 }, ...bad])
+    writeSavedViews('mixed', [])
+    assert.deepEqual(JSON.parse(stored.mixed), bad)
+    assert.deepEqual(readSavedViews('mixed'), [])
+  } finally {
+    g.window = previous
+  }
+}
+assert.match(readFileSync('components/ui/SavedViewManager.tsx', 'utf8'), /setViews\(next\)\n\s+writeSavedViews\(storageKey, next\)/)
 // ?saved= を読んで URL から消す（history.state は残す）
 {
   const replaced: Array<{ state: unknown; url: string }> = []
