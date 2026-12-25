@@ -148,6 +148,13 @@ assert.equal(historicalOld.shares_outstanding, null)
 assert.equal(buildUsHexRow(historicalOld, 'daily', new Map()).market_cap, null)
 
 assert.equal((US_HEX_ROWS_SQL.match(/JOIN market_ohlcv_daily/g) ?? []).length, 1)
+// 値動きは 7 つの日を外側にして日ごとに索引で読む（CROSS JOIN で順を固定。market だけで全部の行を読まない）
+for (const [sql, params] of [[US_HEX_ROWS_SQL, usHexRowsParams('2026-10-09')], [US_HEX_HISTORICAL_ROWS_SQL, usHexRowsParams('2026-10-08', true)]] as const) {
+  assert.match(sql, /CROSS JOIN market_ohlcv_daily p INDEXED BY market_ohlcv_market_date_ticker_idx/)
+  const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as Array<{ detail: string }>).map((row) => row.detail)
+  assert.ok(plan.some((detail) => /SEARCH p USING INDEX market_ohlcv_market_date_ticker_idx \(market=\? AND date=\?\)/.test(detail)), plan.join('\n'))
+  assert.ok(!plan.some((detail) => /SEARCH p USING INDEX market_ohlcv_market_date_ticker_idx \(market=\?\)/.test(detail)), plan.join('\n'))
+}
 assert.match(US_HEX_ROWS_SQL, /INDEXED BY market_ohlcv_market_date_ticker_idx/)
 assert.doesNotMatch(US_HEX_ROWS_SQL, /LEFT JOIN market_ohlcv_daily/)
 

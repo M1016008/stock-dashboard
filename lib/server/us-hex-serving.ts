@@ -110,9 +110,8 @@ WITH ${US_HEX_PRICE_DATES_CTE},
 price_rows AS (
   SELECT p.ticker, p.date, COALESCE(p.adj_close, p.close) AS price
   FROM price_dates d
-  JOIN market_ohlcv_daily p INDEXED BY market_ohlcv_market_date_ticker_idx
-    ON p.market = 'US' AND p.date = d.date
-  WHERE d.date IS NOT NULL
+  CROSS JOIN market_ohlcv_daily p INDEXED BY market_ohlcv_market_date_ticker_idx
+  WHERE d.date IS NOT NULL AND p.market = 'US' AND p.date = d.date
 ),
 prices AS (
   SELECT
