@@ -19,6 +19,7 @@ import {
 import { StageCode } from '@/components/ui/StageCode'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { ExploreNav } from '@/components/explore/ExploreNav'
+import { EXPLORE_AREA_PARAM } from '@/components/explore/explore-links'
 import { formatPct, MA_PERIOD_OPTIONS, MonitorPager, ScoreBadge, SelectField } from '@/components/explore/ma/MaMonitorParts'
 import { StatStrip } from '@/components/ui/StatStrip'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
@@ -270,6 +271,8 @@ export function JpMonthlyMaMonitor() {
   const [showAdvanced, setShowAdvanced] = useState(advancedActive)
   const apiQueryString = useMemo(() => {
     const query = new URLSearchParams(queryString)
+    // 日本株の画面が出ているのは area が us・commodity でないとき（?area=US・?area= や重複を含む）。API は area 無しで日本株を返す
+    query.delete(EXPLORE_AREA_PARAM)
     if (!query.has('period')) query.set('period', 'all')
     return query.toString()
   }, [queryString])

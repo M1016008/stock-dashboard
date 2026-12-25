@@ -199,6 +199,10 @@ const usMa = readFileSync('components/explore/ma/UsMonthlyMaMonitor.tsx', 'utf8'
 assert.match(jpMa, /<ExploreNav tab="ma" area="jp" \/>/)
 assert.match(usMa, /<ExploreNav tab="ma" area="us" \/>/)
 assert.match(jpMa, /fetch\(`\/api\/ma25m-monitor\?\$\{apiQueryString\}`/)
+// 画面は知らない area・重複を日本株にする。日本株の一覧は area を付けずに API を呼ぶ（付けると API が 400 にする）
+for (const value of ['US', '', 'jp']) assert.equal(parseExploreArea(value), 'jp')
+assert.match(jpMa, /const query = new URLSearchParams\(queryString\)\n\s*\/\/[^\n]*\n\s*query\.delete\(EXPLORE_AREA_PARAM\)/)
+assert.match(maPage, /return parseExploreArea\(typeof value === 'string' \? value : null\)/, 'a repeated area must fall back to jp')
 for (const client of [jpMa, usMa]) {
   assert.match(client, /from '@\/components\/explore\/ma\/MaMonitorParts'/)
   assert.match(client, /<MonitorPager offset=\{offset\} limit=\{limit\} total=\{total\}/)
