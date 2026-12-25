@@ -1,9 +1,8 @@
-import type { Metadata } from 'next'
 import Link from 'next/link'
 import { RotateCcw, Search } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { StageCode } from '@/components/ui/StageCode'
-import { CommodityNav } from '@/components/commodities/CommodityNav'
+import { ExploreNav } from '@/components/explore/ExploreNav'
 import {
   COMMODITY_PRODUCT_LABELS,
   commodityGroupLabel,
@@ -18,19 +17,6 @@ import {
   getCommodityScreener,
   type CommodityMetric,
 } from '@/lib/queries/commodities'
-
-export const metadata: Metadata = {
-  title: 'コモディティスクリーナー — StockBoard',
-  description: 'コモディティETF/ETNを分類、ステージ、騰落率、MA方向で絞り込み',
-}
-
-export const dynamic = 'force-dynamic'
-export const revalidate = 0
-export const fetchCache = 'force-no-store'
-
-type PageProps = {
-  searchParams?: Promise<Record<string, string | string[] | undefined>>
-}
 
 function paramValue(params: Record<string, string | string[] | undefined>, key: string): string | null {
   const value = params[key]
@@ -70,8 +56,8 @@ const FIELD = 'flex min-w-0 flex-col gap-1 text-[12px] font-semibold text-[var(-
 const SELECT = 'h-9 w-full min-w-0 px-2 text-[13px] font-semibold text-[var(--color-text-primary)]'
 const TH_NUM = 'px-3 py-2 text-right font-semibold'
 
-export default async function CommodityScreenerPage({ searchParams }: PageProps) {
-  const params = await (searchParams ?? Promise.resolve({}))
+/** 「銘柄探索 › 条件で絞る」の商品（/explore?area=commodity）。`market` は上場先（国内・米国）の絞り込み */
+export async function CommodityScreener({ params }: { params: Record<string, string | string[] | undefined> }) {
   const market = commodityMarketFromSearchParam(paramValue(params, 'market'))
   const group = commodityGroupFromSearchParam(paramValue(params, 'group'))
   const productType = commodityProductFromSearchParam(paramValue(params, 'productType'))
@@ -95,15 +81,16 @@ export default async function CommodityScreenerPage({ searchParams }: PageProps)
   return (
     <div className="flex w-full min-w-0 flex-col gap-5">
       <PageTitle
-        eyebrow="コモディティ"
+        eyebrow="銘柄探索"
         title="コモディティスクリーナー"
         subtitle="分類、商品タイプ、通常/レバ別、ステージ、騰落率、MA方向で商品ETF/ETNを絞り込みます。"
         meta={<span>基準価格 {result.date ?? '---'}</span>}
       >
-        <CommodityNav current="screener" />
+        <ExploreNav tab="screen" area="commodity" />
       </PageTitle>
 
-      <form className="panel" action="/commodities/screener" aria-label="絞り込み条件">
+      <form className="panel" action="/explore" aria-label="絞り込み条件">
+        <input type="hidden" name="area" value="commodity" />
         <div className="grid grid-cols-2 gap-3 p-3 sm:p-4 md:grid-cols-4 xl:grid-cols-[repeat(7,minmax(0,1fr))_minmax(220px,1.4fr)]">
           <label className={FIELD}>
             市場
@@ -196,7 +183,7 @@ export default async function CommodityScreenerPage({ searchParams }: PageProps)
             </h2>
             <p>最大250件 ・ 6ステージは 日A 日B 週A 週B 月A 月B の順</p>
           </div>
-          <Link href="/commodities/screener" prefetch={false} className="btn" data-size="sm" data-variant="ghost">
+          <Link href="/explore?area=commodity" prefetch={false} className="btn" data-size="sm" data-variant="ghost">
             <RotateCcw size={13} aria-hidden /> 条件をリセット
           </Link>
         </div>

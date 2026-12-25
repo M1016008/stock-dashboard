@@ -17,7 +17,7 @@ Object.assign(process.env, {
 
 async function main() {
 const { execRun } = await import('@/lib/db/client')
-const { GET } = await import('@/app/api/us/screener/route')
+const { GET } = await import('@/app/api/screener/route')
 
 for (const ticker of ['AAPL', 'MSFT']) {
   await execRun(
@@ -75,7 +75,7 @@ await execRun(
 )
 
 async function request(query: string) {
-  const response = await GET(new NextRequest(`http://local.test/api/us/screener?${query}`))
+  const response = await GET(new NextRequest(`http://local.test/api/screener?area=us&${query}`))
   return { response, data: await response.json() as Record<string, any> }
 }
 

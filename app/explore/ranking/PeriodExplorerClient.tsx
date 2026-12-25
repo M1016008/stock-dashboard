@@ -22,6 +22,8 @@ import { RankingStockCell } from '@/components/ui/RankingStockCell'
 import { StageTag } from '@/components/ui/StageTag'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
+import { ExploreNav } from '@/components/explore/ExploreNav'
 import {
   PERIOD_EXPLORER_AXIS_KEYS,
   PERIOD_EXPLORER_AXIS_LABELS,
@@ -306,7 +308,7 @@ export function PeriodExplorerClient({ market = 'JP', calendarDates, defaultFrom
     if (!params.get('taxonomy')) params.set('taxonomy', taxonomy)
     if (!params.get('limit')) params.set('limit', String(limit))
     if (market === 'US' && (params.get('to') ?? defaultTo) < defaultTo && stripUnavailableHistoricalUsParams(params)) {
-      router.replace(`/us/period-explorer?${params.toString()}`, { scroll: false })
+      router.replace(`/explore/ranking?${params.toString()}`, { scroll: false })
       return
     }
     const controller = new AbortController()
@@ -342,7 +344,7 @@ export function PeriodExplorerClient({ market = 'JP', calendarDates, defaultFrom
     const params = new URLSearchParams(query)
     mutator(params)
     const next = params.toString()
-    router.replace(`${isUs ? '/us/period-explorer' : '/period-explorer'}${next ? `?${next}` : ''}`, { scroll: false })
+    router.replace(`/explore/ranking${next ? `?${next}` : ''}`, { scroll: false })
   }
 
   function applyDates() {
@@ -450,7 +452,11 @@ export function PeriodExplorerClient({ market = 'JP', calendarDates, defaultFrom
           <span>価格は調整後、ステージは当時の記録（PIT）</span>
           <span>{isUs ? 'SEC分類・取引所・発行済株式数は現在の参照属性' : '業種・市場・貸借区分は現在の属性'}</span>
         </>}
-      />
+      >
+        <ExploreNav tab="ranking" area={isUs ? 'us' : 'jp'} />
+      </PageTitle>
+
+      <HistoricalPriceNote market={market} />
 
       <section className="border-b border-[var(--color-border-soft)] pb-3" aria-label="期間">
         <div className="flex flex-wrap items-end gap-2">

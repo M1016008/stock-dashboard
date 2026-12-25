@@ -1,5 +1,6 @@
 'use client'
 
+import { marketDatesUrl } from '@/lib/client/market-dates'
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { MarketDateCalendar, type MarketDateOption } from '@/components/ui/MarketDateCalendar'
@@ -25,7 +26,7 @@ interface Props {
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
-const DEFAULT_DATES_ENDPOINT = '/api/dashboard/dates?limit=10000'
+const DEFAULT_DATES_ENDPOINT = marketDatesUrl({ market: 'jp', kind: 'dashboard', limit: 10000 })
 
 const buttonClass =
   'inline-flex h-8 items-center justify-center rounded-[6px] border border-[var(--color-border-default)] bg-white px-2.5 text-[12px] font-bold text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-brand-500)] hover:text-[var(--color-brand-800)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-[var(--color-border-default)] disabled:hover:text-[var(--color-text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-brand-500)]'

@@ -12,7 +12,6 @@ const HIDDEN = [
   { label: 'シナリオ進捗', reason: '現在の相場状況をもとにした内容' },
   { label: '決算注意', reason: '最新の決算予定をもとにした内容' },
   { label: '材料', reason: '最新のニュースをもとにした内容' },
-  { label: '次の分析', reason: '現在の候補をもとにした内容' },
 ] as const
 
 export function DashboardHistoricalBanner({
