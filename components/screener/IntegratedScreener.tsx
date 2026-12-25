@@ -29,6 +29,7 @@ import {
   type ScreenerNaturalLanguageProposal,
 } from '@/lib/screener-natural-language'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
+import { takeSavedConditionParam } from '@/components/explore/explore-links'
 import { StageCode } from '@/components/ui/StageCode'
 
 const STATE_KEY = 'stockboard_integrated_screener_state_v1'
@@ -293,6 +294,8 @@ export function IntegratedScreener() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const initialised = useRef(false)
+  // 「保存した条件」の一覧から開いた保存条件の id（保存条件の一覧を読んだ後に開く）
+  const requestedSavedId = useRef<string | null>(null)
   const [state, setState] = useState<ScreenState>(defaultState)
   const [ready, setReady] = useState(false)
   const [response, setResponse] = useState<IntegratedScreeningResponse | null>(null)
@@ -328,6 +331,7 @@ export function IntegratedScreener() {
 
   useEffect(() => {
     if (initialised.current) return
+    requestedSavedId.current = takeSavedConditionParam()
     const fromUrl = parseState(searchParams.get('screen'))
     const fromStorage = parseState(window.localStorage.getItem(STATE_KEY))
     setState(fromUrl ?? fromStorage ?? defaultState)
@@ -361,7 +365,15 @@ export function IntegratedScreener() {
           : first
         const payload = result === first ? firstPayload : await result.json() as { definitions?: SavedScreenDefinitionContract[]; message?: string }
         if (!result.ok) throw new Error(payload.message ?? '保存条件を取得できませんでした。')
-        if (!cancelled) setSaved(payload.definitions ?? [])
+        if (cancelled) return
+        const definitions = payload.definitions ?? []
+        setSaved(definitions)
+        const requested = definitions.find((item) => item.id === requestedSavedId.current)
+        requestedSavedId.current = null
+        if (requested) {
+          setState({ ...requested.state, asOf: requested.state.asOf ?? '', page: 0 })
+          openSavedDefinition(requested)
+        }
       } catch (cause) {
         if (!cancelled) setSavedError(cause instanceof Error ? cause.message : String(cause))
       } finally {

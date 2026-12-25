@@ -30,6 +30,7 @@ import {
 } from 'lucide-react'
 import { DataPopover } from '@/components/shared/DataPopover'
 import { ExploreNav } from '@/components/explore/ExploreNav'
+import { takeSavedConditionParam } from '@/components/explore/explore-links'
 import { StageCode, StagePairs } from '@/components/ui/StageCode'
 import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import { TriggerMiniChart } from '@/components/trigger-discovery/TriggerMiniChart'
@@ -701,13 +702,14 @@ export function TriggerDiscoveryClient({ options }: Props) {
     }
   }
 
-  const loadSavedTrigger = async () => {
-    if (!selectedSavedId) return
+  const loadSavedTrigger = async (id = selectedSavedId) => {
+    if (!id) return
+    setSelectedSavedId(id)
     setSavedBusy(true)
     setSavedError(null)
     setSavedMessage(null)
     try {
-      const apiResponse = await fetch(`/api/trigger-discovery/saved/${selectedSavedId}`, { cache: 'no-store' })
+      const apiResponse = await fetch(`/api/trigger-discovery/saved/${encodeURIComponent(id)}`, { cache: 'no-store' })
       const body = await apiResponse.json() as SavedTriggerDetailResponse | { message?: string }
       if (!apiResponse.ok || !('definition' in body)) {
         throw new Error('message' in body && body.message ? body.message : '保存済みTriggerを読み込めませんでした。')
@@ -975,6 +977,12 @@ export function TriggerDiscoveryClient({ options }: Props) {
   useEffect(() => {
     const params = new URL(window.location.href).searchParams
     if (restoredNavigation.current) return
+    // 「保存した条件」の一覧の「開く」（?saved=定義の id）
+    const requestedSaved = takeSavedConditionParam()
+    if (requestedSaved) {
+      void loadSavedTrigger(requestedSaved)
+      return
+    }
     if (params.get('mode') === 'period') setMode('period')
     const requestedAsOf = params.get('asOf')
     const requestedTimeframe = params.get('timeframe')

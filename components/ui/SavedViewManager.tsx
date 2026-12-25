@@ -2,12 +2,25 @@
 
 import { useEffect, useState } from 'react'
 import { BookmarkPlus, Trash2 } from 'lucide-react'
+import { takeSavedConditionParam } from '@/components/explore/explore-links'
 
-type SavedView<T> = {
+export type SavedView<T> = {
   id: string
   name: string
   value: T
   updatedAt: number
+}
+
+/** スクリーナーの保存（このブラウザの localStorage）。「保存した条件」の一覧も読む */
+export const SCREENER_VIEW_STORAGE_KEYS = { jp: 'stockboard_jp_screener_views', us: 'stockboard_us_screener_views' } as const
+
+export function readSavedViews<T>(storageKey: string): Array<SavedView<T>> {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
 }
 
 export function SavedViewManager<T>({
@@ -24,12 +37,17 @@ export function SavedViewManager<T>({
   const [selectedId, setSelectedId] = useState('')
 
   useEffect(() => {
-    try {
-      const parsed = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]')
-      if (Array.isArray(parsed)) setViews(parsed)
-    } catch {
-      setViews([])
+    const stored = readSavedViews<T>(storageKey)
+    setViews(stored)
+    // 「保存した条件」の一覧の「開く」（?saved=ビューの id）
+    const requested = takeSavedConditionParam()
+    const view = requested ? stored.find((item) => item.id === requested) : undefined
+    if (view) {
+      setSelectedId(view.id)
+      onApply(view.value)
     }
+    // onApply は開いたときに 1 回だけ使う
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey])
 
   const persist = (next: Array<SavedView<T>>) => {

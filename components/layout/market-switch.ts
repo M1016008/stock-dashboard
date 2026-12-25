@@ -35,6 +35,7 @@ export const MARKET_COUNTERPARTS = [
   { jp: 'periodExplorer', us: 'usPeriodExplorer' },
   { jp: 'stageScreener', us: 'usStageScreener' },
   { jp: 'triggerDiscovery', us: 'usTriggerDiscovery' },
+  { jp: 'savedConditions', us: 'usSavedConditions' },
   { jp: 'maLens', us: 'usMlLens' },
   { jp: 'transitions', us: 'usTransitions' },
   { jp: 'backtest', us: 'usBacktest' },

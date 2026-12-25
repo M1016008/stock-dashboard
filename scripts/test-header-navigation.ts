@@ -76,12 +76,15 @@ assert.equal(PAGE_CATALOG.ma25mMonitor.href, '/explore/ma')
 assert.equal(PAGE_CATALOG.usMa25mMonitor.href, '/explore/ma?area=us')
 assert.equal(PAGE_CATALOG.triggerDiscovery.href, '/explore/ma?view=trigger')
 assert.equal(PAGE_CATALOG.usTriggerDiscovery.href, '/explore/ma?area=us&view=trigger')
+assert.equal(PAGE_CATALOG.savedConditions.href, '/explore/saved')
+assert.equal(PAGE_CATALOG.usSavedConditions.href, '/explore/saved?area=us')
 
 assert.ok(navPageIds('jp').includes('sectors'), 'Industry analysis must remain under Market & Industry.')
 assert.ok(navPageIds('jp').includes('periodExplorer'), 'Period Explorer must be available under stock discovery.')
 assert.ok(navPageIds('jp').includes('hexStage'), 'Market-wide six-stage analysis must remain under Analysis & AI.')
 assert.ok(menuPageIds('jp', 'explore').includes('ma25mMonitor'), 'Monthly MA monitoring must live under stock discovery (MA 接近).')
 assert.ok(menuPageIds('jp', 'explore').includes('triggerDiscovery'), 'Trigger discovery must live under stock discovery (MA 接近).')
+assert.ok(menuPageIds('jp', 'explore').includes('savedConditions'), 'Saved conditions must live under stock discovery.')
 assert.deepEqual(menuPageIds('jp', 'monitor'), ['watchlist', 'largeHolders'])
 assert.ok(!navPageIds('jp').includes('historicalPatterns'), 'Historical pattern search must not duplicate MA Lens in navigation.')
 assert.ok(!navPageIds('jp').includes('sectorStructure'), 'Sector structure must stay a view inside sector analysis.')
@@ -105,6 +108,7 @@ assert.ok(menuPageIds('us', 'us-market').includes('usSectorEtfs'), 'US sector ET
 assert.ok(menuPageIds('us', 'us-analysis').includes('usTradeWorkbench'), 'US trade workbench must live under US Analysis.')
 assert.ok(menuPageIds('us', 'us-explore').includes('usMa25mMonitor'), 'US monthly MA monitor must live under US stock discovery (MA 接近).')
 assert.ok(menuPageIds('us', 'us-explore').includes('usTriggerDiscovery'), 'US trigger discovery must live under US stock discovery (MA 接近).')
+assert.ok(menuPageIds('us', 'us-explore').includes('usSavedConditions'), 'US saved conditions must live under US stock discovery.')
 assert.deepEqual(menuPageIds('us', 'us-monitor'), ['watchlist'])
 assert.ok(!navPageIds('us').includes('mtfCloseCalendar'), 'US navigation must not link the JP-session calendar.')
 assert.ok(!navPageIds('jp').includes('usMtfCloseCalendar'), 'JP navigation must not link the US-session calendar.')
@@ -144,6 +148,9 @@ const areaCases: Array<[string, string | null, HeaderArea, string?]> = [
   ['/explore/ma', 'US', 'jp'],
   ['/explore/ma', null, 'us', 'us'],
   ['/explore/ma', null, 'commodities', 'commodity'],
+  ['/explore/saved', null, 'jp'],
+  ['/explore/saved', null, 'us', 'us'],
+  ['/explore/saved', null, 'commodities', 'commodity'],
   ['/large-holders', 'US', 'jp'],
   ['/watchlist', 'US', 'jp'],
   // Prefix matching must respect path segments.
@@ -229,6 +236,11 @@ assert.deepEqual(
   switchHrefs('/explore/ma', null, null, 'us'),
   { jp: '/explore/ma', us: '/us', commodities: '/explore?area=commodity' },
   'US monthly MA must switch to the JP monthly MA and fall back to the commodity screen.',
+)
+assert.deepEqual(
+  switchHrefs('/explore/saved', null, null, 'us'),
+  { jp: '/explore/saved', us: '/us', commodities: '/explore?area=commodity' },
+  'US saved conditions must switch to the JP list and fall back to the commodity screen.',
 )
 // 条件で絞る: 一覧は一覧のまま、ステージ行列は行列のまま市場を替える（商品は行列が無いので一覧）
 function exploreSwitch(areaParam: string | null, viewParam: string | null) {

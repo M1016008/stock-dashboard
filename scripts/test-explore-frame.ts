@@ -5,7 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import nextConfig from '../next.config'
 import { ExploreNav } from '@/components/explore/ExploreNav'
-import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreMaViewHref, exploreTabFromPath, exploreTabHref, exploreViewHref, exploreViewKey, parseExploreArea, parseExploreMaView, parseExploreView, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
+import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreMaViewHref, exploreTabFromPath, exploreTabHref, exploreViewHref, exploreViewKey, parseExploreArea, parseExploreMaView, parseExploreView, savedConditionHref, savedConditionScreenHref, takeSavedConditionParam, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
 import { buildMarketSwitchLinks, resolveHeaderArea } from '@/components/layout/market-switch'
 import { ChoiceChips, Chip } from '@/components/explore/ScreenerFilterParts'
 import { hasAnyStage, screenerField, SCREENER_FIELDS, toggleStage } from '@/lib/explore/screener-fields'
@@ -20,12 +20,15 @@ assert.equal(exploreTabFromPath('/explore/ranking'), 'ranking')
 assert.equal(exploreTabFromPath('/explore/ranking/x'), null)
 assert.equal(exploreTabFromPath('/period-explorer'), null)
 
-// ランキングは /explore に移した。商品のランキング・MA 接近は無く、保存した条件の一覧はまだ無い
+// ランキングは /explore に移した。商品のランキング・MA 接近・保存した条件は無い
 assert.equal(exploreTabHref('ranking', 'jp'), '/explore/ranking')
 assert.equal(exploreTabHref('ranking', 'us'), '/explore/ranking?area=us')
 assert.equal(exploreTabHref('ranking', 'commodity'), null)
 assert.equal(exploreTabHref('ma', 'commodity'), null)
-for (const { area } of EXPLORE_AREAS) assert.equal(exploreTabHref('saved', area), null)
+assert.equal(exploreTabHref('saved', 'jp'), '/explore/saved')
+assert.equal(exploreTabHref('saved', 'us'), '/explore/saved?area=us')
+assert.equal(exploreTabHref('saved', 'commodity'), null)
+assert.equal(exploreAreaHref('saved', 'commodity'), '/explore?area=commodity')
 assert.equal(exploreAreaHref('ranking', 'commodity'), '/explore?area=commodity')
 
 // 条件で絞る: 3 つの市場とも /explore（日本株の一覧は PR 9 で /screener から移した）。ステージ行列は ?view=matrix（商品には無い）
@@ -66,7 +69,8 @@ assert.match(html, /<nav aria-label="市場"/)
 assert.match(html, /<a class="view-tab" href="\/explore\?area=us"><svg[^]*?<\/svg>条件で絞る<\/a>/)
 assert.match(html, /<a aria-current="page" class="view-tab" href="\/explore\/ranking\?area=us"><svg[^]*?<\/svg>ランキング<\/a>/)
 assert.match(html, /<a class="view-tab" href="\/explore\/ma\?area=us"><svg[^]*?<\/svg>MA 接近<\/a>/)
-assert.match(html, /<span aria-disabled="true" title="保存した条件の一覧は準備中です" class="view-tab"><svg[^]*?<\/svg>保存した条件<\/span>/)
+assert.match(html, /<a class="view-tab" href="\/explore\/saved\?area=us"><svg[^]*?<\/svg>保存した条件<\/a>/)
+assert.match(html, /<nav aria-label="銘柄探索" class="view-tabs flex-wrap">/, 'スマホの幅で 4 つ目のタブがはみ出ないように折り返す')
 assert.match(html, /<a class="view-tab" href="\/explore\/ranking">日本株<\/a>/)
 assert.match(html, /<a aria-current="page" class="view-tab" href="\/explore\/ranking\?area=us">米国株<\/a>/)
 assert.match(html, /<a class="view-tab" href="\/explore\?area=commodity">商品<\/a>/)
@@ -74,6 +78,7 @@ assert.doesNotMatch(html, /aria-label="見せ方"/, '一覧・行列の切替は
 const commodity = renderToStaticMarkup(createElement(ExploreNav, { tab: 'screen', area: 'commodity' }))
 assert.match(commodity, /title="商品のランキングはありません"/)
 assert.match(commodity, /title="商品のMA 接近はありません"/)
+assert.match(commodity, /title="商品の保存した条件はありません"/)
 assert.match(commodity, /<span aria-disabled="true" title="商品のステージ行列はありません" class="view-tab"><svg[^]*?<\/svg>ステージ行列で選ぶ<\/span>/)
 const usMatrix = renderToStaticMarkup(createElement(ExploreNav, { tab: 'screen', area: 'us', view: 'matrix' }))
 assert.match(usMatrix, /<a class="view-tab" href="\/explore\?area=us"><svg[^]*?<\/svg>一覧で絞る<\/a>/)
@@ -252,6 +257,52 @@ for (const client of [jpMa, usMa]) {
 }
 const maApi = readFileSync('app/api/ma25m-monitor/route.ts', 'utf8')
 assert.match(maApi, /if \(area === 'us'\) return usMonthlyMaMonitorResponse\(request\)/)
+// 保存した条件: /explore/saved。3 つの保存を読むだけで一覧にし、「開く」は ?saved= で保存した画面へ（受けた画面は URL から消す）
+assert.equal(exploreTabFromPath('/explore/saved'), 'saved')
+assert.equal(savedConditionHref('screener', 'jp', 'a b'), '/explore?mode=legacy&saved=a%20b', '日本株のスクリーナーのビューは従来テクニカルにある')
+assert.equal(savedConditionHref('screener', 'us', 'v1'), '/explore?area=us&saved=v1')
+assert.equal(savedConditionHref('screen', 'jp', 'd1'), '/explore?saved=d1')
+assert.equal(savedConditionHref('trigger', 'jp', 't&1'), '/explore/ma?view=trigger&saved=t%261')
+assert.equal(savedConditionHref('trigger', 'us', 't1'), '/explore/ma?area=us&view=trigger&saved=t1')
+assert.equal(savedConditionScreenHref('trigger', 'us'), '/explore/ma?area=us&view=trigger')
+const savedPage = readFileSync('app/explore/saved/page.tsx', 'utf8')
+assert.match(savedPage, /if \(area === 'commodity'\) redirect\(exploreAreaHref\('saved', 'commodity'\)\)/)
+assert.match(savedPage, /return <SavedConditionsClient area=\{area\} \/>/)
+const savedClient = readFileSync('components/explore/saved/SavedConditionsClient.tsx', 'utf8')
+assert.match(savedClient, /<ExploreNav tab="saved" area=\{area\} \/>/)
+assert.match(savedClient, /readSavedViews\(SCREENER_VIEW_STORAGE_KEYS\[area\]\)/)
+assert.match(savedClient, /if \(area === 'jp'\) load\('\/api\/integrated-screener\/saved', screenRows, setScreens\)/, '統合スクリーナーは日本株だけ')
+assert.match(savedClient, /load\(triggerDiscoveryApiUrl\('saved', area === 'us' \? 'US' : 'JP'\), triggerRows, setTriggers\)/)
+assert.doesNotMatch(savedClient, /method: '(POST|PUT|PATCH|DELETE)'|localStorage\.setItem/, '一覧は読むだけ（保存・変更・削除は各画面）')
+const savedViews = readFileSync('components/ui/SavedViewManager.tsx', 'utf8')
+assert.match(savedViews, /const requested = takeSavedConditionParam\(\)\n\s*const view = requested \? stored\.find\(\(item\) => item\.id === requested\) : undefined/)
+assert.match(readFileSync('components/screener/IntegratedScreener.tsx', 'utf8'), /requestedSavedId\.current = takeSavedConditionParam\(\)[^]*?const requested = definitions\.find\(\(item\) => item\.id === requestedSavedId\.current\)[^]*?openSavedDefinition\(requested\)/)
+assert.match(jpTrigger, /const requestedSaved = takeSavedConditionParam\(\)\n\s*if \(requestedSaved\) \{\n\s*void loadSavedTrigger\(requestedSaved\)/)
+assert.match(jpTrigger, /fetch\(`\/api\/trigger-discovery\/saved\/\$\{encodeURIComponent\(id\)\}`/, 'the id from the URL must be encoded')
+assert.match(readFileSync('components/us/trigger-discovery/UsSavedTriggerBar.tsx', 'utf8'), /const requested = takeSavedConditionParam\(\)\n\s*if \(requested\) void loadSelected\(requested\)/)
+for (const [file, key] of [['components/screener/JpScreenerClient.tsx', 'jp'], ['components/us/UsScreenerClient.tsx', 'us']] as const) {
+  assert.match(readFileSync(file, 'utf8'), new RegExp(`storageKey=\\{SCREENER_VIEW_STORAGE_KEYS\\.${key}\\}`), `${file} must use the shared storage key`)
+}
+// ?saved= を読んで URL から消す（history.state は残す）
+{
+  const replaced: Array<{ state: unknown; url: string }> = []
+  const g = globalThis as unknown as { window?: unknown }
+  const previous = g.window
+  const fakeWindow = {
+    location: { href: 'https://stockboard.invalid/explore/ma?view=trigger&saved=t%261&x=1' },
+    history: { state: { keep: 1 }, replaceState: (state: unknown, _: string, url: URL) => { replaced.push({ state, url: String(url) }); fakeWindow.location.href = String(url) } },
+  }
+  g.window = fakeWindow
+  try {
+    assert.equal(takeSavedConditionParam(), 't&1')
+    assert.deepEqual(replaced, [{ state: { keep: 1 }, url: 'https://stockboard.invalid/explore/ma?view=trigger&x=1' }])
+    assert.equal(takeSavedConditionParam(), null, '2 回目は読まない')
+    assert.equal(replaced.length, 1)
+  } finally {
+    g.window = previous
+  }
+}
+
 // 古い画面のファイルは消した（URL は飛ばしで残る）
 for (const old of ['app/trigger-discovery/page.tsx', 'app/us/trigger-discovery/page.tsx', 'app/us/trigger-discovery/loading.tsx', 'app/api/trigger-discovery/options/route.ts', 'app/api/us/trigger-discovery/options/route.ts', 'app/api/us/trigger-discovery/search/route.ts', 'app/api/us/trigger-discovery/mini-charts/route.ts', 'app/api/us/trigger-discovery/saved/route.ts', 'app/ma25m-monitor/page.tsx', 'app/us/ma25m-monitor/page.tsx', 'app/api/us/ma25m-monitor/route.ts', 'app/screener/page.tsx', 'app/screener/layout.tsx', 'app/us/screener/page.tsx', 'app/commodities/screener/page.tsx', 'app/stage-screener/page.tsx', 'app/us/stage-screener/page.tsx']) {
   assert.throws(() => readFileSync(old), `${old} must be removed`)
