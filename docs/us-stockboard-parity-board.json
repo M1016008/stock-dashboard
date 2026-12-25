@@ -71,7 +71,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "2b00f8a5ee72da1a98d035de054c4efb6eb40994",
+      "git": "34d7a25504afb2a92a4ea8f0348e9c313cd04c05",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1399,7 +1399,7 @@
       "remaining": "Calculation, lineage attestation, generation-scoped single-flight cache, retry/loading UI, and source-change fail-closed checks are implemented; Production-scale p95, memory and concurrency remain unverified.",
       "claude": "REVIEWED",
       "codexQa": "PASS",
-      "git": "d43529e74dd80a128bff25423fd6be5a56d2e481",
+      "git": "34d7a25504afb2a92a4ea8f0348e9c313cd04c05",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "TECHNICAL: Production-equivalent full-universe load testing is prohibited in this isolated branch.",
       "nextAction": "Run the approved read-only performance gate before Production release and retain the bounded generation contract.",
