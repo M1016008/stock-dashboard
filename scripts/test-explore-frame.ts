@@ -7,6 +7,7 @@ import nextConfig from '../next.config'
 import { ExploreNav } from '@/components/explore/ExploreNav'
 import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreTabFromPath, exploreTabHref, exploreViewHref, parseExploreArea, parseExploreView, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
 import { buildMarketSwitchLinks, resolveHeaderArea } from '@/components/layout/market-switch'
+import { ChoiceChips, Chip } from '@/components/explore/ScreenerFilterParts'
 import { hasAnyStage, screenerField, SCREENER_FIELDS, toggleStage } from '@/lib/explore/screener-fields'
 
 // area の読み方。market（画面の絞り込み）とは別の名前で、知らない値は日本株
@@ -135,6 +136,42 @@ assert.deepEqual(toggleStage({ daily_a: [3], weekly_b: [2] }, 'daily_a', 3), { w
 assert.equal(hasAnyStage({}), false)
 assert.equal(hasAnyStage({ daily_a: [] }), false)
 assert.equal(hasAnyStage({ monthly_b: [6] }), true)
+// 1 つだけ選ぶチップ: 押し直すと空（'' か null）に戻る。disabled は全体と選択肢ごと。「全て」は選択肢の disabled に引きずられない
+type ChipProps = { active: boolean; disabled?: boolean; onClick: () => void; title?: string; style?: unknown; children: unknown }
+function chipsOf(element: unknown): ChipProps[] {
+  const found: ChipProps[] = []
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (!node || typeof node !== 'object' || !('props' in node)) return
+    const el = node as { type: unknown; props: { children?: unknown } }
+    if (el.type === Chip) found.push(el.props as ChipProps)
+    else walk(el.props.children)
+  }
+  walk(element)
+  return found
+}
+function pressChips<T>(props: Parameters<typeof ChoiceChips<T>>[0]) {
+  const changes: T[] = []
+  const chips = chipsOf(ChoiceChips({ ...props, onChange: (value: T) => changes.push(value) }))
+  return { chips, changes, press: (index: number) => { chips[index].onClick(); return changes.at(-1) } }
+}
+{
+  const exchange = pressChips<string>({ value: 'NASDAQ', empty: '', allLabel: '全て', options: [{ value: 'NASDAQ', label: 'NASDAQ' }, { value: 'NYSE', label: 'NYSE', disabled: true, title: 't', style: { color: 'red' } }], onChange: () => {} })
+  assert.deepEqual(exchange.chips.map((chip) => chip.children), ['全て', 'NASDAQ', 'NYSE'])
+  assert.deepEqual(exchange.chips.map((chip) => chip.active), [false, true, false])
+  assert.deepEqual(exchange.chips.map((chip) => Boolean(chip.disabled)), [false, false, true])
+  assert.equal(exchange.chips[2].title, 't')
+  assert.deepEqual(exchange.chips[2].style, { color: 'red' })
+  assert.equal(exchange.press(1), '', '選んでいるものを押し直すと空に戻る')
+  assert.equal(exchange.press(2), 'NYSE')
+  assert.equal(exchange.press(0), '')
+  const volume = pressChips<number | null>({ value: 100000, empty: null, options: [{ value: 100000, label: '10万' }, { value: 300000, label: '30万' }], onChange: () => {} })
+  assert.equal(volume.chips.length, 2, 'allLabel が無ければ「全て」は出さない')
+  assert.equal(volume.press(0), null, '空が null の欄は null に戻る')
+  assert.equal(volume.press(1), 300000)
+  const locked = pressChips<string>({ value: '', empty: '', allLabel: '全て', disabled: true, options: [{ value: 'a', label: 'a' }], onChange: () => {} })
+  assert.deepEqual(locked.chips.map((chip) => Boolean(chip.disabled)), [true, true])
+}
 // 日本株・米国株の一覧は同じ部品を使い、手元に段・チップ・ステージ軸の部品を持たない
 const usScreen = readFileSync('components/us/UsScreenerClient.tsx', 'utf8')
 for (const [area, client] of [['jp', jpScreen], ['us', usScreen]] as const) {
