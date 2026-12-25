@@ -1399,7 +1399,7 @@
       "remaining": "Calculation, lineage attestation, generation-scoped single-flight cache, retry/loading UI, and source-change fail-closed checks are implemented; Production-scale p95, memory and concurrency remain unverified.",
       "claude": "REVIEWED",
       "codexQa": "PASS",
-      "git": "5607773df8da6454251fa8aedefde06b0f4acbe2",
+      "git": "c903bddac0cd39fe130dbfd05e16327212b8fa5d",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "TECHNICAL: Production-equivalent full-universe load testing is prohibited in this isolated branch.",
       "nextAction": "Run the approved read-only performance gate before Production release and retain the bounded generation contract.",
