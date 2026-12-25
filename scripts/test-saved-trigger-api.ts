@@ -8,7 +8,9 @@ import {
   PATCH as updateSaved,
 } from '@/app/api/trigger-discovery/saved/[id]/route'
 import { POST as evaluateSaved } from '@/app/api/trigger-discovery/saved/[id]/evaluate/route'
-import { GET as readNotificationSettings } from '@/app/api/trigger-discovery/saved/[id]/notification-settings/route'
+import { GET as readNotificationSettings, PUT as updateNotificationSettings } from '@/app/api/trigger-discovery/saved/[id]/notification-settings/route'
+import { GET as listEvaluations } from '@/app/api/trigger-discovery/saved/[id]/evaluations/route'
+import { GET as readEvaluation } from '@/app/api/trigger-discovery/evaluations/[evaluationId]/route'
 import { savedTriggerConfigsFromSearchRequest, type SavedTriggerDetailResponse } from '@/lib/trigger-definition'
 
 const namePrefix = '__phase7_saved_trigger_api__'
@@ -153,6 +155,21 @@ async function main() {
     assert.equal((await evaluateSaved(request(`/api/trigger-discovery/saved/${id}/evaluate?area=us`, 'POST', { requestedAsOf: '2026-08-25' }), context(id))).status, 404)
     assert.equal((await readNotificationSettings(request(`/api/trigger-discovery/saved/${usId}/notification-settings`, 'GET'), context(usId))).status, 404)
     assert.equal((await readNotificationSettings(request(`/api/trigger-discovery/saved/${id}/notification-settings?area=us`, 'GET'), context(id))).status, 404)
+
+    // ?area=us の通知設定・評価履歴は米国株の定義だけに届く（route の area の分け方。Codex PR11-R1）
+    assert.equal((await readNotificationSettings(request(`/api/trigger-discovery/saved/${usId}/notification-settings?area=us`, 'GET'), context(usId))).status, 200)
+    const usSettingsResponse = await updateNotificationSettings(request(`/api/trigger-discovery/saved/${usId}/notification-settings?area=us`, 'PUT', { maxCandidatesInDigest: 5 }), context(usId))
+    assert.equal(usSettingsResponse.status, 200)
+    assert.equal((await usSettingsResponse.json() as { settings: { maxCandidatesInDigest: number } }).settings.maxCandidatesInDigest, 5)
+    assert.equal((await updateNotificationSettings(request(`/api/trigger-discovery/saved/${usId}/notification-settings`, 'PUT', { maxCandidatesInDigest: 6 }), context(usId))).status, 404)
+    assert.equal((await updateNotificationSettings(request(`/api/trigger-discovery/saved/${id}/notification-settings?area=us`, 'PUT', { maxCandidatesInDigest: 6 }), context(id))).status, 404)
+    assert.equal((await listEvaluations(request(`/api/trigger-discovery/saved/${usId}/evaluations?area=us`, 'GET'), context(usId))).status, 200)
+    assert.equal((await listEvaluations(request(`/api/trigger-discovery/saved/${usId}/evaluations`, 'GET'), context(usId))).status, 404)
+    assert.equal((await listEvaluations(request(`/api/trigger-discovery/saved/${id}/evaluations?area=us`, 'GET'), context(id))).status, 404)
+    assert.equal((await listEvaluations(request(`/api/trigger-discovery/saved/${usId}/evaluations?area=US`, 'GET'), context(usId))).status, 400)
+    const evaluationContext = (evaluationId: string) => ({ params: Promise.resolve({ evaluationId }) })
+    assert.equal((await readEvaluation(request(`/api/trigger-discovery/evaluations/${missingId}?area=us`, 'GET'), evaluationContext(missingId))).status, 404)
+    assert.equal((await readEvaluation(request(`/api/trigger-discovery/evaluations/${missingId}?area=commodity`, 'GET'), evaluationContext(missingId))).status, 400)
 
     // area は us・jp・無しだけ。ほかの値は 400（/api/ma25m-monitor と同じ）。書き込みも市場を取り違えない
     for (const area of ['US', 'commodity', '']) {
