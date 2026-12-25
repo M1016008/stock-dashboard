@@ -10,6 +10,7 @@ import {
   parseInterval,
   requiresTradingSessionCalendar,
   resampleOhlcv,
+  resampleOhlcvOnCoveredTradingSessions,
   resampleOhlcvWithTradingSessions,
   specToIntervalCode,
 } from '@/lib/timeframes'
@@ -71,6 +72,42 @@ for (const option of CHART_INTERVAL_OPTIONS.filter((item) => item.code !== '2D' 
   )
 }
 assert.equal(CHART_INTERVAL_OPTIONS.length, 14)
+
+// 銘柄の値動きが、暦（基準の銘柄の売買日。米国株は SPY で 1993 年から）より古くからある場合（AAPL は 1980 年から）。
+// 本番のログ: /api/physical-momentum の 2D で「Trading-year session index is required」が 500（12/25 の点検）。
+{
+  const twoDaySpec = intervalToSpec('2D')
+  const older: OHLCV[] = [
+    { date: '2025-12-29', open: 90, high: 91, low: 89, close: 90, volume: 10 },
+    { date: '2025-12-30', open: 91, high: 92, low: 90, close: 91, volume: 10 },
+    ...rows,
+  ]
+  assert.throws(() => resampleOhlcvWithTradingSessions(older, twoDaySpec, marketSessions), /Trading-year session index is required/)
+  // 暦より前の行は外し、残りは前と同じ足になる
+  assert.deepEqual(
+    resampleOhlcvOnCoveredTradingSessions(older, twoDaySpec, marketSessions),
+    resampleOhlcvWithTradingSessions(rows, twoDaySpec, marketSessions),
+  )
+  // 暦の順が逆でも、最初の売買日で切る
+  assert.deepEqual(
+    resampleOhlcvOnCoveredTradingSessions(older, twoDaySpec, [...marketSessions].reverse()),
+    resampleOhlcvWithTradingSessions(rows, twoDaySpec, marketSessions),
+  )
+  // 暦の中にあるはずの日が暦に無い（基準の銘柄のその日がまだ無い、または穴）ときは null（2D を出さない）
+  const withoutFeb2 = marketSessions.filter((date) => date !== '2026-02-02')
+  assert.equal(resampleOhlcvOnCoveredTradingSessions(rows, twoDaySpec, withoutFeb2), null)
+  const latestMissing = marketSessions.filter((date) => date <= '2026-02-13')
+  assert.equal(resampleOhlcvOnCoveredTradingSessions(rows, twoDaySpec, latestMissing), null)
+  assert.equal(resampleOhlcvOnCoveredTradingSessions(rows, twoDaySpec, []), null)
+  // 暦より前の行しか無いときは空の足
+  assert.deepEqual(resampleOhlcvOnCoveredTradingSessions(older.slice(0, 2), twoDaySpec, marketSessions), [])
+  // 2D・3D 以外は暦を使わず、前と同じ
+  assert.deepEqual(resampleOhlcvOnCoveredTradingSessions(older, intervalToSpec('W'), []), resampleOhlcv(older, intervalToSpec('W')))
+
+  const momentumRoute = fs.readFileSync(path.join(process.cwd(), 'app/api/physical-momentum/[ticker]/route.ts'), 'utf8')
+  assert.match(momentumRoute, /resampleOhlcvOnCoveredTradingSessions\(prices, spec, marketSessions\)[\s\S]{0,80}if \(!candles\) continue/)
+  assert.doesNotMatch(momentumRoute, /resampleOhlcvWithTradingSessions\(/)
+}
 
 const fiveDay = resampleOhlcv(rows, { timeframe: 'day', multiplier: 5 }, tradingViewContext).map(candleKey)
 assert.deepEqual(fiveDay[0], { date: '2026-02-02', open: 100, high: 120, low: 95, close: 118, volume: 6_000 })
