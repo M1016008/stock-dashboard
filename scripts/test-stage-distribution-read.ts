@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { execAll, execRun } from '@/lib/db/client'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { STAGE_DISTRIBUTION_AXES, STAGE_DISTRIBUTION_BASIS } from '@/lib/stage-distribution'
 import {
   getStageDistributionSnapshot,
@@ -15,7 +16,9 @@ import { stageShares } from '@/components/dashboard/StageDistributionView'
 import { GET } from '@/app/api/stage-distribution/route'
 import { mergeSectionOrder } from '@/components/dashboard/DashboardWorkspace'
 
-if (!process.env.STOCKBOARD_DB_PATH?.includes('stockboard-test-')) {
+// 表を消す・batch_runs に書くので、隔離の試験環境（launcher が USE_LOCAL_DB=1・一時フォルダの DB・Turso なしを固定する）
+// でだけ動かす。直に動かしたときは、DB に触る前にここで止まる。
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_PATH?.includes('stockboard-test-')) {
   throw new Error('run this test through `npm run test:stage-distribution-read` (isolated test runtime)')
 }
 
@@ -90,6 +93,15 @@ async function dbChecks(): Promise<void> {
   const running = await backfillRun('running')
   assert.equal((await getStageDistributionSnapshot({ market: 'JP', date: null })).status, 'not_ready')
   await execRun(`DELETE FROM batch_runs WHERE id = ?`, [running])
+  // 最後の過去分の行は 1 回探した後も、status を毎回読み直す（ほかの処理の行が後ろに増えても、running → failed に変わっても）
+  const later = await backfillRun('running')
+  await execRun(`INSERT INTO batch_runs (job_type, started_at, status) VALUES ('snapshot_compute', unixepoch(), 'success'), ('stage_distribution', unixepoch(), 'success')`)
+  assert.equal((await getStageDistributionSnapshot({ market: 'JP', date: null })).status, 'not_ready')
+  await execRun(`UPDATE batch_runs SET status = 'success' WHERE id = ?`, [later])
+  assert.equal((await getStageDistributionSnapshot({ market: 'JP', date: null })).status, 'ok')
+  await execRun(`UPDATE batch_runs SET status = 'failed' WHERE id = ?`, [later])
+  assert.equal((await getStageDistributionSnapshot({ market: 'JP', date: null })).status, 'not_ready')
+  await execRun(`DELETE FROM batch_runs WHERE id = ?`, [later]) // 消えたら探し直して、前の success に戻る
 
   // いちばん新しい日・前日・先週末（前の週の最後の営業日）
   const latest = await getStageDistributionSnapshot({ market: 'JP', date: null })
@@ -138,9 +150,12 @@ async function dbChecks(): Promise<void> {
   await insertRows('2026-12-22', { basis: 'old_basis' })
   assert.deepEqual(await getStageDistributionSnapshot({ market: 'JP', date: null }), { status: 'not_ready', market: 'JP', reason: 'basis_mismatch' })
   await insertRows('2026-12-22')
-  // その日の線が欠けている → 出さない
-  await execRun(`DELETE FROM stage_distribution_daily WHERE date = '2026-12-24' AND axis = 'MB' AND taxonomy = 'all'`)
-  assert.deepEqual(await getStageDistributionSnapshot({ market: 'JP', date: null }), { status: 'not_ready', market: 'JP', reason: 'incomplete' })
+  // その日の線が欠けている → 前の日に戻らずに出さない（日足 A が欠けても、ほかの線が欠けても）
+  for (const axis of ['DA', 'MB']) {
+    await insertRows('2026-12-24')
+    await execRun(`DELETE FROM stage_distribution_daily WHERE date = '2026-12-24' AND axis = ?`, [axis])
+    assert.deepEqual(await getStageDistributionSnapshot({ market: 'JP', date: null }), { status: 'not_ready', market: 'JP', reason: 'incomplete' }, axis)
+  }
 
   // 表が無い（本番で過去分を流す前）→ not_ready。API も 200
   await execRun(`DROP TABLE stage_distribution_daily`)
@@ -168,10 +183,14 @@ function sourceChecks(): void {
   assert.match(pending, /LATEST_SECTIONS[^\n]*'momentum', 'stage-distribution', 'signals'/)
   assert.match(pending, /HISTORICAL_SECTIONS[^\n]*'momentum', 'stage-distribution', 'signals'/)
   assert.match(readFileSync('components/dashboard/DashboardSectionFallback.tsx', 'utf8'), /case 'stage-distribution':/)
+  // 過去日の帯の「この日付で表示する項目」にも入れる
+  assert.match(readFileSync('components/dashboard/DashboardHistoricalBanner.tsx', 'utf8'), /const SHOWN = \[[^\]]*'6ステージの分布'/)
   // 過去分の job_type は 1 か所で決める（読む側と作る側で食い違わない）
   const batch = readFileSync('scripts/batch-stage-distribution.ts', 'utf8')
   assert.match(batch, /const BACKFILL_JOB_TYPE = STAGE_DISTRIBUTION_BACKFILL_JOB_TYPE/)
   assert.doesNotMatch(batch, /'stage_distribution_backfill'/)
+  // 分布の行は索引の 5 つの列（市場・区分・グループ・線・日）をすべて決めて読む
+  assert.match(readFileSync('lib/server/stage-distribution.ts', 'utf8'), /AND axis IN \(\$\{axisKeys\.map/)
   const route = readFileSync('app/api/stage-distribution/route.ts', 'utf8')
   for (const config of ["dynamic = 'force-dynamic'", 'revalidate = 0', "fetchCache = 'force-no-store'"]) assert.ok(route.includes(config), config)
 }

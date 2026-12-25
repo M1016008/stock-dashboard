@@ -73,15 +73,39 @@ type StoredRow = {
   basis: string
 }
 
-// 市場全体・日足 A の行で日付を探す（索引 stage_distribution_series_idx で読む。どの日も 6 本の線がそろって入る）
+// 日付は線・区分を決めずに探す（主キー (market, date, …) の順に読むので 1 行で決まる）。ある線だけが欠けた日も
+// 「その日」として選び、下の線の確かめで incomplete にする（欠けた日を飛ばして前の日を出さない）
 const DATE_AT_OR_BEFORE_SQL = `
-  SELECT date FROM stage_distribution_daily
-  WHERE market = ? AND taxonomy = 'all' AND group_key = ? AND axis = 'DA' AND date <= ?
-  ORDER BY date DESC LIMIT 1`
+  SELECT date FROM stage_distribution_daily WHERE market = ? AND date <= ? ORDER BY date DESC LIMIT 1`
 const DATE_BEFORE_SQL = `
-  SELECT date FROM stage_distribution_daily
-  WHERE market = ? AND taxonomy = 'all' AND group_key = ? AND axis = 'DA' AND date < ?
-  ORDER BY date DESC LIMIT 1`
+  SELECT date FROM stage_distribution_daily WHERE market = ? AND date < ? ORDER BY date DESC LIMIT 1`
+
+// 最後の過去分の batch_runs の行。job_type に索引が無いので、行を探すのはプロセスで 1 回だけにし、その後は
+// 前に見た所より新しい行（id の範囲）だけを探して、見つけた行の status を主キーで読み直す（ホームを開くたびに
+// batch_runs を後ろから読み続けないため）。行が消えた・DB が替わった（id が戻った）ときは最初から探す。
+type BackfillState = { id: number | null; status: string | null }
+let backfillScan: { readonly scannedUpTo: number; readonly id: number | null } | null = null
+
+async function latestBackfillState(): Promise<BackfillState> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const maxId = Number((await execGet<{ id: number | null }>(`SELECT MAX(id) AS id FROM batch_runs`))?.id ?? 0)
+    // 同時に来た読み込みが途中で書き換えても壊れないよう、覚えている値は置き換えるだけにする（中を書き換えない）
+    let scan = backfillScan && maxId >= backfillScan.scannedUpTo ? backfillScan : { scannedUpTo: 0, id: null }
+    if (maxId > scan.scannedUpTo) {
+      const newer = await execGet<{ id: number }>(
+        `SELECT id FROM batch_runs WHERE id > ? AND id <= ? AND job_type = ? ORDER BY id DESC LIMIT 1`,
+        [scan.scannedUpTo, maxId, STAGE_DISTRIBUTION_BACKFILL_JOB_TYPE],
+      )
+      scan = { scannedUpTo: maxId, id: newer ? Number(newer.id) : scan.id }
+    }
+    backfillScan = scan
+    if (scan.id == null) return { id: null, status: null }
+    const row = await execGet<{ status: string }>(`SELECT status FROM batch_runs WHERE id = ?`, [scan.id])
+    if (row) return { id: scan.id, status: row.status }
+    backfillScan = null
+  }
+  return { id: null, status: null }
+}
 
 function isMissingTableError(error: unknown): boolean {
   return /no such table/i.test(error instanceof Error ? error.message : String(error))
@@ -106,26 +130,27 @@ export async function getStageDistributionSnapshot(
 ): Promise<StageDistributionSnapshot> {
   try {
     // 過去分の流し直しの途中（running）や失敗の後は、年ごとに古い行と新しい行が混ざるので出さない（毎日の分と同じ決まり）
-    const backfill = await execGet<{ status: string }>(
-      `SELECT status FROM batch_runs WHERE job_type = ? ORDER BY id DESC LIMIT 1`,
-      [STAGE_DISTRIBUTION_BACKFILL_JOB_TYPE],
-    )
-    if (backfill?.status !== 'success') return { status: 'not_ready', market, reason: 'backfill_pending' }
+    const backfill = await latestBackfillState()
+    if (backfill.status !== 'success') return { status: 'not_ready', market, reason: 'backfill_pending' }
 
-    const target = (await execGet<{ date: string }>(DATE_AT_OR_BEFORE_SQL, [market, ALL_GROUP_KEY, date ?? '9999-12-31']))?.date
+    const target = (await execGet<{ date: string }>(DATE_AT_OR_BEFORE_SQL, [market, date ?? '9999-12-31']))?.date
     if (!target) return { status: 'no_data', market, requestedDate: date }
     const [previousDay, previousWeek] = await Promise.all([
-      execGet<{ date: string }>(DATE_BEFORE_SQL, [market, ALL_GROUP_KEY, target]),
-      execGet<{ date: string }>(DATE_BEFORE_SQL, [market, ALL_GROUP_KEY, stageDistributionWeekStart(target)]),
+      execGet<{ date: string }>(DATE_BEFORE_SQL, [market, target]),
+      execGet<{ date: string }>(DATE_BEFORE_SQL, [market, stageDistributionWeekStart(target)]),
     ])
     const previousDayDate = previousDay?.date ?? null
     const previousWeekDate = previousWeek?.date ?? null
     const dates = [...new Set([target, previousDayDate, previousWeekDate].filter((value): value is string => value != null))]
+    // 索引 stage_distribution_series_idx の 5 つの列をすべて決めて読む（線 6 × 日 3 の 18 行だけ。線を決めないと、
+    // 市場全体の全期間の行を読んでから日で絞ることになる）
+    const axisKeys = STAGE_DISTRIBUTION_AXES.map((item) => item.key)
     const rows = await execAll<StoredRow>(
       `SELECT date, axis, total, s1, s2, s3, s4, s5, s6, unknown, excluded, basis
          FROM stage_distribution_daily
-        WHERE market = ? AND taxonomy = 'all' AND group_key = ? AND date IN (${dates.map(() => '?').join(', ')})`,
-      [market, ALL_GROUP_KEY, ...dates],
+        WHERE market = ? AND taxonomy = 'all' AND group_key = ?
+          AND axis IN (${axisKeys.map(() => '?').join(', ')}) AND date IN (${dates.map(() => '?').join(', ')})`,
+      [market, ALL_GROUP_KEY, ...axisKeys, ...dates],
     )
     if (rows.some((row) => row.basis !== STAGE_DISTRIBUTION_BASIS)) return { status: 'not_ready', market, reason: 'basis_mismatch' }
     const find = (rowDate: string | null, axis: StageDistributionAxis) => {
@@ -138,6 +163,9 @@ export async function getStageDistributionSnapshot(
       if (!current) return { status: 'not_ready', market, reason: 'incomplete' }
       axes.push({ axis: key, current, previousDay: find(previousDayDate, key), previousWeek: find(previousWeekDate, key) })
     }
+    // 読んでいる間に過去分の流し直しが始まった（新しい行ができた・status が変わった）ときも出さない
+    const after = await latestBackfillState()
+    if (after.id !== backfill.id || after.status !== 'success') return { status: 'not_ready', market, reason: 'backfill_pending' }
     return { status: 'ok', market, date: target, previousDayDate, previousWeekDate, axes }
   } catch (error) {
     if (isMissingTableError(error)) return { status: 'not_ready', market, reason: 'no_table' }
