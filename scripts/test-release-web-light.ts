@@ -223,6 +223,14 @@ scenario('同じ承認の 2 回目は、状態が戻っていても 1 回だけ�
   assert.equal(main(sys, ['--deploy', `--approval=${file}`]), 1)
   assert.equal(changed(w).length, before)
   assert.match(w.notices.at(-1)!, /step=claim .*already used/)
+  // 空白・キーの順・時刻の書き方だけを変えた写しでも止まる（Codex 2 周目。前は印の名前がファイルのバイト列の sha256 だった）
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown> & { window: { start: string; end: string } }
+  const utc = (value: string) => new Date(Date.parse(value)).toISOString()
+  const reshaped = Object.fromEntries(Object.entries({ ...parsed, window: { end: utc(parsed.window.end), start: utc(parsed.window.start) }, expiresAt: utc(parsed.expiresAt as string) }).reverse())
+  fs.writeFileSync(file, `${JSON.stringify(reshaped)}\n\n`)
+  assert.equal(main(sys, ['--deploy', `--approval=${file}`]), 1)
+  assert.equal(changed(w).length, before)
+  assert.match(w.notices.at(-1)!, /step=claim .*already used/)
 })
 
 scenario('配置が PRECHECK_FAILED: O4b のリンクと web-health を戻して止まる', (w, sys) => {

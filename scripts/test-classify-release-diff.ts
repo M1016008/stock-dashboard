@@ -105,6 +105,14 @@ check('new import of a write file', 'FULL', ['6'], { 'components/Card.tsx': "imp
 check('name added to a multi-line import', 'FULL', ['6'], { 'components/Card.tsx': card.replace('  look,\n', '  look,\n  keep,\n') })
 // 手元の名前は同じまま、読み込む名前だけを書く関数に替える（Codex PR189-R1）
 check('aliased import swapped to a write function', 'FULL', ['6'], { 'components/Card.tsx': card.replace('  look,\n', '  keep as look,\n') })
+// node の fs に好きな名前を付けた書き込み（Codex 2 周目。前は fs・fsp などの名前でしか拾わず LIGHT だった）
+check('fs namespace alias write', 'FULL', ['3'], { 'components/Card.tsx': "import * as io from 'node:fs/promises'\n" + card + "export const drop = (p: string) => io.rm(p)\n" })
+const ioCard = "import io from 'node:fs'\n" + card + 'export const size = (p: string) => io.statSync(p).size\n'
+check('fs alias imported before, write added', 'FULL', ['3'], { 'components/Card.tsx': ioCard + "export const put = (p: string) => io.writeFile(p, '')\n" }, [],
+  candidate({ 'components/Card.tsx': ioCard }))
+check('fs promises named alias', 'FULL', ['3'], { 'components/Card.tsx': "import { promises as files } from 'node:fs'\n" + card + 'export const drop = (p: string) => files.unlink(p)\n' })
+check('fs required and destructured', 'FULL', ['3'], { 'components/Card.tsx': card + "export const drop = async (p: string) => { const { rm: gone } = await import('node:fs/promises'); await gone(p) }\n" })
+check('fs alias read only', 'LIGHT', [], { 'components/Card.tsx': "import * as io from 'node:fs/promises'\n" + card + 'export const text = (p: string) => io.readFile(p)\n' })
 check('local rename only', 'LIGHT', [], { 'components/Card.tsx': card.replace('  look,\n', '  look as seen,\n').replace('look()', 'seen()') })
 check('non-literal dynamic import', 'FULL', ['6'], { 'components/Card.tsx': card + 'export const load = (name: string) => import(name)\n' })
 

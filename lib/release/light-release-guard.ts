@@ -142,7 +142,14 @@ export function stopFileProblem(stopFile: string): string | null {
   return fs.existsSync(stopFile) ? `stop file present: ${stopFile}` : null
 }
 
-/** 1 回だけ動く印を取る（承認ファイルの sha256 ごと）。もうあれば null（2 回目は動かない。失敗の後も打ち直さない）。 */
+/** 1 回だけの印の名前。承認の決まった項目と時刻の値から作る。空白・キーの順・時刻の書き方を変えただけでは別の名前にならない（Codex 2 周目）。approvalProblems を通った後に呼ぶ。 */
+export function approvalClaimSha256(approval: LightReleaseApproval): string {
+  const time = (value: string) => Date.parse(value)
+  return sha256(JSON.stringify([approval.kind, approval.action, approval.candidate, approval.base, approval.prepareRecordSha256,
+    approval.classificationSha256, time(approval.window.start), time(approval.window.end), time(approval.expiresAt), approval.maxRuns]))
+}
+
+/** 1 回だけ動く印を取る（承認の中身の sha256 ごと）。もうあれば null（2 回目は動かない。失敗の後も打ち直さない）。 */
 export function claimSingleRun(markerDir: string, approvalSha256: string, note: string): string | null {
   if (!HEX64.test(approvalSha256)) throw new Error('approval sha256 is not 64 hex')
   fs.mkdirSync(markerDir, { recursive: true })

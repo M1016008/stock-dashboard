@@ -31,13 +31,28 @@ export const WRITE_PATTERNS: Array<[string, RegExp]> = [
   ['execRun/execBatch/executeMultiple', /\b(?:execRun|execBatch|executeMultiple)\(/],
   ['.batch(', /\.batch\(/],
   ['db.insert/update/delete', /\bdb\.(?:insert|update|delete)\(/],
-  ['fs write', /\b(?:fs|fsp|fsPromises|promises)\.(?:writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|copyFile|cp|truncate|symlink)\b|\b(?:writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|copyFile|cp|truncate|symlink)Sync\b|\bcreateWriteStream\b|import\s*\{[^}]*\b(?:writeFile|appendFile|rm|unlink|rename|mkdir|copyFile|cp|truncate|symlink)\b[^}]*\}\s*from\s*['"](?:node:)?fs/],
+  ['fs write', /\b(?:fs|fsp|fsPromises|promises)\.(?:writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|copyFile|cp|truncate|symlink)\b|\b(?:writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|copyFile|cp|truncate|symlink)Sync\b|\bcreateWriteStream\b|import\s*\{[^}]*\b(?:writeFile|appendFile|rm|unlink|rename|mkdir|copyFile|cp|truncate|symlink|open|promises)\b[^}]*\}\s*from\s*['"](?:node:)?fs/],
   ['child_process', /\bchild_process\b/],
   ['write API (method)', /\bmethod\s*:\s*['"`](?:POST|PUT|PATCH|DELETE)['"`]/i],
   ['"use server"', /['"]use server['"]/],
 ]
-export function findWrite(text: string): string | null {
+// node の fs に付けた好きな名前（import * as io・import x・const x = require()/await import()）からの書き込み（Codex 2 周目）
+const FS_MODULE = String.raw`['"](?:node:)?fs(?:\/promises)?['"]`
+const FS_WRITE_METHOD = String.raw`(?:promises\s*\.\s*)?(?:writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|copyFile|cp|truncate|symlink|open|createWriteStream|write|writev|chmod|chown|link|mkdtemp|utimes)\b`
+const FS_ALIAS = [
+  new RegExp(String.raw`\bimport\s+(?:\w+\s*,\s*)?\*\s*as\s+(\w+)\s+from\s*${FS_MODULE}`, 'g'),
+  new RegExp(String.raw`\bimport\s+(\w+)\s*(?:,\s*(?:\{[^}]*\}|\*\s*as\s+\w+)\s*)?from\s*${FS_MODULE}`, 'g'),
+  new RegExp(String.raw`\b(?:const|let|var)\s+(\w+)\s*=\s*(?:await\s+)?(?:require|import)\(\s*${FS_MODULE}\s*\)`, 'g'),
+]
+// 名前に付けない import()・require() からそのまま呼ぶ形と、分けて受け取る形（const { rm } = require('fs')）
+const FS_DIRECT = new RegExp(String.raw`(?:require|import)\(\s*${FS_MODULE}\s*\)\s*\)?\s*\.\s*${FS_WRITE_METHOD}|\{[^}]*\b(?:writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|copyFile|cp|truncate|symlink|open|promises|createWriteStream)\b[^}]*\}\s*=\s*(?:await\s+)?(?:require|import)\(\s*${FS_MODULE}`)
+/** 書く形を探す。fileText はそのファイルの中身（足した行だけを見るときに、前からある fs の名前を知るため）。 */
+export function findWrite(text: string, fileText: string = text): string | null {
   for (const [name, pattern] of WRITE_PATTERNS) if (pattern.test(text)) return name
+  if (FS_DIRECT.test(text)) return 'fs write'
+  const aliases = new Set<string>()
+  for (const source of [text, fileText]) for (const pattern of FS_ALIAS) for (const match of source.matchAll(pattern)) aliases.add(match[1])
+  if (aliases.size > 0 && new RegExp(String.raw`\b(?:${[...aliases].join('|')})\s*\.\s*${FS_WRITE_METHOD}`).test(text)) return 'fs write'
   return null
 }
 // 1: 入れてはいけない場所（どれかに当たれば FULL）と、入れてよい場所（どれにも当たらなければ FULL）
@@ -198,7 +213,7 @@ export function classifyReleaseDiff(repo: string, baseRev: string, candidateRev:
     // 3: 足した行に書く形（lib はファイルの中身にあれば、書く文の中の 1 行を直しただけでも FULL）
     const hunks = git(repo, ['diff', '-U0', '-M', base, candidate, '--', ...(change.oldPath ? [change.oldPath] : []), file]).toString('utf8')
     const added = hunks.split('\n').filter((line) => line.startsWith('+') && !line.startsWith('+++ ')).map((line) => line.slice(1)).join('\n')
-    const hit = findWrite(added)
+    const hit = findWrite(added, after.get(file) ?? '')
     if (hit) full('3', file, `足した行に書く形（${hit}）`)
     else if (file.startsWith('lib/') && change.status !== 'D') {
       const inFile = findWrite(after.get(file) ?? '') ?? findWrite(before.get(change.oldPath ?? file) ?? '')

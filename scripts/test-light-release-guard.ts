@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   LIGHT_RELEASE_APPROVAL_KIND,
+  approvalClaimSha256,
   approvalProblems,
   claimSingleRun,
   classificationProblems,
@@ -84,6 +85,11 @@ try {
   assert.ok(first && first.endsWith(`light-release-${approvalSha}.claimed`))
   assert.equal(claimSingleRun(path.join(directory, 'markers'), approvalSha, 'deploy again'), null)
   assert.throws(() => claimSingleRun(directory, 'x', 'bad'), /64 hex/)
+  // 印の名前は中身から（キーの順・時刻の書き方では変わらない。値を変えれば別の承認）
+  const { window, ...rest } = approval
+  assert.equal(approvalClaimSha256({ window: { end: '2026-12-22T05:30:00Z', start: '2026-12-22T04:30:00.000Z' }, ...rest }), approvalClaimSha256(approval))
+  assert.notEqual(approvalClaimSha256({ ...approval, window: { ...window, end: '2026-12-22T14:00:00+09:00' } }), approvalClaimSha256(approval))
+  assert.notEqual(approvalClaimSha256({ ...approval, action: 'rollback' }), approvalClaimSha256(approval))
 } finally {
   rmSync(directory, { recursive: true, force: true })
 }

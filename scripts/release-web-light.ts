@@ -14,7 +14,7 @@ import path from 'node:path'
 import { SMA_RELEASE_MANIFEST } from '@/lib/release/artifact-manifest'
 import {
   LIGHT_RELEASE_PREPARE_KIND, approvalProblems, claimSingleRun, classificationProblems,
-  formatNotice, sha256, stopFileProblem, timeProblems, type LightReleaseApproval,
+  approvalClaimSha256, formatNotice, sha256, stopFileProblem, timeProblems, type LightReleaseApproval,
 } from '@/lib/release/light-release-guard'
 import { PRODUCTION_AGENT_INVENTORY, WEB_ANALOG_TARGETS } from '@/lib/release/web-analog-only'
 
@@ -330,7 +330,7 @@ export function release(sys: LightSys, argv: readonly string[]): 'DONE' {
   const last = [stopFileProblem(stopFile), ...scheduleProblems(sys, approval, readAgents(sys))].filter(Boolean)
   must(last.length === 0, 'schedule', `just before the claim: ${last.join('; ')}`)
   // 2: 1 回だけ（ここから先は本番を替える。失敗しても打ち直さない）
-  must(claimSingleRun(path.join(record.workDir, 'claims'), sha256(approvalText), action), 'claim', 'this approval was already used')
+  must(claimSingleRun(path.join(record.workDir, 'claims'), approvalClaimSha256(approval), action), 'claim', 'this approval was already used')
   let step = 'o4b'
   const rel = record.releaseRoot
   const prev = path.join(rel, '.node_modules-release-prev')
