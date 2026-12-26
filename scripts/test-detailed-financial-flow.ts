@@ -1,5 +1,6 @@
 // Money-flow items from EDINET (PR-A): which annual reports are read, the parser version, one transaction
-// per document, resuming a stopped run, and the new items on real filings of eight companies. Runs on the isolated test database.
+// per document, resuming a stopped run, the new items on real filings of eight companies, and the backfill run
+// (list order, period records, date lists used again, stop time). Runs on the isolated test database.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
@@ -21,6 +22,8 @@ import {
   saveBackfillCheckpoint,
   storeDetailedFinancialDocument,
 } from '@/lib/server/detailed-financial-foundation-store'
+import type { EdinetDocumentIndexRow } from '@/lib/server/edinet-api'
+import { runDetailedFinancialBackfill, type BackfillDependencies } from './backfill-detailed-financial-foundation'
 
 // --- 1. Which annual reports are read --------------------------------------------------------------
 
@@ -230,6 +233,7 @@ async function main() {
   }
 
   const real = await checkRealFilings()
+  const backfill = await checkBackfillRuns()
 
   console.log(JSON.stringify({
     ok: true,
@@ -237,6 +241,7 @@ async function main() {
     selection: { default: ids(selectAnnualReports(index, tickerOf)), fivePeriods: ids(five) },
     factsPerDocument: factsA.length,
     realFilings: real,
+    backfill,
   }, null, 2))
 }
 
@@ -453,6 +458,205 @@ async function checkRealFilings() {
   assert.ok(replacedCashValues > 0, 'the fixtures must contain replaced cash values for that check to mean anything')
   assert.ok(filedZeros > 0, 'the fixtures must contain a filed 0 for that check to mean anything')
   return { ...summary, filedOutsideTheTotal, replacedCashValues, filedZeros }
+}
+
+// --- 6. The backfill run ------------------------------------------------------------------------------
+// Index rows copied from EDINET's documents.json: Japan Display (6740) five reports; Kawasaki Heavy Industries
+// (7012) five reports and a correction filed without a period; Keyence (6861) its last three reports and a
+// correction, standing in for a company with only three years of reports. EDINET is not called: a download
+// returns the trimmed fixture of the same company and standard (also for its older reports, whose own content is
+// not needed here: these checks count documents and periods, not values).
+
+const indexRow = (date: string, docID: string, secCode: string, docTypeCode: string, submitDateTime: string,
+  periodStart: string | null, periodEnd: string | null, parentDocID: string | null = null): [string, EdinetDocumentIndexRow] => (
+  [date, { docID, secCode, docTypeCode, parentDocID, submitDateTime, periodStart, periodEnd, withdrawalStatus: '0', xbrlFlag: '1' }]
+)
+const INDEX_ROWS = [
+  indexRow('2022-06-24', 'S100O7VN', '70120', '120', '2022-06-24 15:38', '2021-04-01', '2022-03-31'),
+  indexRow('2022-06-27', 'S100OHWL', '67400', '120', '2022-06-27 15:55', '2021-04-01', '2022-03-31'),
+  indexRow('2023-06-26', 'S100R4XD', '67400', '120', '2023-06-26 16:00', '2022-04-01', '2023-03-31'),
+  indexRow('2023-06-28', 'S100R4RQ', '70120', '120', '2023-06-28 15:10', '2022-04-01', '2023-03-31'),
+  indexRow('2024-06-17', 'S100TM1W', '68610', '120', '2024-06-17 15:01', '2023-03-21', '2024-03-20'),
+  indexRow('2024-06-24', 'S100TR16', '67400', '120', '2024-06-24 15:01', '2023-04-01', '2024-03-31'),
+  indexRow('2024-06-26', 'S100TOSU', '70120', '120', '2024-06-26 15:51', '2023-04-01', '2024-03-31'),
+  indexRow('2024-07-11', 'S100TZD7', '68610', '130', '2024-07-11 15:00', null, null, 'S100TM1W'),
+  indexRow('2025-06-16', 'S100VWNU', '68610', '120', '2025-06-16 15:30', '2024-03-21', '2025-03-20'),
+  indexRow('2025-06-20', 'S100W0PD', '67400', '120', '2025-06-20 12:05', '2024-04-01', '2025-03-31'),
+  indexRow('2025-06-24', 'S100VWDC', '70120', '120', '2025-06-24 13:31', '2024-04-01', '2025-03-31'),
+  indexRow('2026-06-15', 'S100YAHE', '68610', '120', '2026-06-15 15:00', '2025-03-21', '2026-03-20'),
+  indexRow('2026-06-19', 'S100Y99Z', '70120', '120', '2026-06-19 13:21', '2025-04-01', '2026-03-31'),
+  indexRow('2026-06-23', 'S100YH91', '67400', '120', '2026-06-23 15:51', '2025-04-01', '2026-03-31'),
+  indexRow('2026-08-07', 'S100YU10', '70120', '130', '2026-08-07 15:33', null, null, 'S100Y99Z'),
+]
+// The last date is the run's own day (Japan time): its list may still grow, so it is asked again every run.
+const TODAY = '2026-12-27'
+const DATES = [...new Set([...INDEX_ROWS.map(([date]) => date), TODAY])].sort()
+const FIXTURE_OF: Record<string, string> = { '67400': 'S100YH91', '68610': 'S100YAHE', '70120': 'S100R4RQ', S100O7VN: 'S100O7VN' }
+const fixtureText = new Map<string, string>()
+function fixtureFor(docID: string): string {
+  const secCode = INDEX_ROWS.find(([, item]) => item.docID === docID)![1].secCode!
+  const name = FIXTURE_OF[docID] ?? FIXTURE_OF[secCode]
+  if (!fixtureText.has(name)) fixtureText.set(name, zlib.gunzipSync(fs.readFileSync(path.join(process.cwd(), 'fixtures/edinet-money-flow', `${name}.xbrl.gz`))).toString('utf8'))
+  return fixtureText.get(name)!
+}
+
+const START = Date.parse(`${TODAY}T10:00:00+09:00`)
+const fake = { clock: START, dates: [] as string[], downloads: [] as string[], failing: new Set<string>(), logs: [] as string[] }
+const deps: BackfillDependencies = {
+  listDocuments: async (date) => {
+    fake.dates.push(date)
+    return INDEX_ROWS.filter(([day]) => day === date).map(([, item]) => item)
+  },
+  // Each download takes ten seconds on the fake clock.
+  downloadXbrl: async (docID) => {
+    fake.downloads.push(docID)
+    fake.clock += 10_000
+    if (fake.failing.has(docID)) throw new Error(`EDINET document ${docID}: HTTP 500 request failed`)
+    return fixtureFor(docID)
+  },
+  calculateMetrics: async () => ({ metrics: [] }),
+  now: () => fake.clock,
+}
+const OPTION_KEYS = ['DETAIL_FIN_PERIODS', 'DETAIL_FIN_TICKERS', 'DETAIL_FIN_DOCUMENT_DATES', 'DETAIL_FIN_STOP_AT', 'DETAIL_FIN_WORKERS',
+  'DETAIL_FIN_RATE_LIMIT_MS', 'DETAIL_FIN_FORCE', 'DETAIL_FIN_REPROCESS_OLD_VERSIONS', 'DETAIL_FIN_MAX_DOCUMENTS', 'DETAIL_FIN_FROM', 'DETAIL_FIN_TO']
+async function backfillRun(options: Record<string, string>) {
+  const saved = Object.fromEntries(OPTION_KEYS.map((key) => [key, process.env[key]]))
+  const consoleSaved = { log: console.log, warn: console.warn, error: console.error }
+  for (const key of OPTION_KEYS) delete process.env[key]
+  Object.assign(process.env, { DETAIL_FIN_RATE_LIMIT_MS: '0', DETAIL_FIN_WORKERS: '1', DETAIL_FIN_DOCUMENT_DATES: DATES.join(','), ...options })
+  fake.dates = []
+  fake.downloads = []
+  console.log = console.warn = console.error = (...items: unknown[]) => { fake.logs.push(items.map(String).join(' ')) }
+  try {
+    return await runDetailedFinancialBackfill(deps) as Record<string, unknown>
+  } finally {
+    Object.assign(console, consoleSaved)
+    for (const key of OPTION_KEYS) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+  }
+}
+async function checkpointRow(type: string, key: string) {
+  const found = (await client.execute({
+    sql: `SELECT status, details_json FROM financial_foundation_backfill_checkpoints WHERE checkpoint_type = ? AND checkpoint_key = ?`,
+    args: [type, key],
+  })).rows[0]
+  return found ? { status: String(found.status), details: JSON.parse(String(found.details_json)) as Record<string, unknown> } : null
+}
+const tickerOfDownload = (docID: string) => INDEX_ROWS.find(([, item]) => item.docID === docID)![1].secCode!.slice(0, 4)
+async function clearBackfillTables() {
+  assert.equal(process.env.STOCKBOARD_RUNTIME_SCOPE, 'test', 'tables are cleared only in the isolated test runtime')
+  for (const table of ['detailed_financial_facts', 'financial_disclosures', 'financial_foundation_backfill_checkpoints']) {
+    await client.execute(`DELETE FROM ${table}`)
+  }
+}
+
+async function checkBackfillRuns() {
+  await clearBackfillTables()
+  for (const [ticker, name, sector] of [
+    ['6740', 'ジャパンディスプレイ', '電気機器'], ['7012', '川崎重工業', '輸送用機器'], ['6861', 'キーエンス', '電気機器'],
+    ['7203', 'トヨタ自動車', '輸送用機器'], ['1306', 'ＮＥＸＴ　ＦＵＮＤＳ　ＴＯＰＩＸ連動型上場投信', '-'],
+  ]) {
+    await client.execute({
+      sql: `INSERT INTO ticker_universe (ticker, name, active, market_segment, sector17_name, sector33_name) VALUES (?, ?, 1, 'プライム', ?, ?)`,
+      args: [ticker, name, sector, sector],
+    })
+  }
+
+  // Nothing given: as before. Tickers in code order, each one's latest report only (the correction filed without
+  // a period is not taken), no period records, the date lists not kept, and every date asked again next time.
+  const plain = await backfillRun({})
+  assert.deepEqual(fake.downloads, ['S100YH91', 'S100YAHE', 'S100Y99Z'], 'default: latest reports in code order')
+  assert.equal(plain.periodStatuses, undefined)
+  const plainDate = await checkpointRow('detailed_financial_date', '2026-06-19')
+  assert.deepEqual(Object.keys(plainDate!.details), ['matchedAnnualDocuments'], 'default: the date checkpoint is as before')
+  assert.equal(Number((await client.execute(`SELECT COUNT(*) AS count FROM financial_foundation_backfill_checkpoints WHERE checkpoint_type = 'detailed_financial_periods'`)).rows[0].count), 0)
+  await backfillRun({})
+  assert.deepEqual(fake.dates, DATES, 'default: every date is asked again')
+  assert.deepEqual(fake.downloads, [], 'default: stored documents are not read again')
+  await clearBackfillTables()
+
+  // A time with no offset is refused before anything runs.
+  await assert.rejects(backfillRun({ DETAIL_FIN_STOP_AT: '2026-12-27T10:00:00' }), /offset/)
+
+  // Five periods for a given list, stopped part-way: after three downloads the stop time has come; the document
+  // being read is finished and no other is started.
+  const LIST = '6740,7012,6861,7203,1306,9999'
+  const first = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: LIST, DETAIL_FIN_STOP_AT: new Date(fake.clock + 25_000).toISOString() })
+  assert.equal(first.stopped, true)
+  assert.deepEqual(fake.downloads, ['S100OHWL', 'S100R4XD', 'S100TR16'], 'the first ticker in the list, oldest report first')
+  assert.deepEqual(fake.dates, DATES)
+  const stoppedRecord = await checkpointRow('detailed_financial_periods', '6740')
+  assert.equal(stoppedRecord?.status, 'partial')
+  assert.equal(stoppedRecord?.details.reasonCode, 'stopped')
+  assert.equal(stoppedRecord?.details.periodsStored, 3)
+  assert.equal((await checkpointRow('detailed_financial_ticker', '6740'))?.status, 'partial')
+  assert.equal((await checkpointRow('detailed_financial_ticker', '6740'))?.details.stopped, true)
+  for (const ticker of ['7012', '6861', '7203']) assert.equal(await checkpointRow('detailed_financial_periods', ticker), null, `${ticker} was not reached`)
+  assert.equal((await checkpointRow('detailed_financial_periods', '1306'))?.details.reasonCode, 'excluded')
+  assert.equal((await checkpointRow('detailed_financial_periods', '9999'))?.details.reasonCode, 'not_in_universe')
+  const cachedDate = await checkpointRow('detailed_financial_date', '2026-08-07')
+  assert.equal(cachedDate?.details.scannedOn, TODAY)
+  assert.deepEqual((cachedDate?.details.annualDocuments as EdinetDocumentIndexRow[]).map((item) => item.docID), ['S100YU10'])
+
+  // Resumed, with one Kawasaki download failing: the date lists are used again (only today's is asked), the stored
+  // documents are not read again, and the tickers go in the list's order, one ticker's documents at a time.
+  fake.failing = new Set(['S100TOSU'])
+  const second = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: LIST })
+  assert.deepEqual(fake.dates, [TODAY], 'only the date that may still change is asked again')
+  assert.equal(second.reusedDates, DATES.length - 1)
+  assert.deepEqual(fake.downloads, [
+    'S100W0PD', 'S100YH91',
+    'S100O7VN', 'S100R4RQ', 'S100TOSU', 'S100VWDC', 'S100Y99Z', 'S100YU10',
+    'S100TM1W', 'S100TZD7', 'S100VWNU', 'S100YAHE',
+  ], 'the stopped ticker goes on, then the others in the list order (7012 before 6861)')
+  assert.deepEqual([...new Set(fake.downloads.map(tickerOfDownload))], ['6740', '7012', '6861'])
+  const complete = await checkpointRow('detailed_financial_periods', '6740')
+  assert.equal(complete?.status, 'complete')
+  assert.deepEqual(complete?.details.storedPeriodEnds, ['2022-03-31', '2023-03-31', '2024-03-31', '2025-03-31', '2026-03-31'])
+  const failedRecord = await checkpointRow('detailed_financial_periods', '7012')
+  assert.equal(failedRecord?.status, 'partial')
+  assert.equal(failedRecord?.details.reasonCode, 'documents_left')
+  assert.deepEqual(failedRecord?.details.documents, { current: 5, empty: 0, failed: 1, old: 0, notRead: 0 })
+  const short = await checkpointRow('detailed_financial_periods', '6861')
+  assert.equal(short?.status, 'unavailable')
+  assert.equal(short?.details.reasonCode, 'fewer_periods')
+  assert.equal(short?.details.periodsStored, 3)
+  assert.equal((await checkpointRow('detailed_financial_periods', '7203'))?.details.reasonCode, 'no_report')
+
+  // Once the failure is gone, only the failed document is read and Kawasaki is complete (the correction counts
+  // for its original's year).
+  fake.failing = new Set()
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: LIST })
+  assert.deepEqual(fake.downloads, ['S100TOSU'])
+  const kawasaki = await checkpointRow('detailed_financial_periods', '7012')
+  assert.equal(kawasaki?.status, 'complete')
+  assert.equal(kawasaki?.details.periodsStored, 5)
+
+  // A document read by an older parser version keeps its ticker partial until it is read again with the option.
+  await saveBackfillCheckpoint({ type: 'detailed_financial', key: 'S100YAHE', status: 'completed', sourceRows: 1, persistedRows: 1, details: { parserVersion: 'edinet-detailed-financial-v1' } })
+  await saveBackfillCheckpoint({ type: 'detailed_financial', key: 'S100YH91', status: 'completed', sourceRows: 1, persistedRows: 1, details: { parserVersion: 'edinet-detailed-financial-v1' } })
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740' })
+  assert.deepEqual(fake.downloads, [], 'without the option an old reading is reused, as before')
+  const old = await checkpointRow('detailed_financial_periods', '6740')
+  assert.equal(old?.status, 'partial')
+  assert.match(String(old?.details.reason), /DETAIL_FIN_REPROCESS_OLD_VERSIONS/)
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740', DETAIL_FIN_REPROCESS_OLD_VERSIONS: '1' })
+  assert.deepEqual(fake.downloads, ['S100YH91'])
+  assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
+
+  // FORCE asks every date again; a stop time already past ends the run before the first date is asked.
+  const early = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: LIST, DETAIL_FIN_FORCE: '1', DETAIL_FIN_STOP_AT: new Date(fake.clock - 1).toISOString() })
+  assert.equal(early.stoppedDuring, 'date_index')
+  assert.deepEqual(fake.dates, [])
+  assert.deepEqual(fake.downloads, [])
+  return {
+    defaultDownloads: 3,
+    stoppedAfter: 3,
+    periodStatuses: second.periodStatuses,
+    reusedDates: second.reusedDates,
+  }
 }
 
 main().catch((error) => {
