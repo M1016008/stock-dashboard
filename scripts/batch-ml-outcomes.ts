@@ -40,6 +40,10 @@ const LIMIT = Number(process.env.ML_OUTCOME_LIMIT ?? 5000)
 // forward_extrema only has a row once the whole horizon has passed, so joining it picks the predictions that can be
 // judged now. Predictions that can never be judged (for example a delisted ticker) are not selected, so they can no
 // longer fill the LIMIT window and hold back newer predictions.
+// The keys still to judge are found from the primary-key index alone, because the prediction rows also hold large
+// JSON: each run reads that narrow index instead of every stored prediction, and reads a full row only for a key
+// still to judge. Every prediction without an outcome is still considered, so an old one is judged whenever its
+// forward_extrema row appears.
 async function pendingPredictions(): Promise<PendingRow[]> {
   const where = [
     `p.horizon_days IN (${HORIZONS.map(() => '?').join(', ')})`,
@@ -64,14 +68,21 @@ async function pendingPredictions(): Promise<PendingRow[]> {
   args.push(LIMIT)
   return execAll<PendingRow>(
     `
-    SELECT p.as_of_date, p.horizon_days, p.direction, p.ticker, p.score, p.rank,
+    WITH pending AS MATERIALIZED (
+      SELECT p.as_of_date, p.horizon_days, p.direction, p.ticker
+      FROM ml_predictions p
+      WHERE ${where.join(' AND ')}
+    )
+    SELECT k.as_of_date, k.horizon_days, k.direction, k.ticker, p.score, p.rank,
            fe.return_pct, fe.max_return_pct, fe.max_return_date, fe.days_to_max,
            fe.min_return_pct, fe.min_return_date, fe.days_to_min, fe.hit_10, fe.hit_20, fe.hit_40
-    FROM ml_predictions p
+    FROM pending k
     INNER JOIN forward_extrema fe
-      ON fe.ticker = p.ticker AND fe.date = p.as_of_date AND fe.horizon_days = p.horizon_days
-    WHERE ${where.join(' AND ')}
-    ORDER BY p.as_of_date ASC, p.horizon_days ASC, p.direction ASC, p.rank ASC
+      ON fe.ticker = k.ticker AND fe.date = k.as_of_date AND fe.horizon_days = k.horizon_days
+    INNER JOIN ml_predictions p
+      ON p.as_of_date = k.as_of_date AND p.horizon_days = k.horizon_days
+        AND p.direction = k.direction AND p.ticker = k.ticker
+    ORDER BY k.as_of_date ASC, k.horizon_days ASC, k.direction ASC, p.rank ASC
     LIMIT ?
     `,
     args,

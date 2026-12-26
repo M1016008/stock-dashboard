@@ -626,10 +626,22 @@ async function main(): Promise<void> {
     return
   }
 
+  // Per ticker: jump to the next ticker in the primary key, then read its last date,
+  // instead of reading every row (and embedding) of the index.
   const existingRows = mode === 'incremental'
     ? await all<ExistingRow>(
         targetClient,
-        'SELECT ticker, MAX(date) AS latest_date FROM analog_sequence_index GROUP BY ticker',
+        `
+          WITH RECURSIVE t(ticker) AS (
+            SELECT MIN(ticker) FROM analog_sequence_index
+            UNION ALL
+            SELECT (SELECT MIN(i.ticker) FROM analog_sequence_index i WHERE i.ticker > t.ticker)
+            FROM t WHERE t.ticker IS NOT NULL
+          )
+          SELECT ticker,
+                 (SELECT MAX(i.date) FROM analog_sequence_index i WHERE i.ticker = t.ticker) AS latest_date
+          FROM t WHERE ticker IS NOT NULL
+        `,
       )
     : []
   const latestByTicker = new Map(existingRows.map((row) => [row.ticker, row.latest_date]))
@@ -642,7 +654,15 @@ async function main(): Promise<void> {
         WHERE status = 'done' AND ohlcv_rows > 0
         ORDER BY ticker
       `
-      : 'SELECT DISTINCT ticker FROM ohlcv_daily ORDER BY ticker',
+      : `
+        WITH RECURSIVE t(ticker) AS (
+          SELECT MIN(ticker) FROM ohlcv_daily
+          UNION ALL
+          SELECT (SELECT MIN(o.ticker) FROM ohlcv_daily o WHERE o.ticker > t.ticker)
+          FROM t WHERE t.ticker IS NOT NULL
+        )
+        SELECT ticker FROM t WHERE ticker IS NOT NULL
+      `,
   )
   const resumeTicker = mode === 'full'
     && !reuseIdenticalFullHistory

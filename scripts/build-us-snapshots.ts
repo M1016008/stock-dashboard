@@ -72,10 +72,11 @@ async function computeTicker(ticker: string, marketDates: string[]): Promise<num
   const [existing, rawRows] = await Promise.all([
     execGet<{ maxDate: string | null; maxMetricDate: string | null }>(
       `SELECT
-         MAX(date) AS maxDate,
-         MAX(CASE WHEN avg_volume_20 IS NOT NULL THEN date END) AS maxMetricDate
-       FROM market_daily_snapshots WHERE market = ? AND ticker = ?`,
-      [MARKET, ticker],
+         (SELECT MAX(date) FROM market_daily_snapshots WHERE market = ? AND ticker = ?) AS maxDate,
+         (SELECT date FROM market_daily_snapshots
+          WHERE market = ? AND ticker = ? AND avg_volume_20 IS NOT NULL
+          ORDER BY date DESC LIMIT 1) AS maxMetricDate`,
+      [MARKET, ticker, MARKET, ticker],
     ),
     execAll<UsRawOhlcvRow>(
       `SELECT
