@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { queryIntegratedScreener } from '@/lib/server/integrated-screener-serving'
+import { HistoricalScreeningUnavailableError, queryIntegratedScreener } from '@/lib/server/integrated-screener-serving'
 import {
   SCREENING_METRIC_MAP,
   ScreeningConditionValidationError,
@@ -37,6 +37,13 @@ export async function POST(request: NextRequest) {
         { error: 'Invalid screening conditions', message: error.message },
         { status: 400 },
       )
+    }
+    if (error instanceof HistoricalScreeningUnavailableError) {
+      return NextResponse.json({
+        error: 'historical_screening_unavailable',
+        asOf: error.asOf,
+        message: `基準日 ${error.asOf} の検索結果はありません。この日の時点で確定したデータが残っていないためです。基準日を空にして最新の日で検索するか、別の日を選んでください。`,
+      }, { status: 404 })
     }
     console.error('[integrated-screener]', error)
     return NextResponse.json({ error: 'Integrated screener failed', message: error instanceof Error ? error.message : String(error) }, { status: 500 })
