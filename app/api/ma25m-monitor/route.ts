@@ -1,5 +1,9 @@
+// 月足 MA 監視の一覧。area=us は米国株（lib/server/ma-monitor/us.ts）、area が無い・jp なら下の日本株。
+// 日本株の `market` は市場区分の絞り込みなので、市場の切替は area にしてある。
 import { NextRequest, NextResponse } from 'next/server'
 import { execAll, execGet } from '@/lib/db/client'
+import { EXPLORE_AREA_PARAM } from '@/components/explore/explore-links'
+import { usMonthlyMaMonitorResponse } from '@/lib/server/ma-monitor/us'
 import {
   MONTHLY_MA_CLUSTER_CONFIG,
   MONTHLY_MA_MONITOR_CONFIG,
@@ -9,6 +13,7 @@ import {
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
+export const fetchCache = 'force-no-store'
 
 const STATUS_FILTERS = new Set([
   'all',
@@ -246,6 +251,9 @@ function normalizeSignalRow(row: SignalRow): Record<string, unknown> {
 }
 
 export async function GET(request: NextRequest) {
+  const area = request.nextUrl.searchParams.get(EXPLORE_AREA_PARAM)
+  if (area === 'us') return usMonthlyMaMonitorResponse(request)
+  if (area !== null && area !== 'jp') return NextResponse.json({ error: 'invalid_area' }, { status: 400 })
   try {
     const latest = await execGet<{ date: string | null }>(`SELECT MAX(date) AS date FROM monthly_ma_monitor_latest`)
     if (!latest?.date) {
