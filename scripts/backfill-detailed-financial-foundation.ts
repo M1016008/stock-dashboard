@@ -20,6 +20,12 @@ import {
   storeDetailedFinancialDocument,
 } from '@/lib/server/detailed-financial-foundation-store'
 import { calculateAndStoreAdvancedFinancialMetrics } from '@/lib/server/detailed-financial-metrics'
+import {
+  buildNumericXbrlArchive,
+  readNumericXbrlArchive,
+  writeNumericXbrlArchive,
+  XBRL_NUMERIC_ARCHIVE_FORMAT,
+} from '@/lib/server/edinet-xbrl-archive'
 
 // The options, read from the environment when a run starts.
 function readOptions() {
@@ -33,6 +39,11 @@ function readOptions() {
   const stopAt = stopText ? Date.parse(stopText) : undefined
   if (stopText && (!/(Z|[+-]\d\d:\d\d)$/.test(stopText) || !Number.isFinite(stopAt))) {
     throw new Error('DETAIL_FIN_STOP_AT must be a time with its offset, such as 2026-12-31T16:20:00+09:00')
+  }
+  // The numbers of every document read are kept here; a document kept there is read again from it, not downloaded.
+  const archiveDirectory = process.env.DETAIL_FIN_ARCHIVE_DIR?.trim() || undefined
+  if (archiveDirectory && !archiveDirectory.startsWith('/')) {
+    throw new Error('DETAIL_FIN_ARCHIVE_DIR must be an absolute path')
   }
   // Only the lists of the dates are taken (and kept for the next run); no document is read.
   const indexOnly = process.env.DETAIL_FIN_INDEX_ONLY === '1'
@@ -54,6 +65,7 @@ function readOptions() {
     STOP_AT: stopAt,
     TICKERS: tickers?.length ? tickers : undefined,
     INDEX_ONLY: indexOnly,
+    ARCHIVE_DIR: archiveDirectory,
   }
 }
 
@@ -240,7 +252,7 @@ function mergeConceptGaps(target: DetailedConceptGapReport, source: DetailedConc
 export async function runDetailedFinancialBackfill(deps: BackfillDependencies = defaultDependencies) {
   const {
     RATE_LIMIT_MS, MAX_DOCUMENTS, FORCE, PROGRESS_EVERY, WORKERS, PERIODS, REPROCESS_OLD_VERSIONS, STOP_AT, TICKERS,
-    INDEX_ONLY,
+    INDEX_ONLY, ARCHIVE_DIR,
   } = readOptions()
   const startedAt = Date.now()
   const stopRequested = () => STOP_AT !== undefined && deps.now() >= STOP_AT
@@ -392,6 +404,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
   let completedTickers = 0
   let completedWork = 0
   let nextWorkIndex = 0
+  const archiveCounts = { read: 0, written: 0, rejected: 0, errors: 0, bytesWritten: 0 }
   let startedDocuments = 0
   let documentLimitReached = false
   let nextDownloadAt = 0
@@ -487,7 +500,23 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
         stoppedHere = true
         break
       }
-      await waitForDownloadSlot()
+      let kept: { xml: string; sourceFacts: number; bytes: number; sha256: string } | null = null
+      if (ARCHIVE_DIR) {
+        let rejected: string | null
+        try {
+          const found = readNumericXbrlArchive(ARCHIVE_DIR, document.docID)
+          if (found.found) kept = found
+          rejected = found.found ? null : found.rejected
+        } catch (error) {
+          rejected = error instanceof Error ? error.message : String(error)
+        }
+        if (rejected) {
+          archiveCounts.rejected += 1
+          console.warn(`[detailed-financial:archive] ${document.docID}: kept copy not used (${rejected}); downloading it again`)
+        }
+      }
+      // A document read from its kept copy does not wait: EDINET is not asked.
+      if (!kept) await waitForDownloadSlot()
       // Checked after the wait for a download slot, so no document starts at or after the stop time.
       if (stopRequested()) {
         stopped = true
@@ -497,8 +526,20 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
       startedDocuments += 1
       try {
         const documentStartedAt = Date.now()
-        const xml = await deps.downloadXbrl(document.docID)
+        const xml = kept ? kept.xml : await deps.downloadXbrl(document.docID)
         const reader = new XbrlFactReader(xml)
+        let archive = kept ? { bytes: kept.bytes, sha256: kept.sha256 } : null
+        if (ARCHIVE_DIR && !kept) {
+          try {
+            archive = writeNumericXbrlArchive(ARCHIVE_DIR, document.docID, buildNumericXbrlArchive(reader, document.docID))
+          } catch (error) {
+            archiveCounts.errors += 1
+            throw new Error(`archive write: ${error instanceof Error ? error.message : String(error)}`)
+          }
+          archiveCounts.written += 1
+          archiveCounts.bytesWritten += archive.bytes
+        }
+        if (kept) archiveCounts.read += 1
         const facts = parseEdinetDetailedFinancialFacts(reader, {
           ticker,
           documentId: document.docID,
@@ -523,7 +564,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
           },
           checkpoint: {
             status: facts.length > 0 ? 'completed' : 'no_data',
-            sourceRows: reader.facts.length,
+            sourceRows: kept ? kept.sourceFacts : reader.facts.length,
             persistedRows: facts.length,
             details: {
               ticker,
@@ -531,6 +572,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
               periodEnd: document.periodEnd ?? null,
               conceptGaps: gaps,
               elapsedMs: Date.now() - documentStartedAt,
+              ...(archive ? { readFrom: kept ? 'archive' : 'edinet', archive: { format: XBRL_NUMERIC_ARCHIVE_FORMAT, ...archive } } : {}),
             },
           },
         })
@@ -538,13 +580,14 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
         persistedFacts += facts.length
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        const errorCategory = /HTTP|request failed|timeout|fetch/i.test(message) ? 'api_error' : 'xbrl_parse_error'
+        const errorCategory = message.startsWith('archive write:') ? 'archive_error'
+          : /HTTP|request failed|timeout|fetch/i.test(message) ? 'api_error' : 'xbrl_parse_error'
         await checkpoint('detailed_financial', document.docID, 'failed', 0, 0, { ticker, errorCategory }, message)
         console.error(`[detailed-financial] ${ticker} ${document.docID}: ${message}`)
         failed += 1
         tickerFailures += 1
         if (errorCategory === 'api_error') apiErrors += 1
-        else xbrlErrors += 1
+        else if (errorCategory === 'xbrl_parse_error') xbrlErrors += 1
       }
     }
     let metricCount = 0
@@ -631,6 +674,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
     ...(TICKERS ? { unknownTickers: unknownTickers.length } : {}),
     ...(PERIODS !== undefined ? { reusedDates, periodStatuses: periodStatusCounts, documentLimitReached } : {}),
     ...(STOP_AT !== undefined ? { stopAt: new Date(STOP_AT).toISOString(), stopped } : {}),
+    ...(ARCHIVE_DIR ? { archive: archiveCounts } : {}),
   }
   console.log(JSON.stringify(summary, null, 2))
   return summary

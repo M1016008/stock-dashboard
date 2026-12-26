@@ -4,12 +4,14 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 
 import { client } from '@/lib/db/client'
 import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
 import {
+  analyzeDetailedConceptGaps,
   DETAILED_FINANCIAL_PARSER_VERSION,
   MONEY_FLOW_METRICS,
   parseEdinetDetailedFinancialFacts,
@@ -24,6 +26,12 @@ import {
   storeDetailedFinancialDocument,
 } from '@/lib/server/detailed-financial-foundation-store'
 import type { EdinetDocumentIndexRow } from '@/lib/server/edinet-api'
+import {
+  buildNumericXbrlArchive,
+  isArchivedFact,
+  readNumericXbrlArchive,
+  writeNumericXbrlArchive,
+} from '@/lib/server/edinet-xbrl-archive'
 import { runDetailedFinancialBackfill, type BackfillDependencies } from './backfill-detailed-financial-foundation'
 
 // --- 1. Which annual reports are read --------------------------------------------------------------
@@ -235,6 +243,7 @@ async function main() {
 
   const real = await checkRealFilings()
   const backfill = await checkBackfillRuns()
+  const archive = await checkArchive()
 
   // The three lookups of one document's rows search the disclosure index; none reads the whole table.
   // Checked after the last write: libsql leaves an EXPLAIN statement open, and a later commit would be refused.
@@ -255,6 +264,7 @@ async function main() {
     ok: true,
     parserVersion: DETAILED_FINANCIAL_PARSER_VERSION,
     plans,
+    archive,
     selection: { default: ids(selectAnnualReports(index, tickerOf)), fivePeriods: ids(five) },
     factsPerDocument: factsA.length,
     realFilings: real,
@@ -543,7 +553,7 @@ const deps: BackfillDependencies = {
 }
 const OPTION_KEYS = ['DETAIL_FIN_PERIODS', 'DETAIL_FIN_TICKERS', 'DETAIL_FIN_DOCUMENT_DATES', 'DETAIL_FIN_STOP_AT', 'DETAIL_FIN_WORKERS',
   'DETAIL_FIN_RATE_LIMIT_MS', 'DETAIL_FIN_FORCE', 'DETAIL_FIN_REPROCESS_OLD_VERSIONS', 'DETAIL_FIN_MAX_DOCUMENTS', 'DETAIL_FIN_FROM', 'DETAIL_FIN_TO',
-  'DETAIL_FIN_INDEX_ONLY']
+  'DETAIL_FIN_INDEX_ONLY', 'DETAIL_FIN_ARCHIVE_DIR']
 async function backfillRun(options: Record<string, string>) {
   const saved = Object.fromEntries(OPTION_KEYS.map((key) => [key, process.env[key]]))
   const consoleSaved = { log: console.log, warn: console.warn, error: console.error }
@@ -796,3 +806,148 @@ main().catch((error) => {
   console.error(error instanceof Error ? error.stack ?? error.message : String(error))
   process.exitCode = 1
 })
+
+// 7. The numbers kept per document (DETAIL_FIN_ARCHIVE_DIR): read again, they give what the filing gives.
+const SYNTHETIC = `<?xml version="1.0" encoding="UTF-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:jppfs_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2025-11-01/jppfs_cor"
+  xmlns:jpcrp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpcrp/2025-11-01/jpcrp_cor"
+  xmlns:jpdei_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpdei/2013-08-31/jpdei_cor"
+  xmlns:jpcrp030000-asr_E00001-000="http://disclosure.edinet-fsa.go.jp/jpcrp030000/asr/001/E00001-000/2026-03-31/01/2026-06-25">
+  <xbrli:context id="CurrentYearDuration"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00001-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:context id="CurrentYearInstant"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00001-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2026-03-31</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:context id="CurrentYearDuration_NonConsolidatedMember"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00001-000</xbrli:identifier>
+    <xbrli:segment><xbrldi:explicitMember dimension="jppfs_cor:ConsolidatedOrNonConsolidatedAxis">jppfs_cor:NonConsolidatedMember</xbrldi:explicitMember></xbrli:segment></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:context id="CurrentYearDuration_A"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00001-000</xbrli:identifier>
+    <xbrli:segment><xbrldi:explicitMember dimension="jpcrp_cor:OperatingSegmentsAxis">jpcrp030000-asr_E00001-000:AReportableSegmentMember</xbrldi:explicitMember>
+    <xbrldi:typedMember dimension="jpcrp030000-asr_E00001-000:BranchAxis"><jpcrp030000-asr_E00001-000:Code>  12 </jpcrp030000-asr_E00001-000:Code></xbrldi:typedMember></xbrli:segment></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:context id="TextOnly"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00001-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:forever/></xbrli:period></xbrli:context>
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="JPYPerShares"><xbrli:divide><xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
+    <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator></xbrli:divide></xbrli:unit>
+  <jpdei_cor:AccountingStandardsDEI contextRef="CurrentYearDuration">Japan GAAP</jpdei_cor:AccountingStandardsDEI>
+  <jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI contextRef="CurrentYearDuration">true</jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI>
+  <jpdei_cor:FilerNameInJapaneseDEI contextRef="CurrentYearDuration">A&amp;B &lt;株式会社&gt;</jpdei_cor:FilerNameInJapaneseDEI>
+  <jpcrp_cor:BusinessResultsOfGroupTextBlock contextRef="TextOnly">&lt;p&gt;長い文章&lt;/p&gt;</jpcrp_cor:BusinessResultsOfGroupTextBlock>
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1000000000</jppfs_cor:NetSales>
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">400000000</jppfs_cor:NetSales>
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration_A" unitRef="JPY" decimals="-6">300000000</jppfs_cor:NetSales>
+  <jpcrp_cor:DescriptionOfBusinessTextBlock contextRef="CurrentYearDuration"><![CDATA[<p>事業の内容</p>]]></jpcrp_cor:DescriptionOfBusinessTextBlock>
+  <jppfs_cor:Assets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">5000000000</jppfs_cor:Assets>
+  <jppfs_cor:DeferredAssets contextRef="CurrentYearInstant" unitRef="JPY" xsi:nil="true"/>
+  <jpcrp_cor:DividendPaidPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYPerShares" decimals="INF">12.5</jpcrp_cor:DividendPaidPerShareSummaryOfBusinessResults>
+  <jpcrp030000-asr_E00001-000:CompanySpecificExpenses contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">-123</jpcrp030000-asr_E00001-000:CompanySpecificExpenses>
+</xbrli:xbrl>
+`
+const archiveDocument = (documentId: string) => ({
+  ticker: '0000', documentId, disclosureId: documentId, publishedAt: '2026-06-30T00:00:00', periodEnd: '2026-03-31', documentType: '120',
+})
+function sameAsFiling(original: XbrlFactReader, documentId: string) {
+  const again = new XbrlFactReader(buildNumericXbrlArchive(original, documentId))
+  assert.deepEqual(again.facts, original.facts.filter(isArchivedFact), `${documentId}: facts`)
+  assert.deepEqual([...again.contexts], [...original.contexts], `${documentId}: contexts`)
+  assert.deepEqual([...again.units], [...original.units], `${documentId}: units`)
+  const parsed = parseEdinetDetailedFinancialFacts(original, archiveDocument(documentId))
+  assert.deepEqual(parseEdinetDetailedFinancialFacts(again, archiveDocument(documentId)), parsed, `${documentId}: parsed`)
+  assert.deepEqual(analyzeDetailedConceptGaps(again, parsed), analyzeDetailedConceptGaps(original, parsed), `${documentId}: gaps`)
+  return again
+}
+async function factRows(ticker: string) {
+  return (await client.execute({
+    sql: `SELECT fact_id, metric, value, unit, period_end, consolidation_scope, accounting_standard, correction_status,
+            source_concept, context_ref, dimensions_json, disclosure_id, document_id
+          FROM detailed_financial_facts WHERE ticker = ? ORDER BY fact_id`,
+    args: [ticker],
+  })).rows.map((item) => ({ ...item }))
+}
+
+async function checkArchive() {
+  // The real filings: what is kept reads back to the same numeric and DEI facts, contexts and units, and the
+  // parser and the gap report give the same output.
+  const fixtures = fs.readdirSync(path.join(process.cwd(), 'fixtures/edinet-money-flow'))
+    .filter((name) => name.endsWith('.xbrl.gz')).map((name) => name.slice(0, -'.xbrl.gz'.length))
+  for (const docID of fixtures) sameAsFiling(readFixture(docID), docID)
+
+  // Text is left out; numbers are all kept: nil, company-specific, per segment, standalone, per share.
+  const synthetic = new XbrlFactReader(SYNTHETIC)
+  const kept = sameAsFiling(synthetic, 'S100TEST')
+  assert.deepEqual(kept.facts.map((fact) => fact.localName), [
+    'AccountingStandardsDEI', 'WhetherConsolidatedFinancialStatementsArePreparedDEI', 'FilerNameInJapaneseDEI',
+    'NetSales', 'NetSales', 'NetSales', 'Assets', 'DeferredAssets', 'DividendPaidPerShareSummaryOfBusinessResults', 'CompanySpecificExpenses',
+  ])
+  assert.equal(kept.facts.find((fact) => fact.localName === 'FilerNameInJapaneseDEI')?.value, 'A&B <株式会社>')
+  assert.equal(kept.facts.find((fact) => fact.localName === 'DeferredAssets')?.isNil, true)
+  assert.equal(kept.contexts.get('CurrentYearDuration_A')?.dimensions[1]?.member, '12')
+  assert.ok(kept.contexts.has('TextOnly'), 'a context used only by text is kept')
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'xbrl-archive-'))
+  try {
+    // Written whole under its final name, nothing else left behind; read back as written.
+    const xml = buildNumericXbrlArchive(synthetic, 'S100TEST')
+    const written = writeNumericXbrlArchive(directory, 'S100TEST', xml)
+    assert.deepEqual(fs.readdirSync(directory), ['S100TEST.xbrl.gz'])
+    const read = readNumericXbrlArchive(directory, 'S100TEST')
+    assert.ok(read.found)
+    assert.equal(read.xml, xml)
+    assert.equal(read.sha256, written.sha256)
+    assert.equal(read.sourceFacts, synthetic.facts.length)
+    // A file cut short, another document's file, a file without its end and a temporary file are never used.
+    const whole = fs.readFileSync(path.join(directory, 'S100TEST.xbrl.gz'))
+    fs.writeFileSync(path.join(directory, 'S100CUT1.xbrl.gz'), whole.subarray(0, Math.floor(whole.length / 2)))
+    fs.writeFileSync(path.join(directory, 'S100OTHR.xbrl.gz'), whole)
+    fs.writeFileSync(path.join(directory, 'S100NEND.xbrl.gz'), zlib.gzipSync(xml.replace('documentId=S100TEST', 'documentId=S100NEND').replace(/<\/xbrli:xbrl>\n$/, '')))
+    fs.writeFileSync(path.join(directory, 'S100TEMP.xbrl.gz.1.a.tmp'), whole)
+    const rejected = (documentId: string) => {
+      const result = readNumericXbrlArchive(directory, documentId)
+      assert.equal(result.found, false, documentId)
+      return result.found ? null : result.rejected
+    }
+    assert.match(rejected('S100CUT1') ?? '', /^gzip/)
+    assert.equal(rejected('S100OTHR'), 'header')
+    assert.equal(rejected('S100NEND'), 'end')
+    assert.equal(rejected('S100TEMP'), null)
+    assert.throws(() => readNumericXbrlArchive(directory, '../S100TEST'), /not a document id/)
+
+    // The backfill keeps each document it downloads, and reads a kept one again without downloading it: the
+    // stored rows are the same. A kept copy that does not read back whole is downloaded and kept again.
+    const keptDirectory = path.join(directory, 'kept')
+    await clearBackfillTables()
+    fake.extraRows = []
+    const options = { DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740', DETAIL_FIN_ARCHIVE_DIR: keptDirectory }
+    const first = await backfillRun(options)
+    assert.equal(fake.downloads.length, 5)
+    assert.deepEqual({ ...(first.archive as Record<string, number>), bytesWritten: 0 }, { read: 0, written: 5, rejected: 0, errors: 0, bytesWritten: 0 })
+    const downloadedRows = await factRows('6740')
+    const checkpoints = async () => (await client.execute(`SELECT checkpoint_key, status, source_rows, persisted_rows FROM financial_foundation_backfill_checkpoints
+      WHERE checkpoint_type = 'detailed_financial' ORDER BY checkpoint_key`)).rows.map((item) => ({ ...item }))
+    const downloadedCheckpoints = await checkpoints()
+    assert.ok(downloadedRows.length > 0)
+    await clearBackfillTables()
+    const second = await backfillRun(options)
+    assert.deepEqual(fake.downloads, [], 'read from the kept copies, not downloaded')
+    assert.equal((second.archive as Record<string, number>).read, 5)
+    assert.deepEqual(await factRows('6740'), downloadedRows)
+    assert.deepEqual(await checkpoints(), downloadedCheckpoints)
+    assert.equal((await checkpointRow('detailed_financial', 'S100YH91'))?.details.readFrom, 'archive')
+    assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
+    const cut = path.join(keptDirectory, 'S100YH91.xbrl.gz')
+    fs.writeFileSync(cut, fs.readFileSync(cut).subarray(0, 100))
+    await clearBackfillTables()
+    const third = await backfillRun(options)
+    assert.deepEqual(fake.downloads, ['S100YH91'])
+    assert.deepEqual({ ...(third.archive as Record<string, number>), bytesWritten: 0 }, { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0 })
+    assert.ok(readNumericXbrlArchive(keptDirectory, 'S100YH91').found)
+    assert.deepEqual(await factRows('6740'), downloadedRows)
+    assert.deepEqual(fs.readdirSync(keptDirectory).filter((name) => !name.endsWith('.xbrl.gz')), [], 'no temporary file is left')
+    await assert.rejects(backfillRun({ DETAIL_FIN_ARCHIVE_DIR: 'kept' }), /absolute/)
+    return { fixtures: fixtures.length, keptFacts: kept.facts.length, droppedTextFacts: synthetic.facts.length - kept.facts.length }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+}
