@@ -9,13 +9,14 @@ import {
   type ExploreArea, type ExploreView,
 } from '@/components/explore/explore-links'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { JpScreenerClient } from '@/components/screener/JpScreenerClient'
 import { UsDataCoverageStrip } from '@/components/us/UsDataCoverageStrip'
 import { UsScreenerClient } from '@/components/us/UsScreenerClient'
 import { getUniverseFilterMeta, parseUniverseFilter } from '@/lib/market-universe'
 import { getUsDashboardAsOfState } from '@/lib/queries/dashboard-as-of'
 
 // 「銘柄探索 › 条件で絞る」。市場は ?area=jp|us|commodity、見せ方は ?view=matrix（ステージ行列）。
-// 日本株の一覧はまだ /screener にある（PR 9 で移す）。
+// 古い /screener（日本株の一覧）は next.config.ts で /explore へ飛ばす。
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -33,7 +34,7 @@ function screenOf(params: SearchParams): { area: ExploreArea; view: ExploreView 
 
 const TITLES: Record<ExploreArea, Record<ExploreView, { title: string; description: string }>> = {
   jp: {
-    list: { title: 'スクリーナー', description: '日本株を条件で絞り込みます。' },
+    list: { title: 'スクリーナー', description: '日本株を市場、業種、出来高、ステージ、物理特徴量で絞り込みます。' },
     matrix: { title: 'ステージスクリーナー', description: '日足・週足・月足のHEXステージ行列から銘柄を絞り込む' },
   },
   us: {
@@ -60,17 +61,6 @@ function LoadingStageMap() {
   )
 }
 
-/** 日本株の一覧は /screener のまま。area・view 以外の問い合わせは付けて渡す */
-function jpListHref(params: SearchParams): string {
-  const query = new URLSearchParams()
-  for (const [key, value] of Object.entries(params)) {
-    if (key === EXPLORE_AREA_PARAM || key === EXPLORE_VIEW_PARAM || value == null) continue
-    for (const item of Array.isArray(value) ? value : [value]) query.append(key, item)
-  }
-  const qs = query.toString()
-  return qs ? `/screener?${qs}` : '/screener'
-}
-
 export default async function ExploreScreenPage({ searchParams }: { searchParams?: Promise<SearchParams> }) {
   const params = searchParams ? await searchParams : {}
   const { area, view } = screenOf(params)
@@ -82,7 +72,7 @@ export default async function ExploreScreenPage({ searchParams }: { searchParams
   }
 
   if (view === 'list') {
-    if (area === 'jp') redirect(jpListHref(params))
+    if (area === 'jp') return <JpScreenerClient />
     // 日付が 2 つ以上なら「最新」に寄せず、無効のまま渡す
     const requestedDate = Array.isArray(params.date) ? params.date.join(',') : params.date ?? null
     const asOf = await getUsDashboardAsOfState(requestedDate)

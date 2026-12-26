@@ -187,8 +187,8 @@ const expectedCounterparts: Array<[string, string | null, Record<HeaderArea, str
   ['/us/mtf-close-calendar', null, { jp: '/mtf-close-calendar', us: '/us', commodities: '/commodities' }],
   ['/reports/daily-close', null, { jp: '/', us: '/us/daily-close', commodities: '/commodities' }],
   ['/us/daily-close', null, { jp: '/reports/daily-close', us: '/us', commodities: '/commodities' }],
-  // 米国・商品のスクリーナーとステージ行列は /explore に移した（日本株の一覧は /screener のまま。PR 9）
-  ['/screener', null, { jp: '/', us: '/explore?area=us', commodities: '/explore?area=commodity' }],
+  // スクリーナーとステージ行列は 3 つの市場とも /explore（日本株の一覧は PR 9 で移した）
+  ['/explore', null, { jp: '/', us: '/explore?area=us', commodities: '/explore?area=commodity' }],
   ['/trigger-discovery', null, { jp: '/', us: '/us/trigger-discovery', commodities: '/commodities' }],
   ['/us/trigger-discovery', null, { jp: '/trigger-discovery', us: '/us', commodities: '/commodities' }],
   ['/ai/ma-lens', null, { jp: '/', us: '/us/analysis/ml-lens', commodities: '/commodities' }],
@@ -225,8 +225,8 @@ function exploreSwitch(areaParam: string | null, viewParam: string | null) {
   const links = buildMarketSwitchLinks({ pathname: '/explore', marketParam: null, areaParam, viewParam })
   return Object.fromEntries(links.map((link) => [link.area, link.href])) as Record<HeaderArea, string>
 }
-assert.deepEqual(exploreSwitch('us', null), { jp: '/screener', us: '/us', commodities: '/explore?area=commodity' })
-assert.deepEqual(exploreSwitch('commodity', null), { jp: '/screener', us: '/explore?area=us', commodities: '/commodities' })
+assert.deepEqual(exploreSwitch('us', null), { jp: '/explore', us: '/us', commodities: '/explore?area=commodity' })
+assert.deepEqual(exploreSwitch('commodity', null), { jp: '/explore', us: '/explore?area=us', commodities: '/commodities' })
 assert.deepEqual(exploreSwitch(null, 'matrix'), { jp: '/', us: '/explore?area=us&view=matrix', commodities: '/explore?area=commodity' })
 assert.deepEqual(exploreSwitch('us', 'matrix'), { jp: '/explore?view=matrix', us: '/us', commodities: '/explore?area=commodity' })
 
@@ -240,7 +240,7 @@ assert.match(lensLinks[0].title, new RegExp(PAGE_CATALOG.maLens.label), 'Counter
 assert.match(lensLinks[2].title, /対応するコモディティページはありません/, 'Home fallbacks must say there is no counterpart.')
 
 // The Nikkei 225 universe is JP-only: kept on the JP link, dropped across markets.
-assert.deepEqual(switchHrefs('/screener', null, 'nikkei225'), {
+assert.deepEqual(switchHrefs('/explore', null, 'nikkei225'), {
   jp: '/?universe=nikkei225',
   us: '/explore?area=us',
   commodities: '/explore?area=commodity',

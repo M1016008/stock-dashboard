@@ -7,6 +7,8 @@ import nextConfig from '../next.config'
 import { ExploreNav } from '@/components/explore/ExploreNav'
 import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreTabFromPath, exploreTabHref, exploreViewHref, parseExploreArea, parseExploreView, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
 import { buildMarketSwitchLinks, resolveHeaderArea } from '@/components/layout/market-switch'
+import { ChoiceChips, Chip } from '@/components/explore/ScreenerFilterParts'
+import { hasAnyStage, screenerField, SCREENER_FIELDS, toggleStage } from '@/lib/explore/screener-fields'
 
 // area の読み方。market（画面の絞り込み）とは別の名前で、知らない値は日本株
 assert.equal(parseExploreArea('us'), 'us')
@@ -26,11 +28,11 @@ assert.equal(exploreTabHref('ma', 'commodity'), null)
 for (const { area } of EXPLORE_AREAS) assert.equal(exploreTabHref('saved', area), null)
 assert.equal(exploreAreaHref('ranking', 'commodity'), '/explore?area=commodity')
 
-// 条件で絞る: 米国・商品は /explore、日本株の一覧はまだ /screener（PR 9）。ステージ行列は ?view=matrix（商品には無い）
+// 条件で絞る: 3 つの市場とも /explore（日本株の一覧は PR 9 で /screener から移した）。ステージ行列は ?view=matrix（商品には無い）
 assert.equal(parseExploreView('matrix'), 'matrix')
 assert.equal(parseExploreView('MATRIX'), 'list')
 assert.equal(parseExploreView(null), 'list')
-assert.equal(exploreTabHref('screen', 'jp'), '/screener')
+assert.equal(exploreTabHref('screen', 'jp'), '/explore')
 assert.equal(exploreTabHref('screen', 'us'), '/explore?area=us')
 assert.equal(exploreTabHref('screen', 'commodity'), '/explore?area=commodity')
 assert.equal(exploreViewHref('jp', 'matrix'), '/explore?view=matrix')
@@ -87,6 +89,7 @@ void Promise.resolve(nextConfig.redirects!()).then((redirects) => assert.deepEqu
   { source: '/commodities/screener', destination: '/explore?area=commodity', permanent: false },
   { source: '/stage-screener', destination: '/explore?view=matrix', permanent: false },
   { source: '/us/stage-screener', destination: '/explore?area=us&view=matrix', permanent: false },
+  { source: '/screener', destination: '/explore', permanent: false },
   { source: '/ai/research', has: [{ type: 'query', key: 'market', value: 'US' }], destination: '/explore?area=us', permanent: false },
   { source: '/ai/research', destination: '/explore', permanent: false },
 ])).then(() => console.log('explore frame tests passed'))
@@ -98,15 +101,91 @@ const client = readFileSync('app/explore/ranking/PeriodExplorerClient.tsx', 'utf
 assert.match(client, /<ExploreNav tab="ranking" area=\{isUs \? 'us' : 'jp'\} \/>/)
 assert.doesNotMatch(client, /['`]\/(us\/)?period-explorer/)
 
-// 条件で絞る: 商品の行列は一覧へ、日本株の一覧は /screener へ（area・view 以外の問い合わせは付けて渡す）
+// 条件で絞る: 商品の行列は一覧へ。日本株の一覧は /explore の上で出し、URL も /explore のまま書き換える
 const screen = readFileSync('app/explore/page.tsx', 'utf8')
 assert.match(screen, /if \(view === 'matrix'\) redirect\(exploreViewHref\('commodity', 'list'\)!\)/)
-assert.match(screen, /if \(area === 'jp'\) redirect\(jpListHref\(params\)\)/)
+assert.match(screen, /if \(area === 'jp'\) return <JpScreenerClient \/>/)
+assert.doesNotMatch(screen, /jpListHref|['`]\/screener/)
+const jpScreen = readFileSync('components/screener/JpScreenerClient.tsx', 'utf8')
+assert.match(jpScreen, /<ExploreNav tab="screen" area="jp" \/>/)
+for (const file of ['components/screener/JpScreenerClient.tsx', 'components/screener/IntegratedScreener.tsx']) {
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /['`"]\/screener/, `${file} must not link to the old /screener`)
+}
+
+// 絞り込みの段: 番号と見出しは欄の定義から出す。市場で使えない段は飛ばして番号を詰める
+assert.deepEqual(
+  SCREENER_FIELDS.filter((field) => field.areas.includes('jp')).map((field) => field.id),
+  ['segment', 'sector', 'margin', 'volume', 'earnings', 'ma200', 'marketCap', 'shortTerm', 'physical', 'twoYearLine', 'stage'],
+)
+assert.deepEqual(
+  SCREENER_FIELDS.filter((field) => field.areas.includes('us')).map((field) => field.id),
+  ['exchange', 'sector', 'assetQuality', 'volume', 'earnings', 'ma200', 'marketCap', 'shortTerm', 'physical', 'twoYearLine', 'stage'],
+)
+assert.deepEqual(screenerField('jp', 'margin'), { step: 3, label: '貸借/信用で絞り込み（任意）' })
+assert.deepEqual(screenerField('us', 'assetQuality'), { step: 3, label: '資産種別・価格データ品質で絞り込み（任意）' })
+assert.deepEqual(screenerField('us', 'sector'), { step: 2, label: '業種で絞り込み（株式）' })
+assert.equal(screenerField('jp', 'marketCap').label, '時価総額で絞り込み（任意 / 複数選択可）')
+assert.equal(screenerField('jp', 'stage').step, 11)
+assert.equal(screenerField('us', 'stage').step, 11)
+assert.throws(() => screenerField('us', 'margin'))
+assert.throws(() => screenerField('jp', 'exchange'))
+// ステージの付け外し: 軸の中は小さい順、空の軸は消す
+assert.deepEqual(toggleStage({}, 'daily_a', 3), { daily_a: [3] })
+assert.deepEqual(toggleStage({ daily_a: [3] }, 'daily_a', 1), { daily_a: [1, 3] })
+assert.deepEqual(toggleStage({ daily_a: [3], weekly_b: [2] }, 'daily_a', 3), { weekly_b: [2] })
+assert.equal(hasAnyStage({}), false)
+assert.equal(hasAnyStage({ daily_a: [] }), false)
+assert.equal(hasAnyStage({ monthly_b: [6] }), true)
+// 1 つだけ選ぶチップ: 押し直すと空（'' か null）に戻る。disabled は全体と選択肢ごと。「全て」は選択肢の disabled に引きずられない
+type ChipProps = { active: boolean; disabled?: boolean; onClick: () => void; title?: string; style?: unknown; children: unknown }
+function chipsOf(element: unknown): ChipProps[] {
+  const found: ChipProps[] = []
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) { node.forEach(walk); return }
+    if (!node || typeof node !== 'object' || !('props' in node)) return
+    const el = node as { type: unknown; props: { children?: unknown } }
+    if (el.type === Chip) found.push(el.props as ChipProps)
+    else walk(el.props.children)
+  }
+  walk(element)
+  return found
+}
+function pressChips<T>(props: Parameters<typeof ChoiceChips<T>>[0]) {
+  const changes: T[] = []
+  const chips = chipsOf(ChoiceChips({ ...props, onChange: (value: T) => changes.push(value) }))
+  return { chips, changes, press: (index: number) => { chips[index].onClick(); return changes.at(-1) } }
+}
+{
+  const exchange = pressChips<string>({ value: 'NASDAQ', empty: '', allLabel: '全て', options: [{ value: 'NASDAQ', label: 'NASDAQ' }, { value: 'NYSE', label: 'NYSE', disabled: true, title: 't', style: { color: 'red' } }], onChange: () => {} })
+  assert.deepEqual(exchange.chips.map((chip) => chip.children), ['全て', 'NASDAQ', 'NYSE'])
+  assert.deepEqual(exchange.chips.map((chip) => chip.active), [false, true, false])
+  assert.deepEqual(exchange.chips.map((chip) => Boolean(chip.disabled)), [false, false, true])
+  assert.equal(exchange.chips[2].title, 't')
+  assert.deepEqual(exchange.chips[2].style, { color: 'red' })
+  assert.equal(exchange.press(1), '', '選んでいるものを押し直すと空に戻る')
+  assert.equal(exchange.press(2), 'NYSE')
+  assert.equal(exchange.press(0), '')
+  const volume = pressChips<number | null>({ value: 100000, empty: null, options: [{ value: 100000, label: '10万' }, { value: 300000, label: '30万' }], onChange: () => {} })
+  assert.equal(volume.chips.length, 2, 'allLabel が無ければ「全て」は出さない')
+  assert.equal(volume.press(0), null, '空が null の欄は null に戻る')
+  assert.equal(volume.press(1), 300000)
+  const locked = pressChips<string>({ value: '', empty: '', allLabel: '全て', disabled: true, options: [{ value: 'a', label: 'a' }], onChange: () => {} })
+  assert.deepEqual(locked.chips.map((chip) => Boolean(chip.disabled)), [true, true])
+}
+// 日本株・米国株の一覧は同じ部品を使い、手元に段・チップ・ステージ軸の部品を持たない
+const usScreen = readFileSync('components/us/UsScreenerClient.tsx', 'utf8')
+for (const [area, client] of [['jp', jpScreen], ['us', usScreen]] as const) {
+  assert.match(client, /from '@\/components\/explore\/ScreenerFilterParts'/)
+  assert.equal((client.match(new RegExp(`<FilterSection area="${area}" field="`, 'g')) ?? []).length, 11, `${area} must render all 11 fields`)
+  assert.match(client, /<StageAxesFilter value=\{stages\} onChange=\{setStages\}/)
+  assert.doesNotMatch(client, /^function (Section|Chip|NumberFilter|AxisCard|MomentumNumberInput)\b/m)
+  assert.doesNotMatch(client, /<Section step=|^const AXES\b/m)
+}
 assert.match(screen, /<HexStageMapView market=\{us \? 'US' : 'JP'\} \/>/)
 const commodityScreen = readFileSync('components/commodities/CommodityScreener.tsx', 'utf8')
 assert.match(commodityScreen, /<form className="panel" action="\/explore" aria-label="絞り込み条件">\s*<input type="hidden" name="area" value="commodity" \/>/)
 // 古い画面のファイルは消した（URL は飛ばしで残る）
-for (const old of ['app/us/screener/page.tsx', 'app/commodities/screener/page.tsx', 'app/stage-screener/page.tsx', 'app/us/stage-screener/page.tsx']) {
+for (const old of ['app/screener/page.tsx', 'app/screener/layout.tsx', 'app/us/screener/page.tsx', 'app/commodities/screener/page.tsx', 'app/stage-screener/page.tsx', 'app/us/stage-screener/page.tsx']) {
   assert.throws(() => readFileSync(old), `${old} must be removed`)
 }
 

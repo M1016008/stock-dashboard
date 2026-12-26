@@ -7,7 +7,7 @@ import { PageTitle } from '@/components/layout/PageTitle'
 
 const ENTRY_LINKS = [
   { href: '/', label: 'ダッシュボード' },
-  { href: '/screener', label: 'スクリーナー' },
+  { href: '/explore', label: 'スクリーナー' },
   { href: '/us', label: '米国株' },
   { href: '/commodities', label: 'コモディティ' },
 ] as const

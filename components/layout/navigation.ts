@@ -121,7 +121,7 @@ export const PAGE_CATALOG = {
     searchTerms: 'MTF Close Calendar ローソク足 確定日 マルチタイムフレーム',
   },
   screener: {
-    href: '/screener',
+    href: '/explore',
     label: 'スクリーナー',
     description: '条件で日本株を抽出',
     icon: Search,

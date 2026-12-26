@@ -24,10 +24,10 @@ export const EXPLORE_TABS = [
   { tab: 'saved', label: '保存した条件' },
 ] as const satisfies ReadonlyArray<{ tab: ExploreTab; label: string }>
 
-// /explore にまだ移していない画面は今の画面を開く（日本株の一覧・MA 接近・保存した条件は後の PR で移す）。
+// /explore にまだ移していない画面は今の画面を開く（MA 接近・保存した条件は後の PR で移す）。
 // null はその市場で開ける画面が無いこと（商品はランキング・MA 接近のデータが無い。保存した条件の一覧はまだ無い）。
 const TAB_HREFS: Record<ExploreTab, Record<ExploreArea, string | null>> = {
-  screen: { jp: '/screener', us: `/explore?${EXPLORE_AREA_PARAM}=us`, commodity: `/explore?${EXPLORE_AREA_PARAM}=commodity` },
+  screen: { jp: '/explore', us: `/explore?${EXPLORE_AREA_PARAM}=us`, commodity: `/explore?${EXPLORE_AREA_PARAM}=commodity` },
   ranking: { jp: '/explore/ranking', us: `/explore/ranking?${EXPLORE_AREA_PARAM}=us`, commodity: null },
   ma: { jp: '/ma25m-monitor', us: '/us/ma25m-monitor', commodity: null },
   saved: { jp: null, us: null, commodity: null },
