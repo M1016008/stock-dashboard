@@ -4,7 +4,9 @@
 //
 // schema.ts に新しいテーブルを追加したら、ここにも追記する。
 
+import { STAGE_OUTLOOK_DDL } from '../stage-outlook'
 import type { Client } from '@libsql/client'
+import { STAGE_DISTRIBUTION_DDL } from '../stage-distribution'
 
 const STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS ohlcv (
@@ -872,6 +874,8 @@ const STATEMENTS = [
     ON sector_structure_daily(taxonomy, date)`,
   `CREATE INDEX IF NOT EXISTS sector_structure_date_momentum_idx
     ON sector_structure_daily(date, momentum_10d)`,
+  // ─── その日の6ステージの分布（計画書 (a)。本番の定期処理は SKIP_SCHEMA_ENSURE=1 なので、作る処理も同じ文で表を作る） ───
+  ...STAGE_DISTRIBUTION_DDL,
   // ─── Phase 4: 主要指数 OHLC (J-Quants /indices/bars/daily) ───
   `CREATE TABLE IF NOT EXISTS indices_daily (
     code TEXT NOT NULL,
@@ -2754,6 +2758,8 @@ const STATEMENTS = [
     PRIMARY KEY (mode, table_name, partition_key)
   )`,
   `CREATE INDEX IF NOT EXISTS turso_sync_partitions_status_idx ON turso_sync_partitions(mode, status, table_name)`,
+  // ─── 次の6ステージの見込み（計画書 (b)。本番の定期処理は SKIP_SCHEMA_ENSURE=1 なので、作る道具も同じ文で表を作る） ───
+  ...STAGE_OUTLOOK_DDL,
 ]
 
 /** 廃止されたテーブル。存在していれば DROP する（再実行しても無害）。 */

@@ -814,6 +814,36 @@ export const sectorStructureDaily = sqliteTable(
   }),
 )
 
+// その日の6ステージの分布（計画書 (a)）。日 × 線（DA..MB）× 区分（市場全体・33業種、後で60分類）ごとの銘柄の数。
+// 業種は今の分類（basis）。割合は画面で s1 / (total - unknown)。excluded は分割の補正漏れの19銘柄と ETF・REIT など。
+// scripts/batch-stage-distribution.ts が作る（毎日の分は直近10日、過去分は --backfill）。
+export const stageDistributionDaily = sqliteTable(
+  'stage_distribution_daily',
+  {
+    market:     text('market').notNull(),
+    date:       text('date').notNull(),
+    axis:       text('axis').notNull(),
+    taxonomy:   text('taxonomy').notNull(),
+    groupKey:   text('group_key').notNull(),
+    total:      integer('total').notNull(),
+    s1:         integer('s1').notNull(),
+    s2:         integer('s2').notNull(),
+    s3:         integer('s3').notNull(),
+    s4:         integer('s4').notNull(),
+    s5:         integer('s5').notNull(),
+    s6:         integer('s6').notNull(),
+    unknown:    integer('unknown').notNull(),
+    excluded:   integer('excluded').notNull(),
+    basis:      text('basis').notNull(),
+    computedAt: integer('computed_at', { mode: 'timestamp' }).notNull().default(sql`(unixepoch())`),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.market, t.date, t.axis, t.taxonomy, t.groupKey] }),
+    // 線と区分を決めて全期間を読む（ステージ1と4の割合の移り変わり）ため。
+    seriesIdx: index('stage_distribution_series_idx').on(t.market, t.taxonomy, t.groupKey, t.axis, t.date),
+  }),
+)
+
 // 旧25M互換テーブル。新規処理はmonthly_ma_monitor_*へ統合済み。
 export const ma25mMonitorDaily = sqliteTable(
   'ma25m_monitor_daily',

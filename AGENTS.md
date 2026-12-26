@@ -144,6 +144,10 @@ Claude Code・Codex のどちらが作る PR にも当てはめる。
 - Codex にレビューさせるときは、観点に「既存のコードで代わりにできないか」「要らない処理や消し忘れがないか」を入れる。
 - 一回限りの Production 用のスクリプトは安全を優先してよい。リポジトリに残すコードは上を守る。
 
+## 作り置きの定義の版 (2026-12-20 オーナー指示)
+- 配信・作り置き・見張りが作るものの作り方を変える PR では、必ずその定義の版を上げる (`SCREENING_SERVING_SOURCE_VERSION`、`TWO_YEAR_LINE_SERVING_DEFINITION_VERSION`、評価額は `valuation-serving.ts` の `definitionSignature()` の版など)。入力が変わらない回は作り直さないので、版を上げないと古い作り方の結果が残る。
+- 版の無いもの (historical_universe など) を変える PR では、配置の後に 1 回作り直すコマンド (`ML_FRESHNESS_GUARD_REBUILD_UNIVERSE=1` など) を本文に書く。
+
 ## 運用の塊の試験 (2026-12-14 オーナー指示)
 - 本番・OWC・SSD を指す塊（オーナーや Claude Code が打つ zsh の手順）の試験で使う偽物（コマンドの出力、manifest・JSON、ファイルの並び・大きさ・横の `-wal`/`-shm`）は、本物の記録の写し（報告フォルダの記録、run.log、manifest の写し、ログ）から作る。想像で作らない。
 - 試験の説明に、偽物ごとにどの記録（ファイルと行）から作ったかを書く。本物の記録が無いものは「記録なし（推測）」と書き、承認の依頼で挙げる。
