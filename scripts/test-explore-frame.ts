@@ -65,7 +65,7 @@ assert.match(html, /<nav aria-label="銘柄探索"/)
 assert.match(html, /<nav aria-label="市場"/)
 assert.match(html, /<a class="view-tab" href="\/explore\?area=us"><svg[^]*?<\/svg>条件で絞る<\/a>/)
 assert.match(html, /<a aria-current="page" class="view-tab" href="\/explore\/ranking\?area=us"><svg[^]*?<\/svg>ランキング<\/a>/)
-assert.match(html, /<a class="view-tab" href="\/us\/ma25m-monitor"><svg[^]*?<\/svg>MA 接近<\/a>/)
+assert.match(html, /<a class="view-tab" href="\/explore\/ma\?area=us"><svg[^]*?<\/svg>MA 接近<\/a>/)
 assert.match(html, /<span aria-disabled="true" title="保存した条件の一覧は準備中です" class="view-tab"><svg[^]*?<\/svg>保存した条件<\/span>/)
 assert.match(html, /<a class="view-tab" href="\/explore\/ranking">日本株<\/a>/)
 assert.match(html, /<a aria-current="page" class="view-tab" href="\/explore\/ranking\?area=us">米国株<\/a>/)
@@ -90,6 +90,8 @@ void Promise.resolve(nextConfig.redirects!()).then((redirects) => assert.deepEqu
   { source: '/stage-screener', destination: '/explore?view=matrix', permanent: false },
   { source: '/us/stage-screener', destination: '/explore?area=us&view=matrix', permanent: false },
   { source: '/screener', destination: '/explore', permanent: false },
+  { source: '/ma25m-monitor', destination: '/explore/ma', permanent: false },
+  { source: '/us/ma25m-monitor', destination: '/explore/ma?area=us', permanent: false },
   { source: '/ai/research', has: [{ type: 'query', key: 'market', value: 'US' }], destination: '/explore?area=us', permanent: false },
   { source: '/ai/research', destination: '/explore', permanent: false },
 ])).then(() => console.log('explore frame tests passed'))
@@ -184,8 +186,33 @@ for (const [area, client] of [['jp', jpScreen], ['us', usScreen]] as const) {
 assert.match(screen, /<HexStageMapView market=\{us \? 'US' : 'JP'\} \/>/)
 const commodityScreen = readFileSync('components/commodities/CommodityScreener.tsx', 'utf8')
 assert.match(commodityScreen, /<form className="panel" action="\/explore" aria-label="絞り込み条件">\s*<input type="hidden" name="area" value="commodity" \/>/)
+// MA 接近: 月足 MA 監視は /explore/ma。日本株・米国株は同じ API（area=us）を読み、商品は「条件で絞る」へ
+assert.equal(exploreTabHref('ma', 'jp'), '/explore/ma')
+assert.equal(exploreTabHref('ma', 'us'), '/explore/ma?area=us')
+assert.equal(exploreTabHref('ma', 'commodity'), null)
+assert.equal(exploreTabFromPath('/explore/ma'), 'ma')
+const maPage = readFileSync('app/explore/ma/page.tsx', 'utf8')
+assert.match(maPage, /if \(area === 'commodity'\) redirect\(exploreAreaHref\('ma', 'commodity'\)\)/)
+assert.match(maPage, /\{us \? <UsMonthlyMaMonitor \/> : <JpMonthlyMaMonitor \/>\}/)
+const jpMa = readFileSync('components/explore/ma/JpMonthlyMaMonitor.tsx', 'utf8')
+const usMa = readFileSync('components/explore/ma/UsMonthlyMaMonitor.tsx', 'utf8')
+assert.match(jpMa, /<ExploreNav tab="ma" area="jp" \/>/)
+assert.match(usMa, /<ExploreNav tab="ma" area="us" \/>/)
+assert.match(jpMa, /fetch\(`\/api\/ma25m-monitor\?\$\{apiQueryString\}`/)
+// 画面は知らない area・重複を日本株にする。日本株の一覧は area を付けずに API を呼ぶ（付けると API が 400 にする）
+for (const value of ['US', '', 'jp']) assert.equal(parseExploreArea(value), 'jp')
+assert.match(jpMa, /const query = new URLSearchParams\(queryString\)\n\s*\/\/[^\n]*\n\s*query\.delete\(EXPLORE_AREA_PARAM\)/)
+assert.match(maPage, /return parseExploreArea\(Array\.isArray\(value\) \? value\[0\] : value\)/, 'a repeated area must use the first value, as the header does')
+for (const client of [jpMa, usMa]) {
+  assert.match(client, /from '@\/components\/explore\/ma\/MaMonitorParts'/)
+  assert.match(client, /<MonitorPager offset=\{offset\} limit=\{limit\} total=\{total\}/)
+  assert.doesNotMatch(client, /^function (SelectField|ScoreBadge|formatPct|pct)\b|^const (PERIODS|PERIOD_OPTIONS) =/m)
+  assert.doesNotMatch(client, /['`"]\/(us\/)?ma25m-monitor/, 'must not link to the old monthly MA URLs')
+}
+const maApi = readFileSync('app/api/ma25m-monitor/route.ts', 'utf8')
+assert.match(maApi, /if \(area === 'us'\) return usMonthlyMaMonitorResponse\(request\)/)
 // 古い画面のファイルは消した（URL は飛ばしで残る）
-for (const old of ['app/screener/page.tsx', 'app/screener/layout.tsx', 'app/us/screener/page.tsx', 'app/commodities/screener/page.tsx', 'app/stage-screener/page.tsx', 'app/us/stage-screener/page.tsx']) {
+for (const old of ['app/ma25m-monitor/page.tsx', 'app/us/ma25m-monitor/page.tsx', 'app/api/us/ma25m-monitor/route.ts', 'app/screener/page.tsx', 'app/screener/layout.tsx', 'app/us/screener/page.tsx', 'app/commodities/screener/page.tsx', 'app/stage-screener/page.tsx', 'app/us/stage-screener/page.tsx']) {
   assert.throws(() => readFileSync(old), `${old} must be removed`)
 }
 
