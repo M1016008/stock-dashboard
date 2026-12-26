@@ -5,6 +5,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { createClient, type Client } from '@libsql/client'
 import {
+  computeRecentForwardExtremaRows,
+  recentForwardExtremaLoadBars,
+  type ForwardExtremaBar,
+} from '@/lib/backtest/forward-extrema'
+import {
   isUsUniverseActive,
   shouldReconcileUsUniverse,
   usUniverseActivityCutoff,
@@ -205,63 +210,128 @@ async function testForwardReturnContinuity(): Promise<void> {
   verify.close()
 }
 
+const EXTREMA_SCHEMA = [
+  `CREATE TABLE ohlcv_daily (
+    ticker TEXT NOT NULL,
+    date TEXT NOT NULL,
+    high REAL NOT NULL,
+    low REAL NOT NULL,
+    close REAL NOT NULL,
+    PRIMARY KEY (ticker, date)
+  )`,
+  `CREATE TABLE forward_extrema (
+    ticker TEXT NOT NULL,
+    date TEXT NOT NULL,
+    horizon_days INTEGER NOT NULL,
+    return_pct REAL,
+    end_date TEXT,
+    max_return_pct REAL,
+    max_return_date TEXT,
+    days_to_max INTEGER,
+    min_return_pct REAL,
+    min_return_date TEXT,
+    days_to_min INTEGER,
+    hit_10 INTEGER NOT NULL DEFAULT 0,
+    hit_20 INTEGER NOT NULL DEFAULT 0,
+    hit_40 INTEGER NOT NULL DEFAULT 0,
+    days_to_10 INTEGER,
+    days_to_20 INTEGER,
+    days_to_40 INTEGER,
+    computed_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (ticker, date, horizon_days)
+  )`,
+  'CREATE INDEX fext_horizon_date_idx ON forward_extrema(horizon_days, date)',
+  `CREATE TABLE forward_extrema_date_coverage (
+    horizon_days INTEGER NOT NULL,
+    date TEXT NOT NULL,
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (horizon_days, date)
+  )`,
+  `CREATE TABLE model_labels (
+    ticker TEXT NOT NULL,
+    date TEXT NOT NULL,
+    horizon_days INTEGER NOT NULL,
+    return_pct REAL,
+    max_return_pct REAL,
+    min_return_pct REAL,
+    days_to_max INTEGER,
+    hit_10 INTEGER NOT NULL DEFAULT 0,
+    hit_20 INTEGER NOT NULL DEFAULT 0,
+    hit_40 INTEGER NOT NULL DEFAULT 0,
+    reward_score REAL,
+    label_json TEXT,
+    computed_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (ticker, date, horizon_days)
+  )`,
+]
+
+async function testRecentExtremaWindowAndCoverage(): Promise<void> {
+  // The recent run must use each ticker's latest loadBars bars, and the date
+  // ledger must equal the distinct (horizon, date) pairs of forward_extrema,
+  // whatever the ledger held before.
+  const databasePath = path.join(temporaryDirectory, 'forward-extrema-recent.db')
+  const client = createClient({ url: `file:${databasePath}` })
+  await executeAll(client, EXTREMA_SCHEMA)
+  const bars = new Map<string, ForwardExtremaBar[]>()
+  for (const [ticker, count] of [['LONG', 300], ['SHORT', 12]] as const) {
+    bars.set(ticker, Array.from({ length: count }, (_, index) => {
+      const close = 100 + 10 * Math.sin(index / 3) + index / 10
+      return { date: new Date(Date.UTC(2025, 0, 1 + index)).toISOString().slice(0, 10), high: close + 1, low: close - 1, close }
+    }))
+  }
+  await client.batch([
+    ...[...bars].flatMap(([ticker, list]) => list.map((bar) => ({
+      sql: 'INSERT INTO ohlcv_daily (ticker, date, high, low, close) VALUES (?, ?, ?, ?, ?)',
+      args: [ticker, bar.date, bar.high, bar.low, bar.close],
+    }))),
+    { sql: "INSERT INTO forward_extrema (ticker, date, horizon_days) VALUES ('GONE', '2019-06-01', 10)", args: [] },
+    { sql: "INSERT INTO forward_extrema_date_coverage (horizon_days, date) VALUES (5, '2018-01-01'), (7, '2020-01-01')", args: [] },
+  ], 'write')
+  client.close()
+
+  const result = runScript('scripts/batch-forward-extrema.ts', databasePath, {
+    BACKTEST_RECENT_DAYS: '20',
+    FORWARD_EXTREMA_HORIZONS: '5,10',
+    FORWARD_EXTREMA_START_DATE: '1900-01-01',
+    FORWARD_EXTREMA_WRITE_MODEL_LABELS: '0',
+    FORWARD_EXTREMA_INCREMENTAL_UPSERT: '0',
+  })
+  assert.equal(result.status, 0, commandOutput(result))
+
+  const loadBars = recentForwardExtremaLoadBars(20, [5, 10])
+  const expected = [...bars].flatMap(([ticker, list]) => computeRecentForwardExtremaRows({
+    ticker, bars: list.slice(-loadBars), horizons: [5, 10], recentDays: 20, startDate: '1900-01-01',
+  })).map((row) => [row.ticker, row.date, row.horizon_days, row.max_return_pct, row.min_return_pct])
+  const verify = createClient({ url: `file:${databasePath}` })
+  const written = await verify.execute(
+    `SELECT ticker, date, horizon_days, max_return_pct, min_return_pct FROM forward_extrema
+     WHERE ticker <> 'GONE' ORDER BY ticker, date, horizon_days`,
+  )
+  const sortKey = (row: unknown[]) => `${row[0]}|${row[1]}|${String(row[2]).padStart(3, '0')}`
+  assert.deepEqual(
+    written.rows.map((row) => Array.from(row)),
+    expected.sort((a, b) => sortKey(a).localeCompare(sortKey(b))),
+  )
+  const ledger = await verify.execute(
+    'SELECT horizon_days, date FROM forward_extrema_date_coverage WHERE horizon_days IN (5, 10) ORDER BY horizon_days, date',
+  )
+  const pairs = await verify.execute(
+    `SELECT horizon_days, date FROM forward_extrema WHERE horizon_days IN (5, 10)
+     GROUP BY horizon_days, date ORDER BY horizon_days, date`,
+  )
+  assert.ok(pairs.rows.some((row) => row.date === '2019-06-01'))
+  assert.deepEqual(
+    ledger.rows.map((row) => Array.from(row)),
+    pairs.rows.map((row) => Array.from(row)),
+  )
+  assert.equal(await countRows(verify, 'SELECT COUNT(*) AS count FROM forward_extrema_date_coverage WHERE horizon_days = 7'), 1)
+  verify.close()
+}
+
 async function testEmptyExtremaCleanup(): Promise<void> {
   const databasePath = path.join(temporaryDirectory, 'forward-extrema.db')
   const client = createClient({ url: `file:${databasePath}` })
-  await executeAll(client, [
-    `CREATE TABLE ohlcv_daily (
-      ticker TEXT NOT NULL,
-      date TEXT NOT NULL,
-      high REAL NOT NULL,
-      low REAL NOT NULL,
-      close REAL NOT NULL,
-      PRIMARY KEY (ticker, date)
-    )`,
-    `CREATE TABLE forward_extrema (
-      ticker TEXT NOT NULL,
-      date TEXT NOT NULL,
-      horizon_days INTEGER NOT NULL,
-      return_pct REAL,
-      end_date TEXT,
-      max_return_pct REAL,
-      max_return_date TEXT,
-      days_to_max INTEGER,
-      min_return_pct REAL,
-      min_return_date TEXT,
-      days_to_min INTEGER,
-      hit_10 INTEGER NOT NULL DEFAULT 0,
-      hit_20 INTEGER NOT NULL DEFAULT 0,
-      hit_40 INTEGER NOT NULL DEFAULT 0,
-      days_to_10 INTEGER,
-      days_to_20 INTEGER,
-      days_to_40 INTEGER,
-      computed_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      PRIMARY KEY (ticker, date, horizon_days)
-    )`,
-    'CREATE INDEX fext_horizon_date_idx ON forward_extrema(horizon_days, date)',
-    `CREATE TABLE forward_extrema_date_coverage (
-      horizon_days INTEGER NOT NULL,
-      date TEXT NOT NULL,
-      updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      PRIMARY KEY (horizon_days, date)
-    )`,
-    `CREATE TABLE model_labels (
-      ticker TEXT NOT NULL,
-      date TEXT NOT NULL,
-      horizon_days INTEGER NOT NULL,
-      return_pct REAL,
-      max_return_pct REAL,
-      min_return_pct REAL,
-      days_to_max INTEGER,
-      hit_10 INTEGER NOT NULL DEFAULT 0,
-      hit_20 INTEGER NOT NULL DEFAULT 0,
-      hit_40 INTEGER NOT NULL DEFAULT 0,
-      reward_score REAL,
-      label_json TEXT,
-      computed_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      PRIMARY KEY (ticker, date, horizon_days)
-    )`,
-  ])
+  await executeAll(client, EXTREMA_SCHEMA)
   await client.batch([
     ...['2026-01-01', '2026-01-02', '2026-01-03'].map((date, index) => ({
       sql: 'INSERT INTO ohlcv_daily (ticker, date, high, low, close) VALUES (?, ?, ?, ?, ?)',
@@ -580,6 +650,7 @@ async function main(): Promise<void> {
     await testForwardReturnContinuity()
     await testForwardReturnsRecentWindow()
     await testEmptyExtremaCleanup()
+    await testRecentExtremaWindowAndCoverage()
     await testOrphanCleanup()
     await testSimilarityStrictGate()
     await testContinuityRepairRunner()
