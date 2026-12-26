@@ -290,6 +290,8 @@ async function testIntegratedScreener(asOf: string): Promise<{
     ['metric under a newer as_of', `INSERT INTO calculated_financial_metrics(${metricColumns}) VALUES ('m-old', '1003', '2000-01-07', 'roe', 1, 'pct', 'c', 'JGAAP', 'v1', 'd', '[]', 900)`, [], false],
     ['financial disclosure import', `INSERT INTO financial_disclosures(event_id, ticker, published_at, source, disclosure_id, accounting_standard, correction_status, imported_at)
       VALUES ('e-new', '1003', ?, 'jquants', 'd-new', 'JGAAP', 'original', 500)`, [`${olderDate}T15:00:00+09:00`], true],
+    ['listed-info sector and name rewrite', "UPDATE ticker_universe SET sector33_name='Sector33-moved', name='Beta Renamed' WHERE ticker='1003'", [], true],
+    ['listing column the build does not read', "UPDATE ticker_universe SET margin_type='制度' WHERE ticker='1003'", [], false],
   ]
   for (const [label, sql, args, changes] of watermarkWrites) {
     const before = (await buildScreeningServingDate(asOf)).sourceVersion

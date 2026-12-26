@@ -147,6 +147,21 @@ const SERVING_CACHE_RETAIN_PER_MARKET = 8
 const SERVING_MEMO_MAX_KEYS = 4
 export const TWO_YEAR_LINE_SERVING_DEFINITION_VERSION = 'patterns-v1+angle-v1+jp-split-inference-v1'
 
+/** True when loadTwoYearLineSearchEntries would already serve these tickers at this date and source generation. */
+export async function twoYearLineServingIsCurrent(options: Readonly<{
+  market: TwoYearMarket
+  tickers: readonly string[]
+  asOfDate: string
+}>): Promise<boolean> {
+  try {
+    await loadTwoYearLineSearchEntries(options)
+    return true
+  } catch (error) {
+    if (error instanceof TwoYearLineServingUnavailableError) return false
+    throw error
+  }
+}
+
 /** Reads only a precomputed, generation-matched serving payload. */
 export async function loadTwoYearLineSearchEntries(options: Readonly<{
   market: TwoYearMarket
