@@ -4,7 +4,7 @@ import {
   intervalToSpec,
   requiresTradingSessionCalendar,
   resampleOhlcv,
-  resampleOhlcvWithTradingSessions,
+  resampleOhlcvOnCoveredTradingSessions,
   smaSeries,
 } from '@/lib/timeframes'
 
@@ -104,9 +104,8 @@ function aggregateRows(
   marketSessions: readonly string[],
 ): AggregateRow[] {
   const spec = intervalToSpec(interval)
-  if (requiresTradingSessionCalendar(spec) && marketSessions.length === 0) return []
   const grouped = requiresTradingSessionCalendar(spec)
-    ? resampleOhlcvWithTradingSessions(rows, spec, marketSessions)
+    ? resampleOhlcvOnCoveredTradingSessions(rows, spec, marketSessions) ?? []
     : resampleOhlcv(rows, spec)
   let sourceCursor = 0
 
@@ -166,6 +165,9 @@ export function buildHistoricalAnalogChartSeries(
   marketSessions: readonly string[] = [],
 ): HistoricalAnalogChartSeries | null {
   const normalized = normalizeRows(rows)
+  // 2D・3D は暦（基準の銘柄の売買日）の中でしか足を作らない。暦より前に終わる期間は描けない
+  if (requiresTradingSessionCalendar(intervalToSpec(interval)) && marketSessions.length > 0
+    && endDate < [...marketSessions].sort()[0]) return null
   const grouped = aggregateRows(normalized, interval, marketSessions)
   const indexes = rangeIndexes(grouped, startDate, endDate)
   if (!indexes) return null
