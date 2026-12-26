@@ -87,6 +87,40 @@ export interface DetailedFinancialSourcePolicy {
 
 const JQUANTS_DETAIL_NOTE = 'J-Quants /fins/details is preferred when the subscription exposes it; EDINET is the current fallback.'
 const FLOW_NOTE = 'EDINET XBRL only; consolidated whole-company line as filed, no derivation, missing when not filed.'
+export const MONEY_FLOW_METRICS = [
+  'total_assets',
+  'cash_and_deposits',
+  'non_current_assets',
+  'investments_and_other_assets',
+  'deferred_assets',
+  'accounts_payable',
+  'non_current_liabilities',
+  'total_liabilities',
+  'total_equity',
+  'shareholders_equity',
+  'retained_earnings',
+  'capital_stock',
+  'capital_surplus',
+  'treasury_stock',
+  'non_operating_income',
+  'non_operating_expenses',
+  'extraordinary_income',
+  'extraordinary_loss',
+  'finance_income',
+  'finance_costs',
+  'profit_loss',
+  'change_in_trade_receivables',
+  'change_in_inventories',
+  'change_in_trade_payables',
+  'short_term_borrowings_net_change',
+  'proceeds_from_long_term_borrowings',
+  'repayments_of_long_term_borrowings',
+  'proceeds_from_bonds',
+  'redemption_of_bonds',
+  'dividends_paid',
+  'purchase_of_treasury_stock',
+] as const satisfies readonly DetailedFinancialMetric[]
+const MONEY_FLOW_METRIC_SET = new Set<DetailedFinancialMetric>(MONEY_FLOW_METRICS)
 const flowPolicy = (metric: DetailedFinancialMetric, note = FLOW_NOTE): DetailedFinancialSourcePolicy => (
   { metric, primary: 'edinet_xbrl', fallback: [], note }
 )
@@ -468,7 +502,9 @@ function rawFact(
     unit: factUnit.unit,
     currency: factUnit.currency,
     consolidationScope: scope(fact.context),
-    accountingStandard: standard,
+    // The filing's standard (DEI) covers the consolidated statements; standalone statements are always
+    // Japanese GAAP. Only the money-flow items take that into account, so the existing items stay as they were.
+    accountingStandard: MONEY_FLOW_METRIC_SET.has(rule.metric) && scope(fact.context) === 'standalone' ? 'JGAAP' : standard,
     correctionStatus: document.correctionStatus ?? (document.documentType === '130' ? 'corrected' : 'original'),
     source: 'edinet_xbrl',
     sourceConcept: fact.qname,
@@ -678,12 +714,14 @@ export interface AnnualReportIndexRow {
  * Picks the annual reports (and their corrections) to read for each ticker, ordered by ticker and filing
  * time. Without periods, only each ticker's latest fiscal period is kept (the original behaviour). With
  * periods = N, the N latest fiscal periods are kept; a correction that carries no period end of its own
- * takes the period of the original it corrects, when that original is in the list.
+ * takes the period of the original it corrects, when that original is in the list. A correction whose period
+ * cannot be found that way is left out and passed to onUnresolved, so that the caller can report it.
  */
 export function selectAnnualReports<T extends AnnualReportIndexRow>(
   documents: T[],
   tickerOf: (document: T) => string | null,
   periods?: number,
+  onUnresolved?: (document: T) => void,
 ): T[] {
   const bySubmitTime = (left: T, right: T) => (left.submitDateTime ?? '').localeCompare(right.submitDateTime ?? '')
   const grouped = new Map<string, T[]>()
@@ -704,6 +742,7 @@ export function selectAnnualReports<T extends AnnualReportIndexRow>(
       ...document,
       periodEnd: document.periodEnd || (document.parentDocID ? byId.get(document.parentDocID)?.periodEnd : null) || null,
     }))
+    for (const [position, document] of resolved.entries()) if (document.periodEnd == null) onUnresolved?.(group[position])
     const kept = new Set([...new Set(resolved.flatMap((document) => document.periodEnd ?? []))].sort().reverse().slice(0, periods))
     selected.push(...resolved.filter((document) => document.periodEnd != null && kept.has(document.periodEnd)))
   }

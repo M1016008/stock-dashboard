@@ -197,7 +197,17 @@ async function main() {
     }
     if (RATE_LIMIT_MS > 0 && index < dates.length - 1) await sleep(RATE_LIMIT_MS)
   }
-  const allTargets = selectAnnualReports(documents, (document) => tickerFromEdinetSecurityCode(document.secCode), PERIODS)
+  // Corrections whose period cannot be found (their original is outside the scanned dates) are reported.
+  const unresolvedCorrections: string[] = []
+  const allTargets = selectAnnualReports(
+    documents,
+    (document) => tickerFromEdinetSecurityCode(document.secCode),
+    PERIODS,
+    (document) => unresolvedCorrections.push(document.docID),
+  )
+  if (unresolvedCorrections.length > 0) {
+    console.warn(`[detailed-financial:index] ${unresolvedCorrections.length} corrections left out: their original is outside the scanned dates (${unresolvedCorrections.slice(0, 10).join(', ')})`)
+  }
   const targets = allTargets.slice(0, MAX_DOCUMENTS)
   const limitedRun = targets.length < allTargets.length
   const documentsByTicker = new Map<string, EdinetDocumentIndexRow[]>()
@@ -361,6 +371,7 @@ async function main() {
     excludedTickers: universe.size - eligibleTickers.size,
     scannedDates: dates.length,
     dateScanErrors,
+    unresolvedCorrections: unresolvedCorrections.length,
     matchedDocuments: targets.length,
     matchedTickers: documentsByTicker.size,
     completedTickers,

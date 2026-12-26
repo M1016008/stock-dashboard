@@ -98,8 +98,9 @@ function rowToFact(row: Record<string, unknown>): DetailedFinancialFact {
 /**
  * Replaces one document's facts and records its checkpoint in a single transaction, so a run that stops
  * part-way leaves either the whole document (with its checkpoint) or none of it. A document that yields
- * no facts keeps the rows an earlier parse stored; only its checkpoint changes. The parser version is
- * written to the checkpoint and the disclosure metadata.
+ * no facts keeps the rows an earlier parse stored; its checkpoint then records how many rows were kept and
+ * no parser version, so that DETAIL_FIN_REPROCESS_OLD_VERSIONS still treats it as not read by this version.
+ * Otherwise the parser version is written to the checkpoint and the disclosure metadata.
  */
 export async function storeDetailedFinancialDocument(input: {
   documentId: string
@@ -115,6 +116,12 @@ export async function storeDetailedFinancialDocument(input: {
   await ensureReady()
   const statements: Statement[] = []
   const first = facts[0]
+  const keptEarlierRows = first ? 0 : Number((await client.execute({
+    sql: `SELECT COUNT(*) AS count FROM detailed_financial_facts WHERE document_id = ?`,
+    args: [documentId],
+  })).rows[0]?.count ?? 0)
+  // The disclosure carries the filing's standard: that of a consolidated fact when there is one.
+  const filingStandard = facts.find((fact) => fact.consolidationScope === 'consolidated')?.accountingStandard ?? first?.accountingStandard
   if (first) {
     statements.push({
       sql: `DELETE FROM detailed_financial_facts WHERE document_id = ?`,
@@ -135,7 +142,7 @@ export async function storeDetailedFinancialDocument(input: {
       `,
       args: [
         first.eventId, first.ticker, first.publishedAt, first.source, first.disclosureId,
-        input.documentType ?? null, first.accountingStandard, first.correctionStatus,
+        input.documentType ?? null, filingStandard, first.correctionStatus,
         JSON.stringify({ ...input.metadata, parserVersion: DETAILED_FINANCIAL_PARSER_VERSION }),
       ],
     })
@@ -175,7 +182,9 @@ export async function storeDetailedFinancialDocument(input: {
     ...input.checkpoint,
     type: 'detailed_financial',
     key: documentId,
-    details: { ...input.checkpoint.details, parserVersion: DETAILED_FINANCIAL_PARSER_VERSION },
+    details: keptEarlierRows > 0
+      ? { ...input.checkpoint.details, keptEarlierRows }
+      : { ...input.checkpoint.details, parserVersion: DETAILED_FINANCIAL_PARSER_VERSION },
   }))
   // One batch is one transaction in libsql: any failing statement rolls back the delete as well.
   await client.batch(statements, 'write')

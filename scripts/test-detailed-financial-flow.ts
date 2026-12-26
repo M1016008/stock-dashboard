@@ -10,6 +10,7 @@ import { client } from '@/lib/db/client'
 import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
 import {
   DETAILED_FINANCIAL_PARSER_VERSION,
+  MONEY_FLOW_METRICS,
   parseEdinetDetailedFinancialFacts,
   selectAnnualReports,
   type AnnualReportIndexRow,
@@ -41,6 +42,8 @@ const index: Row[] = [
   row('2222', 'B2025', '120', '2025-12-31', '2026-03-27 15:00'),
   row('2222', 'B2025-C', '130', null, '2026-04-10 10:00', 'B2025'),
   row('2222', 'B2024', '120', '2024-12-31', '2025-03-28 15:00'),
+  // A correction whose original was filed before the scanned dates.
+  row('2222', 'B-ORPHAN-C', '130', null, '2026-05-01 10:00', 'B2019'),
   row('9999', 'NOTICKER', '120', '2026-03-31', '2026-06-19 15:00'),
 ]
 const tickerOf = (document: Row) => (document.ticker === '9999' ? null : document.ticker)
@@ -84,6 +87,9 @@ assert.equal(five.find((document) => document.docID === 'B2025-C')?.periodEnd, '
 assert.ok(!ids(five).includes('A2020-C'), 'a correction of a period outside the five must stay out')
 assert.equal(index.find((document) => document.docID === 'A2024-C')?.periodEnd, null, 'the input rows must not be changed')
 assert.deepEqual(ids(selectAnnualReports(index, tickerOf, 1)), ['A2026', 'B2025', 'B2025-C'], 'one period keeps its corrections')
+const unresolved: string[] = []
+selectAnnualReports(index, tickerOf, 5, (document) => unresolved.push(document.docID))
+assert.deepEqual(unresolved, ['B-ORPHAN-C'], 'a correction whose period cannot be found is reported, not dropped silently')
 
 // --- 2. Storing a document --------------------------------------------------------------------------
 
@@ -165,10 +171,21 @@ async function main() {
   await assert.rejects(store('DOC-X', factsA, 'wrong'), /another document/)
   assert.equal(await checkpointOf('DOC-X'), null)
 
-  // A document that now yields no facts keeps the stored rows; only its checkpoint says no_data.
+  // A document that now yields no facts keeps the stored rows. Its checkpoint says how many were kept and
+  // carries no parser version, so the rows are not taken for this version's reading of the document.
   await store('DOC-A', [], 'empty')
   assert.equal((await rows('DOC-A')).length, factsA.length)
-  assert.equal((await checkpointOf('DOC-A'))?.status, 'no_data')
+  const emptyCheckpoint = await checkpointOf('DOC-A')
+  assert.equal(emptyCheckpoint?.status, 'no_data')
+  assert.equal(emptyCheckpoint?.details.keptEarlierRows, factsA.length)
+  assert.equal(emptyCheckpoint?.details.parserVersion, undefined)
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-A'), true, 'without the option, as before')
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-A', { reprocessOldVersions: true }), false,
+    'rows kept from an earlier parse must still count as old')
+  // A new document with no facts is simply read: nothing kept, this version recorded.
+  await store('DOC-EMPTY', [], 'empty')
+  assert.equal((await checkpointOf('DOC-EMPTY'))?.details.parserVersion, DETAILED_FINANCIAL_PARSER_VERSION)
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-EMPTY', { reprocessOldVersions: true }), true)
   await store('DOC-A', changed, 'second')
 
   // A correction is stored apart from its original.
@@ -227,15 +244,8 @@ async function main() {
 // Trimmed copies of EDINET filings (fixtures/edinet-money-flow/README.md). Japanese GAAP: Nissan (a loss),
 // Keyence (no borrowings), Shin-Etsu (large treasury stock); IFRS: Sumitomo Chemical, HOYA (a correction), Hitachi.
 
-const FLOW_METRICS = new Set<string>([
-  'total_assets', 'cash_and_deposits', 'non_current_assets', 'investments_and_other_assets', 'deferred_assets',
-  'accounts_payable', 'non_current_liabilities', 'total_liabilities', 'total_equity', 'shareholders_equity',
-  'retained_earnings', 'capital_stock', 'capital_surplus', 'treasury_stock', 'non_operating_income',
-  'non_operating_expenses', 'extraordinary_income', 'extraordinary_loss', 'finance_income', 'finance_costs',
-  'profit_loss', 'change_in_trade_receivables', 'change_in_inventories', 'change_in_trade_payables',
-  'short_term_borrowings_net_change', 'proceeds_from_long_term_borrowings', 'repayments_of_long_term_borrowings',
-  'proceeds_from_bonds', 'redemption_of_bonds', 'dividends_paid', 'purchase_of_treasury_stock',
-])
+const FLOW_METRICS = new Set<string>(MONEY_FLOW_METRICS)
+assert.equal(FLOW_METRICS.size, 31)
 const NEGATIVE = ['treasury_stock', 'dividends_paid', 'purchase_of_treasury_stock', 'repayments_of_long_term_borrowings', 'redemption_of_bonds']
 const POSITIVE = ['non_operating_expenses', 'extraordinary_loss', 'finance_costs']
 const JGAAP_ONLY = ['cash_and_deposits', 'investments_and_other_assets', 'deferred_assets', 'shareholders_equity',
@@ -304,6 +314,7 @@ async function checkRealFilings() {
   const summary: Record<string, { facts: number; flowItems: number }> = {}
   // Facts of concepts the new items read, filed per operating segment or per equity component.
   const filedOutsideTheTotal = { OperatingSegmentsAxis: 0, ComponentsOfEquityAxis: 0 }
+  let replacedCashValues = 0
   for (const filing of REAL) {
     const reader = readFixture(filing.docID)
     const facts = parseEdinetDetailedFinancialFacts(reader, {
@@ -311,7 +322,21 @@ async function checkRealFilings() {
       periodEnd: filing.periodEnd, documentType: filing.documentType,
     })
     const label = `${filing.docID} (${filing.ticker})`
-    assert.ok(facts.every((fact) => fact.accountingStandard === filing.standard), `${label}: accounting standard`)
+    // The filing's standard on everything, except the money-flow items of standalone statements (Japanese GAAP).
+    for (const fact of facts) {
+      const expected = FLOW_METRICS.has(fact.metric) && fact.consolidationScope === 'standalone' ? 'JGAAP' : filing.standard
+      assert.equal(fact.accountingStandard, expected, `${label}: ${fact.metric} ${fact.contextRef} accounting standard`)
+    }
+    // The existing cash item falls back to cash and deposits when a statement has no cash equivalents line.
+    // Such values are told apart by their source concept, and equal the cash-and-deposits item of the same context.
+    const replaced = facts.filter((fact) => fact.metric === 'cash_and_cash_equivalents' && /:CashAndDeposits$/.test(fact.sourceConcept))
+    for (const fact of replaced) {
+      const deposits = facts.find((item) => item.metric === 'cash_and_deposits' && item.contextRef === fact.contextRef)
+      assert.equal(deposits?.value, fact.value, `${label}: a replaced cash value must be the cash-and-deposits line of ${fact.contextRef}`)
+    }
+    replacedCashValues += replaced.length
+    assert.ok(facts.filter((fact) => fact.metric === 'cash_and_cash_equivalents' && fact.consolidationScope === 'consolidated'
+      && fact.periodEnd === filing.periodEnd).every((fact) => !replaced.includes(fact)), `${label}: the consolidated cash equivalents must be the filed line`)
     assert.deepEqual(existingDigest(facts), filing.existing, `${label}: the existing items must read as before`)
 
     // Consolidated and standalone are kept apart, by the context the value was filed in.
@@ -372,11 +397,14 @@ async function checkRealFilings() {
       args: [filing.docID],
     })).rows.map((item) => `${item.correction_status}:${item.count}`)
     assert.deepEqual(stored, [`${filing.documentType === '130' ? 'corrected' : 'original'}:${facts.length}`], `${label}: stored rows`)
+    const disclosure = (await client.execute({ sql: `SELECT accounting_standard FROM financial_disclosures WHERE event_id = ?`, args: [`edinet:${filing.docID}`] })).rows[0]
+    assert.equal(disclosure?.accounting_standard, filing.standard, `${label}: the filing's standard on the disclosure`)
     summary[filing.docID] = { facts: facts.length, flowItems: facts.filter((fact) => FLOW_METRICS.has(fact.metric)).length }
   }
   // Otherwise the segment check above would pass without meaning anything.
   assert.ok(filedOutsideTheTotal.OperatingSegmentsAxis > 0 && filedOutsideTheTotal.ComponentsOfEquityAxis > 0, JSON.stringify(filedOutsideTheTotal))
-  return { ...summary, filedOutsideTheTotal }
+  assert.ok(replacedCashValues > 0, 'the fixtures must contain replaced cash values for that check to mean anything')
+  return { ...summary, filedOutsideTheTotal, replacedCashValues }
 }
 
 main().catch((error) => {
