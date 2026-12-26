@@ -179,6 +179,7 @@
     "test:shareholder-returns": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-shareholder-returns.ts",
     "test:similarity-comparison": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-similarity-comparison.ts",
     "test:integrated-screener": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-integrated-screener.ts",
+    "test:integrated-screener-past-date": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-integrated-screener-past-date.ts",
     "test:screener-reasons": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-integrated-screener-reasons.ts",
     "test:screener-natural-language": "tsx scripts/test-screener-natural-language.ts",
     "test:saved-screening-evaluations": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-saved-screening-evaluations.ts",
