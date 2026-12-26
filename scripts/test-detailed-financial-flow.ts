@@ -18,6 +18,7 @@ import {
   type DetailedFinancialFact,
 } from '@/lib/detailed-financial-foundation'
 import {
+  DETAILED_FACTS_OF_DOCUMENT,
   detailedFinancialDocumentAlreadyProcessed,
   saveBackfillCheckpoint,
   storeDetailedFinancialDocument,
@@ -235,9 +236,25 @@ async function main() {
   const real = await checkRealFilings()
   const backfill = await checkBackfillRuns()
 
+  // The three lookups of one document's rows search the disclosure index; none reads the whole table.
+  // Checked after the last write: libsql leaves an EXPLAIN statement open, and a later commit would be refused.
+  const plans: Record<string, string> = {}
+  for (const [name, sql] of Object.entries(DETAILED_FACTS_OF_DOCUMENT)) {
+    const plan = await client.execute({ sql: `EXPLAIN QUERY PLAN ${sql}`, args: ['DOC-A', 'DOC-A'] })
+    const detail = plan.rows.map((step) => String(step.detail)).join(' | ')
+    assert.match(detail, /SEARCH detailed_financial_facts USING (COVERING )?INDEX detailed_financial_facts_disclosure_idx \(disclosure_id=\?\)/, `${name}: ${detail}`)
+    assert.doesNotMatch(detail, /SCAN detailed_financial_facts/, `${name}: ${detail}`)
+    plans[name] = detail
+  }
+  // Every stored row has its disclosure_id equal to its document_id, which the lookups rely on.
+  const differing = await client.execute(`SELECT COUNT(*) AS count FROM detailed_financial_facts WHERE disclosure_id IS NOT document_id`)
+  assert.equal(Number(differing.rows[0].count), 0)
+
+
   console.log(JSON.stringify({
     ok: true,
     parserVersion: DETAILED_FINANCIAL_PARSER_VERSION,
+    plans,
     selection: { default: ids(selectAnnualReports(index, tickerOf)), fivePeriods: ids(five) },
     factsPerDocument: factsA.length,
     realFilings: real,
