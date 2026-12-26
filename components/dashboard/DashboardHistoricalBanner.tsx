@@ -7,7 +7,7 @@
 
 import { History } from 'lucide-react'
 
-const SHOWN = ['売買候補', '市場マップ', '今日の市場'] as const
+const SHOWN = ['売買候補', '市場マップ', '6ステージの分布', '今日の市場'] as const
 const HIDDEN = [
   { label: 'シナリオ進捗', reason: '現在の相場状況をもとにした内容' },
   { label: '決算注意', reason: '最新の決算予定をもとにした内容' },

@@ -14,6 +14,7 @@ import { acquireExclusiveUpdateLock, type UpdateLockHandle } from '@/lib/server/
 import { eq } from 'drizzle-orm'
 import {
   STAGE_DISTRIBUTION_AXES,
+  STAGE_DISTRIBUTION_BACKFILL_JOB_TYPE,
   STAGE_DISTRIBUTION_BASIS,
   STAGE_DISTRIBUTION_DDL,
   StageDistributionAccumulator,
@@ -26,7 +27,7 @@ import {
 
 const MARKET = 'JP'
 const JOB_TYPE = 'stage_distribution'
-const BACKFILL_JOB_TYPE = 'stage_distribution_backfill'
+const BACKFILL_JOB_TYPE = STAGE_DISTRIBUTION_BACKFILL_JOB_TYPE
 const RECENT_DATES = Math.max(1, Math.min(60, Number(process.env.STAGE_DISTRIBUTION_RECENT_DATES ?? 10) || 10))
 const BACKFILL_CHUNK_ROWS = Math.max(1, Number(process.env.STAGE_DISTRIBUTION_CHUNK_ROWS ?? 10_000) || 10_000)
 // 読む速さの上限（MB/秒）。1 行あたりの大きさは、計画書 4 章の見積もり（約 170 バイト）を使う。0 なら上限なし（試験用）。
