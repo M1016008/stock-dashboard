@@ -351,7 +351,10 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
   }
   if (stopped) {
     // The lists taken so far are kept; the next run goes on from the first date not taken.
-    const summary = { stopped: true, stopAt: new Date(STOP_AT!).toISOString(), stoppedDuring: 'date_index', scannedDates, reusedDates, dateScanErrors }
+    const summary = {
+      stopped: true, stopAt: new Date(STOP_AT!).toISOString(), stoppedDuring: 'date_index', scannedDates, reusedDates, dateScanErrors,
+      ...(INDEX_ONLY ? { indexOnly: true, failedDates } : {}),
+    }
     console.log(JSON.stringify(summary, null, 2))
     return summary
   }
@@ -680,10 +683,17 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
   return summary
 }
 
+// A list-only run that did not take every date (a date failed, or the stop time came) ends with 2, so a
+// procedure starts reading documents only after a run that ends with 0.
+export function listOnlyExitCode(summary: Record<string, unknown> | undefined): number {
+  if (!summary || summary.indexOnly !== true) return 0
+  return Number(summary.dateScanErrors ?? 0) > 0 || summary.stopped === true ? 2 : 0
+}
+
 if (require.main === module) {
   runDetailedFinancialBackfill().then((summary) => {
-    // A list-only run that could not take every date ends with a non-zero code, so a procedure can wait for 0.
-    if (summary && 'indexOnly' in summary && summary.dateScanErrors > 0) process.exitCode = 2
+    const code = listOnlyExitCode(summary as Record<string, unknown> | undefined)
+    if (code !== 0) process.exitCode = code
   }).catch((error) => {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)

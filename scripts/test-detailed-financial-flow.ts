@@ -32,7 +32,7 @@ import {
   readNumericXbrlArchive,
   writeNumericXbrlArchive,
 } from '@/lib/server/edinet-xbrl-archive'
-import { runDetailedFinancialBackfill, type BackfillDependencies } from './backfill-detailed-financial-foundation'
+import { listOnlyExitCode, runDetailedFinancialBackfill, type BackfillDependencies } from './backfill-detailed-financial-foundation'
 
 // --- 1. Which annual reports are read --------------------------------------------------------------
 
@@ -778,6 +778,7 @@ async function checkBackfillRuns() {
   assert.equal(listOnly.indexOnly, true)
   assert.equal(listOnly.dateScanErrors, 1)
   assert.deepEqual(listOnly.failedDates, ['2026-08-07'])
+  assert.equal(listOnlyExitCode(listOnly), 2)
   const written = await client.execute(`SELECT checkpoint_type, COUNT(*) AS count FROM financial_foundation_backfill_checkpoints GROUP BY checkpoint_type`)
   assert.deepEqual(written.rows.map((item) => String(item.checkpoint_type)), ['detailed_financial_date'], 'a list-only run writes only the date lists')
   assert.equal((await client.execute(`SELECT COUNT(*) AS count FROM detailed_financial_facts`)).rows[0].count, 0)
@@ -786,6 +787,16 @@ async function checkBackfillRuns() {
   assert.deepEqual(fake.dates, ['2026-08-07', TODAY])
   assert.equal(listAgain.dateScanErrors, 0)
   assert.deepEqual(listAgain.failedDates, [])
+  assert.equal(listOnlyExitCode(listAgain), 0)
+  // A list-only run stopped by the stop time is not a finished one either.
+  const listStopped = await backfillRun({
+    DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_INDEX_ONLY: '1', DETAIL_FIN_FORCE: '1',
+    DETAIL_FIN_STOP_AT: new Date(fake.clock - 1).toISOString(),
+  })
+  assert.equal(listStopped.indexOnly, true)
+  assert.equal(listStopped.stopped, true)
+  assert.equal(listOnlyExitCode(listStopped), 2)
+  assert.equal(listOnlyExitCode({ processed: 3 }), 0, 'a reading run is not judged here')
   await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012' })
   assert.deepEqual(fake.dates, [TODAY])
   assert.equal(fake.downloads.length, 11)
