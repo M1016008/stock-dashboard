@@ -39,6 +39,33 @@ export type UsHexRawRow = {
   prev2_ma_300: number | null
 }
 
+// The dates whose prices the screen reads: the snapshot date and the six dates it measures returns from.
+// Its nine placeholders all take the snapshot date (usHexRowsParams gives them first).
+const US_HEX_PRICE_DATES_CTE = `anchors AS (
+  SELECT
+    ? AS current_date,
+    (SELECT MAX(date) FROM market_daily_snapshots WHERE market = 'US' AND date < ?) AS prev_snapshot,
+    (SELECT MAX(date) FROM market_daily_snapshots
+      WHERE market = 'US'
+        AND date < (SELECT MAX(date) FROM market_daily_snapshots WHERE market = 'US' AND date < ?)
+    ) AS prev2_snapshot,
+    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date < ?) AS day_1,
+    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date <= date(?, '-7 days')) AS week_1,
+    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date <= date(?, '-1 month')) AS month_1,
+    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date <= date(?, '-3 months')) AS month_3,
+    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date <= date(?, '-6 months')) AS month_6,
+    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date <= substr(?, 1, 4) || '-01-01') AS year_start
+),
+price_dates AS (
+  SELECT a.current_date AS date FROM anchors a
+  UNION SELECT a.day_1 FROM anchors a
+  UNION SELECT a.week_1 FROM anchors a
+  UNION SELECT a.month_1 FROM anchors a
+  UNION SELECT a.month_3 FROM anchors a
+  UNION SELECT a.month_6 FROM anchors a
+  UNION SELECT a.year_start FROM anchors a
+)`
+
 function buildUsHexRowsSql(historical: boolean): string {
   const baseTicker = historical ? 's.ticker' : 'u.ticker'
   const identityColumns = historical
@@ -79,36 +106,12 @@ LEFT JOIN market_classifications c
   AND ${usInvestableSymbolSql('u.ticker')}`
 
   return `
-WITH anchors AS (
-  SELECT
-    ? AS current_date,
-    (SELECT MAX(date) FROM market_daily_snapshots WHERE market = 'US' AND date < ?) AS prev_snapshot,
-    (SELECT MAX(date) FROM market_daily_snapshots
-      WHERE market = 'US'
-        AND date < (SELECT MAX(date) FROM market_daily_snapshots WHERE market = 'US' AND date < ?)
-    ) AS prev2_snapshot,
-    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date < ?) AS day_1,
-    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date <= date(?, '-7 days')) AS week_1,
-    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date <= date(?, '-1 month')) AS month_1,
-    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date <= date(?, '-3 months')) AS month_3,
-    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date <= date(?, '-6 months')) AS month_6,
-    (SELECT MAX(date) FROM market_ohlcv_daily WHERE market = 'US' AND date <= substr(?, 1, 4) || '-01-01') AS year_start
-),
-price_dates AS (
-  SELECT a.current_date AS date FROM anchors a
-  UNION SELECT a.day_1 FROM anchors a
-  UNION SELECT a.week_1 FROM anchors a
-  UNION SELECT a.month_1 FROM anchors a
-  UNION SELECT a.month_3 FROM anchors a
-  UNION SELECT a.month_6 FROM anchors a
-  UNION SELECT a.year_start FROM anchors a
-),
+WITH ${US_HEX_PRICE_DATES_CTE},
 price_rows AS (
   SELECT p.ticker, p.date, COALESCE(p.adj_close, p.close) AS price
   FROM price_dates d
-  JOIN market_ohlcv_daily p INDEXED BY market_ohlcv_market_date_ticker_idx
-    ON p.market = 'US' AND p.date = d.date
-  WHERE d.date IS NOT NULL
+  CROSS JOIN market_ohlcv_daily p INDEXED BY market_ohlcv_market_date_ticker_idx
+  WHERE d.date IS NOT NULL AND p.market = 'US' AND p.date = d.date
 ),
 prices AS (
   SELECT
@@ -164,6 +167,37 @@ ORDER BY ${baseTicker}
 
 export const US_HEX_ROWS_SQL = buildUsHexRowsSql(false)
 export const US_HEX_HISTORICAL_ROWS_SQL = buildUsHexRowsSql(true)
+
+/**
+ * Generation of the US prices the screen reads, for the cache key: only the rows on the anchor dates
+ * (US_HEX_ROWS_SQL reads no other price rows). Reading MAX(imported_at) over every US row up to the date
+ * walked the whole price history through the date index, row by row, and held the web for minutes.
+ * CROSS JOIN keeps the seven dates outside: with a plain JOIN SQLite read every US row by market alone.
+ * Params: the first nine of usHexRowsParams(date).
+ */
+export const US_HEX_PRICE_GENERATION_SQL = `
+WITH ${US_HEX_PRICE_DATES_CTE}
+SELECT
+  (SELECT group_concat(date, ',') FROM (SELECT date FROM price_dates WHERE date IS NOT NULL ORDER BY date)) AS priceDates,
+  COUNT(p.ticker) AS priceRows,
+  MAX(p.imported_at) AS priceImportedAt
+FROM price_dates d
+CROSS JOIN market_ohlcv_daily p INDEXED BY market_ohlcv_market_date_ticker_idx
+WHERE d.date IS NOT NULL AND p.market = 'US' AND p.date = d.date
+`
+
+/**
+ * Generation of the physical momentum scores the screen reads (loadPhysicalMomentum: the latest date on or
+ * before the snapshot date only), instead of MAX(updated_at) over every US row up to the date. Param: the date.
+ */
+export const US_HEX_MOMENTUM_GENERATION_SQL = `
+WITH latest_date AS (
+  SELECT MAX(date) AS date FROM physical_momentum_metrics WHERE market = 'US' AND date <= ?
+)
+SELECT (SELECT date FROM latest_date) AS momentumDate, MAX(updated_at) AS momentumGeneration
+FROM physical_momentum_metrics
+WHERE market = 'US' AND date = (SELECT date FROM latest_date)
+`
 
 export function usHexRowsParams(date: string, historical = false): string[] {
   const params = [date, date, date, date, date, date, date, date, date]
