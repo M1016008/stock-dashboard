@@ -553,7 +553,7 @@ const deps: BackfillDependencies = {
 }
 const OPTION_KEYS = ['DETAIL_FIN_PERIODS', 'DETAIL_FIN_TICKERS', 'DETAIL_FIN_DOCUMENT_DATES', 'DETAIL_FIN_STOP_AT', 'DETAIL_FIN_WORKERS',
   'DETAIL_FIN_RATE_LIMIT_MS', 'DETAIL_FIN_FORCE', 'DETAIL_FIN_REPROCESS_OLD_VERSIONS', 'DETAIL_FIN_MAX_DOCUMENTS', 'DETAIL_FIN_FROM', 'DETAIL_FIN_TO',
-  'DETAIL_FIN_INDEX_ONLY', 'DETAIL_FIN_ARCHIVE_DIR']
+  'DETAIL_FIN_INDEX_ONLY', 'DETAIL_FIN_ARCHIVE_DIR', 'DETAIL_FIN_SCOPE_ONLY']
 async function backfillRun(options: Record<string, string>) {
   const saved = Object.fromEntries(OPTION_KEYS.map((key) => [key, process.env[key]]))
   const consoleSaved = { log: console.log, warn: console.warn, error: console.error }
@@ -770,9 +770,12 @@ async function checkBackfillRuns() {
   // List-only runs take the date lists and read no document. The next one asks again only the failed date (and
   // today); once none has failed, a reading run asks only today.
   await assert.rejects(backfillRun({ DETAIL_FIN_INDEX_ONLY: '1' }), /DETAIL_FIN_PERIODS/)
+  // A scope-only run takes no list, so it cannot be a list-only run (it would end with 0 and look finished).
+  await assert.rejects(backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_INDEX_ONLY: '1', DETAIL_FIN_SCOPE_ONLY: '1' }), /cannot be used together/)
   await clearBackfillTables()
   fake.failingDates = new Set(['2026-08-07'])
-  const listOnly = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_INDEX_ONLY: '1' })
+  // With an ETF (excluded) and a ticker not in the universe in the list: still no ticker or period record.
+  const listOnly = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012,1306,9999', DETAIL_FIN_INDEX_ONLY: '1' })
   assert.deepEqual(fake.dates, DATES)
   assert.deepEqual(fake.downloads, [])
   assert.equal(listOnly.indexOnly, true)
@@ -856,11 +859,27 @@ const SYNTHETIC = `<?xml version="1.0" encoding="UTF-8"?>
   <jpcrp030000-asr_E00001-000:CompanySpecificExpenses contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">-123</jpcrp030000-asr_E00001-000:CompanySpecificExpenses>
 </xbrli:xbrl>
 `
+const REBOUND = `<?xml version="1.0" encoding="UTF-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:a="urn:a1"
+  xmlns:jpdei_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpdei/2013-08-31/jpdei_cor">
+  <xbrli:context id="CurrentYearDuration"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00002-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <jpdei_cor:AccountingStandardsDEI contextRef="CurrentYearDuration">IFRS</jpdei_cor:AccountingStandardsDEI>
+  <a:X contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">1</a:X>
+  <a:X xmlns:a="urn:a2" contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">2</a:X>
+  <Y xmlns="urn:d1" contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">3</Y>
+  <Y xmlns="urn:d2" contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">4</Y>
+</xbrli:xbrl>
+`
 const archiveDocument = (documentId: string) => ({
   ticker: '0000', documentId, disclosureId: documentId, publishedAt: '2026-06-30T00:00:00', periodEnd: '2026-03-31', documentType: '120',
 })
 function sameAsFiling(original: XbrlFactReader, documentId: string) {
   const again = new XbrlFactReader(buildNumericXbrlArchive(original, documentId))
+  // Every namespace the filing's root declares is declared again (iso4217 and the prefixes used only in
+  // dimensions included), with the same meaning.
+  for (const [prefix, uri] of Object.entries(original.namespaces)) assert.equal(again.namespaces[prefix], uri, `${documentId}: xmlns:${prefix}`)
   assert.deepEqual(again.facts, original.facts.filter(isArchivedFact), `${documentId}: facts`)
   assert.deepEqual([...again.contexts], [...original.contexts], `${documentId}: contexts`)
   assert.deepEqual([...again.units], [...original.units], `${documentId}: units`)
@@ -896,6 +915,12 @@ async function checkArchive() {
   assert.equal(kept.facts.find((fact) => fact.localName === 'DeferredAssets')?.isNil, true)
   assert.equal(kept.contexts.get('CurrentYearDuration_A')?.dimensions[1]?.member, '12')
   assert.ok(kept.contexts.has('TextOnly'), 'a context used only by text is kept')
+  // A prefix bound to another namespace lower down, and two default namespaces: each fact keeps its own name.
+  const rebound = new XbrlFactReader(REBOUND)
+  const keptRebound = sameAsFiling(rebound, 'S100NSPC')
+  assert.deepEqual(keptRebound.facts.filter((fact) => fact.unitRef != null).map((fact) => `${fact.qname} ${fact.namespaceUri} ${fact.value}`), [
+    'a:X urn:a1 1', 'a:X urn:a2 2', 'Y urn:d1 3', 'Y urn:d2 4',
+  ])
 
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'xbrl-archive-'))
   try {
@@ -932,6 +957,7 @@ async function checkArchive() {
     fake.extraRows = []
     const options = { DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740', DETAIL_FIN_ARCHIVE_DIR: keptDirectory }
     const first = await backfillRun(options)
+    const order = [...fake.downloads]
     assert.equal(fake.downloads.length, 5)
     assert.deepEqual({ ...(first.archive as Record<string, number>), bytesWritten: 0 }, { read: 0, written: 5, rejected: 0, errors: 0, bytesWritten: 0 })
     const downloadedRows = await factRows('6740')
@@ -956,6 +982,27 @@ async function checkArchive() {
     assert.ok(readNumericXbrlArchive(keptDirectory, 'S100YH91').found)
     assert.deepEqual(await factRows('6740'), downloadedRows)
     assert.deepEqual(fs.readdirSync(keptDirectory).filter((name) => !name.endsWith('.xbrl.gz')), [], 'no temporary file is left')
+    // A kept copy whose gzip, header and end are right but whose XML does not read is not used either: the
+    // document is downloaded and kept again.
+    const broken = path.join(keptDirectory, `${order[1]}.xbrl.gz`)
+    fs.writeFileSync(broken, zlib.gzipSync(zlib.gunzipSync(fs.readFileSync(broken)).toString('utf8').replace('</xbrli:context>', '</xbrli:contex>')))
+    await clearBackfillTables()
+    const fourth = await backfillRun(options)
+    assert.deepEqual(fake.downloads, [order[1]])
+    assert.deepEqual({ ...(fourth.archive as Record<string, number>), bytesWritten: 0 }, { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0 })
+    const again = readNumericXbrlArchive(keptDirectory, order[1])
+    assert.ok(again.found && new XbrlFactReader(again.xml).facts.length > 0)
+    assert.deepEqual(await factRows('6740'), downloadedRows)
+    // The stop time is checked before a kept copy is opened: the first document is downloaded (ten seconds on
+    // the fake clock), the stop time passes, and the second one's kept copy (broken here) is not even opened.
+    await client.execute(`DELETE FROM detailed_financial_facts`)
+    await client.execute(`DELETE FROM financial_foundation_backfill_checkpoints WHERE checkpoint_type != 'detailed_financial_date'`)
+    fs.rmSync(path.join(keptDirectory, `${order[0]}.xbrl.gz`))
+    for (const docID of order.slice(1)) fs.writeFileSync(path.join(keptDirectory, `${docID}.xbrl.gz`), 'not a gzip file')
+    const stoppedRun = await backfillRun({ ...options, DETAIL_FIN_STOP_AT: new Date(fake.clock + 5_000).toISOString() })
+    assert.deepEqual(fake.downloads, [order[0]])
+    assert.equal(stoppedRun.stopped, true)
+    assert.equal((stoppedRun.archive as Record<string, number>).rejected, 0, 'the next kept copy was not opened after the stop time')
     await assert.rejects(backfillRun({ DETAIL_FIN_ARCHIVE_DIR: 'kept' }), /absolute/)
     return { fixtures: fixtures.length, keptFacts: kept.facts.length, droppedTextFacts: synthetic.facts.length - kept.facts.length }
   } finally {

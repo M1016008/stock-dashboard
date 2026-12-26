@@ -50,6 +50,10 @@ function readOptions() {
   if (indexOnly && periods === undefined) {
     throw new Error('DETAIL_FIN_INDEX_ONLY needs DETAIL_FIN_PERIODS: the lists are kept for the dates of N periods')
   }
+  // A scope-only run takes no list, so it could not say whether the lists are complete.
+  if (indexOnly && process.env.DETAIL_FIN_SCOPE_ONLY === '1') {
+    throw new Error('DETAIL_FIN_INDEX_ONLY and DETAIL_FIN_SCOPE_ONLY cannot be used together')
+  }
   const tickers = process.env.DETAIL_FIN_TICKERS?.split(',')
     .map((ticker) => ticker.trim().replace(/\.T$/i, ''))
     .filter(Boolean)
@@ -270,7 +274,8 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
     'detailed_financial_periods', ticker, 'unavailable', 0, 0,
     { periodsRequested: PERIODS, periodsFound: 0, periodsStored: 0, storedPeriodEnds: [], reasonCode, reason, scope, parserVersion: DETAILED_FINANCIAL_PARSER_VERSION },
   )
-  for (const [ticker, scope] of scopes) {
+  // A list-only run changes no ticker or period record: only the date lists.
+  for (const [ticker, scope] of INDEX_ONLY ? [] : scopes) {
     if (scope.eligibleForEdinet) continue
     const row = universe.get(ticker)!
     await checkpoint('detailed_financial_ticker', ticker, 'excluded', 0, 0, {
@@ -285,7 +290,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
   const unknownTickers = TICKERS ? [...new Set(TICKERS)].filter((ticker) => !universe.has(ticker)) : []
   if (unknownTickers.length > 0) {
     console.warn(`[detailed-financial] ${unknownTickers.length} listed tickers are not active in ticker_universe (${unknownTickers.slice(0, 10).join(', ')})`)
-    if (PERIODS !== undefined) {
+    if (PERIODS !== undefined && !INDEX_ONLY) {
       for (const ticker of unknownTickers) await recordUnavailable(ticker, 'not_in_universe', 'ticker_universe に有効な銘柄として無い', null)
     }
   }
@@ -503,12 +508,19 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
         stoppedHere = true
         break
       }
-      let kept: { xml: string; sourceFacts: number; bytes: number; sha256: string } | null = null
+      // Checked before the kept copy is opened, and again after the wait for a download slot.
+      if (stopRequested()) {
+        stopped = true
+        stoppedHere = true
+        break
+      }
+      let kept: { reader: XbrlFactReader; sourceFacts: number; bytes: number; sha256: string } | null = null
       if (ARCHIVE_DIR) {
         let rejected: string | null
         try {
           const found = readNumericXbrlArchive(ARCHIVE_DIR, document.docID)
-          if (found.found) kept = found
+          // A copy the reader cannot read is not used either: the document is downloaded and kept again.
+          if (found.found) kept = { reader: new XbrlFactReader(found.xml), sourceFacts: found.sourceFacts, bytes: found.bytes, sha256: found.sha256 }
           rejected = found.found ? null : found.rejected
         } catch (error) {
           rejected = error instanceof Error ? error.message : String(error)
@@ -529,8 +541,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
       startedDocuments += 1
       try {
         const documentStartedAt = Date.now()
-        const xml = kept ? kept.xml : await deps.downloadXbrl(document.docID)
-        const reader = new XbrlFactReader(xml)
+        const reader = kept ? kept.reader : new XbrlFactReader(await deps.downloadXbrl(document.docID))
         let archive = kept ? { bytes: kept.bytes, sha256: kept.sha256 } : null
         if (ARCHIVE_DIR && !kept) {
           try {

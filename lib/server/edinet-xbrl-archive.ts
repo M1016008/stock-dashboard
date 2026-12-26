@@ -12,8 +12,13 @@ import type { XbrlFact, XbrlFactReader } from '@/lib/edinet-xbrl-facts'
  * whether consolidated statements are prepared). Text is left out. The copy is itself an XBRL instance, so
  * the same reader reads it and gives the same facts as the filing for everything it keeps.
  *
+ * The root declares every namespace the filing's root declares (so the prefixes used only in units and
+ * dimensions keep their meaning); a fact whose prefix, or default namespace, is bound otherwise than at the
+ * root carries its own declaration, so that its name reads back as in the filing.
+ *
  * Files are written under a temporary name and renamed when complete, so a run stopped part-way never leaves
- * a broken file under the final name; a file that does not read back whole (gzip check, header, end) is not used.
+ * a broken file under the final name; a file that does not read back whole (gzip check, size, header, end) is
+ * not used.
  */
 export const XBRL_NUMERIC_ARCHIVE_FORMAT = 'stockboard-xbrl-numeric-v1'
 
@@ -24,6 +29,8 @@ const STRUCTURE_NAMESPACES: Record<string, string> = {
 }
 const DOCUMENT_ID = /^[A-Za-z0-9_-]{1,40}$/
 const END = '</xbrli:xbrl>\n'
+// A kept copy is far smaller than this (a few MB at most); a file that unpacks to more is not used.
+export const MAX_ARCHIVE_XML_BYTES = 256 * 1024 * 1024
 
 const text = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const attr = (value: string) => text(value).replace(/"/g, '&quot;')
@@ -34,23 +41,15 @@ export function isArchivedFact(fact: XbrlFact): boolean {
 
 export function buildNumericXbrlArchive(reader: XbrlFactReader, documentId: string): string {
   const facts = reader.facts.filter(isArchivedFact)
+  // The structure's own prefixes keep their meaning; the filing's other root declarations come next, then
+  // the prefixes of facts that the root left undeclared (bound only lower down in the filing).
   const namespaces = new Map(Object.entries(STRUCTURE_NAMESPACES))
-  let defaultNamespace: string | null = null
-  for (const fact of facts) {
-    if (!fact.prefix) {
-      if (defaultNamespace != null && defaultNamespace !== fact.namespaceUri) throw new Error(`${documentId}: two default namespaces`)
-      defaultNamespace = fact.namespaceUri
-      continue
-    }
-    const bound = namespaces.get(fact.prefix)
-    if (bound != null && bound !== fact.namespaceUri) throw new Error(`${documentId}: prefix ${fact.prefix} has two namespaces`)
-    namespaces.set(fact.prefix, fact.namespaceUri)
-  }
+  for (const [prefix, uri] of Object.entries(reader.namespaces)) if (!namespaces.has(prefix)) namespaces.set(prefix, uri)
+  for (const fact of facts) if (!namespaces.has(fact.prefix)) namespaces.set(fact.prefix, fact.namespaceUri)
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<!-- ${XBRL_NUMERIC_ARCHIVE_FORMAT} documentId=${documentId} sourceFacts=${reader.facts.length} -->`,
-    `<xbrli:xbrl${defaultNamespace != null ? ` xmlns="${attr(defaultNamespace)}"` : ''}${
-      [...namespaces].map(([prefix, uri]) => ` xmlns:${prefix}="${attr(uri)}"`).join('')}>`,
+    `<xbrli:xbrl${[...namespaces].map(([prefix, uri]) => ` ${prefix ? `xmlns:${prefix}` : 'xmlns'}="${attr(uri)}"`).join('')}>`,
   ]
   // Every context is kept: the reader works out consolidation from all of them.
   for (const context of reader.contexts.values()) {
@@ -79,7 +78,10 @@ export function buildNumericXbrlArchive(reader: XbrlFactReader, documentId: stri
   }
   for (const fact of facts) {
     const name = fact.prefix ? `${fact.prefix}:${fact.localName}` : fact.localName
+    const ownDeclaration = namespaces.get(fact.prefix) === fact.namespaceUri ? ''
+      : ` ${fact.prefix ? `xmlns:${fact.prefix}` : 'xmlns'}="${attr(fact.namespaceUri)}"`
     const attributes = [
+      ownDeclaration,
       ` contextRef="${attr(fact.contextRef)}"`,
       fact.unitRef != null ? ` unitRef="${attr(fact.unitRef)}"` : '',
       fact.decimals != null ? ` decimals="${fact.decimals}"` : '',
@@ -105,8 +107,10 @@ export function writeNumericXbrlArchive(directory: string, documentId: string, x
   try {
     const descriptor = fs.openSync(temporary, 'wx')
     try {
-      fs.writeSync(descriptor, gz)
+      fs.writeFileSync(descriptor, gz)
       fs.fsyncSync(descriptor)
+      const written = fs.fstatSync(descriptor).size
+      if (written !== gz.length) throw new Error(`${documentId}: wrote ${written} of ${gz.length} bytes`)
     } finally {
       fs.closeSync(descriptor)
     }
@@ -134,7 +138,7 @@ export function readNumericXbrlArchive(directory: string, documentId: string): A
   }
   let xml: string
   try {
-    xml = zlib.gunzipSync(gz).toString('utf8')
+    xml = zlib.gunzipSync(gz, { maxOutputLength: MAX_ARCHIVE_XML_BYTES }).toString('utf8')
   } catch (error) {
     return { found: false, rejected: `gzip: ${error instanceof Error ? error.message : String(error)}` }
   }
