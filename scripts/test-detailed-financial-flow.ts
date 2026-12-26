@@ -181,7 +181,10 @@ async function main() {
 
   // Facts of another document are refused before anything is written.
   await assert.rejects(store('DOC-X', factsA, 'wrong'), /another document/)
+  // So are facts whose disclosure_id is not the document id: the lookups by both ids would miss their rows.
+  await assert.rejects(store('DOC-A', factsA.map((fact) => ({ ...fact, disclosureId: 'DISC-A' })), 'other disclosure'), /disclosure_id equal/)
   assert.equal(await checkpointOf('DOC-X'), null)
+  assert.equal((await checkpointOf('DOC-A'))?.details.marker, 'second', 'nothing was written')
 
   // A document that now yields no facts keeps the stored rows. Its checkpoint says how many were kept and
   // carries no parser version, so the rows are not taken for this version's reading of the document.

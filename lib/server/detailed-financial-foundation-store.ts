@@ -105,7 +105,8 @@ function rowToFact(row: Record<string, unknown>): DetailedFinancialFact {
 /**
  * The rows of one document. disclosure_id is given with document_id so that the existing index on
  * disclosure_id is used (document_id has none): every row is written with both set to the EDINET docID
- * (the backfill passes the docID for both, and the parser falls back to documentId).
+ * (the backfill passes the docID for both, the parser falls back to documentId, and the store refuses
+ * facts whose disclosure_id differs).
  */
 export const DETAILED_FACTS_OF_DOCUMENT = {
   count: `SELECT COUNT(*) AS count FROM detailed_financial_facts WHERE disclosure_id = ? AND document_id = ?`,
@@ -123,6 +124,10 @@ export async function storeDetailedFinancialDocument(input: {
   const { documentId, facts } = input
   if (facts.some((fact) => fact.documentId !== documentId)) {
     throw new Error(`detailed financial facts of another document were passed for ${documentId}`)
+  }
+  // The lookups above find a document's rows by both ids: a row with another disclosure_id would be left behind.
+  if (facts.some((fact) => fact.disclosureId !== documentId)) {
+    throw new Error(`detailed financial facts of ${documentId} must have disclosure_id equal to the document id`)
   }
   await ensureReady()
   const statements: Statement[] = []
