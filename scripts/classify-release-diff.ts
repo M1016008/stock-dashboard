@@ -15,6 +15,11 @@ type Change = { status: string; path: string; oldPath?: string }
 const CODE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/
 const RUNS = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|sql)$/ // 3 で足した行を見るファイル（文書の SQL の例は数えない）
 const isTest = (file: string) => /^scripts\/test-[^/]+\.ts$/.test(file)
+// node の fs の書く関数（後ろの Sync も同じ）と、fs を読み込む形
+const FS_MODULE = String.raw`['"](?:node:)?fs(?:\/promises)?['"]`
+const FS_WRITES = 'writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|mkdtemp|copyFile|cp|truncate|ftruncate|symlink|link|open|write|writev|chmod|lchmod|fchmod|chown|lchown|fchown|utimes|lutimes|futimes|createWriteStream'
+const FS_CALL = String.raw`(?:promises\s*\.\s*)?(?:${FS_WRITES})(?:Sync)?\b`
+const IMPORTS_FS = new RegExp(String.raw`(?:\bfrom\s*|\b(?:require|import)\(\s*)${FS_MODULE}`)
 // 3・6 の「書く形」。足した行はつなげてから当てる（UPDATE と SET が別の行でも拾う）
 export const WRITE_PATTERNS: Array<[string, RegExp]> = [
   ['SQL INSERT', /\bINSERT\s+(?:OR\s+\w+\s+)?INTO\b/i],
@@ -31,28 +36,44 @@ export const WRITE_PATTERNS: Array<[string, RegExp]> = [
   ['execRun/execBatch/executeMultiple', /\b(?:execRun|execBatch|executeMultiple)\(/],
   ['.batch(', /\.batch\(/],
   ['db.insert/update/delete', /\bdb\.(?:insert|update|delete)\(/],
-  ['fs write', /\b(?:fs|fsp|fsPromises|promises)\.(?:writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|copyFile|cp|truncate|symlink)\b|\b(?:writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|copyFile|cp|truncate|symlink)Sync\b|\bcreateWriteStream\b|import\s*\{[^}]*\b(?:writeFile|appendFile|rm|unlink|rename|mkdir|copyFile|cp|truncate|symlink|open|promises)\b[^}]*\}\s*from\s*['"](?:node:)?fs/],
+  ['fs write', new RegExp(String.raw`\b(?:fs|fsp|fsPromises|promises)\s*\.\s*${FS_CALL}|\b(?:${FS_WRITES})Sync\b|\bcreateWriteStream\b|import\s*\{[^}]*\b(?:${FS_WRITES})(?:Sync)?\b[^}]*\}\s*from\s*${FS_MODULE}`)],
   ['child_process', /\bchild_process\b/],
   ['write API (method)', /\bmethod\s*:\s*['"`](?:POST|PUT|PATCH|DELETE)['"`]/i],
   ['"use server"', /['"]use server['"]/],
 ]
-// node の fs に付けた好きな名前（import * as io・import x・const x = require()/await import()）からの書き込み（Codex 2 周目）
-const FS_MODULE = String.raw`['"](?:node:)?fs(?:\/promises)?['"]`
-const FS_WRITE_METHOD = String.raw`(?:promises\s*\.\s*)?(?:writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|copyFile|cp|truncate|symlink|open|createWriteStream|write|writev|chmod|chown|link|mkdtemp|utimes)\b`
+// node の fs に付けた好きな名前（import * as io・import x・{ promises as p }・const x = require()/await import()・const y = x）からの書き込み（Codex 2 周目と、その確かめ）
 const FS_ALIAS = [
   new RegExp(String.raw`\bimport\s+(?:\w+\s*,\s*)?\*\s*as\s+(\w+)\s+from\s*${FS_MODULE}`, 'g'),
   new RegExp(String.raw`\bimport\s+(\w+)\s*(?:,\s*(?:\{[^}]*\}|\*\s*as\s+\w+)\s*)?from\s*${FS_MODULE}`, 'g'),
   new RegExp(String.raw`\b(?:const|let|var)\s+(\w+)\s*=\s*(?:await\s+)?(?:require|import)\(\s*${FS_MODULE}\s*\)`, 'g'),
 ]
-// 名前に付けない import()・require() からそのまま呼ぶ形と、分けて受け取る形（const { rm } = require('fs')）
-const FS_DIRECT = new RegExp(String.raw`(?:require|import)\(\s*${FS_MODULE}\s*\)\s*\)?\s*\.\s*${FS_WRITE_METHOD}|\{[^}]*\b(?:writeFile|appendFile|rm|rmdir|unlink|rename|mkdir|copyFile|cp|truncate|symlink|open|promises|createWriteStream)\b[^}]*\}\s*=\s*(?:await\s+)?(?:require|import)\(\s*${FS_MODULE}`)
+// 分けて受け取った promises（import { promises as p } from 'fs'・const { promises: p } = require('fs')）
+const FS_PROMISES_IMPORT = new RegExp(String.raw`\bimport\s*(?:\w+\s*,\s*)?\{[^}]*\bpromises\b(?:\s+as\s+(\w+))?[^}]*\}\s*from\s*${FS_MODULE}`, 'g')
+const FS_PROMISES_REQUIRE = new RegExp(String.raw`\{[^}]*\bpromises\b(?:\s*:\s*(\w+))?[^}]*\}\s*=\s*(?:await\s+)?(?:require|import)\(\s*${FS_MODULE}`, 'g')
+// 名前に付けない import()・require() からそのまま呼ぶ形と、書く関数を分けて受け取る形（const { rm } = require('fs')）
+const FS_DIRECT = new RegExp(String.raw`(?:require|import)\(\s*${FS_MODULE}\s*\)\s*\)?\s*\.\s*${FS_CALL}|\{[^}]*\b(?:${FS_WRITES})(?:Sync)?\b[^}]*\}\s*=\s*(?:await\s+)?(?:require|import)\(\s*${FS_MODULE}`)
+/** fs に付けた名前を集める（付け替え `const y = x`・`const y = x.promises` も 5 段までたどる）。 */
+function fsAliases(source: string): Set<string> {
+  const aliases = new Set<string>()
+  for (const pattern of FS_ALIAS) for (const match of source.matchAll(pattern)) aliases.add(match[1])
+  for (const pattern of [FS_PROMISES_IMPORT, FS_PROMISES_REQUIRE]) for (const match of source.matchAll(pattern)) aliases.add(match[1] ?? 'promises')
+  for (let round = 0; round < 5 && aliases.size > 0; round++) {
+    const before = aliases.size
+    const rebind = new RegExp(String.raw`\b(?:const|let|var)\s+(\w+)\s*=\s*(?:${[...aliases].join('|')})(?:\s*\.\s*promises)?\s*(?:[;,)\n]|$)`, 'gm')
+    for (const match of source.matchAll(rebind)) aliases.add(match[1])
+    if (aliases.size === before) break
+  }
+  return aliases
+}
 /** 書く形を探す。fileText はそのファイルの中身（足した行だけを見るときに、前からある fs の名前を知るため）。 */
 export function findWrite(text: string, fileText: string = text): string | null {
   for (const [name, pattern] of WRITE_PATTERNS) if (pattern.test(text)) return name
   if (FS_DIRECT.test(text)) return 'fs write'
-  const aliases = new Set<string>()
-  for (const source of [text, fileText]) for (const pattern of FS_ALIAS) for (const match of source.matchAll(pattern)) aliases.add(match[1])
-  if (aliases.size > 0 && new RegExp(String.raw`\b(?:${[...aliases].join('|')})\s*\.\s*${FS_WRITE_METHOD}`).test(text)) return 'fs write'
+  const aliases = new Set([...fsAliases(text), ...fsAliases(fileText)])
+  if (aliases.size === 0) return null
+  const names = [...aliases].join('|')
+  // x.rm(…)・x.promises.rm(…) と、名前から書く関数を分けて受け取る形（const { rm } = x）
+  if (new RegExp(String.raw`\b(?:${names})\s*\.\s*${FS_CALL}|\{[^}]*\b(?:${FS_WRITES})(?:Sync)?\b[^}]*\}\s*=\s*(?:${names})\b`).test(text)) return 'fs write'
   return null
 }
 // 1: 入れてはいけない場所（どれかに当たれば FULL）と、入れてよい場所（どれにも当たらなければ FULL）
@@ -210,14 +231,14 @@ export function classifyReleaseDiff(repo: string, baseRev: string, candidateRev:
   for (const change of changed) {
     const file = change.path
     if (!RUNS.test(file) || isTest(file)) continue
-    // 3: 足した行に書く形（lib はファイルの中身にあれば、書く文の中の 1 行を直しただけでも FULL）
+    // 3: 足した行に書く形（lib と fs を読み込むファイルは、ファイルの中身にあれば、書く文の中の 1 行を直しただけでも FULL）
     const hunks = git(repo, ['diff', '-U0', '-M', base, candidate, '--', ...(change.oldPath ? [change.oldPath] : []), file]).toString('utf8')
     const added = hunks.split('\n').filter((line) => line.startsWith('+') && !line.startsWith('+++ ')).map((line) => line.slice(1)).join('\n')
     const hit = findWrite(added, after.get(file) ?? '')
     if (hit) full('3', file, `足した行に書く形（${hit}）`)
-    else if (file.startsWith('lib/') && change.status !== 'D') {
+    else if (change.status !== 'D' && (file.startsWith('lib/') || IMPORTS_FS.test(after.get(file) ?? '') || IMPORTS_FS.test(before.get(change.oldPath ?? file) ?? ''))) {
       const inFile = findWrite(after.get(file) ?? '') ?? findWrite(before.get(change.oldPath ?? file) ?? '')
-      if (inFile) full('3', file, `lib の書くファイルを変える（${inFile}）`)
+      if (inFile) full('3', file, `${file.startsWith('lib/') ? 'lib' : 'fs を読み込む'}の書くファイルを変える（${inFile}）`)
     }
     // 6: 新しく import したファイルの中身に書く形（1 段だけ）
     if (!CODE.test(file) || change.status === 'D') continue

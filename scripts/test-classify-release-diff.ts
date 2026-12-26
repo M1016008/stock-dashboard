@@ -112,6 +112,14 @@ check('fs alias imported before, write added', 'FULL', ['3'], { 'components/Card
   candidate({ 'components/Card.tsx': ioCard }))
 check('fs promises named alias', 'FULL', ['3'], { 'components/Card.tsx': "import { promises as files } from 'node:fs'\n" + card + 'export const drop = (p: string) => files.unlink(p)\n' })
 check('fs required and destructured', 'FULL', ['3'], { 'components/Card.tsx': card + "export const drop = async (p: string) => { const { rm: gone } = await import('node:fs/promises'); await gone(p) }\n" })
+// Codex 2 周目の直しの確かめで足した形（名前の付け替え、前からある名前に足した呼び出し、Sync の書く関数、promises を読むだけ）
+check('fs alias rebound', 'FULL', ['3'], { 'components/Card.tsx': "import * as x from 'node:fs'\n" + card + "const y = x\nexport const drop = (p: string) => y.rmSync(p)\n" })
+const promisesCard = "import { promises as files } from 'node:fs'\n" + card + 'export const text = (p: string) => files.readFile(p)\n'
+check('fs promises alias before, write added', 'FULL', ['3'], { 'components/Card.tsx': promisesCard + "export const drop = (p: string) => files.rm(p)\n" }, [], candidate({ 'components/Card.tsx': promisesCard }))
+const goneCard = card + "const { rm: gone } = require('node:fs/promises')\nexport const keepIt = () => 1\n"
+check('fs destructured before, call added', 'FULL', ['3'], { 'components/Card.tsx': goneCard + 'export const drop = (p: string) => gone(p)\n' }, [], candidate({ 'components/Card.tsx': goneCard }))
+check('fs writeSync through alias', 'FULL', ['3'], { 'components/Card.tsx': "import * as io from 'node:fs'\n" + card + 'export const put = (fd: number) => io.writeSync(fd, "a")\n' })
+check('fs promises alias read only', 'LIGHT', [], { 'components/Card.tsx': promisesCard })
 check('fs alias read only', 'LIGHT', [], { 'components/Card.tsx': "import * as io from 'node:fs/promises'\n" + card + 'export const text = (p: string) => io.readFile(p)\n' })
 check('local rename only', 'LIGHT', [], { 'components/Card.tsx': card.replace('  look,\n', '  look as seen,\n').replace('look()', 'seen()') })
 check('non-literal dynamic import', 'FULL', ['6'], { 'components/Card.tsx': card + 'export const load = (name: string) => import(name)\n' })
