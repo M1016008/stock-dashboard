@@ -389,14 +389,14 @@ const CONCEPT_RULES: ConceptRule[] = [
   {
     metric: 'change_in_trade_receivables', valueKind: 'duration', concepts: [
       'DecreaseIncreaseInTradeReceivablesOpeCFIFRS', 'DecreaseIncreaseInTradeAndOtherReceivables2OpeCFIFRS',
-      'DecreaseIncreaseInNotesAndAccountsReceivableTradeOpeCF', 'DecreaseIncreaseInAccountsReceivableTradeAndContractAssetsOpeCF',
+      'DecreaseIncreaseInTradeAndOtherReceivablesOpeCFIFRS', 'DecreaseIncreaseInNotesAndAccountsReceivableTradeOpeCF', 'DecreaseIncreaseInAccountsReceivableTradeAndContractAssetsOpeCF',
     ],
   },
   { metric: 'change_in_inventories', valueKind: 'duration', concepts: ['DecreaseIncreaseInInventoriesOpeCFIFRS', 'DecreaseIncreaseInInventoriesOpeCF'] },
   {
     metric: 'change_in_trade_payables', valueKind: 'duration', concepts: [
       'IncreaseDecreaseInTradePayablesOpeCFIFRS', 'IncreaseDecreaseInTradeAndOtherPayables2OpeCFIFRS',
-      'IncreaseDecreaseInTradePayables3OpeCFIFRS', 'IncreaseDecreaseInNotesAndAccountsPayableTradeOpeCF',
+      'IncreaseDecreaseInTradeAndOtherPayablesOpeCFIFRS', 'IncreaseDecreaseInTradePayables3OpeCFIFRS', 'IncreaseDecreaseInNotesAndAccountsPayableTradeOpeCF',
     ],
   },
   {
