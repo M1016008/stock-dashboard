@@ -38,6 +38,13 @@ export type DetailedFinancialMetric =
 
 export type DetailedFinancialSource = 'jquants_summary' | 'jquants_details' | 'edinet_xbrl' | 'calculated'
 
+/**
+ * Version of the EDINET reading rules below. Raise it whenever CONCEPT_RULES or the derivations change:
+ * the backfill records it per document, and DETAIL_FIN_REPROCESS_OLD_VERSIONS=1 parses again only the
+ * documents read by another version. Documents stored before versions were recorded count as old.
+ */
+export const DETAILED_FINANCIAL_PARSER_VERSION = 'edinet-detailed-financial-v2'
+
 export interface DetailedFinancialSourcePolicy {
   metric: DetailedFinancialMetric
   primary: DetailedFinancialSource
@@ -525,6 +532,51 @@ export function analyzeDetailedConceptGaps(
     if (names.length > 0) output[category] = names
   }
   return output
+}
+
+export interface AnnualReportIndexRow {
+  docID: string
+  periodEnd?: string | null
+  submitDateTime?: string | null
+  parentDocID?: string | null
+}
+
+/**
+ * Picks the annual reports (and their corrections) to read for each ticker, ordered by ticker and filing
+ * time. Without periods, only each ticker's latest fiscal period is kept (the original behaviour). With
+ * periods = N, the N latest fiscal periods are kept; a correction that carries no period end of its own
+ * takes the period of the original it corrects, when that original is in the list.
+ */
+export function selectAnnualReports<T extends AnnualReportIndexRow>(
+  documents: T[],
+  tickerOf: (document: T) => string | null,
+  periods?: number,
+): T[] {
+  const bySubmitTime = (left: T, right: T) => (left.submitDateTime ?? '').localeCompare(right.submitDateTime ?? '')
+  const grouped = new Map<string, T[]>()
+  for (const document of documents) {
+    const ticker = tickerOf(document)
+    if (!ticker) continue
+    grouped.set(ticker, [...(grouped.get(ticker) ?? []), document])
+  }
+  const selected: T[] = []
+  for (const group of grouped.values()) {
+    if (periods == null) {
+      const latestPeriod = group.map((document) => document.periodEnd ?? '').sort().at(-1) ?? ''
+      selected.push(...group.filter((document) => (document.periodEnd ?? '') === latestPeriod))
+      continue
+    }
+    const byId = new Map(group.map((document) => [document.docID, document]))
+    const resolved = group.map((document) => ({
+      ...document,
+      periodEnd: document.periodEnd || (document.parentDocID ? byId.get(document.parentDocID)?.periodEnd : null) || null,
+    }))
+    const kept = new Set([...new Set(resolved.flatMap((document) => document.periodEnd ?? []))].sort().reverse().slice(0, periods))
+    selected.push(...resolved.filter((document) => document.periodEnd != null && kept.has(document.periodEnd)))
+  }
+  return selected.sort((left, right) => (
+    (tickerOf(left) ?? '').localeCompare(tickerOf(right) ?? '') || bySubmitTime(left, right)
+  ))
 }
 
 export function selectDetailedFactsAsOf(

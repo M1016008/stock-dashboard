@@ -2,6 +2,7 @@ import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
 import {
   analyzeDetailedConceptGaps,
   parseEdinetDetailedFinancialFacts,
+  selectAnnualReports,
   type DetailedConceptGapReport,
 } from '@/lib/detailed-financial-foundation'
 import { client, ensureReady } from '@/lib/db/client'
@@ -13,8 +14,9 @@ import {
   type EdinetDocumentIndexRow,
 } from '@/lib/server/edinet-api'
 import {
-  detailedFinancialDocumentExists,
-  saveDetailedFinancialFacts,
+  detailedFinancialDocumentAlreadyProcessed,
+  saveBackfillCheckpoint,
+  storeDetailedFinancialDocument,
 } from '@/lib/server/detailed-financial-foundation-store'
 import { calculateAndStoreAdvancedFinancialMetrics } from '@/lib/server/detailed-financial-metrics'
 
@@ -23,12 +25,13 @@ const MAX_DOCUMENTS = Math.max(1, Number(process.env.DETAIL_FIN_MAX_DOCUMENTS ??
 const FORCE = process.env.DETAIL_FIN_FORCE === '1'
 const PROGRESS_EVERY = Math.max(1, Number(process.env.DETAIL_FIN_PROGRESS_EVERY ?? 50))
 const WORKERS = Math.min(4, Math.max(1, Number(process.env.DETAIL_FIN_WORKERS ?? 3)))
-const REPROCESSABLE_GAP_CONCEPTS = new Set([
-  'BorrowingsCLIFRS',
-  'BorrowingsNCLIFRS',
-  'DepreciationAndOtherAmortizationOpeCF',
-  'PurchaseOfPropertyPlantAndEquipmentAndIntangibleAssetsInvCFIFRS',
-])
+// Unset: each ticker's latest fiscal period only (as before). N: the N latest periods and their corrections.
+const PERIODS = process.env.DETAIL_FIN_PERIODS?.trim() ? Number(process.env.DETAIL_FIN_PERIODS) : undefined
+if (PERIODS !== undefined && !(Number.isInteger(PERIODS) && PERIODS >= 1 && PERIODS <= 10)) {
+  throw new Error('DETAIL_FIN_PERIODS must be an integer from 1 to 10')
+}
+// Parse again only the documents that an older parser version read.
+const REPROCESS_OLD_VERSIONS = process.env.DETAIL_FIN_REPROCESS_OLD_VERSIONS === '1'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -52,7 +55,7 @@ function requestedDates(): string[] {
   if (explicit?.length) return [...new Set(explicit)].sort()
   const end = process.env.DETAIL_FIN_TO?.trim() || isoDate(new Date())
   const defaultStart = new Date(`${end}T00:00:00Z`)
-  defaultStart.setUTCDate(defaultStart.getUTCDate() - 450)
+  defaultStart.setUTCDate(defaultStart.getUTCDate() - 450 - 366 * ((PERIODS ?? 1) - 1))
   const start = process.env.DETAIL_FIN_FROM?.trim() || isoDate(defaultStart)
   return dateRange(start, end)
 }
@@ -129,48 +132,7 @@ async function checkpoint(
   details: Record<string, unknown>,
   errorMessage: string | null = null,
 ): Promise<void> {
-  await client.execute({
-    sql: `
-      INSERT INTO financial_foundation_backfill_checkpoints (
-        checkpoint_type, checkpoint_key, status, source_rows, persisted_rows,
-        details_json, error_message, started_at, finished_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch(), unixepoch(), unixepoch())
-      ON CONFLICT(checkpoint_type, checkpoint_key) DO UPDATE SET
-        status = excluded.status,
-        source_rows = excluded.source_rows,
-        persisted_rows = excluded.persisted_rows,
-        details_json = excluded.details_json,
-        error_message = excluded.error_message,
-        finished_at = excluded.finished_at,
-        updated_at = excluded.updated_at
-    `,
-    args: [checkpointType, key, status, sourceRows, persistedRows, JSON.stringify(details), errorMessage],
-  })
-}
-
-async function documentAlreadyProcessed(documentId: string): Promise<boolean> {
-  const result = await client.execute({
-    sql: `
-      SELECT status, details_json FROM financial_foundation_backfill_checkpoints
-      WHERE checkpoint_type = 'detailed_financial' AND checkpoint_key = ?
-      LIMIT 1
-    `,
-    args: [documentId],
-  })
-  const checkpointRow = result.rows[0]
-  if (checkpointRow) {
-    try {
-      const details = JSON.parse(String(checkpointRow.details_json ?? '{}')) as { conceptGaps?: Record<string, string[]> }
-      const needsReprocessing = Object.values(details.conceptGaps ?? {}).flat().some((concept) => (
-        REPROCESSABLE_GAP_CONCEPTS.has(concept.split(':').at(-1) ?? '')
-      ))
-      if (needsReprocessing) return false
-    } catch {
-      // A malformed diagnostic must not invalidate an otherwise persisted document.
-    }
-  }
-  if (await detailedFinancialDocumentExists(documentId)) return true
-  return ['completed', 'no_data'].includes(String(checkpointRow?.status ?? ''))
+  await saveBackfillCheckpoint({ type: checkpointType, key, status, sourceRows, persistedRows, details, errorMessage })
 }
 
 function mergeConceptGaps(target: DetailedConceptGapReport, source: DetailedConceptGapReport): void {
@@ -178,28 +140,6 @@ function mergeConceptGaps(target: DetailedConceptGapReport, source: DetailedConc
     const current = target[category as keyof DetailedConceptGapReport] ?? []
     target[category as keyof DetailedConceptGapReport] = [...new Set([...current, ...(concepts ?? [])])].sort().slice(0, 40)
   }
-}
-
-function latestAnnualDocuments(documents: EdinetDocumentIndexRow[]): EdinetDocumentIndexRow[] {
-  const grouped = new Map<string, EdinetDocumentIndexRow[]>()
-  for (const document of documents) {
-    const ticker = tickerFromEdinetSecurityCode(document.secCode)
-    if (!ticker) continue
-    const group = grouped.get(ticker) ?? []
-    group.push(document)
-    grouped.set(ticker, group)
-  }
-  const selected: EdinetDocumentIndexRow[] = []
-  for (const group of grouped.values()) {
-    const latestPeriod = group.map((document) => document.periodEnd ?? '').sort().at(-1) ?? ''
-    selected.push(...group
-      .filter((document) => (document.periodEnd ?? '') === latestPeriod)
-      .sort((left, right) => (left.submitDateTime ?? '').localeCompare(right.submitDateTime ?? '')))
-  }
-  return selected.sort((left, right) => (
-    (tickerFromEdinetSecurityCode(left.secCode) ?? '').localeCompare(tickerFromEdinetSecurityCode(right.secCode) ?? '')
-    || (left.submitDateTime ?? '').localeCompare(right.submitDateTime ?? '')
-  ))
 }
 
 async function main() {
@@ -257,9 +197,9 @@ async function main() {
     }
     if (RATE_LIMIT_MS > 0 && index < dates.length - 1) await sleep(RATE_LIMIT_MS)
   }
-  const allLatestTargets = latestAnnualDocuments(documents)
-  const targets = allLatestTargets.slice(0, MAX_DOCUMENTS)
-  const limitedRun = targets.length < allLatestTargets.length
+  const allTargets = selectAnnualReports(documents, (document) => tickerFromEdinetSecurityCode(document.secCode), PERIODS)
+  const targets = allTargets.slice(0, MAX_DOCUMENTS)
+  const limitedRun = targets.length < allTargets.length
   const documentsByTicker = new Map<string, EdinetDocumentIndexRow[]>()
   for (const document of targets) {
     const ticker = tickerFromEdinetSecurityCode(document.secCode)!
@@ -311,12 +251,13 @@ async function main() {
     const conceptGaps: DetailedConceptGapReport = {}
     let tickerFailures = 0
     for (const document of tickerDocuments) {
-      if (!FORCE && await documentAlreadyProcessed(document.docID)) {
+      if (!FORCE && await detailedFinancialDocumentAlreadyProcessed(document.docID, { reprocessOldVersions: REPROCESS_OLD_VERSIONS })) {
         skipped += 1
         continue
       }
       try {
         await waitForDownloadSlot()
+        const documentStartedAt = Date.now()
         const xml = await downloadEdinetPublicXbrl(document.docID)
         const reader = new XbrlFactReader(xml)
         const facts = parseEdinetDetailedFinancialFacts(reader, {
@@ -330,7 +271,9 @@ async function main() {
         })
         const gaps = analyzeDetailedConceptGaps(reader, facts)
         mergeConceptGaps(conceptGaps, gaps)
-        await saveDetailedFinancialFacts(facts, {
+        await storeDetailedFinancialDocument({
+          documentId: document.docID,
+          facts,
           documentType: document.docTypeCode,
           metadata: {
             edinetCode: document.edinetCode ?? null,
@@ -339,12 +282,18 @@ async function main() {
             periodEnd: document.periodEnd ?? null,
             conceptGaps: gaps,
           },
-        })
-        await checkpoint('detailed_financial', document.docID, facts.length > 0 ? 'completed' : 'no_data', reader.facts.length, facts.length, {
-          ticker,
-          publishedAt: document.submitDateTime ?? null,
-          periodEnd: document.periodEnd ?? null,
-          conceptGaps: gaps,
+          checkpoint: {
+            status: facts.length > 0 ? 'completed' : 'no_data',
+            sourceRows: reader.facts.length,
+            persistedRows: facts.length,
+            details: {
+              ticker,
+              publishedAt: document.submitDateTime ?? null,
+              periodEnd: document.periodEnd ?? null,
+              conceptGaps: gaps,
+              elapsedMs: Date.now() - documentStartedAt,
+            },
+          },
         })
         processed += 1
         persistedFacts += facts.length

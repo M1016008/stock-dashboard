@@ -191,6 +191,7 @@
     "backfill:detailed-financial": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/backfill-detailed-financial-foundation.ts",
     "report:detailed-financial": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/report-detailed-financial-coverage.ts",
     "test:detailed-financial": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-detailed-financial-foundation.ts",
+    "test:detailed-financial-ingestion": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-detailed-financial-ingestion.ts",
     "verify:detailed-financial:edinet": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-detailed-financial-edinet.ts",
     "test:stock-decision-summary": "tsx scripts/test-stock-decision-summary.ts",
     "test:stock-sector-context": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-stock-sector-context.ts",
