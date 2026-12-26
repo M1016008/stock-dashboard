@@ -72,7 +72,8 @@ assert.equal(PAGE_CATALOG.dailyClose.href, '/reports/daily-close')
 assert.equal(PAGE_CATALOG.usDailyClose.href, '/us/daily-close')
 assert.equal(PAGE_CATALOG.usSectorEtfs.href, '/us/sector-etfs')
 assert.equal(PAGE_CATALOG.usTradeWorkbench.href, '/us/trade/workbench')
-assert.equal(PAGE_CATALOG.usMa25mMonitor.href, '/us/ma25m-monitor')
+assert.equal(PAGE_CATALOG.ma25mMonitor.href, '/explore/ma')
+assert.equal(PAGE_CATALOG.usMa25mMonitor.href, '/explore/ma?area=us')
 
 assert.ok(navPageIds('jp').includes('sectors'), 'Industry analysis must remain under Market & Industry.')
 assert.ok(navPageIds('jp').includes('periodExplorer'), 'Period Explorer must be available under stock discovery.')
@@ -138,7 +139,9 @@ const areaCases: Array<[string, string | null, HeaderArea, string?]> = [
   ['/ai/ma-lens', 'US', 'jp'],
   ['/ai/transitions', 'COMMODITY', 'jp'],
   // On JP pages `market` is a market-segment filter, not a market switch.
-  ['/ma25m-monitor', 'US', 'jp'],
+  ['/explore/ma', 'US', 'jp'],
+  ['/explore/ma', null, 'us', 'us'],
+  ['/explore/ma', null, 'commodities', 'commodity'],
   ['/large-holders', 'US', 'jp'],
   ['/watchlist', 'US', 'jp'],
   // Prefix matching must respect path segments.
@@ -187,8 +190,8 @@ const expectedCounterparts: Array<[string, string | null, Record<HeaderArea, str
   ['/us/mtf-close-calendar', null, { jp: '/mtf-close-calendar', us: '/us', commodities: '/commodities' }],
   ['/reports/daily-close', null, { jp: '/', us: '/us/daily-close', commodities: '/commodities' }],
   ['/us/daily-close', null, { jp: '/reports/daily-close', us: '/us', commodities: '/commodities' }],
-  // 米国・商品のスクリーナーとステージ行列は /explore に移した（日本株の一覧は /screener のまま。PR 9）
-  ['/screener', null, { jp: '/', us: '/explore?area=us', commodities: '/explore?area=commodity' }],
+  // スクリーナーとステージ行列は 3 つの市場とも /explore（日本株の一覧は PR 9 で移した）
+  ['/explore', null, { jp: '/', us: '/explore?area=us', commodities: '/explore?area=commodity' }],
   ['/trigger-discovery', null, { jp: '/', us: '/us/trigger-discovery', commodities: '/commodities' }],
   ['/us/trigger-discovery', null, { jp: '/trigger-discovery', us: '/us', commodities: '/commodities' }],
   ['/ai/ma-lens', null, { jp: '/', us: '/us/analysis/ml-lens', commodities: '/commodities' }],
@@ -201,6 +204,8 @@ const expectedCounterparts: Array<[string, string | null, Record<HeaderArea, str
   ['/hex-stage', null, { jp: '/', us: '/us', commodities: '/commodities' }],
   // 「銘柄探索」は同じタブのまま area を替える（market=プライム などの絞り込みは持って行かない）。商品のランキングは無いので「条件で絞る」へ
   ['/explore/ranking', 'プライム', { jp: '/', us: '/explore/ranking?area=us', commodities: '/explore?area=commodity' }],
+  // MA 接近も同じ。日本株の月足 MA 監視の market は市場区分の絞り込み
+  ['/explore/ma', 'プライム', { jp: '/', us: '/explore/ma?area=us', commodities: '/explore?area=commodity' }],
   ['/themes', null, { jp: '/', us: '/us', commodities: '/commodities' }],
   ['/themes/ai', null, { jp: '/', us: '/us', commodities: '/commodities' }],
   ['/sector-etfs/1615', null, { jp: '/', us: '/us', commodities: '/commodities' }],
@@ -220,13 +225,18 @@ assert.deepEqual(
   { jp: '/explore/ranking', us: '/us', commodities: '/explore?area=commodity' },
   'US ranking must switch to the JP ranking and fall back to the commodity screen.',
 )
+assert.deepEqual(
+  switchHrefs('/explore/ma', null, null, 'us'),
+  { jp: '/explore/ma', us: '/us', commodities: '/explore?area=commodity' },
+  'US monthly MA must switch to the JP monthly MA and fall back to the commodity screen.',
+)
 // 条件で絞る: 一覧は一覧のまま、ステージ行列は行列のまま市場を替える（商品は行列が無いので一覧）
 function exploreSwitch(areaParam: string | null, viewParam: string | null) {
   const links = buildMarketSwitchLinks({ pathname: '/explore', marketParam: null, areaParam, viewParam })
   return Object.fromEntries(links.map((link) => [link.area, link.href])) as Record<HeaderArea, string>
 }
-assert.deepEqual(exploreSwitch('us', null), { jp: '/screener', us: '/us', commodities: '/explore?area=commodity' })
-assert.deepEqual(exploreSwitch('commodity', null), { jp: '/screener', us: '/explore?area=us', commodities: '/commodities' })
+assert.deepEqual(exploreSwitch('us', null), { jp: '/explore', us: '/us', commodities: '/explore?area=commodity' })
+assert.deepEqual(exploreSwitch('commodity', null), { jp: '/explore', us: '/explore?area=us', commodities: '/commodities' })
 assert.deepEqual(exploreSwitch(null, 'matrix'), { jp: '/', us: '/explore?area=us&view=matrix', commodities: '/explore?area=commodity' })
 assert.deepEqual(exploreSwitch('us', 'matrix'), { jp: '/explore?view=matrix', us: '/us', commodities: '/explore?area=commodity' })
 
@@ -240,7 +250,7 @@ assert.match(lensLinks[0].title, new RegExp(PAGE_CATALOG.maLens.label), 'Counter
 assert.match(lensLinks[2].title, /対応するコモディティページはありません/, 'Home fallbacks must say there is no counterpart.')
 
 // The Nikkei 225 universe is JP-only: kept on the JP link, dropped across markets.
-assert.deepEqual(switchHrefs('/screener', null, 'nikkei225'), {
+assert.deepEqual(switchHrefs('/explore', null, 'nikkei225'), {
   jp: '/?universe=nikkei225',
   us: '/explore?area=us',
   commodities: '/explore?area=commodity',

@@ -237,7 +237,7 @@ function HeatmapGrid({
               sectorDir: 'desc',
               sectorMargin: null,
             })
-          : `/screener?${new URLSearchParams({
+          : `/explore?${new URLSearchParams({
               ...(baseParams.universe ? { universe: baseParams.universe } : {}),
               ...(classification === 'major'
                 ? { majorCategory: row.sector_name }

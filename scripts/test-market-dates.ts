@@ -63,7 +63,7 @@ async function main() {
 
   // 画面は新しい API だけを呼ぶ。古い 5 本は消した（12/20 オーナー決定: 外の設定に古い名前が無いことを確かめた後）
   const callers = [
-    'app/screener/page.tsx',
+    'components/screener/JpScreenerClient.tsx',
     'components/hex/HexStageMapView.tsx',
     'components/hex/HexDateSelector.tsx',
     'components/dashboard/DashboardDateSelector.tsx',

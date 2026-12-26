@@ -1,3 +1,6 @@
+// lib/server/ma-monitor/us.ts
+// 米国株の月足 MA 監視の一覧（/api/ma25m-monitor?area=us）。もとは app/api/us/ma25m-monitor/route.ts。
+// 銘柄ごとの要約（app/api/us/ma25m-monitor/[ticker]）は別の入口のまま。
 import { NextRequest, NextResponse } from 'next/server'
 import { execAll, execGet } from '@/lib/db/client'
 import {
@@ -34,10 +37,6 @@ import {
   usMonthlyMaLimitations,
   type UsMonthlyMaSourceRow,
 } from '@/lib/us-ma25m-monitor'
-
-export const dynamic = 'force-dynamic'
-export const revalidate = 0
-export const fetchCache = 'force-no-store'
 
 type SourceNameRow = { source: string }
 
@@ -118,7 +117,7 @@ function stableErrorCode(error: unknown, status: number): string {
   return status === 503 ? 'us_monthly_ma_source_unavailable' : 'us_monthly_ma_failed'
 }
 
-export async function GET(request: NextRequest) {
+export async function usMonthlyMaMonitorResponse(request: NextRequest) {
   try {
     const params = request.nextUrl.searchParams
     const values = Object.fromEntries(QUERY_NAMES.map((name) => [name, oneParam(params, name)]))

@@ -27,7 +27,7 @@ import {
 } from '@/lib/server/us-monthly-ma-generation'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { NextRequest } from 'next/server'
-import { GET as getMonitorList } from '@/app/api/us/ma25m-monitor/route'
+import { GET as getMonitorList } from '@/app/api/ma25m-monitor/route'
 import { GET as getMonitorDetail } from '@/app/api/us/ma25m-monitor/[ticker]/route'
 
 const root = process.cwd()
@@ -213,9 +213,9 @@ assert.equal(attestUsMonthlyMaGeneration({ ...attestedRun, payloadJson: JSON.str
   stage: 'complete', priceBasis: US_MONTHLY_MA_PRICE_BASIS, tickerStart: 'AAPL',
 }) }).ok, false)
 
-const listRoute = fs.readFileSync(path.join(root, 'app/api/us/ma25m-monitor/route.ts'), 'utf8')
+const listRoute = fs.readFileSync(path.join(root, 'lib/server/ma-monitor/us.ts'), 'utf8')
 const detailRoute = fs.readFileSync(path.join(root, 'app/api/us/ma25m-monitor/[ticker]/route.ts'), 'utf8')
-const page = fs.readFileSync(path.join(root, 'app/us/ma25m-monitor/page.tsx'), 'utf8')
+const page = fs.readFileSync(path.join(root, 'components/explore/ma/UsMonthlyMaMonitor.tsx'), 'utf8')
 
 for (const route of [listRoute, detailRoute]) {
   assert.match(route, /market_daily_snapshots/)
@@ -248,7 +248,10 @@ for (const route of [listRoute, detailRoute]) {
   // 米国株の値動きと Snapshot を、市場だけで日の範囲を全部たどる読み込みを戻さない
   assert.doesNotMatch(route, /MAX\((?:prices\.)?imported_at\)|MAX\(computed_at\)/)
 }
-assert.match(page, /\/api\/us\/ma25m-monitor/)
+// 一覧は日本株と同じ /api/ma25m-monitor に area=us を付けて読む。古い一覧の API は消した
+assert.match(page, /apiQuery\.set\(EXPLORE_AREA_PARAM, 'us'\)[\s\S]*fetch\(`\/api\/ma25m-monitor\?\$\{apiQuery\}`/)
+assert.doesNotMatch(page, /\/api\/us\/ma25m-monitor/)
+assert.throws(() => fs.readFileSync(path.join(root, 'app/api/us/ma25m-monitor/route.ts')), 'the old US list API must be removed')
 assert.match(page, /\/us\/stock\//)
 assert.match(page, /3・5・10・15・20・25か月線/)
 assert.match(page, /10か月前の完了月末Snapshot/)
@@ -379,8 +382,13 @@ async function verifyInvalidQueries(): Promise<void> {
     'contactPct=nan',
     'period=3&period=5',
   ]
+  // area は jp か us だけ
+  for (const area of ['commodity', 'US', '']) {
+    const response = await getMonitorList(new NextRequest(`http://localhost/api/ma25m-monitor?area=${area}`))
+    assert.equal(response.status, 400, `unknown area must fail closed: ${area}`)
+  }
   for (const query of invalidListCases) {
-    const response = await getMonitorList(new NextRequest(`http://localhost/api/us/ma25m-monitor?${query}`))
+    const response = await getMonitorList(new NextRequest(`http://localhost/api/ma25m-monitor?area=us&${query}`))
     assert.equal(response.status, 400, `list query must fail closed: ${query}`)
   }
 

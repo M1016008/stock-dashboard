@@ -146,6 +146,7 @@ async function main(): Promise<void> {
     selectTwoYearLineSummary,
     TwoYearLineServingUnavailableError,
     twoYearLineSearchHistoryStartDate,
+    twoYearLineServingIsCurrent,
   } = await import('../lib/server/two-year-line-search')
 
   assert.equal(twoYearLineSearchHistoryStartDate('2026-10-23'), '2018-01-01')
@@ -236,6 +237,12 @@ async function main(): Promise<void> {
     TwoYearLineServingUnavailableError,
     'a missing ticker must not be interpreted as no qualifying line',
   )
+  assert.equal(await twoYearLineServingIsCurrent({ market: 'JP', tickers: jpServingTickers, asOfDate: '2027-12-30' }), true)
+  assert.equal(
+    await twoYearLineServingIsCurrent({ market: 'JP', tickers: ['NOT-COVERED'], asOfDate: '2027-12-30' }),
+    false,
+    'a stored payload that misses a current ticker must be rebuilt',
+  )
 
   await buildTwoYearLineServingCache({ market: 'JP', tickers: ['JP-SPLIT'], asOfDate: '2021-12-30' })
   clearTwoYearLineSearchCachesForQa()
@@ -263,6 +270,7 @@ async function main(): Promise<void> {
     TwoYearLineServingUnavailableError,
     'price-basis corruption must fail closed',
   )
+  assert.equal(await twoYearLineServingIsCurrent({ market: 'JP', tickers: ['JP-LINE'], asOfDate: '2027-12-30' }), false)
   await buildTwoYearLineServingCache({ market: 'JP', tickers: jpServingTickers, asOfDate: '2027-12-30' })
 
   for (const status of ['failed', 'running'] as const) {
