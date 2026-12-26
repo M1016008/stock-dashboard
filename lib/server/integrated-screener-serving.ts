@@ -278,6 +278,12 @@ async function readScreeningSourceStateUncached(
       (SELECT MAX(computed_at) FROM sector_structure_daily WHERE taxonomy = '33'
         AND date = (SELECT MAX(date) FROM sector_structure_daily WHERE taxonomy = '33' AND date <= ?)) AS sector_generation
   `, [asOf, asOf, asOf, asOf, asOf, cutoff, asOf, asOf, asOf])
+  // batch-listed-info rewrites names, sectors and segments without touching shares_updated_at or added_at, so the
+  // listing columns the build reads are compared by content (one small table, every row).
+  const listing = await execAll<Record<string, unknown>>(`
+    SELECT ticker, name, active, market_segment, sector17_name, sector33_name, shares_outstanding
+    FROM ticker_universe ORDER BY ticker
+  `)
   const snapshotDate = asString(row?.snapshot_date)
   const valuationDate = asString(row?.valuation_date)
   if (!snapshotDate) throw new Error(`No daily snapshot is available on or before ${asOf}`)
@@ -294,6 +300,7 @@ async function readScreeningSourceStateUncached(
     disclosureGeneration: row?.disclosure_generation ?? null,
     classificationGeneration: row?.classification_generation ?? null,
     universeGeneration: row?.universe_generation ?? null,
+    listingGeneration: stableCacheKey(listing),
     momentumGeneration: row?.momentum_generation ?? null,
     marginGeneration: row?.margin_generation ?? null,
     sectorGeneration: row?.sector_generation ?? null,
