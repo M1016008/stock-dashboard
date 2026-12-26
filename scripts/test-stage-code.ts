@@ -73,7 +73,7 @@ const screens = [
   'app/explore/ranking/PeriodExplorerClient.tsx',
   'components/explore/ma/JpMonthlyMaMonitor.tsx',
   'components/explore/ma/UsMonthlyMaMonitor.tsx',
-  'app/trigger-discovery/TriggerDiscoveryClient.tsx',
+  'components/explore/trigger/TriggerDiscoveryClient.tsx',
   'components/us/trigger-discovery/UsTriggerResultsTable.tsx',
   'components/us/trigger-discovery/UsTriggerResultCards.tsx',
   // PR 2: ③の外の画面
@@ -117,7 +117,7 @@ for (const file of screens) {
 assert.doesNotMatch(readFileSync('components/us/trigger-discovery/UsTriggerControls.tsx', 'utf8'), /StageCells/)
 assert.equal(existsSync('components/ui/StageDots.tsx'), false, 'StageDots は StageCode に置き換えて消した')
 assert.doesNotMatch(readFileSync('components/us/backtest/UsBacktestParts.tsx', 'utf8'), /StageRow/)
-for (const file of ['app/trigger-discovery/TriggerDiscoveryClient.tsx', 'components/us/trigger-discovery/UsTriggerResultsTable.tsx', 'components/us/backtest/UsBacktestResults.tsx']) {
+for (const file of ['components/explore/trigger/TriggerDiscoveryClient.tsx', 'components/us/trigger-discovery/UsTriggerResultsTable.tsx', 'components/us/backtest/UsBacktestResults.tsx']) {
   const source = readFileSync(file, 'utf8')
   assert.match(source, /<StagePairs/, file)
   assert.doesNotMatch(source, /grid grid-cols-6 gap-1|flex gap-0\.5 text-\[9px\]/, file)

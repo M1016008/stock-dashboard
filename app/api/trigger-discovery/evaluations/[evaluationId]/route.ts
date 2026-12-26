@@ -3,6 +3,7 @@ import {
   TriggerEvaluationNotFoundError,
   getTriggerEvaluationDetail,
 } from '@/lib/server/trigger-evaluations'
+import { invalidTriggerAreaResponse, triggerRouteMarket } from '@/lib/server/trigger-discovery-routes'
 import { SavedTriggerValidationError } from '@/lib/trigger-definition'
 
 export const dynamic = 'force-dynamic'
@@ -11,11 +12,15 @@ export const fetchCache = 'force-no-store'
 
 type RouteContext = { params: Promise<{ evaluationId: string }> }
 
+// ?area=us は米国株の評価 Snapshot
 export async function GET(request: NextRequest, context: RouteContext) {
+  const market = triggerRouteMarket(request)
+  if (!market) return invalidTriggerAreaResponse()
   try {
     const { evaluationId } = await context.params
     const response = await getTriggerEvaluationDetail({
       evaluationId,
+      market,
       limit: Number(request.nextUrl.searchParams.get('limit') ?? 100),
       offset: Number(request.nextUrl.searchParams.get('offset') ?? 0),
     })

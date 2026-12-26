@@ -65,7 +65,7 @@ const pages: Check[] = [
   `/themes/${encodeURIComponent('フィジカルAI')}`,
   '/themes',
   '/trade/workbench',
-  '/trigger-discovery',
+  '/explore/ma?view=trigger',
   '/us',
   '/us/analysis/backtest',
   '/us/analysis/ml-lens',
@@ -83,7 +83,7 @@ const pages: Check[] = [
   '/explore?area=us&view=matrix',
   '/us/stock/AAPL',
   '/us/trade/workbench',
-  '/us/trigger-discovery',
+  '/explore/ma?area=us&view=trigger',
   '/watchlist',
 ].map((pagePath) => ({ name: `page ${pagePath}`, path: pagePath, kind: 'html' }))
 
@@ -256,14 +256,6 @@ const apiChecks: Check[] = [
   },
   { name: 'JP monthly MA monitor', path: '/api/ma25m-monitor?period=all&limit=5', kind: 'json', requiredPaths: ['date', 'periods', 'summary.monitored', 'summary.clusters'] },
   { name: 'JP monthly MA detail', path: '/api/ma25m-monitor/7003', kind: 'json', requiredPaths: ['ticker', 'monitors', 'clusters'] },
-  {
-    name: 'Trigger Discovery options',
-    path: '/api/trigger-discovery/options',
-    kind: 'json',
-    requiredPaths: ['latestAsOf', 'markets'],
-    nonEmptyPaths: ['markets'],
-    expectedValues: { contractVersion: 'trigger-discovery-options-v1' },
-  },
   {
     name: 'Saved Trigger definitions',
     path: '/api/trigger-discovery/saved',
@@ -666,11 +658,11 @@ const apiChecks: Check[] = [
     expectedValues: { market: 'US', from: '2026-10-01', to: '2026-10-31' },
   },
   {
-    name: 'US trigger discovery options',
-    path: '/api/us/trigger-discovery/options',
+    name: 'US Saved Trigger definitions',
+    path: '/api/trigger-discovery/saved?area=us',
     kind: 'json',
-    requiredPaths: ['latestAsOf', 'activeCount', 'supportedTimeframes', 'exchanges'],
-    expectedValues: { contractVersion: 'us-trigger-discovery-options-v1', market: 'US', currency: 'USD' },
+    requiredPaths: ['definitions'],
+    expectedValues: { contractVersion: 'saved-trigger-definition-v1' },
   },
   { name: 'US quote', path: '/api/us/quote/AAPL', kind: 'json' },
   { name: 'US history', path: '/api/us/history/AAPL?period=1y&meta=1', kind: 'json' },

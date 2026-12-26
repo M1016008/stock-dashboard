@@ -1,3 +1,4 @@
+// 米国株の Mini Chart（/api/trigger-discovery/mini-charts?area=us）。もとの /api/us/trigger-discovery/mini-charts。
 import { NextRequest } from 'next/server'
 import {
   getTriggerDiscoveryMiniCharts,
@@ -5,12 +6,7 @@ import {
 } from '@/lib/server/trigger-discovery-mini-charts'
 import { createUsTriggerDiscoveryMiniChartDataSource } from '@/lib/server/us-trigger-discovery'
 
-export const dynamic = 'force-dynamic'
-export const revalidate = 0
-export const fetchCache = 'force-no-store'
-export const maxDuration = 60
-
-export async function POST(request: NextRequest) {
+export async function usTriggerDiscoveryMiniChartsResponse(request: NextRequest): Promise<Response> {
   const startedAt = performance.now()
   try {
     const result = await getTriggerDiscoveryMiniCharts(await request.json(), {

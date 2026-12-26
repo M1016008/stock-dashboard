@@ -25,6 +25,7 @@ import {
   YAxis,
 } from 'recharts'
 import { MeasuredChartFrame } from '@/components/charts/MeasuredChartFrame'
+import { exploreMaViewHref } from '@/components/explore/explore-links'
 import { HistoricalOutcomeWorkspace } from '@/components/trigger-discovery/HistoricalOutcomeWorkspace'
 import { TriggerFollowUpDrawer } from '@/components/trigger-discovery/TriggerFollowUpDrawer'
 import { TriggerScoreCell } from '@/components/trigger-discovery/TriggerScoreCell'
@@ -624,7 +625,7 @@ export function HistoricalScanWorkspace({ buildRequest }: Props) {
                             <tr key={`${event.date}-${event.ticker}-${event.eventType}-${index}`} className="border-b border-[var(--color-border-soft)] bg-white hover:bg-[var(--color-surface-subtle)]">
                               <td className="whitespace-nowrap px-2 py-2 align-top tabular-nums">
                                 <div className="font-medium text-[var(--color-text-primary)]">{event.date}</div>
-                                <a href={`/trigger-discovery?${singleDayParams}`} className="mt-0.5 block text-[9px] text-[var(--color-brand-700)] hover:underline">単日で見る</a>
+                                <a href={`${exploreMaViewHref('jp', 'trigger')}&${singleDayParams}`} className="mt-0.5 block text-[9px] text-[var(--color-brand-700)] hover:underline">単日で見る</a>
                               </td>
                               <td className="max-w-[180px] px-2 py-2 align-top">
                                 <Link href={`/stock/${event.ticker}`} className="font-semibold text-[var(--color-text-primary)] hover:text-[var(--color-brand-700)]">{event.ticker}</Link>

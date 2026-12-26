@@ -7,7 +7,7 @@ import {
 } from '../lib/client/trigger-discovery-navigation-restore'
 
 const now = Date.UTC(2026, 8, 15, 0, 0, 0)
-const returnUrl = '/trigger-discovery?qa=navigation-restore&mode=current'
+const returnUrl = '/explore/ma?view=trigger&qa=navigation-restore&mode=current'
 const returnToken = 'qa-return-token'
 const payload = {
   mode: 'current',
@@ -136,7 +136,7 @@ assert.equal(parseTriggerDiscoveryNavigationSnapshot({
 assert.equal(parseTriggerDiscoveryNavigationSnapshot({
   serialized,
   historyToken: returnToken,
-  currentUrl: '/trigger-discovery?mode=period',
+  currentUrl: '/explore/ma?view=trigger&mode=period',
   now,
 }), null, 'a period-analysis URL must not receive a current-search snapshot')
 assert.equal(parseTriggerDiscoveryNavigationSnapshot({

@@ -3,10 +3,10 @@
 // components/us/trigger-discovery/UsSavedTriggerBar.tsx
 //
 // US 条件トリガーの「保存済みTrigger」帯。検索フォームと結果の間に 1 段で置く。
-// - API は US 専用 (/api/us/trigger-discovery/saved/**) だけを使う。日本株の保存 API は呼ばない
+// - API は米国株の保存 (/api/trigger-discovery/saved/**?area=us) だけを使う。日本株の保存は呼ばない
 // - 基準日は保存しない。読込時は親が最新データ日で request を組み直して即時検索する
 // - 「最新を評価」は明示操作のときだけ実行する (自動実行しない)。結果は評価日・候補数・再利用だけを短く出す
-// - 通知設定は既存の TriggerNotificationSettingsPanel を US の apiBase で再利用する (メール送信は行わない)
+// - 通知設定は既存の TriggerNotificationSettingsPanel を market="US" で再利用する (メール送信は行わない)
 // - 比較・保存に使う設定値 (currentConfigs) は親が buildUsTriggerRequest から作って渡す。ここでは再計算しない
 
 import { type FormEvent, useEffect, useRef, useState } from 'react'
@@ -28,8 +28,9 @@ import {
   TRIGGER_EVALUATION_CONTRACT_VERSION,
   type TriggerEvaluationRunResponse,
 } from '@/lib/trigger-evaluation'
+import { triggerDiscoveryApiUrl } from '@/lib/trigger-discovery-contract'
 
-export const US_SAVED_TRIGGER_API_BASE = '/api/us/trigger-discovery/saved'
+const usSavedTriggerApi = (path = '') => triggerDiscoveryApiUrl(`saved${path}`, 'US')
 
 export interface UsSavedTriggerConfigs {
   evaluationConfig: SavedTriggerEvaluationConfig
@@ -99,7 +100,7 @@ function definitionFrom(body: unknown, fallback: string): SavedTriggerDefinition
 }
 
 async function fetchSavedDefinitions(signal: AbortSignal | undefined): Promise<SavedTriggerDefinition[]> {
-  const body = await requestJson(US_SAVED_TRIGGER_API_BASE, { signal }, '保存済みTriggerを取得できませんでした。') as SavedTriggerListResponse | null
+  const body = await requestJson(usSavedTriggerApi(), { signal }, '保存済みTriggerを取得できませんでした。') as SavedTriggerListResponse | null
   if (!body || !Array.isArray(body.definitions)) throw new Error('保存済みTriggerを取得できませんでした。')
   if (body.contractVersion !== SAVED_TRIGGER_CONTRACT_VERSION) throw new Error('保存済みTriggerの形式が想定と異なります。ページを再読み込みしてください。')
   return body.definitions
@@ -231,7 +232,7 @@ export function UsSavedTriggerBar({
     setSaveMode(null)
     try {
       const body = await requestJson(
-        `${US_SAVED_TRIGGER_API_BASE}/${encodeURIComponent(selectedId)}`,
+        usSavedTriggerApi(`/${encodeURIComponent(selectedId)}`),
         { signal: lifecycle.current?.signal },
         '保存済みTriggerを読み込めませんでした。',
       )
@@ -283,7 +284,7 @@ export function UsSavedTriggerBar({
     try {
       const isRename = mode === 'rename'
       const body = await requestJson(
-        isRename ? `${US_SAVED_TRIGGER_API_BASE}/${encodeURIComponent(activeDefinition!.id)}` : US_SAVED_TRIGGER_API_BASE,
+        isRename ? usSavedTriggerApi(`/${encodeURIComponent(activeDefinition!.id)}`) : usSavedTriggerApi(),
         {
           method: isRename ? 'PATCH' : 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -319,7 +320,7 @@ export function UsSavedTriggerBar({
     setSaveMode(null)
     try {
       const body = await requestJson(
-        `${US_SAVED_TRIGGER_API_BASE}/${encodeURIComponent(activeDefinition.id)}`,
+        usSavedTriggerApi(`/${encodeURIComponent(activeDefinition.id)}`),
         {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
@@ -349,7 +350,7 @@ export function UsSavedTriggerBar({
     setSaveMode(null)
     try {
       const body = await requestJson(
-        `${US_SAVED_TRIGGER_API_BASE}/${encodeURIComponent(target.id)}`,
+        usSavedTriggerApi(`/${encodeURIComponent(target.id)}`),
         { method: 'DELETE', signal: lifecycle.current?.signal },
         'アーカイブできませんでした。',
       ) as { archived?: unknown } | null
@@ -379,7 +380,7 @@ export function UsSavedTriggerBar({
     setMessage(null)
     try {
       const body = await requestJson(
-        `${US_SAVED_TRIGGER_API_BASE}/${encodeURIComponent(target.id)}/evaluate`,
+        usSavedTriggerApi(`/${encodeURIComponent(target.id)}/evaluate`),
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -504,7 +505,7 @@ export function UsSavedTriggerBar({
                 {evaluatingActive ? <LoaderCircle size={12} className="animate-spin" aria-hidden /> : <Play size={12} aria-hidden />}
                 {evaluatingActive ? '評価中…' : '最新を評価'}
               </button>
-              <TriggerNotificationSettingsPanel key={activeDefinition.id} definition={activeDefinition} apiBase={US_SAVED_TRIGGER_API_BASE} />
+              <TriggerNotificationSettingsPanel key={activeDefinition.id} definition={activeDefinition} market="US" />
               <button
                 type="button"
                 disabled={busy || evaluatingActive}

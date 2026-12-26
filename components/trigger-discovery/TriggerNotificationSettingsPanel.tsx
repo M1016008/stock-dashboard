@@ -3,6 +3,7 @@
 import { Bell, ChevronDown, LoaderCircle, Save, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { SavedTriggerDefinition } from '@/lib/trigger-definition'
+import { triggerDiscoveryApiUrl } from '@/lib/trigger-discovery-contract'
 import {
   MAX_CANDIDATES_IN_DIGEST,
   TRIGGER_NOTIFICATION_CONTRACT_VERSION,
@@ -106,10 +107,11 @@ function EventCheckbox({ event, checked, disabled, onChange }: {
   )
 }
 
-export function TriggerNotificationSettingsPanel({ definition, apiBase = '/api/trigger-discovery/saved' }: {
+export function TriggerNotificationSettingsPanel({ definition, market = 'JP' }: {
   definition: SavedTriggerDefinition
-  apiBase?: string
+  market?: 'JP' | 'US'
 }) {
+  const settingsUrl = triggerDiscoveryApiUrl(`saved/${definition.id}/notification-settings`, market)
   const panelId = useId()
   const panelTitleId = `${panelId}-title`
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -161,7 +163,7 @@ export function TriggerNotificationSettingsPanel({ definition, apiBase = '/api/t
     setMessage(null)
     void (async () => {
       try {
-        const response = await fetch(`${apiBase}/${definition.id}/notification-settings`, {
+        const response = await fetch(settingsUrl, {
           cache: 'no-store',
           signal: controller.signal,
         })
@@ -185,7 +187,7 @@ export function TriggerNotificationSettingsPanel({ definition, apiBase = '/api/t
       }
     })()
     return () => controller.abort()
-  }, [apiBase, definition.id, open, reloadToken])
+  }, [settingsUrl, open, reloadToken])
 
   const updateBoolean = (key: Exclude<keyof NotificationDraft, 'maxCandidatesInDigest'>, value: boolean) => {
     setDraft((current) => current ? { ...current, [key]: value } : current)
@@ -208,7 +210,7 @@ export function TriggerNotificationSettingsPanel({ definition, apiBase = '/api/t
     setError(null)
     setMessage(null)
     try {
-      const response = await fetch(`${apiBase}/${definition.id}/notification-settings`, {
+      const response = await fetch(settingsUrl, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(values),
