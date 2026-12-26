@@ -104,19 +104,24 @@ async function loadTargets(): Promise<Target[]> {
 
   const rows = await execAll<Target>(
     `
-    SELECT u.ticker, MIN(o.date) AS firstDate, MAX(o.date) AS lastDate, u.start_date AS startDate, u.end_date AS endDate
-    FROM market_universe u
-    LEFT JOIN market_ohlcv_daily o
-      ON o.market = u.market AND o.ticker = u.ticker
-    WHERE u.market = ?
-      AND (? = 1 OR u.active = 1)
-      AND ${usInvestableSymbolSql('u.ticker')}
-      AND (? = 0 OR u.start_date IS NOT NULL OR u.end_date IS NOT NULL)
-    GROUP BY u.ticker, u.start_date, u.end_date
+    SELECT ticker, firstDate, lastDate, startDate, endDate
+    FROM (
+      SELECT
+        u.ticker,
+        (SELECT MIN(o.date) FROM market_ohlcv_daily o WHERE o.market = u.market AND o.ticker = u.ticker) AS firstDate,
+        (SELECT MAX(o.date) FROM market_ohlcv_daily o WHERE o.market = u.market AND o.ticker = u.ticker) AS lastDate,
+        u.start_date AS startDate,
+        u.end_date AS endDate
+      FROM market_universe u
+      WHERE u.market = ?
+        AND (? = 1 OR u.active = 1)
+        AND ${usInvestableSymbolSql('u.ticker')}
+        AND (? = 0 OR u.start_date IS NOT NULL OR u.end_date IS NOT NULL)
+    )
     ORDER BY
-      CASE WHEN MAX(o.date) IS NULL THEN 0 ELSE 1 END,
-      MAX(o.date),
-      u.ticker
+      CASE WHEN lastDate IS NULL THEN 0 ELSE 1 END,
+      lastDate,
+      ticker
     ${LIMIT > 0 ? 'LIMIT ?' : ''}
     `,
     LIMIT > 0 ? [MARKET, INCLUDE_INACTIVE ? 1 : 0, REQUIRE_DATE_RANGE ? 1 : 0, LIMIT] : [MARKET, INCLUDE_INACTIVE ? 1 : 0, REQUIRE_DATE_RANGE ? 1 : 0],

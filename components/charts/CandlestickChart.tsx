@@ -30,7 +30,7 @@ import {
   intervalToSpec,
   requiresTradingSessionCalendar,
   resampleOhlcv,
-  resampleOhlcvWithTradingSessions,
+  resampleOhlcvOnCoveredTradingSessions,
   smaSeries as calcSmaSeries,
   stageFromThreeMa,
   type ChartIntervalCode,
@@ -367,9 +367,8 @@ export function CandlestickChart({
           adjustedClose,
         }))
       : requiresTradingSessionCalendar(effectiveSpec)
-        ? fetchedMarketSessions.length > 0
-          ? resampleOhlcvWithTradingSessions(analysisRows, effectiveSpec, fetchedMarketSessions)
-          : []
+        // 暦（SPY・1306）より古い行は外し、暦に穴があれば 2D は出さない（投げると画面ごと落ちる）
+        ? resampleOhlcvOnCoveredTradingSessions(analysisRows, effectiveSpec, fetchedMarketSessions) ?? []
         : resampleOhlcv(analysisRows, effectiveSpec)
     const resolvedAnalysisDate = analysisDate
       ? effectiveInterval === '2Y'
