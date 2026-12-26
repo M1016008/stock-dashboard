@@ -255,7 +255,7 @@ async function detailedFinancialDocumentExists(documentId: string): Promise<bool
  */
 export async function detailedFinancialDocumentAlreadyProcessed(
   documentId: string,
-  options: { reprocessOldVersions?: boolean } = {},
+  options: { reprocessOldVersions?: boolean; retryFailed?: boolean } = {},
 ): Promise<boolean> {
   await ensureReady()
   const result = await client.execute({
@@ -280,6 +280,7 @@ export async function detailedFinancialDocumentAlreadyProcessed(
     if (needsReprocessing) return false
   }
   if (options.reprocessOldVersions && details.parserVersion !== DETAILED_FINANCIAL_PARSER_VERSION) return false
+  if (options.retryFailed && String(checkpointRow?.status ?? '') === 'failed') return false
   if (await detailedFinancialDocumentExists(documentId)) return true
   return ['completed', 'no_data'].includes(String(checkpointRow?.status ?? ''))
 }

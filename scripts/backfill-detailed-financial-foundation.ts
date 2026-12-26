@@ -353,13 +353,11 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
       position.get(tickerFromEdinetSecurityCode(left.secCode)!)! - position.get(tickerFromEdinetSecurityCode(right.secCode)!)!
     ))
   }
-  const targets = allTargets.slice(0, MAX_DOCUMENTS)
+  // With N periods the limit counts the documents a run starts, so the next run goes on from where this one ended.
+  // Without it, the first documents of the list are taken as before (stored ones included).
+  const limitStartedDocuments = PERIODS !== undefined
+  const targets = limitStartedDocuments ? allTargets : allTargets.slice(0, MAX_DOCUMENTS)
   const limitedRun = targets.length < allTargets.length
-  const selectedPerTicker = new Map<string, number>()
-  for (const document of allTargets) {
-    const ticker = tickerFromEdinetSecurityCode(document.secCode)!
-    selectedPerTicker.set(ticker, (selectedPerTicker.get(ticker) ?? 0) + 1)
-  }
   const documentsByTicker = new Map<string, EdinetDocumentIndexRow[]>()
   for (const document of targets) {
     const ticker = tickerFromEdinetSecurityCode(document.secCode)!
@@ -379,6 +377,8 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
   let completedTickers = 0
   let completedWork = 0
   let nextWorkIndex = 0
+  let startedDocuments = 0
+  let documentLimitReached = false
   let nextDownloadAt = 0
   let downloadGate = Promise.resolve()
   const waitForDownloadSlot = () => {
@@ -391,7 +391,8 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
     return slot
   }
   const periodStatusCounts: Record<string, number> = {}
-  const recordPeriods = async (ticker: string, scope: ScopeClassification, tickerDocuments: EdinetDocumentIndexRow[], stoppedHere: boolean) => {
+  // stoppedBefore: the run stopped before this ticker's documents were all tried (or before it was reached).
+  const recordPeriods = async (ticker: string, scope: ScopeClassification, tickerDocuments: EdinetDocumentIndexRow[], stoppedBefore: boolean) => {
     const periods = PERIODS!
     const states = await documentStates(tickerDocuments.map((document) => document.docID))
     const count = (state: DocumentState) => tickerDocuments.filter((document) => states.get(document.docID) === state).length
@@ -404,17 +405,18 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
     let status: 'complete' | 'partial' | 'unavailable'
     let reasonCode: string | null = null
     let reason: string | null = null
-    if (stoppedHere) {
-      [status, reasonCode, reason] = ['partial', 'stopped', '止める時刻で途中まで']
-    } else if ((selectedPerTicker.get(ticker) ?? 0) > tickerDocuments.length) {
-      [status, reasonCode, reason] = ['partial', 'document_limit', 'DETAIL_FIN_MAX_DOCUMENTS で打ち切り']
+    if (stoppedBefore && leftOver > 0) {
+      [status, reasonCode, reason] = stopped
+        ? ['partial', 'stopped', '止める時刻で途中まで']
+        : ['partial', 'document_limit', `DETAIL_FIN_MAX_DOCUMENTS（${MAX_DOCUMENTS} 通）まで読んで打ち切り。次の回で続きから`]
+    } else if (dateScanErrors > 0) {
+      // A missing date list may hold a report or a correction of this ticker: never call it complete.
+      [status, reasonCode, reason] = ['partial', 'date_index_errors', '書類の一覧を取れなかった日がある']
     } else if (leftOver > 0) {
       [status, reasonCode, reason] = ['partial', 'documents_left', `読めていない書類: 失敗 ${documentCounts.failed}・古い版 ${documentCounts.old}・未読 ${documentCounts.notRead}`
         + (documentCounts.old > 0 && !REPROCESS_OLD_VERSIONS ? '（古い版は DETAIL_FIN_REPROCESS_OLD_VERSIONS=1 で読み直す）' : '')]
     } else if (storedPeriodEnds.length >= periods) {
       status = 'complete'
-    } else if (dateScanErrors > 0) {
-      [status, reasonCode, reason] = ['partial', 'date_index_errors', '書類の一覧を取れなかった日がある']
     } else if (periodsFound === 0) {
       [status, reasonCode, reason] = ['unavailable', 'no_report', '調べた日付の範囲に有報が無い']
     } else if (periodsFound < periods) {
@@ -457,17 +459,28 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
     let tickerFailures = 0
     let stoppedHere = false
     for (const document of tickerDocuments) {
-      if (!FORCE && await detailedFinancialDocumentAlreadyProcessed(document.docID, { reprocessOldVersions: REPROCESS_OLD_VERSIONS })) {
+      if (!FORCE && await detailedFinancialDocumentAlreadyProcessed(document.docID, {
+        reprocessOldVersions: REPROCESS_OLD_VERSIONS,
+        // With N periods a document whose last reading failed is tried again, even when older rows are kept.
+        retryFailed: PERIODS !== undefined,
+      })) {
         skipped += 1
         continue
       }
+      if (limitStartedDocuments && startedDocuments >= MAX_DOCUMENTS) {
+        documentLimitReached = true
+        stoppedHere = true
+        break
+      }
+      await waitForDownloadSlot()
+      // Checked after the wait for a download slot, so no document starts at or after the stop time.
       if (stopRequested()) {
         stopped = true
         stoppedHere = true
         break
       }
+      startedDocuments += 1
       try {
-        await waitForDownloadSlot()
         const documentStartedAt = Date.now()
         const xml = await deps.downloadXbrl(document.docID)
         const reader = new XbrlFactReader(xml)
@@ -560,6 +573,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
         stopped = true
         return
       }
+      if (documentLimitReached) return
       const workIndex = nextWorkIndex
       nextWorkIndex += 1
       if (workIndex >= eligibleEntries.length) return
@@ -571,6 +585,13 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
     }
   }
   await Promise.all(Array.from({ length: WORKERS }, () => worker()))
+  if ((stopped || documentLimitReached) && PERIODS !== undefined) {
+    // Tickers the stopped run did not reach: their records are worked out again from the documents now listed,
+    // so an earlier 'complete' does not stay when a new report or correction has not been read yet.
+    for (const [ticker] of eligibleEntries.slice(nextWorkIndex)) {
+      await recordPeriods(ticker, scopes.get(ticker)!, documentsByTicker.get(ticker) ?? [], true)
+    }
+  }
   const summary = {
     source: 'edinet_xbrl',
     sourcePolicy: 'J-Quants details primary when subscribed; EDINET current fallback; no source averaging',
@@ -593,7 +614,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
     calculatedMetrics,
     elapsedSeconds: Math.round((Date.now() - startedAt) / 1000),
     ...(TICKERS ? { unknownTickers: unknownTickers.length } : {}),
-    ...(PERIODS !== undefined ? { reusedDates, periodStatuses: periodStatusCounts } : {}),
+    ...(PERIODS !== undefined ? { reusedDates, periodStatuses: periodStatusCounts, documentLimitReached } : {}),
     ...(STOP_AT !== undefined ? { stopAt: new Date(STOP_AT).toISOString(), stopped } : {}),
   }
   console.log(JSON.stringify(summary, null, 2))

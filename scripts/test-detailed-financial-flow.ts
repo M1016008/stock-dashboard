@@ -493,23 +493,30 @@ const TODAY = '2026-12-27'
 const DATES = [...new Set([...INDEX_ROWS.map(([date]) => date), TODAY])].sort()
 const FIXTURE_OF: Record<string, string> = { '67400': 'S100YH91', '68610': 'S100YAHE', '70120': 'S100R4RQ', S100O7VN: 'S100O7VN' }
 const fixtureText = new Map<string, string>()
+const allRows = () => [...INDEX_ROWS, ...fake.extraRows]
 function fixtureFor(docID: string): string {
-  const secCode = INDEX_ROWS.find(([, item]) => item.docID === docID)![1].secCode!
+  const secCode = allRows().find(([, item]) => item.docID === docID)![1].secCode!
   const name = FIXTURE_OF[docID] ?? FIXTURE_OF[secCode]
   if (!fixtureText.has(name)) fixtureText.set(name, zlib.gunzipSync(fs.readFileSync(path.join(process.cwd(), 'fixtures/edinet-money-flow', `${name}.xbrl.gz`))).toString('utf8'))
   return fixtureText.get(name)!
 }
 
 const START = Date.parse(`${TODAY}T10:00:00+09:00`)
-const fake = { clock: START, dates: [] as string[], downloads: [] as string[], failing: new Set<string>(), logs: [] as string[] }
+const fake = {
+  clock: START, dates: [] as string[], downloads: [] as string[], startedAt: [] as number[], logs: [] as string[],
+  failing: new Set<string>(), failingDates: new Set<string>(), listCost: 0, extraRows: [] as Array<[string, EdinetDocumentIndexRow]>,
+}
 const deps: BackfillDependencies = {
   listDocuments: async (date) => {
     fake.dates.push(date)
-    return INDEX_ROWS.filter(([day]) => day === date).map(([, item]) => item)
+    fake.clock += fake.listCost
+    if (fake.failingDates.has(date)) throw new Error(`EDINET documents date=${date}: HTTP 500 request failed`)
+    return allRows().filter(([day]) => day === date).map(([, item]) => item)
   },
   // Each download takes ten seconds on the fake clock.
   downloadXbrl: async (docID) => {
     fake.downloads.push(docID)
+    fake.startedAt.push(fake.clock)
     fake.clock += 10_000
     if (fake.failing.has(docID)) throw new Error(`EDINET document ${docID}: HTTP 500 request failed`)
     return fixtureFor(docID)
@@ -526,6 +533,7 @@ async function backfillRun(options: Record<string, string>) {
   Object.assign(process.env, { DETAIL_FIN_RATE_LIMIT_MS: '0', DETAIL_FIN_WORKERS: '1', DETAIL_FIN_DOCUMENT_DATES: DATES.join(','), ...options })
   fake.dates = []
   fake.downloads = []
+  fake.startedAt = []
   console.log = console.warn = console.error = (...items: unknown[]) => { fake.logs.push(items.map(String).join(' ')) }
   try {
     return await runDetailedFinancialBackfill(deps) as Record<string, unknown>
@@ -544,7 +552,7 @@ async function checkpointRow(type: string, key: string) {
   })).rows[0]
   return found ? { status: String(found.status), details: JSON.parse(String(found.details_json)) as Record<string, unknown> } : null
 }
-const tickerOfDownload = (docID: string) => INDEX_ROWS.find(([, item]) => item.docID === docID)![1].secCode!.slice(0, 4)
+const tickerOfDownload = (docID: string) => allRows().find(([, item]) => item.docID === docID)![1].secCode!.slice(0, 4)
 async function clearBackfillTables() {
   assert.equal(process.env.STOCKBOARD_RUNTIME_SCOPE, 'test', 'tables are cleared only in the isolated test runtime')
   for (const table of ['detailed_financial_facts', 'financial_disclosures', 'financial_foundation_backfill_checkpoints']) {
@@ -593,7 +601,14 @@ async function checkBackfillRuns() {
   assert.equal(stoppedRecord?.details.periodsStored, 3)
   assert.equal((await checkpointRow('detailed_financial_ticker', '6740'))?.status, 'partial')
   assert.equal((await checkpointRow('detailed_financial_ticker', '6740'))?.details.stopped, true)
-  for (const ticker of ['7012', '6861', '7203']) assert.equal(await checkpointRow('detailed_financial_periods', ticker), null, `${ticker} was not reached`)
+  // Tickers the stopped run did not reach are recorded from what is listed now: unread documents make them partial.
+  for (const ticker of ['7012', '6861']) {
+    const notReached = await checkpointRow('detailed_financial_periods', ticker)
+    assert.equal(notReached?.status, 'partial', `${ticker} was not reached`)
+    assert.equal(notReached?.details.reasonCode, 'stopped')
+    assert.equal(notReached?.details.periodsStored, 0)
+  }
+  assert.equal((await checkpointRow('detailed_financial_periods', '7203'))?.details.reasonCode, 'no_report')
   assert.equal((await checkpointRow('detailed_financial_periods', '1306'))?.details.reasonCode, 'excluded')
   assert.equal((await checkpointRow('detailed_financial_periods', '9999'))?.details.reasonCode, 'not_in_universe')
   const cachedDate = await checkpointRow('detailed_financial_date', '2026-08-07')
@@ -646,11 +661,83 @@ async function checkBackfillRuns() {
   assert.deepEqual(fake.downloads, ['S100YH91'])
   assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
 
+  // A re-read that fails keeps the stored rows. Without N periods such a document is reused as before; with N
+  // periods it is tried again, and only it.
+  fake.failing = new Set(['S100Y99Z'])
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '7012', DETAIL_FIN_FORCE: '1' })
+  assert.equal(fake.downloads.length, 6)
+  assert.ok((await rows('S100Y99Z')).length > 0, 'a failed re-read must keep the stored rows')
+  assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.details.reasonCode, 'documents_left')
+  fake.failing = new Set()
+  await backfillRun({ DETAIL_FIN_TICKERS: '7012' })
+  assert.deepEqual(fake.downloads, [], 'nothing given: a document with stored rows is reused, as before')
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '7012' })
+  assert.deepEqual(fake.downloads, ['S100Y99Z'], 'with N periods only the failed document is tried again')
+  assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.status, 'complete')
+
+  // A date list that could not be taken may hold a report or correction: no ticker is called complete, even with
+  // all its periods stored. The next run asks only that date (and today) again.
+  fake.failingDates = new Set(['2026-08-07'])
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '7012', DETAIL_FIN_FORCE: '1' })
+  const missingList = await checkpointRow('detailed_financial_periods', '7012')
+  assert.equal(missingList?.status, 'partial')
+  assert.equal(missingList?.details.reasonCode, 'date_index_errors')
+  assert.equal(missingList?.details.periodsStored, 5)
+  fake.failingDates = new Set()
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '7012' })
+  assert.deepEqual(fake.dates, ['2026-08-07', TODAY])
+  assert.deepEqual(fake.downloads, [])
+  assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.status, 'complete')
+
+  // A stop before a ticker is reached: its record is worked out again from what is listed now. Japan Display has a
+  // correction filed today (a row made up for this check), not read yet, so it is no longer complete; Kawasaki,
+  // with everything read, stays complete.
+  fake.extraRows = [[TODAY, { docID: 'NEW-6740-C', secCode: '67400', docTypeCode: '130', parentDocID: 'S100YH91', submitDateTime: `${TODAY} 15:00`, periodStart: null, periodEnd: null, withdrawalStatus: '0', xbrlFlag: '1' }]]
+  fake.listCost = 1_000
+  const notReached = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '7012,6740', DETAIL_FIN_STOP_AT: new Date(fake.clock + 500).toISOString() })
+  fake.listCost = 0
+  assert.equal(notReached.stopped, true)
+  assert.deepEqual(fake.downloads, [])
+  assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.status, 'complete')
+  const pending = await checkpointRow('detailed_financial_periods', '6740')
+  assert.equal(pending?.status, 'partial')
+  assert.equal(pending?.details.reasonCode, 'stopped')
+  // A ticker listed twice is worked once, at its first place.
+  const again = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012,6740' })
+  assert.deepEqual(fake.downloads, ['NEW-6740-C'])
+  assert.equal(again.unknownTickers, 0)
+  assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
+
+  // Two workers: a document waiting for its download slot when the stop time comes is not started.
+  const twoStopAt = fake.clock + 5_000
+  const two = await backfillRun({
+    DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_FORCE: '1', DETAIL_FIN_WORKERS: '2',
+    DETAIL_FIN_RATE_LIMIT_MS: '300', DETAIL_FIN_STOP_AT: new Date(twoStopAt).toISOString(),
+  })
+  assert.equal(two.stopped, true)
+  assert.equal(fake.downloads.length, 1, 'only the document started before the stop time')
+  assert.ok(fake.startedAt.every((time) => time < twoStopAt), 'no download may start at or after the stop time')
+
   // FORCE asks every date again; a stop time already past ends the run before the first date is asked.
   const early = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: LIST, DETAIL_FIN_FORCE: '1', DETAIL_FIN_STOP_AT: new Date(fake.clock - 1).toISOString() })
   assert.equal(early.stoppedDuring, 'date_index')
   assert.deepEqual(fake.dates, [])
   assert.deepEqual(fake.downloads, [])
+
+  // With N periods, DETAIL_FIN_MAX_DOCUMENTS counts the documents a run starts: the next run goes on from where the
+  // last one ended, instead of picking the same stored documents again.
+  await clearBackfillTables()
+  fake.extraRows = []
+  const limited = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_MAX_DOCUMENTS: '3' })
+  assert.deepEqual(fake.downloads, ['S100OHWL', 'S100R4XD', 'S100TR16'])
+  assert.equal(limited.documentLimitReached, true)
+  for (const ticker of ['6740', '7012']) {
+    assert.equal((await checkpointRow('detailed_financial_periods', ticker))?.details.reasonCode, 'document_limit')
+  }
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_MAX_DOCUMENTS: '3' })
+  assert.deepEqual(fake.downloads, ['S100W0PD', 'S100YH91', 'S100O7VN'])
+  assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
+  assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.details.reasonCode, 'document_limit')
   return {
     defaultDownloads: 3,
     stoppedAfter: 3,
