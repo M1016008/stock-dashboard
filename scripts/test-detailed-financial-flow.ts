@@ -1,6 +1,10 @@
-// Ingestion of EDINET detailed financial facts: which annual reports are read, the parser version,
-// one transaction per document, and resuming a stopped run. Runs on the isolated test database.
+// Money-flow items from EDINET (PR-A): which annual reports are read, the parser version, one transaction
+// per document, resuming a stopped run, and the new items on six real filings. Runs on the isolated test database.
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
 
 import { client } from '@/lib/db/client'
 import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
@@ -208,12 +212,171 @@ async function main() {
     assert.equal((await rows(documentId)).length, factsA.length)
   }
 
+  const real = await checkRealFilings()
+
   console.log(JSON.stringify({
     ok: true,
     parserVersion: DETAILED_FINANCIAL_PARSER_VERSION,
     selection: { default: ids(selectAnnualReports(index, tickerOf)), fivePeriods: ids(five) },
     factsPerDocument: factsA.length,
+    realFilings: real,
   }, null, 2))
+}
+
+// --- 5. Six real annual reports ---------------------------------------------------------------------
+// Trimmed copies of EDINET filings (fixtures/edinet-money-flow/README.md). Japanese GAAP: Nissan (a loss),
+// Keyence (no borrowings), Shin-Etsu (large treasury stock); IFRS: Sumitomo Chemical, HOYA (a correction), Hitachi.
+
+const FLOW_METRICS = new Set<string>([
+  'total_assets', 'cash_and_deposits', 'non_current_assets', 'investments_and_other_assets', 'deferred_assets',
+  'accounts_payable', 'non_current_liabilities', 'total_liabilities', 'total_equity', 'shareholders_equity',
+  'retained_earnings', 'capital_stock', 'capital_surplus', 'treasury_stock', 'non_operating_income',
+  'non_operating_expenses', 'extraordinary_income', 'extraordinary_loss', 'finance_income', 'finance_costs',
+  'profit_loss', 'change_in_trade_receivables', 'change_in_inventories', 'change_in_trade_payables',
+  'short_term_borrowings_net_change', 'proceeds_from_long_term_borrowings', 'repayments_of_long_term_borrowings',
+  'proceeds_from_bonds', 'redemption_of_bonds', 'dividends_paid', 'purchase_of_treasury_stock',
+])
+const NEGATIVE = ['treasury_stock', 'dividends_paid', 'purchase_of_treasury_stock', 'repayments_of_long_term_borrowings', 'redemption_of_bonds']
+const POSITIVE = ['non_operating_expenses', 'extraordinary_loss', 'finance_costs']
+const JGAAP_ONLY = ['cash_and_deposits', 'investments_and_other_assets', 'deferred_assets', 'shareholders_equity',
+  'non_operating_income', 'non_operating_expenses', 'extraordinary_income', 'extraordinary_loss']
+
+interface RealFiling {
+  docID: string
+  ticker: string
+  standard: string
+  periodEnd: string
+  documentType: '120' | '130'
+  // Count and digest of the existing items as main (aad6b3a) reads the same fixture: they must not change.
+  existing: [number, string]
+  // Items this filing does not carry (or files empty): they must be missing, never 0.
+  absent: string[]
+  values: Record<string, number>
+}
+const REAL: RealFiling[] = [
+  {
+    docID: 'S100YH2B', ticker: '7201', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
+    existing: [71, '855d914a2baba3bf'], absent: ['dividends_paid', 'finance_income', 'finance_costs'],
+    values: { profit_loss: -526_666_000_000, deferred_assets: 9_944_000_000, cash_and_deposits: 1_575_442_000_000, purchase_of_treasury_stock: -1_000_000 },
+  },
+  {
+    docID: 'S100YAHE', ticker: '6861', standard: 'JGAAP', periodEnd: '2026-03-20', documentType: '120',
+    existing: [55, '28fed07ec102f016'],
+    absent: ['extraordinary_income', 'extraordinary_loss', 'short_term_borrowings_net_change', 'proceeds_from_long_term_borrowings',
+      'repayments_of_long_term_borrowings', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock', 'deferred_assets'],
+    values: { total_assets: 3_670_655_000_000, cash_and_deposits: 596_976_000_000, dividends_paid: -109_136_000_000 },
+  },
+  {
+    docID: 'S100YE9I', ticker: '4063', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
+    existing: [75, '2075816fd01903dd'], absent: ['finance_income', 'finance_costs', 'proceeds_from_bonds', 'redemption_of_bonds'],
+    values: { treasury_stock: -612_696_000_000, purchase_of_treasury_stock: -500_006_000_000, cash_and_deposits: 1_660_060_000_000 },
+  },
+  {
+    docID: 'S100YAUO', ticker: '4005', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
+    existing: [71, 'cd905b6e51841af6'], absent: [...JGAAP_ONLY, 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock'],
+    values: { finance_costs: 63_776_000_000, dividends_paid: -19_680_000_000, capital_surplus: 1_966_000_000 },
+  },
+  {
+    docID: 'S100YD7J', ticker: '7741', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '130',
+    existing: [61, '832f1238ce40ebb9'], absent: [...JGAAP_ONLY],
+    values: { purchase_of_treasury_stock: -171_970_000_000, treasury_stock: -78_759_000_000, total_assets: 1_300_897_000_000 },
+  },
+  {
+    docID: 'S100YGBO', ticker: '6501', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
+    existing: [69, '1530008d66098b41'], absent: [...JGAAP_ONLY, 'capital_surplus', 'change_in_trade_receivables'],
+    values: { profit_loss: 851_431_000_000, total_assets: 15_041_246_000_000 },
+  },
+]
+
+function readFixture(docID: string): XbrlFactReader {
+  const file = path.join(process.cwd(), 'fixtures/edinet-money-flow', `${docID}.xbrl.gz`)
+  return new XbrlFactReader(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'))
+}
+
+function existingDigest(facts: DetailedFinancialFact[]): [number, string] {
+  const lines = facts.filter((fact) => !FLOW_METRICS.has(fact.metric))
+    .map((fact) => `${fact.metric}|${fact.periodStart}|${fact.periodEnd}|${fact.consolidationScope}|${fact.sourceConcept}|${fact.value}`)
+    .sort()
+  return [lines.length, createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16)]
+}
+
+async function checkRealFilings() {
+  const summary: Record<string, { facts: number; flowItems: number }> = {}
+  // Facts of concepts the new items read, filed per operating segment or per equity component.
+  const filedOutsideTheTotal = { OperatingSegmentsAxis: 0, ComponentsOfEquityAxis: 0 }
+  for (const filing of REAL) {
+    const reader = readFixture(filing.docID)
+    const facts = parseEdinetDetailedFinancialFacts(reader, {
+      ticker: filing.ticker, documentId: filing.docID, publishedAt: '2026-06-30T15:00:00',
+      periodEnd: filing.periodEnd, documentType: filing.documentType,
+    })
+    const label = `${filing.docID} (${filing.ticker})`
+    assert.ok(facts.every((fact) => fact.accountingStandard === filing.standard), `${label}: accounting standard`)
+    assert.deepEqual(existingDigest(facts), filing.existing, `${label}: the existing items must read as before`)
+
+    // Consolidated and standalone are kept apart, by the context the value was filed in.
+    for (const fact of facts) {
+      const standalone = /NonConsolidatedMember/.test(fact.contextRef)
+      assert.equal(fact.consolidationScope, standalone ? 'standalone' : 'consolidated', `${label}: ${fact.metric} ${fact.contextRef}`)
+    }
+    // Segment and equity-component values stay out: only the consolidation axis is allowed.
+    const otherAxes = (dimensions: Array<{ dimension: string }>) => dimensions.some((item) => !/ConsolidatedOrNonConsolidatedAxis$/.test(item.dimension))
+    assert.ok(facts.every((fact) => !otherAxes(fact.dimensions)), `${label}: a segment value was read`)
+    for (const fact of reader.facts) {
+      if (!/^(Assets|AssetsIFRS|NetAssets|EquityIFRS|ProfitLoss|ProfitLossIFRS)$/.test(fact.localName) || fact.numericValue == null) continue
+      for (const axis of Object.keys(filedOutsideTheTotal) as Array<keyof typeof filedOutsideTheTotal>) {
+        if (fact.context?.dimensions.some((item) => item.dimension.replace(/IFRSAxis$/, 'Axis').endsWith(axis))) filedOutsideTheTotal[axis] += 1
+      }
+    }
+
+    const current = (metric: string) => facts.filter((fact) => (
+      fact.metric === metric && fact.consolidationScope === 'consolidated' && fact.periodEnd === filing.periodEnd
+    ))
+    const value = (metric: string): number | undefined => {
+      const found = current(metric)
+      assert.ok(found.length <= 1, `${label}: ${metric} read twice for one period`)
+      return found[0]?.value
+    }
+    // Missing stays missing; nothing is filled with 0.
+    for (const metric of filing.absent) assert.equal(value(metric), undefined, `${label}: ${metric} must be missing`)
+    assert.ok(facts.filter((fact) => FLOW_METRICS.has(fact.metric)).every((fact) => fact.value !== 0), `${label}: a 0 was stored`)
+    for (const [metric, expected] of Object.entries(filing.values)) assert.equal(value(metric), expected, `${label}: ${metric}`)
+    // Signs as filed.
+    for (const metric of NEGATIVE) if (value(metric) != null) assert.ok(value(metric)! < 0, `${label}: ${metric} must be negative`)
+    for (const metric of POSITIVE) if (value(metric) != null) assert.ok(value(metric)! > 0, `${label}: ${metric} must be positive`)
+
+    // Balance-sheet identities. Each line is rounded to a million yen, so a sum may be off by one unit per line.
+    const identity = (name: string, parts: Array<number | undefined>, total: number | undefined) => {
+      assert.ok(total != null && parts.every((part) => part != null), `${label}: ${name} has a missing line`)
+      const sum = (parts as number[]).reduce((left, right) => left + right, 0)
+      assert.ok(Math.abs(sum - total!) <= 1_000_000 * parts.length, `${label}: ${name} ${sum} vs ${total}`)
+    }
+    const deferred = value('deferred_assets')
+    identity('assets = liabilities + equity', [value('total_liabilities'), value('total_equity')], value('total_assets'))
+    identity('current + non-current (+ deferred) assets = assets',
+      [value('current_assets'), value('non_current_assets'), ...(deferred == null ? [] : [deferred])], value('total_assets'))
+    identity('current + non-current liabilities = liabilities', [value('current_liabilities'), value('non_current_liabilities')], value('total_liabilities'))
+    // Cash and deposits is its own item; cash and cash equivalents still reads its own concept.
+    if (filing.standard === 'JGAAP') {
+      assert.equal(current('cash_and_cash_equivalents')[0]?.sourceConcept, 'jppfs_cor:CashAndCashEquivalents', `${label}: cash equivalents concept`)
+      assert.notEqual(value('cash_and_deposits'), value('cash_and_cash_equivalents'), `${label}: the two cash items must not be the same line`)
+    }
+
+    // Stored in one write; a correction is kept apart from originals.
+    await storeDetailedFinancialDocument({
+      documentId: filing.docID, facts, documentType: filing.documentType, metadata: {},
+      checkpoint: { status: 'completed', sourceRows: reader.facts.length, persistedRows: facts.length, details: { ticker: filing.ticker } },
+    })
+    const stored = (await client.execute({
+      sql: `SELECT correction_status, COUNT(*) AS count FROM detailed_financial_facts WHERE document_id = ? GROUP BY correction_status`,
+      args: [filing.docID],
+    })).rows.map((item) => `${item.correction_status}:${item.count}`)
+    assert.deepEqual(stored, [`${filing.documentType === '130' ? 'corrected' : 'original'}:${facts.length}`], `${label}: stored rows`)
+    summary[filing.docID] = { facts: facts.length, flowItems: facts.filter((fact) => FLOW_METRICS.has(fact.metric)).length }
+  }
+  // Otherwise the segment check above would pass without meaning anything.
+  assert.ok(filedOutsideTheTotal.OperatingSegmentsAxis > 0 && filedOutsideTheTotal.ComponentsOfEquityAxis > 0, JSON.stringify(filedOutsideTheTotal))
+  return { ...summary, filedOutsideTheTotal }
 }
 
 main().catch((error) => {
