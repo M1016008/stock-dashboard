@@ -1,6 +1,7 @@
 import {
   Activity,
   BarChart3,
+  Bookmark,
   Building2,
   CalendarDays,
   CalendarRange,
@@ -220,13 +221,22 @@ export const PAGE_CATALOG = {
     searchTerms: '月足 移動平均',
   },
   triggerDiscovery: {
-    href: '/trigger-discovery',
+    href: '/explore/ma?view=trigger',
     label: '条件トリガー',
     description: '上向きの月足MAへ接近する銘柄を探索',
     icon: Crosshair,
     commandVerb: '監視',
     commandBadge: '監視',
     searchTerms: 'Trigger Discovery 月足 MA 接近 条件',
+  },
+  savedConditions: {
+    href: '/explore/saved',
+    label: '保存した条件',
+    description: 'スクリーナー・条件トリガーで保存した条件を一覧で開く',
+    icon: Bookmark,
+    commandVerb: '開く',
+    commandBadge: '探索',
+    searchTerms: '保存 ビュー 保存条件 Trigger 一覧',
   },
   largeHolders: {
     href: '/large-holders',
@@ -328,13 +338,22 @@ export const PAGE_CATALOG = {
     searchTerms: '米国株 HEX 6ステージ',
   },
   usTriggerDiscovery: {
-    href: '/us/trigger-discovery',
+    href: '/explore/ma?area=us&view=trigger',
     label: 'US条件トリガー',
     description: '上向きの月足MAへ接近する米国株を探索',
     icon: Crosshair,
     commandVerb: '探す',
     commandBadge: 'US探索',
     searchTerms: '米国株 Trigger Discovery 月足 MA 接近 条件',
+  },
+  usSavedConditions: {
+    href: '/explore/saved?area=us',
+    label: 'US保存した条件',
+    description: '米国株のスクリーナー・条件トリガーで保存した条件を一覧で開く',
+    icon: Bookmark,
+    commandVerb: '開く',
+    commandBadge: 'US探索',
+    searchTerms: '米国株 保存 ビュー 保存条件 Trigger 一覧',
   },
   usMlLens: {
     href: '/us/analysis/ml-lens',
@@ -452,6 +471,7 @@ export const NAVIGATION_BY_AREA = {
         { id: 'filters', label: '条件で絞る', pageIds: ['screener', 'stageScreener'], column: 1 },
         { id: 'ranking', label: 'ランキング', pageIds: ['periodExplorer'], column: 1 },
         { id: 'ma', label: 'MA 接近', pageIds: ['ma25mMonitor', 'triggerDiscovery'], column: 2 },
+        { id: 'saved', label: '保存した条件', pageIds: ['savedConditions'], column: 2 },
       ],
     },
     {
@@ -502,6 +522,7 @@ export const NAVIGATION_BY_AREA = {
         { id: 'us-filters', label: '条件で絞る', pageIds: ['usScreener', 'usStageScreener'], column: 1 },
         { id: 'us-ranking', label: 'ランキング', pageIds: ['usPeriodExplorer'], column: 1 },
         { id: 'us-ma', label: 'MA 接近', pageIds: ['usMa25mMonitor', 'usTriggerDiscovery'], column: 2 },
+        { id: 'us-saved', label: '保存した条件', pageIds: ['usSavedConditions'], column: 2 },
       ],
     },
     {

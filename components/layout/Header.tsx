@@ -45,7 +45,7 @@ import {
   resolveHeaderArea,
   type MarketSwitchLink,
 } from '@/components/layout/market-switch'
-import { EXPLORE_AREA_PARAM, EXPLORE_VIEW_PARAM, parseExploreView } from '@/components/explore/explore-links'
+import { EXPLORE_AREA_PARAM, EXPLORE_VIEW_PARAM, exploreTabFromPath, exploreViewKey } from '@/components/explore/explore-links'
 
 interface ClockData {
   date: string
@@ -706,10 +706,11 @@ export function Header() {
     const path = hrefPath(href)
     if (path === '/') return pathname === '/'
     if (path === '/us') return pathname === '/us'
-    // 「銘柄探索」の中は同じ道で、一覧と行列は ?view で分かれる（市場は出ているメニューの市場）
+    // 「銘柄探索」の中は同じ道で、一覧と行列・月足 MA と条件トリガーは ?view で分かれる（市場は出ているメニューの市場）
     if (path === '/explore' || path.startsWith('/explore/')) {
+      const tab = exploreTabFromPath(path)
       return pathname === path
-        && parseExploreView(new URLSearchParams(href.split('?')[1] ?? '').get(EXPLORE_VIEW_PARAM)) === parseExploreView(requestedView)
+        && exploreViewKey(tab, new URLSearchParams(href.split('?')[1] ?? '').get(EXPLORE_VIEW_PARAM)) === exploreViewKey(tab, requestedView)
     }
     return pathname === path || pathname.startsWith(`${path}/`)
   }

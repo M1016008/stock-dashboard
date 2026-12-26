@@ -3,13 +3,18 @@ import {
   getTriggerDiscoveryMiniCharts,
   TriggerDiscoveryMiniChartInputError,
 } from '@/lib/server/trigger-discovery-mini-charts'
+import { invalidTriggerAreaResponse, triggerRouteMarket } from '@/lib/server/trigger-discovery-routes'
+import { usTriggerDiscoveryMiniChartsResponse } from '@/lib/server/us-trigger-discovery-mini-charts-response'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 export const fetchCache = 'force-no-store'
 export const maxDuration = 60
 
+// ?area=us は米国株（lib/server/us-trigger-discovery-mini-charts-response.ts）
 export async function POST(request: NextRequest) {
+  const market = triggerRouteMarket(request)
+  if (market !== 'JP') return market === 'US' ? usTriggerDiscoveryMiniChartsResponse(request) : invalidTriggerAreaResponse()
   const startedAt = performance.now()
   try {
     const result = await getTriggerDiscoveryMiniCharts(await request.json())

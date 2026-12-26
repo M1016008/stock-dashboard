@@ -1,6 +1,6 @@
 'use client'
 
-// app/us/trigger-discovery/UsTriggerDiscoveryClient.tsx
+// components/explore/trigger/UsTriggerDiscoveryClient.tsx（/explore/ma?area=us&view=trigger）
 //
 // US 条件トリガーの画面状態。
 // - 検索は送信 (ボタン / Enter) と、結果の表示操作 (Status・並び順・ページ) のときだけ実行する。入力中は検索しない
@@ -21,6 +21,7 @@ import {
   useState,
 } from 'react'
 import { ChevronLeft, ChevronRight, LoaderCircle, RefreshCw, Search } from 'lucide-react'
+import { exploreMaViewHref } from '@/components/explore/explore-links'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
 import { fmtCount, fmtUsd } from '@/components/us/UsMarketMomentumParts'
 import { UsSavedTriggerBar } from '@/components/us/trigger-discovery/UsSavedTriggerBar'
@@ -59,6 +60,7 @@ import type {
   TriggerDiscoverySearchRequest,
   TriggerDiscoverySortKey,
 } from '@/lib/trigger-discovery-contract'
+import { triggerDiscoveryApiUrl } from '@/lib/trigger-discovery-contract'
 import type {
   UsTriggerDiscoveryOptionsResponse,
   UsTriggerDiscoverySearchResponse,
@@ -170,7 +172,7 @@ export function UsTriggerDiscoveryClient({ options }: { options: UsTriggerDiscov
     setLoading(true)
     setError(null)
     try {
-      const apiResponse = await fetch('/api/us/trigger-discovery/search', {
+      const apiResponse = await fetch(triggerDiscoveryApiUrl('search', 'US'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
@@ -422,7 +424,7 @@ export function UsTriggerDiscoveryClient({ options }: { options: UsTriggerDiscov
     chartAbortController.current = controller
     void (async () => {
       try {
-        const apiResponse = await fetch('/api/us/trigger-discovery/mini-charts', {
+        const apiResponse = await fetch(triggerDiscoveryApiUrl('mini-charts', 'US'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -506,7 +508,7 @@ export function UsTriggerDiscoveryClient({ options }: { options: UsTriggerDiscov
         )}
       </div>
 
-      {/* 検索フォームと結果の間。US 専用 API (/api/us/trigger-discovery/saved) だけを使う */}
+      {/* 検索フォームと結果の間。米国株の保存 (/api/trigger-discovery/saved?area=us) だけを使う */}
       <UsSavedTriggerBar
         activeId={activeSavedId}
         onActiveIdChange={setActiveSavedId}
@@ -716,7 +718,7 @@ export function UsTriggerDiscoveryClient({ options }: { options: UsTriggerDiscov
       <p className="border-t border-[var(--color-border-soft)] pt-3 text-[11px] leading-relaxed text-[var(--color-text-tertiary)]">
         株価は USD 終値（米国時間）、平均売買代金は USD、出来高は株数です。Status・Score・距離はサーバー側の判定エンジンの値をそのまま表示しています。
         保存済みTriggerと通知設定は米国株専用で、日本株の保存条件とは共有しません。期間検証は日本株のみ対応しています。
-        <Link href="/trigger-discovery" prefetch={false} className="ml-1 font-medium text-[var(--color-brand-700)] hover:underline">日本株の条件トリガー</Link>
+        <Link href={exploreMaViewHref('jp', 'trigger')!} prefetch={false} className="ml-1 font-medium text-[var(--color-brand-700)] hover:underline">日本株の条件トリガー</Link>
       </p>
     </div>
   )
