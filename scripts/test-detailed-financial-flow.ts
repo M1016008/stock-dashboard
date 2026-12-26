@@ -1,0 +1,1014 @@
+// Money-flow items from EDINET (PR-A): which annual reports are read, the parser version, one transaction
+// per document, resuming a stopped run, the new items on real filings of eight companies, and the backfill run
+// (list order, period records, date lists used again, stop time). Runs on the isolated test database.
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import zlib from 'node:zlib'
+
+import { client } from '@/lib/db/client'
+import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
+import {
+  analyzeDetailedConceptGaps,
+  DETAILED_FINANCIAL_PARSER_VERSION,
+  MONEY_FLOW_METRICS,
+  parseEdinetDetailedFinancialFacts,
+  selectAnnualReports,
+  type AnnualReportIndexRow,
+  type DetailedFinancialFact,
+} from '@/lib/detailed-financial-foundation'
+import {
+  DETAILED_FACTS_OF_DOCUMENT,
+  detailedFinancialDocumentAlreadyProcessed,
+  saveBackfillCheckpoint,
+  storeDetailedFinancialDocument,
+} from '@/lib/server/detailed-financial-foundation-store'
+import type { EdinetDocumentIndexRow } from '@/lib/server/edinet-api'
+import {
+  buildNumericXbrlArchive,
+  isArchivedFact,
+  readNumericXbrlArchive,
+  writeNumericXbrlArchive,
+} from '@/lib/server/edinet-xbrl-archive'
+import { listOnlyExitCode, runDetailedFinancialBackfill, type BackfillDependencies } from './backfill-detailed-financial-foundation'
+
+// --- 1. Which annual reports are read --------------------------------------------------------------
+
+type Row = AnnualReportIndexRow & { ticker: string; docTypeCode: '120' | '130' }
+const row = (ticker: string, docID: string, docTypeCode: '120' | '130', periodEnd: string | null, submitDateTime: string, parentDocID: string | null = null): Row => (
+  { ticker, docID, docTypeCode, periodEnd, submitDateTime, parentDocID }
+)
+const index: Row[] = [
+  row('1111', 'A2020', '120', '2020-03-31', '2020-06-26 15:00'),
+  row('1111', 'A2021', '120', '2021-03-31', '2021-06-25 15:00'),
+  row('1111', 'A2022', '120', '2022-03-31', '2022-06-24 15:00'),
+  row('1111', 'A2023', '120', '2023-03-31', '2023-06-23 15:00'),
+  row('1111', 'A2024', '120', '2024-03-31', '2024-06-21 15:00'),
+  row('1111', 'A2025', '120', '2025-03-31', '2025-06-20 15:00'),
+  row('1111', 'A2026', '120', '2026-03-31', '2026-06-19 15:00'),
+  row('1111', 'A2025-C', '130', '2025-03-31', '2025-09-01 10:00', 'A2025'),
+  row('1111', 'A2024-C', '130', null, '2026-02-02 10:00', 'A2024'),
+  row('1111', 'A2020-C', '130', '2020-03-31', '2026-01-05 10:00', 'A2020'),
+  row('2222', 'B2025', '120', '2025-12-31', '2026-03-27 15:00'),
+  row('2222', 'B2025-C', '130', null, '2026-04-10 10:00', 'B2025'),
+  row('2222', 'B2024', '120', '2024-12-31', '2025-03-28 15:00'),
+  // A correction whose original was filed before the scanned dates.
+  row('2222', 'B-ORPHAN-C', '130', null, '2026-05-01 10:00', 'B2019'),
+  row('9999', 'NOTICKER', '120', '2026-03-31', '2026-06-19 15:00'),
+]
+const tickerOf = (document: Row) => (document.ticker === '9999' ? null : document.ticker)
+
+// The selection the backfill used before this change, copied verbatim, to show the default is unchanged.
+function previousLatestAnnualDocuments(documents: Row[]): Row[] {
+  const grouped = new Map<string, Row[]>()
+  for (const document of documents) {
+    const ticker = tickerOf(document)
+    if (!ticker) continue
+    const group = grouped.get(ticker) ?? []
+    group.push(document)
+    grouped.set(ticker, group)
+  }
+  const selected: Row[] = []
+  for (const group of grouped.values()) {
+    const latestPeriod = group.map((document) => document.periodEnd ?? '').sort().at(-1) ?? ''
+    selected.push(...group
+      .filter((document) => (document.periodEnd ?? '') === latestPeriod)
+      .sort((left, right) => (left.submitDateTime ?? '').localeCompare(right.submitDateTime ?? '')))
+  }
+  return selected.sort((left, right) => (
+    (tickerOf(left) ?? '').localeCompare(tickerOf(right) ?? '')
+    || (left.submitDateTime ?? '').localeCompare(right.submitDateTime ?? '')
+  ))
+}
+
+const ids = (rows: Row[]) => rows.map((document) => document.docID)
+assert.deepEqual(ids(selectAnnualReports(index, tickerOf)), ['A2026', 'B2025'], 'default must keep only the latest period')
+assert.deepEqual(selectAnnualReports(index, tickerOf), previousLatestAnnualDocuments(index), 'default selection changed')
+const shuffled = [...index].reverse()
+assert.deepEqual(selectAnnualReports(shuffled, tickerOf), previousLatestAnnualDocuments(shuffled), 'default selection changed (other order)')
+
+const five = selectAnnualReports(index, tickerOf, 5)
+assert.deepEqual(ids(five), [
+  'A2022', 'A2023', 'A2024', 'A2025', 'A2025-C', 'A2024-C', 'A2026',
+  'B2024', 'B2025', 'B2025-C',
+], 'five periods with their corrections, by ticker and filing time')
+assert.equal(five.find((document) => document.docID === 'A2024-C')?.periodEnd, '2024-03-31', 'a correction without a period takes its original\'s')
+assert.equal(five.find((document) => document.docID === 'B2025-C')?.periodEnd, '2025-12-31')
+assert.ok(!ids(five).includes('A2020-C'), 'a correction of a period outside the five must stay out')
+assert.equal(index.find((document) => document.docID === 'A2024-C')?.periodEnd, null, 'the input rows must not be changed')
+assert.deepEqual(ids(selectAnnualReports(index, tickerOf, 1)), ['A2026', 'B2025', 'B2025-C'], 'one period keeps its corrections')
+const unresolved: string[] = []
+selectAnnualReports(index, tickerOf, 5, (document) => unresolved.push(document.docID))
+assert.deepEqual(unresolved, ['B-ORPHAN-C'], 'a correction whose period cannot be found is reported, not dropped silently')
+
+// --- 2. Storing a document --------------------------------------------------------------------------
+
+const xbrl = `<?xml version="1.0" encoding="UTF-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:dei="urn:dei" xmlns:ifrs="urn:ifrs">
+  <xbrli:context id="CurrentYearInstant"><xbrli:entity><xbrli:identifier scheme="x">E00001</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:instant>2026-03-31</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:context id="CurrentYearDuration"><xbrli:entity><xbrli:identifier scheme="x">E00001</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <dei:AccountingStandardsDEI contextRef="CurrentYearInstant">IFRS</dei:AccountingStandardsDEI>
+  <ifrs:CashAndCashEquivalentsIFRS contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">100000000</ifrs:CashAndCashEquivalentsIFRS>
+  <ifrs:GoodwillIFRS contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">5000000</ifrs:GoodwillIFRS>
+  <ifrs:DepreciationAndAmortizationOpeCFIFRS contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">12000000</ifrs:DepreciationAndAmortizationOpeCFIFRS>
+</xbrli:xbrl>`
+const reader = new XbrlFactReader(xbrl)
+const parse = (documentId: string, documentType = '120') => parseEdinetDetailedFinancialFacts(reader, {
+  ticker: '1111', documentId, publishedAt: '2026-06-19T15:00:00', periodEnd: '2026-03-31', documentType,
+})
+const store = (documentId: string, facts: DetailedFinancialFact[], marker: string) => storeDetailedFinancialDocument({
+  documentId,
+  facts,
+  documentType: '120',
+  metadata: { marker },
+  checkpoint: { status: facts.length > 0 ? 'completed' : 'no_data', sourceRows: 9, persistedRows: facts.length, details: { marker } },
+})
+async function rows(documentId: string) {
+  return (await client.execute({
+    sql: `SELECT metric, value FROM detailed_financial_facts WHERE document_id = ? ORDER BY metric`,
+    args: [documentId],
+  })).rows.map((value) => ({ metric: String(value.metric), value: Number(value.value) }))
+}
+async function checkpointOf(documentId: string) {
+  const found = (await client.execute({
+    sql: `SELECT status, details_json FROM financial_foundation_backfill_checkpoints WHERE checkpoint_type = 'detailed_financial' AND checkpoint_key = ?`,
+    args: [documentId],
+  })).rows[0]
+  return found ? { status: String(found.status), details: JSON.parse(String(found.details_json)) as Record<string, unknown> } : null
+}
+// A fact the table refuses (period_end is NOT NULL): the batch fails on its last insert.
+const broken = (facts: DetailedFinancialFact[]) => [...facts.slice(0, -1), { ...facts.at(-1)!, periodEnd: null as unknown as string }]
+// More rows than the 100 statements the store used to write per batch.
+const bulk = (facts: DetailedFinancialFact[], count: number) => Array.from({ length: count }, (_, position) => ({
+  ...facts[position % facts.length], factId: `${facts[0].documentId}:bulk:${position}`, contextRef: `Bulk${position}`,
+}))
+
+async function main() {
+  const factsA = parse('DOC-A')
+  assert.ok(factsA.length >= 3)
+  await store('DOC-A', factsA, 'first')
+  const storedA = await rows('DOC-A')
+  assert.equal(storedA.length, factsA.length)
+  const checkpointA = await checkpointOf('DOC-A')
+  assert.equal(checkpointA?.status, 'completed')
+  assert.equal(checkpointA?.details.parserVersion, DETAILED_FINANCIAL_PARSER_VERSION, 'the parser version must be recorded')
+  assert.equal(checkpointA?.details.marker, 'first')
+  const disclosure = (await client.execute({ sql: `SELECT metadata_json FROM financial_disclosures WHERE event_id = 'edinet:DOC-A'`, args: [] })).rows[0]
+  assert.equal(JSON.parse(String(disclosure?.metadata_json)).parserVersion, DETAILED_FINANCIAL_PARSER_VERSION)
+
+  // A write that fails part-way leaves the earlier document and its checkpoint as they were.
+  const changed = factsA.map((fact) => ({ ...fact, value: fact.value + 1 }))
+  await assert.rejects(store('DOC-A', broken(changed), 'second'))
+  assert.deepEqual(await rows('DOC-A'), storedA, 'a failed write must not delete or change the stored facts')
+  assert.equal((await checkpointOf('DOC-A'))?.details.marker, 'first', 'a failed write must not move the checkpoint')
+
+  // The same with more rows than one old batch: still all or nothing.
+  await assert.rejects(store('DOC-A', broken(bulk(changed, 150)), 'bulk'))
+  assert.deepEqual(await rows('DOC-A'), storedA, 'a failed long write must not leave part of the document')
+  assert.equal((await checkpointOf('DOC-A'))?.details.marker, 'first')
+  await assert.rejects(store('DOC-B', broken(bulk(parse('DOC-B'), 150)), 'bulk'))
+  assert.deepEqual(await rows('DOC-B'), [], 'a failed long write of a new document must leave no rows')
+  assert.equal(await checkpointOf('DOC-B'), null)
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-B'), false)
+
+  // Storing again replaces the document's facts; nothing is duplicated.
+  await store('DOC-A', changed, 'second')
+  assert.deepEqual((await rows('DOC-A')).map((fact) => fact.value), storedA.map((fact) => fact.value + 1))
+  assert.equal((await checkpointOf('DOC-A'))?.details.marker, 'second')
+
+  // Facts of another document are refused before anything is written.
+  await assert.rejects(store('DOC-X', factsA, 'wrong'), /another document/)
+  // So are facts whose disclosure_id is not the document id: the lookups by both ids would miss their rows.
+  await assert.rejects(store('DOC-A', factsA.map((fact) => ({ ...fact, disclosureId: 'DISC-A' })), 'other disclosure'), /disclosure_id equal/)
+  assert.equal(await checkpointOf('DOC-X'), null)
+  assert.equal((await checkpointOf('DOC-A'))?.details.marker, 'second', 'nothing was written')
+
+  // A document that now yields no facts keeps the stored rows. Its checkpoint says how many were kept and
+  // carries no parser version, so the rows are not taken for this version's reading of the document.
+  await store('DOC-A', [], 'empty')
+  assert.equal((await rows('DOC-A')).length, factsA.length)
+  const emptyCheckpoint = await checkpointOf('DOC-A')
+  assert.equal(emptyCheckpoint?.status, 'no_data')
+  assert.equal(emptyCheckpoint?.details.keptEarlierRows, factsA.length)
+  assert.equal(emptyCheckpoint?.details.parserVersion, undefined)
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-A'), true, 'without the option, as before')
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-A', { reprocessOldVersions: true }), false,
+    'rows kept from an earlier parse must still count as old')
+  // A new document with no facts is simply read: nothing kept, this version recorded.
+  await store('DOC-EMPTY', [], 'empty')
+  assert.equal((await checkpointOf('DOC-EMPTY'))?.details.parserVersion, DETAILED_FINANCIAL_PARSER_VERSION)
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-EMPTY', { reprocessOldVersions: true }), true)
+  await store('DOC-A', changed, 'second')
+
+  // A correction is stored apart from its original.
+  const factsC = parse('DOC-A-C', '130')
+  await store('DOC-A-C', factsC, 'correction')
+  const statuses = (await client.execute({
+    sql: `SELECT document_id, correction_status, COUNT(*) AS count FROM detailed_financial_facts WHERE ticker = '1111' GROUP BY document_id, correction_status ORDER BY document_id`,
+    args: [],
+  })).rows.map((value) => `${value.document_id}:${value.correction_status}:${value.count}`)
+  assert.deepEqual(statuses, [`DOC-A:original:${factsA.length}`, `DOC-A-C:corrected:${factsC.length}`])
+
+  // --- 3. Parser version: only documents read by another version are parsed again -----------------
+  await store('DOC-OLD', parse('DOC-OLD'), 'old')
+  await saveBackfillCheckpoint({ type: 'detailed_financial', key: 'DOC-OLD', status: 'completed', sourceRows: 9, persistedRows: 3, details: { ticker: '1111' } })
+  await store('DOC-OTHER', parse('DOC-OTHER'), 'other')
+  await saveBackfillCheckpoint({ type: 'detailed_financial', key: 'DOC-OTHER', status: 'completed', sourceRows: 9, persistedRows: 3, details: { parserVersion: 'edinet-detailed-financial-v1' } })
+  for (const documentId of ['DOC-A', 'DOC-OLD', 'DOC-OTHER']) {
+    assert.equal(await detailedFinancialDocumentAlreadyProcessed(documentId), true, `${documentId}: without the option, stored documents are reused as before`)
+  }
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-A', { reprocessOldVersions: true }), true, 'the current version is kept')
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-OLD', { reprocessOldVersions: true }), false, 'no recorded version counts as old')
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-OTHER', { reprocessOldVersions: true }), false, 'another version is parsed again')
+  // Facts stored before checkpoints existed, with no checkpoint at all.
+  await client.execute({ sql: `DELETE FROM financial_foundation_backfill_checkpoints WHERE checkpoint_key = 'DOC-OLD'`, args: [] })
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-OLD'), true)
+  assert.equal(await detailedFinancialDocumentAlreadyProcessed('DOC-OLD', { reprocessOldVersions: true }), false)
+
+  // --- 4. A run that stops part-way resumes where it stopped --------------------------------------
+  const run = ['RUN-1', 'RUN-2', 'RUN-3']
+  await store('RUN-1', parse('RUN-1'), 'run')
+  await assert.rejects(store('RUN-2', broken(parse('RUN-2')), 'run'))
+  // (the run stops here; RUN-3 was never reached)
+  assert.deepEqual(await rows('RUN-2'), [], 'the stopped document must leave no rows')
+  assert.equal(await checkpointOf('RUN-2'), null, 'the stopped document must leave no checkpoint')
+  const pending = []
+  for (const documentId of run) if (!await detailedFinancialDocumentAlreadyProcessed(documentId)) pending.push(documentId)
+  assert.deepEqual(pending, ['RUN-2', 'RUN-3'], 'the next run must pick up the stopped and the unreached documents only')
+  for (const documentId of pending) await store(documentId, parse(documentId), 'run')
+  for (const documentId of run) {
+    assert.equal(await detailedFinancialDocumentAlreadyProcessed(documentId), true)
+    assert.equal((await rows(documentId)).length, factsA.length)
+  }
+
+  const real = await checkRealFilings()
+  const backfill = await checkBackfillRuns()
+  const archive = await checkArchive()
+
+  // The three lookups of one document's rows search the disclosure index; none reads the whole table.
+  // Checked after the last write: libsql leaves an EXPLAIN statement open, and a later commit would be refused.
+  const plans: Record<string, string> = {}
+  for (const [name, sql] of Object.entries(DETAILED_FACTS_OF_DOCUMENT)) {
+    const plan = await client.execute({ sql: `EXPLAIN QUERY PLAN ${sql}`, args: ['DOC-A', 'DOC-A'] })
+    const detail = plan.rows.map((step) => String(step.detail)).join(' | ')
+    assert.match(detail, /SEARCH detailed_financial_facts USING (COVERING )?INDEX detailed_financial_facts_disclosure_idx \(disclosure_id=\?\)/, `${name}: ${detail}`)
+    assert.doesNotMatch(detail, /SCAN detailed_financial_facts/, `${name}: ${detail}`)
+    plans[name] = detail
+  }
+  // Every stored row has its disclosure_id equal to its document_id, which the lookups rely on.
+  const differing = await client.execute(`SELECT COUNT(*) AS count FROM detailed_financial_facts WHERE disclosure_id IS NOT document_id`)
+  assert.equal(Number(differing.rows[0].count), 0)
+
+
+  console.log(JSON.stringify({
+    ok: true,
+    parserVersion: DETAILED_FINANCIAL_PARSER_VERSION,
+    plans,
+    archive,
+    selection: { default: ids(selectAnnualReports(index, tickerOf)), fivePeriods: ids(five) },
+    factsPerDocument: factsA.length,
+    realFilings: real,
+    backfill,
+  }, null, 2))
+}
+
+// --- 5. Real annual reports of eight companies ------------------------------------------------------
+// Trimmed copies of EDINET filings (fixtures/edinet-money-flow/README.md). Japanese GAAP: Nissan (a loss),
+// Keyence (no borrowings), Shin-Etsu (large treasury stock), Japan Display (liabilities above assets);
+// IFRS: Sumitomo Chemical, HOYA (a correction), Hitachi; Kawasaki Heavy Industries in both (Japanese GAAP to
+// March 2022, IFRS from March 2023).
+
+const FLOW_METRICS = new Set<string>(MONEY_FLOW_METRICS)
+assert.equal(FLOW_METRICS.size, 31)
+const NEGATIVE = ['treasury_stock', 'dividends_paid', 'purchase_of_treasury_stock', 'repayments_of_long_term_borrowings', 'redemption_of_bonds']
+const POSITIVE = ['non_operating_expenses', 'extraordinary_loss', 'finance_costs']
+const JGAAP_ONLY = ['cash_and_deposits', 'investments_and_other_assets', 'deferred_assets', 'shareholders_equity',
+  'non_operating_income', 'non_operating_expenses', 'extraordinary_income', 'extraordinary_loss']
+
+interface RealFiling {
+  docID: string
+  ticker: string
+  standard: string
+  periodEnd: string
+  documentType: '120' | '130'
+  // Count and digest of the existing items as main (aad6b3a) reads the same fixture: they must not change.
+  existing: [number, string]
+  // Items this filing does not carry (or files empty): they must be missing, never 0.
+  absent: string[]
+  values: Record<string, number>
+}
+const REAL: RealFiling[] = [
+  {
+    docID: 'S100YH2B', ticker: '7201', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
+    existing: [71, '855d914a2baba3bf'], absent: ['dividends_paid', 'finance_income', 'finance_costs'],
+    values: { profit_loss: -526_666_000_000, deferred_assets: 9_944_000_000, cash_and_deposits: 1_575_442_000_000, purchase_of_treasury_stock: -1_000_000 },
+  },
+  {
+    docID: 'S100YAHE', ticker: '6861', standard: 'JGAAP', periodEnd: '2026-03-20', documentType: '120',
+    existing: [55, '28fed07ec102f016'],
+    absent: ['extraordinary_income', 'extraordinary_loss', 'short_term_borrowings_net_change', 'proceeds_from_long_term_borrowings',
+      'repayments_of_long_term_borrowings', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock', 'deferred_assets'],
+    values: { total_assets: 3_670_655_000_000, cash_and_deposits: 596_976_000_000, dividends_paid: -109_136_000_000 },
+  },
+  {
+    docID: 'S100YE9I', ticker: '4063', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
+    existing: [75, '2075816fd01903dd'], absent: ['finance_income', 'finance_costs', 'proceeds_from_bonds', 'redemption_of_bonds'],
+    values: { treasury_stock: -612_696_000_000, purchase_of_treasury_stock: -500_006_000_000, cash_and_deposits: 1_660_060_000_000 },
+  },
+  {
+    docID: 'S100YAUO', ticker: '4005', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
+    existing: [71, 'cd905b6e51841af6'], absent: [...JGAAP_ONLY, 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock'],
+    values: { finance_costs: 63_776_000_000, dividends_paid: -19_680_000_000, capital_surplus: 1_966_000_000 },
+  },
+  {
+    docID: 'S100YD7J', ticker: '7741', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '130',
+    existing: [61, '832f1238ce40ebb9'], absent: [...JGAAP_ONLY],
+    values: { purchase_of_treasury_stock: -171_970_000_000, treasury_stock: -78_759_000_000, total_assets: 1_300_897_000_000 },
+  },
+  {
+    docID: 'S100YGBO', ticker: '6501', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
+    existing: [69, '1530008d66098b41'], absent: [...JGAAP_ONLY, 'capital_surplus', 'change_in_trade_receivables'],
+    values: { profit_loss: 851_431_000_000, total_assets: 15_041_246_000_000 },
+  },
+  {
+    // Equity below zero: the negative totals are stored as filed.
+    docID: 'S100YH91', ticker: '6740', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
+    existing: [59, 'a5ceab8f85df16c0'],
+    absent: ['deferred_assets', 'finance_income', 'finance_costs', 'proceeds_from_long_term_borrowings', 'repayments_of_long_term_borrowings',
+      'proceeds_from_bonds', 'redemption_of_bonds', 'dividends_paid', 'purchase_of_treasury_stock'],
+    values: { total_equity: -7_412_000_000, shareholders_equity: -23_169_000_000, retained_earnings: -164_475_000_000, total_assets: 124_248_000_000 },
+  },
+  {
+    docID: 'S100O7VN', ticker: '7012', standard: 'JGAAP', periodEnd: '2022-03-31', documentType: '120',
+    existing: [75, 'f9a82ccf2a710c52'],
+    // Its receivables change is filed under the company's own element: missing here, not taken from another line.
+    absent: ['deferred_assets', 'finance_income', 'finance_costs', 'change_in_trade_receivables', 'purchase_of_treasury_stock'],
+    values: { total_assets: 2_022_748_000_000, cash_and_deposits: 114_469_000_000, proceeds_from_bonds: 10_000_000_000, redemption_of_bonds: -30_000_000_000 },
+  },
+  {
+    docID: 'S100R4RQ', ticker: '7012', standard: 'IFRS', periodEnd: '2023-03-31', documentType: '120',
+    existing: [76, '98b4a15e774b6de8'], absent: [...JGAAP_ONLY, 'purchase_of_treasury_stock'],
+    values: { total_assets: 2_457_725_000_000, change_in_trade_receivables: -59_334_000_000, change_in_trade_payables: 42_213_000_000, finance_costs: 14_297_000_000 },
+  },
+]
+
+function readFixture(docID: string): XbrlFactReader {
+  const file = path.join(process.cwd(), 'fixtures/edinet-money-flow', `${docID}.xbrl.gz`)
+  return new XbrlFactReader(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'))
+}
+
+function existingDigest(facts: DetailedFinancialFact[]): [number, string] {
+  const lines = facts.filter((fact) => !FLOW_METRICS.has(fact.metric))
+    .map((fact) => `${fact.metric}|${fact.periodStart}|${fact.periodEnd}|${fact.consolidationScope}|${fact.sourceConcept}|${fact.value}`)
+    .sort()
+  return [lines.length, createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16)]
+}
+
+async function checkRealFilings() {
+  const summary: Record<string, { facts: number; flowItems: number }> = {}
+  // Facts of concepts the new items read, filed per operating segment or per equity component.
+  const filedOutsideTheTotal = { OperatingSegmentsAxis: 0, ComponentsOfEquityAxis: 0 }
+  let replacedCashValues = 0
+  let filedZeros = 0
+  for (const filing of REAL) {
+    const reader = readFixture(filing.docID)
+    const facts = parseEdinetDetailedFinancialFacts(reader, {
+      ticker: filing.ticker, documentId: filing.docID, publishedAt: '2026-06-30T15:00:00',
+      periodEnd: filing.periodEnd, documentType: filing.documentType,
+    })
+    const label = `${filing.docID} (${filing.ticker})`
+    // The filing's standard on everything, except the money-flow items of standalone statements (Japanese GAAP).
+    for (const fact of facts) {
+      const expected = FLOW_METRICS.has(fact.metric) && fact.consolidationScope === 'standalone' ? 'JGAAP' : filing.standard
+      assert.equal(fact.accountingStandard, expected, `${label}: ${fact.metric} ${fact.contextRef} accounting standard`)
+    }
+    // The existing cash item falls back to cash and deposits when a statement has no cash equivalents line.
+    // Such values are told apart by their source concept, and equal the cash-and-deposits item of the same context.
+    const replaced = facts.filter((fact) => fact.metric === 'cash_and_cash_equivalents' && /:CashAndDeposits$/.test(fact.sourceConcept))
+    for (const fact of replaced) {
+      const deposits = facts.find((item) => item.metric === 'cash_and_deposits' && item.contextRef === fact.contextRef)
+      assert.equal(deposits?.value, fact.value, `${label}: a replaced cash value must be the cash-and-deposits line of ${fact.contextRef}`)
+    }
+    replacedCashValues += replaced.length
+    assert.ok(facts.filter((fact) => fact.metric === 'cash_and_cash_equivalents' && fact.consolidationScope === 'consolidated'
+      && fact.periodEnd === filing.periodEnd).every((fact) => !replaced.includes(fact)), `${label}: the consolidated cash equivalents must be the filed line`)
+    assert.deepEqual(existingDigest(facts), filing.existing, `${label}: the existing items must read as before`)
+
+    // Consolidated and standalone are kept apart, by the context the value was filed in.
+    for (const fact of facts) {
+      const standalone = /NonConsolidatedMember/.test(fact.contextRef)
+      assert.equal(fact.consolidationScope, standalone ? 'standalone' : 'consolidated', `${label}: ${fact.metric} ${fact.contextRef}`)
+    }
+    // Segment and equity-component values stay out: only the consolidation axis is allowed.
+    const otherAxes = (dimensions: Array<{ dimension: string }>) => dimensions.some((item) => !/ConsolidatedOrNonConsolidatedAxis$/.test(item.dimension))
+    assert.ok(facts.every((fact) => !otherAxes(fact.dimensions)), `${label}: a segment value was read`)
+    for (const fact of reader.facts) {
+      if (!/^(Assets|AssetsIFRS|NetAssets|EquityIFRS|ProfitLoss|ProfitLossIFRS)$/.test(fact.localName) || fact.numericValue == null) continue
+      for (const axis of Object.keys(filedOutsideTheTotal) as Array<keyof typeof filedOutsideTheTotal>) {
+        if (fact.context?.dimensions.some((item) => item.dimension.replace(/IFRSAxis$/, 'Axis').endsWith(axis))) filedOutsideTheTotal[axis] += 1
+      }
+    }
+
+    const current = (metric: string) => facts.filter((fact) => (
+      fact.metric === metric && fact.consolidationScope === 'consolidated' && fact.periodEnd === filing.periodEnd
+    ))
+    const value = (metric: string): number | undefined => {
+      const found = current(metric)
+      assert.ok(found.length <= 1, `${label}: ${metric} read twice for one period`)
+      return found[0]?.value
+    }
+    // Missing stays missing; nothing is filled with 0.
+    for (const metric of filing.absent) assert.equal(value(metric), undefined, `${label}: ${metric} must be missing`)
+    // A 0 is stored only where the filing itself carries 0 (Japan Display's treasury stock is filed as -0 million yen).
+    for (const fact of facts.filter((item) => FLOW_METRICS.has(item.metric) && item.value === 0)) {
+      const filed = reader.facts.find((item) => item.qname === fact.sourceConcept && item.contextRef === fact.contextRef)
+      assert.ok(filed && !filed.isNil && filed.numericValue === 0, `${label}: ${fact.metric} ${fact.contextRef}: a 0 that was not filed`)
+      filedZeros += 1
+    }
+    for (const [metric, expected] of Object.entries(filing.values)) assert.equal(value(metric), expected, `${label}: ${metric}`)
+    // Signs as filed (a filed 0, checked above, has no sign).
+    for (const metric of NEGATIVE) if (value(metric) != null) assert.ok(value(metric)! <= 0, `${label}: ${metric} must not be positive`)
+    for (const metric of POSITIVE) if (value(metric) != null) assert.ok(value(metric)! >= 0, `${label}: ${metric} must not be negative`)
+
+    // Balance-sheet identities. Each line is rounded to a million yen, so a sum may be off by one unit per line.
+    const identity = (name: string, parts: Array<number | undefined>, total: number | undefined) => {
+      assert.ok(total != null && parts.every((part) => part != null), `${label}: ${name} has a missing line`)
+      const sum = (parts as number[]).reduce((left, right) => left + right, 0)
+      assert.ok(Math.abs(sum - total!) <= 1_000_000 * parts.length, `${label}: ${name} ${sum} vs ${total}`)
+    }
+    const deferred = value('deferred_assets')
+    identity('assets = liabilities + equity', [value('total_liabilities'), value('total_equity')], value('total_assets'))
+    identity('current + non-current (+ deferred) assets = assets',
+      [value('current_assets'), value('non_current_assets'), ...(deferred == null ? [] : [deferred])], value('total_assets'))
+    identity('current + non-current liabilities = liabilities', [value('current_liabilities'), value('non_current_liabilities')], value('total_liabilities'))
+    // Cash and deposits is its own item; cash and cash equivalents still reads its own concept.
+    if (filing.standard === 'JGAAP') {
+      assert.equal(current('cash_and_cash_equivalents')[0]?.sourceConcept, 'jppfs_cor:CashAndCashEquivalents', `${label}: cash equivalents concept`)
+      assert.notEqual(value('cash_and_deposits'), value('cash_and_cash_equivalents'), `${label}: the two cash items must not be the same line`)
+    }
+
+    // Stored in one write; a correction is kept apart from originals.
+    await storeDetailedFinancialDocument({
+      documentId: filing.docID, facts, documentType: filing.documentType, metadata: {},
+      checkpoint: { status: 'completed', sourceRows: reader.facts.length, persistedRows: facts.length, details: { ticker: filing.ticker } },
+    })
+    const stored = (await client.execute({
+      sql: `SELECT correction_status, COUNT(*) AS count FROM detailed_financial_facts WHERE document_id = ? GROUP BY correction_status`,
+      args: [filing.docID],
+    })).rows.map((item) => `${item.correction_status}:${item.count}`)
+    assert.deepEqual(stored, [`${filing.documentType === '130' ? 'corrected' : 'original'}:${facts.length}`], `${label}: stored rows`)
+    const disclosure = (await client.execute({ sql: `SELECT accounting_standard FROM financial_disclosures WHERE event_id = ?`, args: [`edinet:${filing.docID}`] })).rows[0]
+    assert.equal(disclosure?.accounting_standard, filing.standard, `${label}: the filing's standard on the disclosure`)
+    summary[filing.docID] = { facts: facts.length, flowItems: facts.filter((fact) => FLOW_METRICS.has(fact.metric)).length }
+  }
+  // Kawasaki Heavy Industries: the year to March 2022 is filed under Japanese GAAP (its own report) and again
+  // under IFRS (the comparative year of the next report). Both are kept, each under its own standard and document.
+  const march2022 = (await client.execute({
+    sql: `SELECT document_id, accounting_standard, source_concept, value FROM detailed_financial_facts
+          WHERE ticker = '7012' AND metric = 'total_assets' AND consolidation_scope = 'consolidated' AND period_end = '2022-03-31'
+          ORDER BY document_id`,
+    args: [],
+  })).rows.map((item) => `${item.document_id}:${item.accounting_standard}:${item.source_concept}:${item.value}`)
+  assert.deepEqual(march2022, [
+    'S100O7VN:JGAAP:jppfs_cor:Assets:2022748000000',
+    'S100R4RQ:IFRS:jpigp_cor:AssetsIFRS:2174630000000',
+  ], 'the same year under two standards must be kept apart')
+  const mixed = (await client.execute({
+    sql: `SELECT document_id, accounting_standard, COUNT(*) AS count FROM detailed_financial_facts
+          WHERE ticker = '7012' AND consolidation_scope = 'consolidated' GROUP BY document_id, accounting_standard ORDER BY document_id`,
+    args: [],
+  })).rows.map((item) => `${item.document_id}:${item.accounting_standard}`)
+  assert.deepEqual(mixed, ['S100O7VN:JGAAP', 'S100R4RQ:IFRS'], 'each report carries one standard for its consolidated values')
+
+  // Otherwise the segment check above would pass without meaning anything.
+  assert.ok(filedOutsideTheTotal.OperatingSegmentsAxis > 0 && filedOutsideTheTotal.ComponentsOfEquityAxis > 0, JSON.stringify(filedOutsideTheTotal))
+  assert.ok(replacedCashValues > 0, 'the fixtures must contain replaced cash values for that check to mean anything')
+  assert.ok(filedZeros > 0, 'the fixtures must contain a filed 0 for that check to mean anything')
+  return { ...summary, filedOutsideTheTotal, replacedCashValues, filedZeros }
+}
+
+// --- 6. The backfill run ------------------------------------------------------------------------------
+// Index rows copied from EDINET's documents.json: Japan Display (6740) five reports; Kawasaki Heavy Industries
+// (7012) five reports and a correction filed without a period; Keyence (6861) its last three reports and a
+// correction, standing in for a company with only three years of reports. EDINET is not called: a download
+// returns the trimmed fixture of the same company and standard (also for its older reports, whose own content is
+// not needed here: these checks count documents and periods, not values).
+
+const indexRow = (date: string, docID: string, secCode: string, docTypeCode: string, submitDateTime: string,
+  periodStart: string | null, periodEnd: string | null, parentDocID: string | null = null): [string, EdinetDocumentIndexRow] => (
+  [date, { docID, secCode, docTypeCode, parentDocID, submitDateTime, periodStart, periodEnd, withdrawalStatus: '0', xbrlFlag: '1' }]
+)
+const INDEX_ROWS = [
+  indexRow('2022-06-24', 'S100O7VN', '70120', '120', '2022-06-24 15:38', '2021-04-01', '2022-03-31'),
+  indexRow('2022-06-27', 'S100OHWL', '67400', '120', '2022-06-27 15:55', '2021-04-01', '2022-03-31'),
+  indexRow('2023-06-26', 'S100R4XD', '67400', '120', '2023-06-26 16:00', '2022-04-01', '2023-03-31'),
+  indexRow('2023-06-28', 'S100R4RQ', '70120', '120', '2023-06-28 15:10', '2022-04-01', '2023-03-31'),
+  indexRow('2024-06-17', 'S100TM1W', '68610', '120', '2024-06-17 15:01', '2023-03-21', '2024-03-20'),
+  indexRow('2024-06-24', 'S100TR16', '67400', '120', '2024-06-24 15:01', '2023-04-01', '2024-03-31'),
+  indexRow('2024-06-26', 'S100TOSU', '70120', '120', '2024-06-26 15:51', '2023-04-01', '2024-03-31'),
+  indexRow('2024-07-11', 'S100TZD7', '68610', '130', '2024-07-11 15:00', null, null, 'S100TM1W'),
+  indexRow('2025-06-16', 'S100VWNU', '68610', '120', '2025-06-16 15:30', '2024-03-21', '2025-03-20'),
+  indexRow('2025-06-20', 'S100W0PD', '67400', '120', '2025-06-20 12:05', '2024-04-01', '2025-03-31'),
+  indexRow('2025-06-24', 'S100VWDC', '70120', '120', '2025-06-24 13:31', '2024-04-01', '2025-03-31'),
+  indexRow('2026-06-15', 'S100YAHE', '68610', '120', '2026-06-15 15:00', '2025-03-21', '2026-03-20'),
+  indexRow('2026-06-19', 'S100Y99Z', '70120', '120', '2026-06-19 13:21', '2025-04-01', '2026-03-31'),
+  indexRow('2026-06-23', 'S100YH91', '67400', '120', '2026-06-23 15:51', '2025-04-01', '2026-03-31'),
+  indexRow('2026-08-07', 'S100YU10', '70120', '130', '2026-08-07 15:33', null, null, 'S100Y99Z'),
+]
+// The last date is the run's own day (Japan time): its list may still grow, so it is asked again every run.
+const TODAY = '2026-12-27'
+const DATES = [...new Set([...INDEX_ROWS.map(([date]) => date), TODAY])].sort()
+const FIXTURE_OF: Record<string, string> = { '67400': 'S100YH91', '68610': 'S100YAHE', '70120': 'S100R4RQ', S100O7VN: 'S100O7VN' }
+const fixtureText = new Map<string, string>()
+const allRows = () => [...INDEX_ROWS, ...fake.extraRows]
+function fixtureFor(docID: string): string {
+  const secCode = allRows().find(([, item]) => item.docID === docID)![1].secCode!
+  const name = FIXTURE_OF[docID] ?? FIXTURE_OF[secCode]
+  if (!fixtureText.has(name)) fixtureText.set(name, zlib.gunzipSync(fs.readFileSync(path.join(process.cwd(), 'fixtures/edinet-money-flow', `${name}.xbrl.gz`))).toString('utf8'))
+  return fixtureText.get(name)!
+}
+
+const START = Date.parse(`${TODAY}T10:00:00+09:00`)
+const fake = {
+  clock: START, dates: [] as string[], downloads: [] as string[], startedAt: [] as number[], logs: [] as string[],
+  failing: new Set<string>(), failingDates: new Set<string>(), listCost: 0, extraRows: [] as Array<[string, EdinetDocumentIndexRow]>,
+}
+const deps: BackfillDependencies = {
+  listDocuments: async (date) => {
+    fake.dates.push(date)
+    fake.clock += fake.listCost
+    if (fake.failingDates.has(date)) throw new Error(`EDINET documents date=${date}: HTTP 500 request failed`)
+    return allRows().filter(([day]) => day === date).map(([, item]) => item)
+  },
+  // Each download takes ten seconds on the fake clock.
+  downloadXbrl: async (docID) => {
+    fake.downloads.push(docID)
+    fake.startedAt.push(fake.clock)
+    fake.clock += 10_000
+    if (fake.failing.has(docID)) throw new Error(`EDINET document ${docID}: HTTP 500 request failed`)
+    return fixtureFor(docID)
+  },
+  calculateMetrics: async () => ({ metrics: [] }),
+  now: () => fake.clock,
+}
+const OPTION_KEYS = ['DETAIL_FIN_PERIODS', 'DETAIL_FIN_TICKERS', 'DETAIL_FIN_DOCUMENT_DATES', 'DETAIL_FIN_STOP_AT', 'DETAIL_FIN_WORKERS',
+  'DETAIL_FIN_RATE_LIMIT_MS', 'DETAIL_FIN_FORCE', 'DETAIL_FIN_REPROCESS_OLD_VERSIONS', 'DETAIL_FIN_MAX_DOCUMENTS', 'DETAIL_FIN_FROM', 'DETAIL_FIN_TO',
+  'DETAIL_FIN_INDEX_ONLY', 'DETAIL_FIN_ARCHIVE_DIR', 'DETAIL_FIN_SCOPE_ONLY']
+async function backfillRun(options: Record<string, string>) {
+  const saved = Object.fromEntries(OPTION_KEYS.map((key) => [key, process.env[key]]))
+  const consoleSaved = { log: console.log, warn: console.warn, error: console.error }
+  for (const key of OPTION_KEYS) delete process.env[key]
+  Object.assign(process.env, { DETAIL_FIN_RATE_LIMIT_MS: '0', DETAIL_FIN_WORKERS: '1', DETAIL_FIN_DOCUMENT_DATES: DATES.join(','), ...options })
+  fake.dates = []
+  fake.downloads = []
+  fake.startedAt = []
+  console.log = console.warn = console.error = (...items: unknown[]) => { fake.logs.push(items.map(String).join(' ')) }
+  try {
+    return await runDetailedFinancialBackfill(deps) as Record<string, unknown>
+  } finally {
+    Object.assign(console, consoleSaved)
+    for (const key of OPTION_KEYS) {
+      if (saved[key] === undefined) delete process.env[key]
+      else process.env[key] = saved[key]
+    }
+  }
+}
+async function checkpointRow(type: string, key: string) {
+  const found = (await client.execute({
+    sql: `SELECT status, details_json FROM financial_foundation_backfill_checkpoints WHERE checkpoint_type = ? AND checkpoint_key = ?`,
+    args: [type, key],
+  })).rows[0]
+  return found ? { status: String(found.status), details: JSON.parse(String(found.details_json)) as Record<string, unknown> } : null
+}
+const tickerOfDownload = (docID: string) => allRows().find(([, item]) => item.docID === docID)![1].secCode!.slice(0, 4)
+async function clearBackfillTables() {
+  assert.equal(process.env.STOCKBOARD_RUNTIME_SCOPE, 'test', 'tables are cleared only in the isolated test runtime')
+  for (const table of ['detailed_financial_facts', 'financial_disclosures', 'financial_foundation_backfill_checkpoints']) {
+    await client.execute(`DELETE FROM ${table}`)
+  }
+}
+
+async function checkBackfillRuns() {
+  await clearBackfillTables()
+  for (const [ticker, name, sector] of [
+    ['6740', 'ジャパンディスプレイ', '電気機器'], ['7012', '川崎重工業', '輸送用機器'], ['6861', 'キーエンス', '電気機器'],
+    ['7203', 'トヨタ自動車', '輸送用機器'], ['1306', 'ＮＥＸＴ　ＦＵＮＤＳ　ＴＯＰＩＸ連動型上場投信', '-'],
+  ]) {
+    await client.execute({
+      sql: `INSERT INTO ticker_universe (ticker, name, active, market_segment, sector17_name, sector33_name) VALUES (?, ?, 1, 'プライム', ?, ?)`,
+      args: [ticker, name, sector, sector],
+    })
+  }
+
+  // Nothing given: as before. Tickers in code order, each one's latest report only (the correction filed without
+  // a period is not taken), no period records, the date lists not kept, and every date asked again next time.
+  const plain = await backfillRun({})
+  assert.deepEqual(fake.downloads, ['S100YH91', 'S100YAHE', 'S100Y99Z'], 'default: latest reports in code order')
+  assert.equal(plain.periodStatuses, undefined)
+  const plainDate = await checkpointRow('detailed_financial_date', '2026-06-19')
+  assert.deepEqual(Object.keys(plainDate!.details), ['matchedAnnualDocuments'], 'default: the date checkpoint is as before')
+  assert.equal(Number((await client.execute(`SELECT COUNT(*) AS count FROM financial_foundation_backfill_checkpoints WHERE checkpoint_type = 'detailed_financial_periods'`)).rows[0].count), 0)
+  await backfillRun({})
+  assert.deepEqual(fake.dates, DATES, 'default: every date is asked again')
+  assert.deepEqual(fake.downloads, [], 'default: stored documents are not read again')
+  await clearBackfillTables()
+
+  // A time with no offset is refused before anything runs.
+  await assert.rejects(backfillRun({ DETAIL_FIN_STOP_AT: '2026-12-27T10:00:00' }), /offset/)
+
+  // Five periods for a given list, stopped part-way: after three downloads the stop time has come; the document
+  // being read is finished and no other is started.
+  const LIST = '6740,7012,6861,7203,1306,9999'
+  const first = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: LIST, DETAIL_FIN_STOP_AT: new Date(fake.clock + 25_000).toISOString() })
+  assert.equal(first.stopped, true)
+  assert.deepEqual(fake.downloads, ['S100OHWL', 'S100R4XD', 'S100TR16'], 'the first ticker in the list, oldest report first')
+  assert.deepEqual(fake.dates, DATES)
+  const stoppedRecord = await checkpointRow('detailed_financial_periods', '6740')
+  assert.equal(stoppedRecord?.status, 'partial')
+  assert.equal(stoppedRecord?.details.reasonCode, 'stopped')
+  assert.equal(stoppedRecord?.details.periodsStored, 3)
+  assert.equal((await checkpointRow('detailed_financial_ticker', '6740'))?.status, 'partial')
+  assert.equal((await checkpointRow('detailed_financial_ticker', '6740'))?.details.stopped, true)
+  // Tickers the stopped run did not reach are recorded from what is listed now: unread documents make them partial.
+  for (const ticker of ['7012', '6861']) {
+    const notReached = await checkpointRow('detailed_financial_periods', ticker)
+    assert.equal(notReached?.status, 'partial', `${ticker} was not reached`)
+    assert.equal(notReached?.details.reasonCode, 'stopped')
+    assert.equal(notReached?.details.periodsStored, 0)
+  }
+  assert.equal((await checkpointRow('detailed_financial_periods', '7203'))?.details.reasonCode, 'no_report')
+  assert.equal((await checkpointRow('detailed_financial_periods', '1306'))?.details.reasonCode, 'excluded')
+  assert.equal((await checkpointRow('detailed_financial_periods', '9999'))?.details.reasonCode, 'not_in_universe')
+  const cachedDate = await checkpointRow('detailed_financial_date', '2026-08-07')
+  assert.equal(cachedDate?.details.scannedOn, TODAY)
+  assert.deepEqual((cachedDate?.details.annualDocuments as EdinetDocumentIndexRow[]).map((item) => item.docID), ['S100YU10'])
+
+  // Resumed, with one Kawasaki download failing: the date lists are used again (only today's is asked), the stored
+  // documents are not read again, and the tickers go in the list's order, one ticker's documents at a time.
+  fake.failing = new Set(['S100TOSU'])
+  const second = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: LIST })
+  assert.deepEqual(fake.dates, [TODAY], 'only the date that may still change is asked again')
+  assert.equal(second.reusedDates, DATES.length - 1)
+  assert.deepEqual(fake.downloads, [
+    'S100W0PD', 'S100YH91',
+    'S100O7VN', 'S100R4RQ', 'S100TOSU', 'S100VWDC', 'S100Y99Z', 'S100YU10',
+    'S100TM1W', 'S100TZD7', 'S100VWNU', 'S100YAHE',
+  ], 'the stopped ticker goes on, then the others in the list order (7012 before 6861)')
+  assert.deepEqual([...new Set(fake.downloads.map(tickerOfDownload))], ['6740', '7012', '6861'])
+  const complete = await checkpointRow('detailed_financial_periods', '6740')
+  assert.equal(complete?.status, 'complete')
+  assert.deepEqual(complete?.details.storedPeriodEnds, ['2022-03-31', '2023-03-31', '2024-03-31', '2025-03-31', '2026-03-31'])
+  const failedRecord = await checkpointRow('detailed_financial_periods', '7012')
+  assert.equal(failedRecord?.status, 'partial')
+  assert.equal(failedRecord?.details.reasonCode, 'documents_left')
+  assert.deepEqual(failedRecord?.details.documents, { current: 5, empty: 0, failed: 1, old: 0, notRead: 0 })
+  const short = await checkpointRow('detailed_financial_periods', '6861')
+  assert.equal(short?.status, 'unavailable')
+  assert.equal(short?.details.reasonCode, 'fewer_periods')
+  assert.equal(short?.details.periodsStored, 3)
+  assert.equal((await checkpointRow('detailed_financial_periods', '7203'))?.details.reasonCode, 'no_report')
+
+  // Once the failure is gone, only the failed document is read and Kawasaki is complete (the correction counts
+  // for its original's year).
+  fake.failing = new Set()
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: LIST })
+  assert.deepEqual(fake.downloads, ['S100TOSU'])
+  const kawasaki = await checkpointRow('detailed_financial_periods', '7012')
+  assert.equal(kawasaki?.status, 'complete')
+  assert.equal(kawasaki?.details.periodsStored, 5)
+
+  // A document read by an older parser version keeps its ticker partial until it is read again with the option.
+  await saveBackfillCheckpoint({ type: 'detailed_financial', key: 'S100YAHE', status: 'completed', sourceRows: 1, persistedRows: 1, details: { parserVersion: 'edinet-detailed-financial-v1' } })
+  await saveBackfillCheckpoint({ type: 'detailed_financial', key: 'S100YH91', status: 'completed', sourceRows: 1, persistedRows: 1, details: { parserVersion: 'edinet-detailed-financial-v1' } })
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740' })
+  assert.deepEqual(fake.downloads, [], 'without the option an old reading is reused, as before')
+  const old = await checkpointRow('detailed_financial_periods', '6740')
+  assert.equal(old?.status, 'partial')
+  assert.match(String(old?.details.reason), /DETAIL_FIN_REPROCESS_OLD_VERSIONS/)
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740', DETAIL_FIN_REPROCESS_OLD_VERSIONS: '1' })
+  assert.deepEqual(fake.downloads, ['S100YH91'])
+  assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
+
+  // A re-read that fails keeps the stored rows. Without N periods such a document is reused as before; with N
+  // periods it is tried again, and only it.
+  fake.failing = new Set(['S100Y99Z'])
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '7012', DETAIL_FIN_FORCE: '1' })
+  assert.equal(fake.downloads.length, 6)
+  assert.ok((await rows('S100Y99Z')).length > 0, 'a failed re-read must keep the stored rows')
+  assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.details.reasonCode, 'documents_left')
+  fake.failing = new Set()
+  await backfillRun({ DETAIL_FIN_TICKERS: '7012' })
+  assert.deepEqual(fake.downloads, [], 'nothing given: a document with stored rows is reused, as before')
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '7012' })
+  assert.deepEqual(fake.downloads, ['S100Y99Z'], 'with N periods only the failed document is tried again')
+  assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.status, 'complete')
+
+  // A date list that could not be taken may hold a report or correction: no ticker is called complete, even with
+  // all its periods stored. The next run asks only that date (and today) again.
+  fake.failingDates = new Set(['2026-08-07'])
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '7012', DETAIL_FIN_FORCE: '1' })
+  const missingList = await checkpointRow('detailed_financial_periods', '7012')
+  assert.equal(missingList?.status, 'partial')
+  assert.equal(missingList?.details.reasonCode, 'date_index_errors')
+  assert.equal(missingList?.details.periodsStored, 5)
+  fake.failingDates = new Set()
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '7012' })
+  assert.deepEqual(fake.dates, ['2026-08-07', TODAY])
+  assert.deepEqual(fake.downloads, [])
+  assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.status, 'complete')
+
+  // A stop before a ticker is reached: its record is worked out again from what is listed now. Japan Display has a
+  // correction filed today (a row made up for this check), not read yet, so it is no longer complete; Kawasaki,
+  // with everything read, stays complete.
+  fake.extraRows = [[TODAY, { docID: 'NEW-6740-C', secCode: '67400', docTypeCode: '130', parentDocID: 'S100YH91', submitDateTime: `${TODAY} 15:00`, periodStart: null, periodEnd: null, withdrawalStatus: '0', xbrlFlag: '1' }]]
+  fake.listCost = 1_000
+  const notReached = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '7012,6740', DETAIL_FIN_STOP_AT: new Date(fake.clock + 500).toISOString() })
+  fake.listCost = 0
+  assert.equal(notReached.stopped, true)
+  assert.deepEqual(fake.downloads, [])
+  assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.status, 'complete')
+  const pending = await checkpointRow('detailed_financial_periods', '6740')
+  assert.equal(pending?.status, 'partial')
+  assert.equal(pending?.details.reasonCode, 'stopped')
+  // A ticker listed twice is worked once, at its first place.
+  const again = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012,6740' })
+  assert.deepEqual(fake.downloads, ['NEW-6740-C'])
+  assert.equal(again.unknownTickers, 0)
+  assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
+
+  // Two workers: a document waiting for its download slot when the stop time comes is not started.
+  const twoStopAt = fake.clock + 5_000
+  const two = await backfillRun({
+    DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_FORCE: '1', DETAIL_FIN_WORKERS: '2',
+    DETAIL_FIN_RATE_LIMIT_MS: '300', DETAIL_FIN_STOP_AT: new Date(twoStopAt).toISOString(),
+  })
+  assert.equal(two.stopped, true)
+  assert.equal(fake.downloads.length, 1, 'only the document started before the stop time')
+  assert.ok(fake.startedAt.every((time) => time < twoStopAt), 'no download may start at or after the stop time')
+
+  // FORCE asks every date again; a stop time already past ends the run before the first date is asked.
+  const early = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: LIST, DETAIL_FIN_FORCE: '1', DETAIL_FIN_STOP_AT: new Date(fake.clock - 1).toISOString() })
+  assert.equal(early.stoppedDuring, 'date_index')
+  assert.deepEqual(fake.dates, [])
+  assert.deepEqual(fake.downloads, [])
+
+  // With N periods, DETAIL_FIN_MAX_DOCUMENTS counts the documents a run starts: the next run goes on from where the
+  // last one ended, instead of picking the same stored documents again.
+  await clearBackfillTables()
+  fake.extraRows = []
+  const limited = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_MAX_DOCUMENTS: '3' })
+  assert.deepEqual(fake.downloads, ['S100OHWL', 'S100R4XD', 'S100TR16'])
+  assert.equal(limited.documentLimitReached, true)
+  for (const ticker of ['6740', '7012']) {
+    assert.equal((await checkpointRow('detailed_financial_periods', ticker))?.details.reasonCode, 'document_limit')
+  }
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_MAX_DOCUMENTS: '3' })
+  assert.deepEqual(fake.downloads, ['S100W0PD', 'S100YH91', 'S100O7VN'])
+  assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
+  assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.details.reasonCode, 'document_limit')
+
+  // List-only runs take the date lists and read no document. The next one asks again only the failed date (and
+  // today); once none has failed, a reading run asks only today.
+  await assert.rejects(backfillRun({ DETAIL_FIN_INDEX_ONLY: '1' }), /DETAIL_FIN_PERIODS/)
+  // A scope-only run takes no list, so it cannot be a list-only run (it would end with 0 and look finished).
+  await assert.rejects(backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_INDEX_ONLY: '1', DETAIL_FIN_SCOPE_ONLY: '1' }), /cannot be used together/)
+  await clearBackfillTables()
+  fake.failingDates = new Set(['2026-08-07'])
+  // With an ETF (excluded) and a ticker not in the universe in the list: still no ticker or period record.
+  const listOnly = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012,1306,9999', DETAIL_FIN_INDEX_ONLY: '1' })
+  assert.deepEqual(fake.dates, DATES)
+  assert.deepEqual(fake.downloads, [])
+  assert.equal(listOnly.indexOnly, true)
+  assert.equal(listOnly.dateScanErrors, 1)
+  assert.deepEqual(listOnly.failedDates, ['2026-08-07'])
+  assert.equal(listOnlyExitCode(listOnly), 2)
+  const written = await client.execute(`SELECT checkpoint_type, COUNT(*) AS count FROM financial_foundation_backfill_checkpoints GROUP BY checkpoint_type`)
+  assert.deepEqual(written.rows.map((item) => String(item.checkpoint_type)), ['detailed_financial_date'], 'a list-only run writes only the date lists')
+  assert.equal((await client.execute(`SELECT COUNT(*) AS count FROM detailed_financial_facts`)).rows[0].count, 0)
+  fake.failingDates = new Set()
+  const listAgain = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_INDEX_ONLY: '1' })
+  assert.deepEqual(fake.dates, ['2026-08-07', TODAY])
+  assert.equal(listAgain.dateScanErrors, 0)
+  assert.deepEqual(listAgain.failedDates, [])
+  assert.equal(listOnlyExitCode(listAgain), 0)
+  // A list-only run stopped by the stop time is not a finished one either.
+  const listStopped = await backfillRun({
+    DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_INDEX_ONLY: '1', DETAIL_FIN_FORCE: '1',
+    DETAIL_FIN_STOP_AT: new Date(fake.clock - 1).toISOString(),
+  })
+  assert.equal(listStopped.indexOnly, true)
+  assert.equal(listStopped.stopped, true)
+  assert.equal(listOnlyExitCode(listStopped), 2)
+  assert.equal(listOnlyExitCode({ processed: 3 }), 0, 'a reading run is not judged here')
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012' })
+  assert.deepEqual(fake.dates, [TODAY])
+  assert.equal(fake.downloads.length, 11)
+  for (const ticker of ['6740', '7012']) assert.equal((await checkpointRow('detailed_financial_periods', ticker))?.status, 'complete')
+  // FORCE with a list-only run takes every list again and still reads no document.
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_INDEX_ONLY: '1', DETAIL_FIN_FORCE: '1' })
+  assert.deepEqual(fake.dates, DATES)
+  assert.deepEqual(fake.downloads, [])
+  return {
+    defaultDownloads: 3,
+    stoppedAfter: 3,
+    periodStatuses: second.periodStatuses,
+    reusedDates: second.reusedDates,
+  }
+}
+
+main().catch((error) => {
+  console.error(error instanceof Error ? error.stack ?? error.message : String(error))
+  process.exitCode = 1
+})
+
+// 7. The numbers kept per document (DETAIL_FIN_ARCHIVE_DIR): read again, they give what the filing gives.
+const SYNTHETIC = `<?xml version="1.0" encoding="UTF-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:jppfs_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2025-11-01/jppfs_cor"
+  xmlns:jpcrp_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpcrp/2025-11-01/jpcrp_cor"
+  xmlns:jpdei_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpdei/2013-08-31/jpdei_cor"
+  xmlns:jpcrp030000-asr_E00001-000="http://disclosure.edinet-fsa.go.jp/jpcrp030000/asr/001/E00001-000/2026-03-31/01/2026-06-25">
+  <xbrli:context id="CurrentYearDuration"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00001-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:context id="CurrentYearInstant"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00001-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:instant>2026-03-31</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:context id="CurrentYearDuration_NonConsolidatedMember"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00001-000</xbrli:identifier>
+    <xbrli:segment><xbrldi:explicitMember dimension="jppfs_cor:ConsolidatedOrNonConsolidatedAxis">jppfs_cor:NonConsolidatedMember</xbrldi:explicitMember></xbrli:segment></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:context id="CurrentYearDuration_A"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00001-000</xbrli:identifier>
+    <xbrli:segment><xbrldi:explicitMember dimension="jpcrp_cor:OperatingSegmentsAxis">jpcrp030000-asr_E00001-000:AReportableSegmentMember</xbrldi:explicitMember>
+    <xbrldi:typedMember dimension="jpcrp030000-asr_E00001-000:BranchAxis"><jpcrp030000-asr_E00001-000:Code>  12 </jpcrp030000-asr_E00001-000:Code></xbrldi:typedMember></xbrli:segment></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:context id="TextOnly"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00001-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:forever/></xbrli:period></xbrli:context>
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <xbrli:unit id="JPYPerShares"><xbrli:divide><xbrli:unitNumerator><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unitNumerator>
+    <xbrli:unitDenominator><xbrli:measure>xbrli:shares</xbrli:measure></xbrli:unitDenominator></xbrli:divide></xbrli:unit>
+  <jpdei_cor:AccountingStandardsDEI contextRef="CurrentYearDuration">Japan GAAP</jpdei_cor:AccountingStandardsDEI>
+  <jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI contextRef="CurrentYearDuration">true</jpdei_cor:WhetherConsolidatedFinancialStatementsArePreparedDEI>
+  <jpdei_cor:FilerNameInJapaneseDEI contextRef="CurrentYearDuration">A&amp;B &lt;株式会社&gt;</jpdei_cor:FilerNameInJapaneseDEI>
+  <jpcrp_cor:BusinessResultsOfGroupTextBlock contextRef="TextOnly">&lt;p&gt;長い文章&lt;/p&gt;</jpcrp_cor:BusinessResultsOfGroupTextBlock>
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration" unitRef="JPY" decimals="-6">1000000000</jppfs_cor:NetSales>
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-6">400000000</jppfs_cor:NetSales>
+  <jppfs_cor:NetSales contextRef="CurrentYearDuration_A" unitRef="JPY" decimals="-6">300000000</jppfs_cor:NetSales>
+  <jpcrp_cor:DescriptionOfBusinessTextBlock contextRef="CurrentYearDuration"><![CDATA[<p>事業の内容</p>]]></jpcrp_cor:DescriptionOfBusinessTextBlock>
+  <jppfs_cor:Assets contextRef="CurrentYearInstant" unitRef="JPY" decimals="-6">5000000000</jppfs_cor:Assets>
+  <jppfs_cor:DeferredAssets contextRef="CurrentYearInstant" unitRef="JPY" xsi:nil="true"/>
+  <jpcrp_cor:DividendPaidPerShareSummaryOfBusinessResults contextRef="CurrentYearDuration" unitRef="JPYPerShares" decimals="INF">12.5</jpcrp_cor:DividendPaidPerShareSummaryOfBusinessResults>
+  <jpcrp030000-asr_E00001-000:CompanySpecificExpenses contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">-123</jpcrp030000-asr_E00001-000:CompanySpecificExpenses>
+</xbrli:xbrl>
+`
+const REBOUND = `<?xml version="1.0" encoding="UTF-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:a="urn:a1"
+  xmlns:jpdei_cor="http://disclosure.edinet-fsa.go.jp/taxonomy/jpdei/2013-08-31/jpdei_cor">
+  <xbrli:context id="CurrentYearDuration"><xbrli:entity><xbrli:identifier scheme="http://disclosure.edinet-fsa.go.jp">E00002-000</xbrli:identifier></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <jpdei_cor:AccountingStandardsDEI contextRef="CurrentYearDuration">IFRS</jpdei_cor:AccountingStandardsDEI>
+  <a:X contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">1</a:X>
+  <a:X xmlns:a="urn:a2" contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">2</a:X>
+  <Y xmlns="urn:d1" contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">3</Y>
+  <Y xmlns="urn:d2" contextRef="CurrentYearDuration" unitRef="JPY" decimals="0">4</Y>
+</xbrli:xbrl>
+`
+const archiveDocument = (documentId: string) => ({
+  ticker: '0000', documentId, disclosureId: documentId, publishedAt: '2026-06-30T00:00:00', periodEnd: '2026-03-31', documentType: '120',
+})
+function sameAsFiling(original: XbrlFactReader, documentId: string) {
+  const again = new XbrlFactReader(buildNumericXbrlArchive(original, documentId))
+  // Every namespace the filing's root declares is declared again (iso4217 and the prefixes used only in
+  // dimensions included), with the same meaning.
+  for (const [prefix, uri] of Object.entries(original.namespaces)) assert.equal(again.namespaces[prefix], uri, `${documentId}: xmlns:${prefix}`)
+  assert.deepEqual(again.facts, original.facts.filter(isArchivedFact), `${documentId}: facts`)
+  assert.deepEqual([...again.contexts], [...original.contexts], `${documentId}: contexts`)
+  assert.deepEqual([...again.units], [...original.units], `${documentId}: units`)
+  const parsed = parseEdinetDetailedFinancialFacts(original, archiveDocument(documentId))
+  assert.deepEqual(parseEdinetDetailedFinancialFacts(again, archiveDocument(documentId)), parsed, `${documentId}: parsed`)
+  assert.deepEqual(analyzeDetailedConceptGaps(again, parsed), analyzeDetailedConceptGaps(original, parsed), `${documentId}: gaps`)
+  return again
+}
+async function factRows(ticker: string) {
+  return (await client.execute({
+    sql: `SELECT fact_id, metric, value, unit, period_end, consolidation_scope, accounting_standard, correction_status,
+            source_concept, context_ref, dimensions_json, disclosure_id, document_id
+          FROM detailed_financial_facts WHERE ticker = ? ORDER BY fact_id`,
+    args: [ticker],
+  })).rows.map((item) => ({ ...item }))
+}
+
+async function checkArchive() {
+  // The real filings: what is kept reads back to the same numeric and DEI facts, contexts and units, and the
+  // parser and the gap report give the same output.
+  const fixtures = fs.readdirSync(path.join(process.cwd(), 'fixtures/edinet-money-flow'))
+    .filter((name) => name.endsWith('.xbrl.gz')).map((name) => name.slice(0, -'.xbrl.gz'.length))
+  for (const docID of fixtures) sameAsFiling(readFixture(docID), docID)
+
+  // Text is left out; numbers are all kept: nil, company-specific, per segment, standalone, per share.
+  const synthetic = new XbrlFactReader(SYNTHETIC)
+  const kept = sameAsFiling(synthetic, 'S100TEST')
+  assert.deepEqual(kept.facts.map((fact) => fact.localName), [
+    'AccountingStandardsDEI', 'WhetherConsolidatedFinancialStatementsArePreparedDEI', 'FilerNameInJapaneseDEI',
+    'NetSales', 'NetSales', 'NetSales', 'Assets', 'DeferredAssets', 'DividendPaidPerShareSummaryOfBusinessResults', 'CompanySpecificExpenses',
+  ])
+  assert.equal(kept.facts.find((fact) => fact.localName === 'FilerNameInJapaneseDEI')?.value, 'A&B <株式会社>')
+  assert.equal(kept.facts.find((fact) => fact.localName === 'DeferredAssets')?.isNil, true)
+  assert.equal(kept.contexts.get('CurrentYearDuration_A')?.dimensions[1]?.member, '12')
+  assert.ok(kept.contexts.has('TextOnly'), 'a context used only by text is kept')
+  // A prefix bound to another namespace lower down, and two default namespaces: each fact keeps its own name.
+  const rebound = new XbrlFactReader(REBOUND)
+  const keptRebound = sameAsFiling(rebound, 'S100NSPC')
+  assert.deepEqual(keptRebound.facts.filter((fact) => fact.unitRef != null).map((fact) => `${fact.qname} ${fact.namespaceUri} ${fact.value}`), [
+    'a:X urn:a1 1', 'a:X urn:a2 2', 'Y urn:d1 3', 'Y urn:d2 4',
+  ])
+
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'xbrl-archive-'))
+  try {
+    // Written whole under its final name, nothing else left behind; read back as written.
+    const xml = buildNumericXbrlArchive(synthetic, 'S100TEST')
+    const written = writeNumericXbrlArchive(directory, 'S100TEST', xml)
+    assert.deepEqual(fs.readdirSync(directory), ['S100TEST.xbrl.gz'])
+    const read = readNumericXbrlArchive(directory, 'S100TEST')
+    assert.ok(read.found)
+    assert.equal(read.xml, xml)
+    assert.equal(read.sha256, written.sha256)
+    assert.equal(read.sourceFacts, synthetic.facts.length)
+    // A file cut short, another document's file, a file without its end and a temporary file are never used.
+    const whole = fs.readFileSync(path.join(directory, 'S100TEST.xbrl.gz'))
+    fs.writeFileSync(path.join(directory, 'S100CUT1.xbrl.gz'), whole.subarray(0, Math.floor(whole.length / 2)))
+    fs.writeFileSync(path.join(directory, 'S100OTHR.xbrl.gz'), whole)
+    fs.writeFileSync(path.join(directory, 'S100NEND.xbrl.gz'), zlib.gzipSync(xml.replace('documentId=S100TEST', 'documentId=S100NEND').replace(/<\/xbrli:xbrl>\n$/, '')))
+    fs.writeFileSync(path.join(directory, 'S100TEMP.xbrl.gz.1.a.tmp'), whole)
+    const rejected = (documentId: string) => {
+      const result = readNumericXbrlArchive(directory, documentId)
+      assert.equal(result.found, false, documentId)
+      return result.found ? null : result.rejected
+    }
+    assert.match(rejected('S100CUT1') ?? '', /^gzip/)
+    assert.equal(rejected('S100OTHR'), 'header')
+    assert.equal(rejected('S100NEND'), 'end')
+    assert.equal(rejected('S100TEMP'), null)
+    assert.throws(() => readNumericXbrlArchive(directory, '../S100TEST'), /not a document id/)
+
+    // The backfill keeps each document it downloads, and reads a kept one again without downloading it: the
+    // stored rows are the same. A kept copy that does not read back whole is downloaded and kept again.
+    const keptDirectory = path.join(directory, 'kept')
+    await clearBackfillTables()
+    fake.extraRows = []
+    const options = { DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740', DETAIL_FIN_ARCHIVE_DIR: keptDirectory }
+    const first = await backfillRun(options)
+    const order = [...fake.downloads]
+    assert.equal(fake.downloads.length, 5)
+    assert.deepEqual({ ...(first.archive as Record<string, number>), bytesWritten: 0 }, { read: 0, written: 5, rejected: 0, errors: 0, bytesWritten: 0 })
+    const downloadedRows = await factRows('6740')
+    const checkpoints = async () => (await client.execute(`SELECT checkpoint_key, status, source_rows, persisted_rows FROM financial_foundation_backfill_checkpoints
+      WHERE checkpoint_type = 'detailed_financial' ORDER BY checkpoint_key`)).rows.map((item) => ({ ...item }))
+    const downloadedCheckpoints = await checkpoints()
+    assert.ok(downloadedRows.length > 0)
+    await clearBackfillTables()
+    const second = await backfillRun(options)
+    assert.deepEqual(fake.downloads, [], 'read from the kept copies, not downloaded')
+    assert.equal((second.archive as Record<string, number>).read, 5)
+    assert.deepEqual(await factRows('6740'), downloadedRows)
+    assert.deepEqual(await checkpoints(), downloadedCheckpoints)
+    assert.equal((await checkpointRow('detailed_financial', 'S100YH91'))?.details.readFrom, 'archive')
+    assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
+    const cut = path.join(keptDirectory, 'S100YH91.xbrl.gz')
+    fs.writeFileSync(cut, fs.readFileSync(cut).subarray(0, 100))
+    await clearBackfillTables()
+    const third = await backfillRun(options)
+    assert.deepEqual(fake.downloads, ['S100YH91'])
+    assert.deepEqual({ ...(third.archive as Record<string, number>), bytesWritten: 0 }, { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0 })
+    assert.ok(readNumericXbrlArchive(keptDirectory, 'S100YH91').found)
+    assert.deepEqual(await factRows('6740'), downloadedRows)
+    assert.deepEqual(fs.readdirSync(keptDirectory).filter((name) => !name.endsWith('.xbrl.gz')), [], 'no temporary file is left')
+    // A kept copy whose gzip, header and end are right but whose XML does not read is not used either: the
+    // document is downloaded and kept again.
+    const broken = path.join(keptDirectory, `${order[1]}.xbrl.gz`)
+    fs.writeFileSync(broken, zlib.gzipSync(zlib.gunzipSync(fs.readFileSync(broken)).toString('utf8').replace('</xbrli:context>', '</xbrli:contex>')))
+    await clearBackfillTables()
+    const fourth = await backfillRun(options)
+    assert.deepEqual(fake.downloads, [order[1]])
+    assert.deepEqual({ ...(fourth.archive as Record<string, number>), bytesWritten: 0 }, { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0 })
+    const again = readNumericXbrlArchive(keptDirectory, order[1])
+    assert.ok(again.found && new XbrlFactReader(again.xml).facts.length > 0)
+    assert.deepEqual(await factRows('6740'), downloadedRows)
+    // The stop time is checked before a kept copy is opened: the first document is downloaded (ten seconds on
+    // the fake clock), the stop time passes, and the second one's kept copy (broken here) is not even opened.
+    await client.execute(`DELETE FROM detailed_financial_facts`)
+    await client.execute(`DELETE FROM financial_foundation_backfill_checkpoints WHERE checkpoint_type != 'detailed_financial_date'`)
+    fs.rmSync(path.join(keptDirectory, `${order[0]}.xbrl.gz`))
+    for (const docID of order.slice(1)) fs.writeFileSync(path.join(keptDirectory, `${docID}.xbrl.gz`), 'not a gzip file')
+    const stoppedRun = await backfillRun({ ...options, DETAIL_FIN_STOP_AT: new Date(fake.clock + 5_000).toISOString() })
+    assert.deepEqual(fake.downloads, [order[0]])
+    assert.equal(stoppedRun.stopped, true)
+    assert.equal((stoppedRun.archive as Record<string, number>).rejected, 0, 'the next kept copy was not opened after the stop time')
+    await assert.rejects(backfillRun({ DETAIL_FIN_ARCHIVE_DIR: 'kept' }), /absolute/)
+    return { fixtures: fixtures.length, keptFacts: kept.facts.length, droppedTextFacts: synthetic.facts.length - kept.facts.length }
+  } finally {
+    fs.rmSync(directory, { recursive: true, force: true })
+  }
+}
