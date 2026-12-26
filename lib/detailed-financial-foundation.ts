@@ -35,6 +35,39 @@ export type DetailedFinancialMetric =
   | 'capex_intangible_assets'
   | 'capex'
   | 'interest_bearing_debt'
+  // Money-flow items (PR-A). Values keep the sign the filing shows: treasury stock is negative, expenses and
+  // losses are positive, and cash-flow lines are negative for cash paid out.
+  | 'total_assets'
+  | 'cash_and_deposits'
+  | 'non_current_assets'
+  | 'investments_and_other_assets'
+  | 'deferred_assets'
+  | 'accounts_payable'
+  | 'non_current_liabilities'
+  | 'total_liabilities'
+  | 'total_equity'
+  | 'shareholders_equity'
+  | 'retained_earnings'
+  | 'capital_stock'
+  | 'capital_surplus'
+  | 'treasury_stock'
+  | 'non_operating_income'
+  | 'non_operating_expenses'
+  | 'extraordinary_income'
+  | 'extraordinary_loss'
+  | 'finance_income'
+  | 'finance_costs'
+  | 'profit_loss'
+  | 'change_in_trade_receivables'
+  | 'change_in_inventories'
+  | 'change_in_trade_payables'
+  | 'short_term_borrowings_net_change'
+  | 'proceeds_from_long_term_borrowings'
+  | 'repayments_of_long_term_borrowings'
+  | 'proceeds_from_bonds'
+  | 'redemption_of_bonds'
+  | 'dividends_paid'
+  | 'purchase_of_treasury_stock'
 
 export type DetailedFinancialSource = 'jquants_summary' | 'jquants_details' | 'edinet_xbrl' | 'calculated'
 
@@ -53,6 +86,10 @@ export interface DetailedFinancialSourcePolicy {
 }
 
 const JQUANTS_DETAIL_NOTE = 'J-Quants /fins/details is preferred when the subscription exposes it; EDINET is the current fallback.'
+const FLOW_NOTE = 'EDINET XBRL only; consolidated whole-company line as filed, no derivation, missing when not filed.'
+const flowPolicy = (metric: DetailedFinancialMetric, note = FLOW_NOTE): DetailedFinancialSourcePolicy => (
+  { metric, primary: 'edinet_xbrl', fallback: [], note }
+)
 
 export const DETAILED_FINANCIAL_SOURCE_POLICIES: Readonly<Record<DetailedFinancialMetric, DetailedFinancialSourcePolicy>> = {
   cash_and_cash_equivalents: {
@@ -94,6 +131,37 @@ export const DETAILED_FINANCIAL_SOURCE_POLICIES: Readonly<Record<DetailedFinanci
     metric: 'interest_bearing_debt', primary: 'calculated', fallback: [],
     note: 'Short-term debt + long-term debt + bonds + recognized lease liabilities. Deposits of financial institutions are excluded.',
   },
+  total_assets: flowPolicy('total_assets'),
+  cash_and_deposits: flowPolicy('cash_and_deposits', 'Japanese GAAP balance-sheet cash and deposits; kept apart from cash and cash equivalents.'),
+  non_current_assets: flowPolicy('non_current_assets'),
+  investments_and_other_assets: flowPolicy('investments_and_other_assets', 'Japanese GAAP subtotal; IFRS statements have no such line.'),
+  deferred_assets: flowPolicy('deferred_assets', 'Japanese GAAP only: current + non-current + deferred assets = total assets.'),
+  accounts_payable: flowPolicy('accounts_payable', 'Trade payables; IFRS filers often present trade and other payables together.'),
+  non_current_liabilities: flowPolicy('non_current_liabilities'),
+  total_liabilities: flowPolicy('total_liabilities'),
+  total_equity: flowPolicy('total_equity', 'Net assets (Japanese GAAP) or total equity (IFRS), both including non-controlling interests.'),
+  shareholders_equity: flowPolicy('shareholders_equity', 'Japanese GAAP shareholders\' equity; IFRS equity attributable to owners is not substituted.'),
+  retained_earnings: flowPolicy('retained_earnings'),
+  capital_stock: flowPolicy('capital_stock'),
+  capital_surplus: flowPolicy('capital_surplus'),
+  treasury_stock: flowPolicy('treasury_stock', 'Negative as filed.'),
+  non_operating_income: flowPolicy('non_operating_income', 'Japanese GAAP only.'),
+  non_operating_expenses: flowPolicy('non_operating_expenses', 'Japanese GAAP only; positive as filed.'),
+  extraordinary_income: flowPolicy('extraordinary_income', 'Japanese GAAP only.'),
+  extraordinary_loss: flowPolicy('extraordinary_loss', 'Japanese GAAP only; positive as filed.'),
+  finance_income: flowPolicy('finance_income', 'IFRS only.'),
+  finance_costs: flowPolicy('finance_costs', 'IFRS only; positive as filed.'),
+  profit_loss: flowPolicy('profit_loss', 'Profit including non-controlling interests.'),
+  change_in_trade_receivables: flowPolicy('change_in_trade_receivables', 'Cash-flow sign: negative when receivables grew.'),
+  change_in_inventories: flowPolicy('change_in_inventories', 'Cash-flow sign: negative when inventories grew.'),
+  change_in_trade_payables: flowPolicy('change_in_trade_payables', 'Cash-flow sign: positive when payables grew.'),
+  short_term_borrowings_net_change: flowPolicy('short_term_borrowings_net_change'),
+  proceeds_from_long_term_borrowings: flowPolicy('proceeds_from_long_term_borrowings'),
+  repayments_of_long_term_borrowings: flowPolicy('repayments_of_long_term_borrowings', 'Negative as filed.'),
+  proceeds_from_bonds: flowPolicy('proceeds_from_bonds'),
+  redemption_of_bonds: flowPolicy('redemption_of_bonds', 'Negative as filed.'),
+  dividends_paid: flowPolicy('dividends_paid', 'Dividends to owners of the parent only; negative as filed.'),
+  purchase_of_treasury_stock: flowPolicy('purchase_of_treasury_stock', 'Gross purchases only (a net change line is not substituted); negative as filed.'),
 }
 
 export interface DetailedFinancialFact {
@@ -253,6 +321,71 @@ const CONCEPT_RULES: ConceptRule[] = [
   {
     metric: 'interest_bearing_debt', valueKind: 'instant', concepts: [
       'BondsAndBorrowingsLiabilitiesIFRS',
+    ],
+  },
+  // Money-flow items. Concept names are the ones seen in the six sample companies' annual reports
+  // (2022-2026); company-specific extension names are not read.
+  { metric: 'total_assets', valueKind: 'instant', concepts: ['AssetsIFRS', 'Assets'] },
+  { metric: 'cash_and_deposits', valueKind: 'instant', concepts: ['CashAndDeposits'] },
+  { metric: 'non_current_assets', valueKind: 'instant', concepts: ['NonCurrentAssetsIFRS', 'NoncurrentAssets'] },
+  { metric: 'investments_and_other_assets', valueKind: 'instant', concepts: ['InvestmentsAndOtherAssets'] },
+  { metric: 'deferred_assets', valueKind: 'instant', concepts: ['DeferredAssets'] },
+  {
+    metric: 'accounts_payable', valueKind: 'instant', concepts: [
+      'TradeAndOtherPayablesCLIFRS', 'TradeAndOtherPayables2CLIFRS', 'TradePayables3CLIFRS',
+      'NotesAndAccountsPayableTrade', 'AccountsPayableTrade',
+    ],
+  },
+  // The EDINET IFRS taxonomy spells this element "Labilities".
+  { metric: 'non_current_liabilities', valueKind: 'instant', concepts: ['NonCurrentLabilitiesIFRS', 'NoncurrentLiabilities'] },
+  { metric: 'total_liabilities', valueKind: 'instant', concepts: ['LiabilitiesIFRS', 'Liabilities'] },
+  { metric: 'total_equity', valueKind: 'instant', concepts: ['EquityIFRS', 'NetAssets'] },
+  { metric: 'shareholders_equity', valueKind: 'instant', concepts: ['ShareholdersEquity'] },
+  { metric: 'retained_earnings', valueKind: 'instant', concepts: ['RetainedEarningsIFRS', 'RetainedEarnings'] },
+  { metric: 'capital_stock', valueKind: 'instant', concepts: ['ShareCapitalIFRS', 'CapitalStock'] },
+  { metric: 'capital_surplus', valueKind: 'instant', concepts: ['CapitalSurplusIFRS', 'CapitalSurplus'] },
+  { metric: 'treasury_stock', valueKind: 'instant', concepts: ['TreasurySharesIFRS', 'TreasuryStock'] },
+  { metric: 'non_operating_income', valueKind: 'duration', concepts: ['NonOperatingIncome'] },
+  { metric: 'non_operating_expenses', valueKind: 'duration', concepts: ['NonOperatingExpenses'] },
+  { metric: 'extraordinary_income', valueKind: 'duration', concepts: ['ExtraordinaryIncome'] },
+  { metric: 'extraordinary_loss', valueKind: 'duration', concepts: ['ExtraordinaryLoss'] },
+  { metric: 'finance_income', valueKind: 'duration', concepts: ['FinanceIncomeIFRS'] },
+  { metric: 'finance_costs', valueKind: 'duration', concepts: ['FinanceCostsIFRS'] },
+  { metric: 'profit_loss', valueKind: 'duration', concepts: ['ProfitLossIFRS', 'ProfitLoss'] },
+  {
+    metric: 'change_in_trade_receivables', valueKind: 'duration', concepts: [
+      'DecreaseIncreaseInTradeReceivablesOpeCFIFRS', 'DecreaseIncreaseInTradeAndOtherReceivables2OpeCFIFRS',
+      'DecreaseIncreaseInNotesAndAccountsReceivableTradeOpeCF', 'DecreaseIncreaseInAccountsReceivableTradeAndContractAssetsOpeCF',
+    ],
+  },
+  { metric: 'change_in_inventories', valueKind: 'duration', concepts: ['DecreaseIncreaseInInventoriesOpeCFIFRS', 'DecreaseIncreaseInInventoriesOpeCF'] },
+  {
+    metric: 'change_in_trade_payables', valueKind: 'duration', concepts: [
+      'IncreaseDecreaseInTradePayablesOpeCFIFRS', 'IncreaseDecreaseInTradeAndOtherPayables2OpeCFIFRS',
+      'IncreaseDecreaseInTradePayables3OpeCFIFRS', 'IncreaseDecreaseInNotesAndAccountsPayableTradeOpeCF',
+    ],
+  },
+  {
+    metric: 'short_term_borrowings_net_change', valueKind: 'duration', concepts: [
+      'NetIncreaseDecreaseInShortTermBorrowingsFinCFIFRS', 'NetIncreaseDecreaseInShortTermLoansPayableFinCF',
+    ],
+  },
+  {
+    metric: 'proceeds_from_long_term_borrowings', valueKind: 'duration', concepts: [
+      'ProceedsFromLongTermBorrowingsFinCFIFRS', 'ProceedsFromLongTermLoansPayableFinCF',
+    ],
+  },
+  {
+    metric: 'repayments_of_long_term_borrowings', valueKind: 'duration', concepts: [
+      'RepaymentsOfLongTermBorrowingsFinCFIFRS', 'RepaymentOfLongTermLoansPayableFinCF',
+    ],
+  },
+  { metric: 'proceeds_from_bonds', valueKind: 'duration', concepts: ['ProceedsFromIssuanceOfBondsFinCFIFRS', 'ProceedsFromIssuanceOfBondsFinCF'] },
+  { metric: 'redemption_of_bonds', valueKind: 'duration', concepts: ['RedemptionOfBondsFinCFIFRS', 'RedemptionOfBondsFinCF'] },
+  { metric: 'dividends_paid', valueKind: 'duration', concepts: ['DividendsPaidFinCFIFRS', 'CashDividendsPaidFinCF'] },
+  {
+    metric: 'purchase_of_treasury_stock', valueKind: 'duration', concepts: [
+      'PaymentsForPurchaseOfTreasurySharesFinCFIFRS', 'PurchaseOfTreasuryStockFinCF',
     ],
   },
 ]
