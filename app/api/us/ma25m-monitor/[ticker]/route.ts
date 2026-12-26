@@ -10,8 +10,14 @@ import {
 } from '@/lib/us-adjusted-ohlcv'
 import { getUsDisplayName } from '@/lib/us-symbol-aliases'
 import {
+  US_MONTHLY_MA_GENERATION_RUN_SQL,
   attestUsMonthlyMaGeneration,
+  usMonthlyMaDetailIdentityParams,
+  usMonthlyMaDetailIdentitySql,
+  usMonthlyMaSourceKey,
+  withSnapshotMaxComputedAt,
   type UsMonthlyMaGenerationRun,
+  type UsMonthlyMaSourceIdentity,
 } from '@/lib/server/us-monthly-ma-generation'
 import {
   US_MONTHLY_MA_DEFINITION_VERSION,
@@ -48,27 +54,21 @@ function stableErrorCode(error: unknown, status: number): string {
   return status === 503 ? 'us_monthly_ma_source_unavailable' : 'us_monthly_ma_detail_failed'
 }
 
-async function readSourceIdentity(cutoffDate: string | null): Promise<{
+async function readSourceIdentity(ticker: string, cutoffDate: string | null): Promise<{
   sourceRun: UsMonthlyMaGenerationRun | undefined
-  priceMaxImportedAt: number | null
+  sourceKey: string
 }> {
-  const [sourceRun, price] = await Promise.all([
-    execGet<UsMonthlyMaGenerationRun>(
-      `SELECT id, status, payload_json AS payloadJson,
-         total_tickers AS totalTickers, succeeded, failed, finished_at AS finishedAt,
-         (SELECT MAX(computed_at) FROM market_daily_snapshots WHERE market = 'US') AS snapshotMaxComputedAt
-       FROM market_data_runs
-       WHERE market = 'US' AND job_type = 'snapshot_compute' AND status = 'success'
-       ORDER BY id DESC LIMIT 1`,
-    ),
-    execGet<{ priceMaxImportedAt: number | null }>(
-      `SELECT MAX(imported_at) AS priceMaxImportedAt
-       FROM market_ohlcv_daily
-       WHERE market = 'US' AND (? IS NULL OR date <= ?)`,
-      [cutoffDate, cutoffDate],
+  const [run, identity] = await Promise.all([
+    execGet<Omit<UsMonthlyMaGenerationRun, 'snapshotMaxComputedAt'>>(US_MONTHLY_MA_GENERATION_RUN_SQL),
+    execGet<UsMonthlyMaSourceIdentity>(
+      usMonthlyMaDetailIdentitySql(cutoffDate != null),
+      usMonthlyMaDetailIdentityParams(ticker, cutoffDate),
     ),
   ])
-  return { sourceRun, priceMaxImportedAt: price?.priceMaxImportedAt ?? null }
+  return {
+    sourceRun: withSnapshotMaxComputedAt(run, identity),
+    sourceKey: identity ? usMonthlyMaSourceKey(identity) : '',
+  }
 }
 
 function oneParam(params: URLSearchParams, name: 'date' | 'period' | 'limit'): string | null {
@@ -110,7 +110,7 @@ export async function GET(
     const period: UsMonthlyMaPeriod = parsedPeriod === 'all' ? 25 : parsedPeriod
     const historyLimit = strictHistoryLimit(oneParam(params, 'limit'))
 
-    const sourceIdentity = await readSourceIdentity(requestedDate)
+    const sourceIdentity = await readSourceIdentity(ticker, requestedDate)
     const generation = attestUsMonthlyMaGeneration(sourceIdentity.sourceRun)
     if (!generation.ok && generation.reason === 'unavailable') {
       return NextResponse.json({ error: 'us_monthly_ma_generation_unavailable' }, { status: 503 })
@@ -213,10 +213,10 @@ export async function GET(
       }, { status: 404 })
     }
 
-    const completedIdentity = await readSourceIdentity(requestedDate)
+    const completedIdentity = await readSourceIdentity(ticker, requestedDate)
     const completedGeneration = attestUsMonthlyMaGeneration(completedIdentity.sourceRun)
     if (
-      completedIdentity.priceMaxImportedAt !== sourceIdentity.priceMaxImportedAt
+      completedIdentity.sourceKey !== sourceIdentity.sourceKey
       || !completedGeneration.ok
       || completedGeneration.generation !== generation.generation
     ) {

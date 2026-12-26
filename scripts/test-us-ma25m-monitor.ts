@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+// @ts-expect-error Node 22+ provides node:sqlite; the installed @types/node version predates it.
+import { DatabaseSync } from 'node:sqlite'
 import {
+  US_MONTHLY_MA_LIST_HISTORY_SESSIONS,
   US_MONTHLY_MA_MONITOR_PERIODS,
   US_MONTHLY_MA_PRICE_BASIS,
   US_MONTHLY_MA_UNAVAILABLE_PERIODS,
@@ -14,7 +17,14 @@ import {
   usMonthlyMaLimitations,
   type UsMonthlyMaSourceRow,
 } from '@/lib/us-ma25m-monitor'
-import { attestUsMonthlyMaGeneration } from '@/lib/server/us-monthly-ma-generation'
+import {
+  US_MONTHLY_MA_LIST_IDENTITY_SQL,
+  attestUsMonthlyMaGeneration,
+  usMonthlyMaDetailIdentityParams,
+  usMonthlyMaDetailIdentitySql,
+  usMonthlyMaSourceKey,
+  type UsMonthlyMaSourceIdentity,
+} from '@/lib/server/us-monthly-ma-generation'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { NextRequest } from 'next/server'
 import { GET as getMonitorList } from '@/app/api/ma25m-monitor/route'
@@ -228,11 +238,16 @@ for (const route of [listRoute, detailRoute]) {
   assert.match(route, /us_monthly_ma_source_generation_changed/, 'generation changes need a distinct stable API error')
 }
 assert.match(listRoute, /sourceCache\.clear\(\)/, 'the list cache must retain only one attested generation')
-assert.match(listRoute, /completedIdentity\.latestDate !== sourceIdentity\.latestDate/)
-assert.match(listRoute, /completedIdentity\.priceMaxImportedAt !== sourceIdentity\.priceMaxImportedAt/)
-assert.match(listRoute, /responseIdentity\.priceMaxImportedAt !== sourceIdentity\.priceMaxImportedAt/)
+assert.match(listRoute, /completedIdentity\.sourceKey !== sourceIdentity\.sourceKey/)
+assert.match(listRoute, /responseIdentity\.sourceKey !== sourceIdentity\.sourceKey/)
+assert.match(listRoute, /US_MONTHLY_MA_LIST_IDENTITY_SQL, \[US_MONTHLY_MA_LIST_HISTORY_SESSIONS\]/)
 assert.match(detailRoute, /completedGeneration\.generation !== generation\.generation/)
-assert.match(detailRoute, /completedIdentity\.priceMaxImportedAt !== sourceIdentity\.priceMaxImportedAt/)
+assert.match(detailRoute, /completedIdentity\.sourceKey !== sourceIdentity\.sourceKey/)
+assert.match(detailRoute, /readSourceIdentity\(ticker, requestedDate\)/)
+for (const route of [listRoute, detailRoute]) {
+  // 米国株の値動きと Snapshot を、市場だけで日の範囲を全部たどる読み込みを戻さない
+  assert.doesNotMatch(route, /MAX\((?:prices\.)?imported_at\)|MAX\(computed_at\)/)
+}
 // 一覧は日本株と同じ /api/ma25m-monitor に area=us を付けて読む。古い一覧の API は消した
 assert.match(page, /apiQuery\.set\(EXPLORE_AREA_PARAM, 'us'\)[\s\S]*fetch\(`\/api\/ma25m-monitor\?\$\{apiQuery\}`/)
 assert.doesNotMatch(page, /\/api\/us\/ma25m-monitor/)
@@ -242,6 +257,118 @@ assert.match(page, /3・5・10・15・20・25か月線/)
 assert.match(page, /10か月前の完了月末Snapshot/)
 assert.match(page, /当月は形成中/)
 assert.match(page, /us_monthly_ma_source_generation_changed:[\s\S]*世代が切り替わった/)
+
+// 世代は、画面が読む行（一覧: SPY の直近 31 回の取引日、個別: その銘柄と SPY）だけを見る。
+// 米国株の値動きを古い日まで全部たどると、本番の大きさでは Web が止まる（12/25 の本番の点検、/api/us/hex で 7 分）。
+function verifyBoundedSourceIdentity(): void {
+  const db = new DatabaseSync(':memory:')
+  db.exec(`
+    CREATE TABLE market_ohlcv_daily (
+      market TEXT NOT NULL, ticker TEXT NOT NULL, date TEXT NOT NULL,
+      close REAL, imported_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (market, ticker, date)
+    );
+    CREATE INDEX market_ohlcv_market_date_idx ON market_ohlcv_daily(market, date);
+    CREATE INDEX market_ohlcv_market_date_ticker_idx ON market_ohlcv_daily(market, date, ticker);
+    CREATE INDEX market_ohlcv_market_ticker_date_idx ON market_ohlcv_daily(market, ticker, date);
+    CREATE TABLE market_daily_snapshots (
+      market TEXT NOT NULL, ticker TEXT NOT NULL, date TEXT NOT NULL,
+      computed_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (market, ticker, date)
+    );
+    CREATE INDEX market_snapshots_market_date_idx ON market_daily_snapshots(market, date);
+    CREATE INDEX market_snapshots_market_date_ticker_idx ON market_daily_snapshots(market, date, ticker);
+  `)
+  const dates = weekdaySessions(40)
+  const insertPrice = db.prepare(`INSERT INTO market_ohlcv_daily (market, ticker, date, close, imported_at) VALUES ('US', ?, ?, 10, 100)`)
+  const insertSnapshot = db.prepare(`INSERT INTO market_daily_snapshots (market, ticker, date, computed_at) VALUES ('US', ?, ?, 50)`)
+  for (const date of dates) {
+    for (const ticker of ['SPY', 'AAA', 'BBB']) insertPrice.run(ticker, date)
+    for (const ticker of ['AAA', 'BBB']) insertSnapshot.run(ticker, date)
+  }
+  // 10 か月前の月末（15 か月線の anchor）。読む 31 回は 2026-08・09 なので、2025-10・11 の SPY の最後の取引日
+  for (const date of ['2025-10-15', '2025-10-31', '2025-11-28']) {
+    insertPrice.run('SPY', date)
+    insertSnapshot.run('AAA', date)
+  }
+  // SPY より先に取り込まれた日（Snapshot はまだない）は、最新日にも暦にも入らない
+  insertPrice.run('AAA', '2026-12-31')
+  insertPrice.run('SPY', '2026-12-31')
+  db.prepare(`INSERT INTO market_ohlcv_daily (market, ticker, date, close, imported_at) VALUES ('JP', '7203', ?, 1, 900)`).run(dates.at(-1)!)
+
+  const list = () => ({ ...(db.prepare(US_MONTHLY_MA_LIST_IDENTITY_SQL).get(US_MONTHLY_MA_LIST_HISTORY_SESSIONS) as UsMonthlyMaSourceIdentity) })
+  const sessionStart = dates.at(-31)!
+  assert.deepEqual(list(), {
+    latestDate: dates.at(-1),
+    sessionStart,
+    priceRows: 31 * 3,
+    priceMaxImportedAt: 100,
+    snapshotMaxComputedAt: 50,
+  })
+  const baseKey = usMonthlyMaSourceKey(list())
+  // 10 か月前の月末の Snapshot は見る（作り直しで先に書かれる）。その月のほかの日は日付しか使わないので見ない
+  db.prepare(`UPDATE market_daily_snapshots SET computed_at = 400 WHERE ticker = 'AAA' AND date = '2025-10-15'`).run()
+  assert.equal(list().snapshotMaxComputedAt, 50)
+  for (const anchor of ['2025-10-31', '2025-11-28']) {
+    db.prepare(`UPDATE market_daily_snapshots SET computed_at = 410 WHERE ticker = 'AAA' AND date = ?`).run(anchor)
+    assert.equal(list().snapshotMaxComputedAt, 410, anchor)
+    db.prepare(`UPDATE market_daily_snapshots SET computed_at = 50 WHERE ticker = 'AAA' AND date = ?`).run(anchor)
+  }
+  assert.equal(usMonthlyMaSourceKey(list()), baseKey)
+  // 画面が読まない日（31 回より前）の取り込み・Snapshot の計算では変わらない
+  db.prepare(`UPDATE market_ohlcv_daily SET imported_at = 999 WHERE ticker = 'AAA' AND date = ?`).run(dates.at(-32)!)
+  db.prepare(`UPDATE market_daily_snapshots SET computed_at = 999 WHERE ticker = 'AAA' AND date = ?`).run(dates.at(-32)!)
+  assert.equal(usMonthlyMaSourceKey(list()), baseKey)
+  assert.equal(list().snapshotMaxComputedAt, 50)
+  // 読む日の値動きを取り込み直すと変わる（いちばん古い日）
+  db.prepare(`UPDATE market_ohlcv_daily SET imported_at = 200 WHERE ticker = 'BBB' AND date = ?`).run(sessionStart)
+  assert.equal(list().priceMaxImportedAt, 200)
+  assert.notEqual(usMonthlyMaSourceKey(list()), baseKey)
+  // 読む日の行が増えると、取り込みの時刻が古くても行の数で変わる
+  db.prepare(`INSERT INTO market_ohlcv_daily (market, ticker, date, close, imported_at) VALUES ('US', 'CCC', ?, 5, 1)`).run(dates.at(-2)!)
+  assert.equal(list().priceRows, 31 * 3 + 1)
+  // 読む日の Snapshot が計算し直されると、世代の確かめ（attest）に使う時刻が変わる
+  db.prepare(`UPDATE market_daily_snapshots SET computed_at = 300 WHERE ticker = 'AAA' AND date = ?`).run(dates.at(-1)!)
+  assert.equal(list().snapshotMaxComputedAt, 300)
+  // 途中の SPY の取引日が変わると（ここでは 1 日消す）、31 回の始まりが動く
+  db.prepare(`DELETE FROM market_ohlcv_daily WHERE ticker = 'SPY' AND date = ?`).run(dates.at(-5)!)
+  assert.equal(list().sessionStart, dates.at(-32))
+
+  const plan = (sql: string, params: Array<string | number>) => (
+    db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as Array<{ detail: string }>
+  ).map((row) => row.detail)
+  const listPlan = plan(US_MONTHLY_MA_LIST_IDENTITY_SQL, [US_MONTHLY_MA_LIST_HISTORY_SESSIONS])
+  assert.ok(listPlan.some((d) => /SEARCH p USING INDEX market_ohlcv_market_date_ticker_idx \(market=\? AND date=\?\)/.test(d)), listPlan.join('\n'))
+  assert.ok(listPlan.some((d) => /SEARCH s USING INDEX market_snapshots_market_date_ticker_idx \(market=\? AND date=\?\)/.test(d)), listPlan.join('\n'))
+  // 値動きを日の範囲で表の行まで読むのは、SPY の暦（主キーで ticker まで決まる）だけにする
+  assert.ok(!listPlan.some((d) => /^SCAN (?:p|market_ohlcv_daily)\b|USING INDEX market_ohlcv_market_date(?:_ticker)?_idx \(market=\? AND date<\?\)/.test(d)), listPlan.join('\n'))
+
+  for (const cutoff of [null, dates.at(-3)!]) {
+    const detail = () => ({ ...(db.prepare(usMonthlyMaDetailIdentitySql(cutoff != null)).get(...usMonthlyMaDetailIdentityParams('AAA', cutoff)) as UsMonthlyMaSourceIdentity) })
+    const before = detail()
+    const key = usMonthlyMaSourceKey(before)
+    // ほかの銘柄の取り込み・計算では変わらない
+    db.prepare(`UPDATE market_ohlcv_daily SET imported_at = imported_at + 1000 WHERE ticker = 'BBB'`).run()
+    db.prepare(`UPDATE market_daily_snapshots SET computed_at = computed_at + 1000 WHERE ticker = 'BBB'`).run()
+    assert.equal(usMonthlyMaSourceKey(detail()), key)
+    assert.equal(detail().snapshotMaxComputedAt, before.snapshotMaxComputedAt)
+    // 暦（SPY）とその銘柄の取り込みでは変わる
+    db.prepare(`UPDATE market_ohlcv_daily SET imported_at = imported_at + 5000 WHERE ticker = 'SPY' AND date = ?`).run(dates.at(-4)!)
+    assert.notEqual(usMonthlyMaSourceKey(detail()), key)
+    const detailPlan = plan(usMonthlyMaDetailIdentitySql(cutoff != null), usMonthlyMaDetailIdentityParams('AAA', cutoff))
+    assert.ok(!detailPlan.some((d) => /^SCAN (?:market_ohlcv_daily|market_daily_snapshots)\b|\(market=\?\)$/.test(d)), detailPlan.join('\n'))
+    assert.ok(detailPlan.some((d) => /^SEARCH market_ohlcv_daily USING .*\(market=\? AND ticker=\?/.test(d)), detailPlan.join('\n'))
+    assert.ok(detailPlan.some((d) => /^SEARCH market_daily_snapshots USING .*\(market=\? AND ticker=\?/.test(d)), detailPlan.join('\n'))
+  }
+  // 基準日より後の取り込みでは、基準日つきの鍵は変わらない
+  const cutoff = dates.at(-3)!
+  const cutKey = () => usMonthlyMaSourceKey(db.prepare(usMonthlyMaDetailIdentitySql(true)).get(...usMonthlyMaDetailIdentityParams('AAA', cutoff)) as UsMonthlyMaSourceIdentity)
+  const cutBefore = cutKey()
+  db.prepare(`UPDATE market_ohlcv_daily SET imported_at = 7777 WHERE ticker = 'AAA' AND date = ?`).run(dates.at(-1)!)
+  assert.equal(cutKey(), cutBefore)
+  db.close()
+}
+verifyBoundedSourceIdentity()
 
 async function verifyInvalidQueries(): Promise<void> {
   const invalidListCases = [
