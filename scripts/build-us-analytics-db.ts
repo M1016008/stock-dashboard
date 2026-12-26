@@ -333,6 +333,16 @@ INSERT OR REPLACE INTO daily_snapshots (
    AND p.date = m.date
    AND ${SOURCE_SNAPSHOT_PRICE_ELIGIBLE_SQL}
   WHERE m.market = 'US'
+    -- Lowest date either arm below can match. It lets SQLite start from the
+    -- recent snapshot dates instead of every US price row; the result is unchanged.
+    AND m.date >= (
+      SELECT CASE
+        WHEN b.snapshot_after IS NULL THEN r.snapshot_start
+        WHEN r.snapshot_start IS NULL OR b.snapshot_after < r.snapshot_start THEN b.snapshot_after
+        ELSE r.snapshot_start
+      END
+      FROM sync_bounds b, sync_recent_bounds r
+    )
     AND (
       (
         (SELECT snapshot_after FROM sync_bounds) IS NOT NULL
