@@ -542,7 +542,8 @@ const deps: BackfillDependencies = {
   now: () => fake.clock,
 }
 const OPTION_KEYS = ['DETAIL_FIN_PERIODS', 'DETAIL_FIN_TICKERS', 'DETAIL_FIN_DOCUMENT_DATES', 'DETAIL_FIN_STOP_AT', 'DETAIL_FIN_WORKERS',
-  'DETAIL_FIN_RATE_LIMIT_MS', 'DETAIL_FIN_FORCE', 'DETAIL_FIN_REPROCESS_OLD_VERSIONS', 'DETAIL_FIN_MAX_DOCUMENTS', 'DETAIL_FIN_FROM', 'DETAIL_FIN_TO']
+  'DETAIL_FIN_RATE_LIMIT_MS', 'DETAIL_FIN_FORCE', 'DETAIL_FIN_REPROCESS_OLD_VERSIONS', 'DETAIL_FIN_MAX_DOCUMENTS', 'DETAIL_FIN_FROM', 'DETAIL_FIN_TO',
+  'DETAIL_FIN_INDEX_ONLY']
 async function backfillRun(options: Record<string, string>) {
   const saved = Object.fromEntries(OPTION_KEYS.map((key) => [key, process.env[key]]))
   const consoleSaved = { log: console.log, warn: console.warn, error: console.error }
@@ -755,6 +756,34 @@ async function checkBackfillRuns() {
   assert.deepEqual(fake.downloads, ['S100W0PD', 'S100YH91', 'S100O7VN'])
   assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
   assert.equal((await checkpointRow('detailed_financial_periods', '7012'))?.details.reasonCode, 'document_limit')
+
+  // List-only runs take the date lists and read no document. The next one asks again only the failed date (and
+  // today); once none has failed, a reading run asks only today.
+  await assert.rejects(backfillRun({ DETAIL_FIN_INDEX_ONLY: '1' }), /DETAIL_FIN_PERIODS/)
+  await clearBackfillTables()
+  fake.failingDates = new Set(['2026-08-07'])
+  const listOnly = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_INDEX_ONLY: '1' })
+  assert.deepEqual(fake.dates, DATES)
+  assert.deepEqual(fake.downloads, [])
+  assert.equal(listOnly.indexOnly, true)
+  assert.equal(listOnly.dateScanErrors, 1)
+  assert.deepEqual(listOnly.failedDates, ['2026-08-07'])
+  const written = await client.execute(`SELECT checkpoint_type, COUNT(*) AS count FROM financial_foundation_backfill_checkpoints GROUP BY checkpoint_type`)
+  assert.deepEqual(written.rows.map((item) => String(item.checkpoint_type)), ['detailed_financial_date'], 'a list-only run writes only the date lists')
+  assert.equal((await client.execute(`SELECT COUNT(*) AS count FROM detailed_financial_facts`)).rows[0].count, 0)
+  fake.failingDates = new Set()
+  const listAgain = await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_INDEX_ONLY: '1' })
+  assert.deepEqual(fake.dates, ['2026-08-07', TODAY])
+  assert.equal(listAgain.dateScanErrors, 0)
+  assert.deepEqual(listAgain.failedDates, [])
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012' })
+  assert.deepEqual(fake.dates, [TODAY])
+  assert.equal(fake.downloads.length, 11)
+  for (const ticker of ['6740', '7012']) assert.equal((await checkpointRow('detailed_financial_periods', ticker))?.status, 'complete')
+  // FORCE with a list-only run takes every list again and still reads no document.
+  await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740,7012', DETAIL_FIN_INDEX_ONLY: '1', DETAIL_FIN_FORCE: '1' })
+  assert.deepEqual(fake.dates, DATES)
+  assert.deepEqual(fake.downloads, [])
   return {
     defaultDownloads: 3,
     stoppedAfter: 3,

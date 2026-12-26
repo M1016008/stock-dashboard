@@ -34,6 +34,11 @@ function readOptions() {
   if (stopText && (!/(Z|[+-]\d\d:\d\d)$/.test(stopText) || !Number.isFinite(stopAt))) {
     throw new Error('DETAIL_FIN_STOP_AT must be a time with its offset, such as 2026-12-31T16:20:00+09:00')
   }
+  // Only the lists of the dates are taken (and kept for the next run); no document is read.
+  const indexOnly = process.env.DETAIL_FIN_INDEX_ONLY === '1'
+  if (indexOnly && periods === undefined) {
+    throw new Error('DETAIL_FIN_INDEX_ONLY needs DETAIL_FIN_PERIODS: the lists are kept for the dates of N periods')
+  }
   const tickers = process.env.DETAIL_FIN_TICKERS?.split(',')
     .map((ticker) => ticker.trim().replace(/\.T$/i, ''))
     .filter(Boolean)
@@ -48,6 +53,7 @@ function readOptions() {
     REPROCESS_OLD_VERSIONS: process.env.DETAIL_FIN_REPROCESS_OLD_VERSIONS === '1',
     STOP_AT: stopAt,
     TICKERS: tickers?.length ? tickers : undefined,
+    INDEX_ONLY: indexOnly,
   }
 }
 
@@ -234,6 +240,7 @@ function mergeConceptGaps(target: DetailedConceptGapReport, source: DetailedConc
 export async function runDetailedFinancialBackfill(deps: BackfillDependencies = defaultDependencies) {
   const {
     RATE_LIMIT_MS, MAX_DOCUMENTS, FORCE, PROGRESS_EVERY, WORKERS, PERIODS, REPROCESS_OLD_VERSIONS, STOP_AT, TICKERS,
+    INDEX_ONLY,
   } = readOptions()
   const startedAt = Date.now()
   const stopRequested = () => STOP_AT !== undefined && deps.now() >= STOP_AT
@@ -284,6 +291,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
   const dates = requestedDates(PERIODS)
   const documents: EdinetDocumentIndexRow[] = []
   let dateScanErrors = 0
+  const failedDates: string[] = []
   const eligibleDocument = (document: EdinetDocumentIndexRow) => {
     const ticker = tickerFromEdinetSecurityCode(document.secCode)
     return isAnnualSecuritiesReport(document) && ticker != null && eligibleTickers.has(ticker)
@@ -322,6 +330,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
       await checkpoint('detailed_financial_date', date, 'failed', 0, 0, {}, message)
       console.error(`[detailed-financial:index] ${date}: ${message}`)
       dateScanErrors += 1
+      failedDates.push(date)
     }
     if ((index + 1) % 100 === 0) {
       console.log(`[detailed-financial:index] ${index + 1}/${dates.length} dates, ${documents.length} candidate documents`)
@@ -331,6 +340,12 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
   if (stopped) {
     // The lists taken so far are kept; the next run goes on from the first date not taken.
     const summary = { stopped: true, stopAt: new Date(STOP_AT!).toISOString(), stoppedDuring: 'date_index', scannedDates, reusedDates, dateScanErrors }
+    console.log(JSON.stringify(summary, null, 2))
+    return summary
+  }
+  if (INDEX_ONLY) {
+    // The next run asks again only the failed dates (and today). Documents are read once no date has failed.
+    const summary = { indexOnly: true, dates: dates.length, scannedDates, reusedDates, dateScanErrors, failedDates, candidateDocuments: documents.length }
     console.log(JSON.stringify(summary, null, 2))
     return summary
   }
@@ -622,7 +637,10 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
 }
 
 if (require.main === module) {
-  runDetailedFinancialBackfill().catch((error) => {
+  runDetailedFinancialBackfill().then((summary) => {
+    // A list-only run that could not take every date ends with a non-zero code, so a procedure can wait for 0.
+    if (summary && 'indexOnly' in summary && summary.dateScanErrors > 0) process.exitCode = 2
+  }).catch((error) => {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)
   })
