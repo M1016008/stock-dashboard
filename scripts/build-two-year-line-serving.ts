@@ -1,5 +1,5 @@
 import { execAll, execGet, localDbPath } from '@/lib/db/client'
-import { buildTwoYearLineServingCache } from '@/lib/server/two-year-line-search'
+import { buildTwoYearLineServingCache, twoYearLineServingIsCurrent } from '@/lib/server/two-year-line-search'
 import type { TwoYearMarket } from '@/lib/two-year-candles'
 
 interface SnapshotDateRow {
@@ -60,6 +60,13 @@ async function main(): Promise<void> {
     tickerCount: tickers.length,
     databasePath: localDbPath,
   }))
+  // The stored payload is keyed by the snapshot date, the latest price import run and the definition,
+  // so it only needs rebuilding when one of them changed or it misses a current ticker.
+  if (process.env.TWO_YEAR_LINE_SERVING_FORCE !== '1'
+    && await twoYearLineServingIsCurrent({ market, tickers, asOfDate: snapshotDate })) {
+    console.log(JSON.stringify({ event: 'two_year_line_serving_current', market, snapshotDate }))
+    return
+  }
   const built = await buildTwoYearLineServingCache({ market, tickers, asOfDate: snapshotDate })
   console.log(JSON.stringify({
     event: 'two_year_line_serving_complete',

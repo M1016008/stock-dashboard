@@ -66,13 +66,13 @@ assert.match(header, /日A日B<\/span><\/span><span aria-hidden="true" data-stag
 
 // ③銘柄を探すの画面は、共通の部品を使い、自前の 6 ステージ表示を持たない
 const screens = [
-  'app/screener/page.tsx',
+  'components/screener/JpScreenerClient.tsx',
   'components/screener/IntegratedScreener.tsx',
   'components/us/UsScreenerClient.tsx',
   'components/commodities/CommodityScreener.tsx',
   'app/explore/ranking/PeriodExplorerClient.tsx',
-  'app/ma25m-monitor/page.tsx',
-  'app/us/ma25m-monitor/page.tsx',
+  'components/explore/ma/JpMonthlyMaMonitor.tsx',
+  'components/explore/ma/UsMonthlyMaMonitor.tsx',
   'app/trigger-discovery/TriggerDiscoveryClient.tsx',
   'components/us/trigger-discovery/UsTriggerResultsTable.tsx',
   'components/us/trigger-discovery/UsTriggerResultCards.tsx',

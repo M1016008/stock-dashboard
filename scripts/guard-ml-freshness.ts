@@ -481,6 +481,22 @@ async function defer(
   process.exitCode = DEFERRED_EXIT_CODE
 }
 
+// historical_universe is rebuilt from prices, the physics feature rows and ticker_universe. When it was built
+// for the latest price date and no job other than this guard has started since, every one of those is unchanged,
+// so a rebuild would write the same rows. ML_FRESHNESS_GUARD_REBUILD_UNIVERSE=1 rebuilds it anyway.
+async function historicalUniverseIsCurrent(priceDate: string | null): Promise<boolean> {
+  if (!priceDate || process.env.ML_FRESHNESS_GUARD_REBUILD_UNIVERSE === '1') return false
+  const row = await execGet<{ builtFor: string | null; builtAt: number | null; laterRuns: number }>(`
+    SELECT
+      (SELECT MAX(latest_ohlcv_date) FROM historical_universe) AS builtFor,
+      (SELECT MIN(computed_at) FROM historical_universe) AS builtAt,
+      (SELECT COUNT(*) FROM batch_runs
+        WHERE started_at >= (SELECT MIN(computed_at) FROM historical_universe)
+          AND job_type NOT IN (?, 'historical_universe')) AS laterRuns
+  `, [JOB_TYPE])
+  return row?.builtFor === priceDate && row.builtAt != null && Number(row.laterRuns) === 0
+}
+
 async function main() {
   process.env.USE_LOCAL_DB = process.env.USE_LOCAL_DB ?? '1'
   process.env.SQLITE_BUSY_RETRIES = process.env.SQLITE_BUSY_RETRIES ?? '12'
@@ -527,8 +543,12 @@ async function main() {
     console.log(JSON.stringify({ phase: 'before', repair: REPAIR, dryRun: DRY_RUN, price: before.price, checks: before.checks }, null, 2))
     const bad = before.checks.filter((check) => check.status !== 'ok')
     if (bad.length === 0) {
-      actions.push('batch:historical-universe')
-      await runRequired('batch:historical-universe')
+      if (await historicalUniverseIsCurrent(before.price.date)) {
+        console.log('[ml-freshness-guard] historical universe is current; rebuild skipped')
+      } else {
+        actions.push('batch:historical-universe')
+        await runRequired('batch:historical-universe')
+      }
       actions.push('batch:ml-feature-health')
       await runRequired('batch:ml-feature-health')
       actions.push('ml:freshness-check')

@@ -88,7 +88,14 @@ async function main() {
     `SELECT COUNT(*) AS count FROM historical_universe`,
   ))?.count ?? null
   const historicalUniverseExpectedCount = (await execGet<{ count: number }>(
-    `SELECT COUNT(*) AS count FROM (SELECT ticker FROM ohlcv_daily GROUP BY ticker)`,
+    // Counts distinct tickers by jumping from one ticker to the next in the
+    // primary key, instead of reading every price row.
+    `WITH RECURSIVE t(ticker) AS (
+       SELECT MIN(ticker) FROM ohlcv_daily
+       UNION ALL
+       SELECT (SELECT MIN(h.ticker) FROM ohlcv_daily h WHERE h.ticker > t.ticker) FROM t WHERE t.ticker IS NOT NULL
+     )
+     SELECT COUNT(ticker) AS count FROM t`,
   ))?.count ?? null
   const historicalUniversePayload = await execGet<{
     current_count: number
