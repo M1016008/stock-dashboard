@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { ensureSchema } from '@/lib/db/migrate'
 import {
+  ML_PROBABILITY_ACCURACY_SELECT,
   ML_PROBABILITY_LABELS,
   coverageStatus,
   probabilityRows,
@@ -32,8 +33,9 @@ assert.equal(coverageStatus({ priceExpected: 3, priceRows: 3, featureMissing: 0 
 assert.equal(coverageStatus({ priceExpected: 3, priceRows: 2, featureMissing: 0 }), 'partial', '株価が J-Quants の数に足りない')
 assert.equal(coverageStatus({ priceExpected: 3, priceRows: 3, featureMissing: 1 }), 'partial', '特徴量が抜けている')
 assert.equal(coverageStatus({ priceExpected: null, priceRows: 3, featureMissing: 0 }), 'partial', 'J-Quants の数の記録が無い日')
-assert.equal(usableForAccuracy({ late_record: 0 }), true)
-assert.equal(usableForAccuracy({ late_record: 1 }), false)
+assert.equal(usableForAccuracy({ late_record: 0, day_status: 'complete' }), true)
+assert.equal(usableForAccuracy({ late_record: 1, day_status: 'complete' }), false, '後の株価が入った後に書いた行')
+assert.equal(usableForAccuracy({ late_record: 0, day_status: 'partial' }), false, '最初に書いた時にそろっていなかった日')
 
 // 見出しに出す意味が、学習のラベルの SQL とずれていないか
 const classicLabels = fs.readFileSync('scripts/batch-ml-labels.ts', 'utf8')
@@ -68,7 +70,8 @@ Object.assign(process.env, {
 })
 delete process.env.STOCKBOARD_DB_ROLE
 
-const D = '2027-01-08'
+const C = '2027-01-07' // 最初からそろっていた日
+const D = '2027-01-08' // 一部の銘柄だけで始まった日
 const NEXT = '2027-01-12'
 
 async function main(): Promise<void> {
@@ -78,70 +81,78 @@ async function main(): Promise<void> {
   const daily = async (where = '') => (await client.execute(
     `SELECT model_family, horizon_days, ticker, up_prob_pm, down_prob_pm, recorded_at, late_record FROM ml_probability_daily ${where} ORDER BY model_family, horizon_days, ticker`,
   )).rows.map((row) => ({ ...row }))
-  const run = async (family: number, horizon: number) => (await client.execute({
+  const run = async (family: number, horizon: number, date = D) => (await client.execute({
     sql: 'SELECT * FROM ml_probability_runs WHERE as_of_date = ? AND model_family = ? AND horizon_days = ?',
-    args: [D, family, horizon],
+    args: [date, family, horizon],
   })).rows[0]
   const price = (ticker: string, date: string) => client.execute({
     sql: 'INSERT INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, 1, 1, 1, 1, 1)',
     args: [ticker, date],
   })
-  const classicFeature = (ticker: string) => client.execute({
+  const classicFeature = (ticker: string, date: string) => client.execute({
     sql: `INSERT INTO ml_feature_vectors (ticker, date, feature_json, vector_json) VALUES (?, ?, '{}', '[]')`,
-    args: [ticker, D],
+    args: [ticker, date],
   })
+  const models = { upModelName: 'ma_stage_up_h20_v1', downModelName: 'ma_stage_down_h20_v1' }
 
   // 表は migrate で作られる（行 ID なし）
   const ddl = await client.execute(`SELECT sql FROM sqlite_master WHERE name = 'ml_probability_daily'`)
   assert.match(String(ddl.rows[0]?.sql), /WITHOUT ROWID/)
 
-  // 株価は J-Quants の 3 行のうち 2 行だけ（一部の銘柄だけで終わった日）
+  // ── 最初からそろっていた日 C: complete。後の回でそろい方が崩れても complete のまま ──
+  await client.execute({ sql: 'INSERT INTO jquants_daily_coverage (date, expected_rows) VALUES (?, 3)', args: [C] })
+  for (const ticker of ['1111', '2222', '3333']) {
+    await price(ticker, C)
+    await classicFeature(ticker, C)
+  }
+  const complete = await recordDailyProbabilities({
+    asOfDate: C, family: 'classic', horizon: 20, ...models, nowSeconds: 500,
+    scores: [{ ticker: '1111', up: 0.31, down: 0.12 }, { ticker: '2222', up: 0.05, down: 0.44 }, { ticker: '3333', up: 0.2, down: 0.2 }],
+  })
+  assert.deepEqual(complete, { recorded: true, dayStatus: 'complete', inserted: 3, total: 3, late: false })
+  // 週次の作り直しなど、違うモデルの回は何も書かない（1 日 1 つのモデル）
+  await price('4444', C)
+  const changed = await recordDailyProbabilities({
+    asOfDate: C, family: 'classic', horizon: 20, upModelName: 'ma_stage_up_h20_v2', downModelName: 'ma_stage_down_h20_v2', nowSeconds: 600,
+    scores: [{ ticker: '4444', up: 0.5, down: 0.5 }],
+  })
+  assert.deepEqual(changed, { recorded: false, reason: 'model_changed' })
+  // 4444 は株価があるのに特徴量が無い（今数えると partial）が、日は最初に書いた時の complete のまま
+  const rerunC = await recordDailyProbabilities({ asOfDate: C, family: 'classic', horizon: 20, ...models, nowSeconds: 700, scores: [] })
+  assert.deepEqual(rerunC, { recorded: true, dayStatus: 'complete', inserted: 0, total: 3, late: false })
+  const runC = await run(1, 20, C)
+  assert.deepEqual([runC?.status, Number(runC?.price_rows), Number(runC?.feature_missing), Number(runC?.first_recorded_at), Number(runC?.last_recorded_at)],
+    ['complete', 3, 0, 500, 700], 'そろい方の数も最初に書いた時のまま')
+
+  // ── 一部の銘柄だけで始まった日 D: J-Quants の 3 行のうち 2 行だけ → partial ──
   await client.execute({ sql: 'INSERT INTO jquants_daily_coverage (date, expected_rows) VALUES (?, 3)', args: [D] })
   for (const ticker of ['1111', '2222']) {
     await price(ticker, D)
-    await classicFeature(ticker)
+    await classicFeature(ticker, D)
   }
-  const models = { upModelName: 'ma_stage_up_h20_v1', downModelName: 'ma_stage_down_h20_v1' }
   const first = await recordDailyProbabilities({
     asOfDate: D, family: 'classic', horizon: 20, ...models, nowSeconds: 1000,
     scores: [{ ticker: '1111', up: 0.31, down: 0.12 }, { ticker: '2222', up: 0.05, down: 0.44 }],
   })
-  assert.deepEqual(first, { recorded: true, status: 'partial', inserted: 2, total: 2, late: false })
-  assert.equal((await run(1, 20))?.status, 'partial')
-  assert.equal(Number((await run(1, 20))?.price_rows), 2)
+  assert.deepEqual(first, { recorded: true, dayStatus: 'partial', inserted: 2, total: 2, late: false })
 
-  // 残りの銘柄がそろった回: 抜けた銘柄だけ足し、前に書いた値は変えない（最初の記録）。日は complete になる
+  // 残りの銘柄がそろった回: 抜けた銘柄だけ足し、前に書いた値は変えない（最初の記録）。
+  // 前に書いた 2 行は一部の銘柄だけで計算した確率なので、日は partial のまま（精度の確かめに丸ごと使わない）
   await price('3333', D)
-  await classicFeature('3333')
+  await classicFeature('3333', D)
   const second = await recordDailyProbabilities({
     asOfDate: D, family: 'classic', horizon: 20, ...models, nowSeconds: 2000,
     scores: [{ ticker: '1111', up: 0.99, down: 0.99 }, { ticker: '2222', up: 0.05, down: 0.44 }, { ticker: '3333', up: 0.2, down: 0.2 }],
   })
-  assert.deepEqual(second, { recorded: true, status: 'complete', inserted: 1, total: 3, late: false })
-  const rows = await daily('WHERE model_family = 1 AND horizon_days = 20')
+  assert.deepEqual(second, { recorded: true, dayStatus: 'partial', inserted: 1, total: 3, late: false })
+  const rows = await daily(`WHERE as_of_date = '${D}' AND model_family = 1 AND horizon_days = 20`)
   assert.deepEqual(rows.map((row) => [row.ticker, Number(row.up_prob_pm), Number(row.down_prob_pm), Number(row.recorded_at)]),
     [['1111', 310, 120, 1000], ['2222', 50, 440, 1000], ['3333', 200, 200, 2000]])
-  const completeRun = await run(1, 20)
-  assert.equal(completeRun?.status, 'complete')
-  assert.equal(Number(completeRun?.first_recorded_at), 1000)
-  assert.equal(Number(completeRun?.last_recorded_at), 2000)
-  assert.equal(Number(completeRun?.written_rows), 3)
+  const runD = await run(1, 20)
+  assert.deepEqual([runD?.status, Number(runD?.price_rows), Number(runD?.first_recorded_at), Number(runD?.last_recorded_at), Number(runD?.written_rows)],
+    ['partial', 2, 1000, 2000, 3])
 
-  // 週次の作り直しなど、違うモデルの回は何も書かない（1 日 1 つのモデル）
-  await client.execute({ sql: 'INSERT INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, 1, 1, 1, 1, 1)', args: ['4444', D] })
-  const changed = await recordDailyProbabilities({
-    asOfDate: D, family: 'classic', horizon: 20, upModelName: 'ma_stage_up_h20_v2', downModelName: 'ma_stage_down_h20_v2', nowSeconds: 3000,
-    scores: [{ ticker: '4444', up: 0.5, down: 0.5 }],
-  })
-  assert.deepEqual(changed, { recorded: false, reason: 'model_changed' })
-  assert.equal((await daily('WHERE model_family = 1 AND horizon_days = 20')).length, 3)
-
-  // complete の日は、後の回の数え方が partial でも complete のまま（4444 は株価があるのに特徴量が無い）
-  const after = await recordDailyProbabilities({ asOfDate: D, family: 'classic', horizon: 20, ...models, nowSeconds: 3500, scores: [] })
-  assert.deepEqual(after, { recorded: true, status: 'partial', inserted: 0, total: 3, late: false })
-  assert.equal((await run(1, 20))?.status, 'complete')
-
-  // モデルが無い（代わりの点数の日）: 行は書かず、日に no_model を残す。後でモデルができた回はふつうに書く
+  // モデルが無い（代わりの点数の日）: 行は書かず、日に no_model を残す。後でモデルができた回はふつうに書き、その回が「最初に書いた時」
   const noModel = await recordDailyProbabilities({
     asOfDate: D, family: 'classic', horizon: 10, upModelName: 'ma_stage_up_h10_v1', downModelName: undefined, nowSeconds: 4000,
     scores: [{ ticker: '1111', up: 0.4, down: null }],
@@ -156,11 +167,22 @@ async function main(): Promise<void> {
     asOfDate: D, family: 'classic', horizon: 10, upModelName: 'ma_stage_up_h10_v1', downModelName: 'ma_stage_down_h10_v1', nowSeconds: 5000,
     scores: [{ ticker: '1111', up: 0.4, down: 0.3 }],
   })
-  assert.equal(late.recorded && late.late, true)
-  const lateRows = await daily('WHERE horizon_days = 10')
-  assert.deepEqual(lateRows.map((row) => [row.ticker, Number(row.late_record), usableForAccuracy({ late_record: Number(row.late_record) })]), [['1111', 1, false]])
-  assert.equal((await run(1, 10))?.up_model_name, 'ma_stage_up_h10_v1', 'no_model の日にモデルの名前が入る')
-  assert.equal((await daily('WHERE horizon_days = 20 AND late_record = 1')).length, 0, '前に書いた行は late にならない')
+  assert.deepEqual(late, { recorded: true, dayStatus: 'complete', inserted: 1, total: 1, late: true }, 'no_model の後の最初の書き込みで日の状態が決まる')
+  const runLate = await run(1, 10)
+  assert.deepEqual([runLate?.up_model_name, Number(runLate?.first_recorded_at)], ['ma_stage_up_h10_v1', 5000])
+  assert.equal((await daily('WHERE late_record = 1')).length, 1, '前に書いた行は late にならない')
+
+  // 精度の確かめに使う行: complete の日 C の 3 行だけ。partial の日 D（後から足した 3333 も）と late の行は使わない
+  const accuracy = await client.execute(`SELECT as_of_date, horizon_days, ticker FROM (${ML_PROBABILITY_ACCURACY_SELECT}) ORDER BY as_of_date, ticker`)
+  assert.deepEqual(accuracy.rows.map((row) => [row.as_of_date, Number(row.horizon_days), row.ticker]),
+    [[C, 20, '1111'], [C, 20, '2222'], [C, 20, '3333']])
+  // usableForAccuracy も同じ答え
+  const joined = await client.execute(`SELECT d.as_of_date, d.horizon_days, d.ticker, d.late_record, r.status AS day_status
+    FROM ml_probability_daily d JOIN ml_probability_runs r USING (as_of_date, model_family, horizon_days) ORDER BY d.as_of_date, d.ticker`)
+  assert.deepEqual(
+    joined.rows.filter((row) => usableForAccuracy({ late_record: Number(row.late_record), day_status: String(row.day_status) })).map((row) => [row.as_of_date, Number(row.horizon_days), row.ticker]),
+    accuracy.rows.map((row) => [row.as_of_date, Number(row.horizon_days), row.ticker]),
+  )
 
   // Physics: 特徴量の抜けは daily_snapshots と ml_feature_vectors_v2 で数える（毎日の処理と同じ）
   for (const ticker of ['1111', '2222', '3333']) {
@@ -170,7 +192,7 @@ async function main(): Promise<void> {
     asOfDate: D, family: 'physics', horizon: 10, upModelName: 'physics_up_h10', downModelName: 'physics_down_h10', nowSeconds: 6000,
     scores: [{ ticker: '1111', up: 0.7, down: 0.1 }],
   })
-  assert.equal(physics.recorded && physics.status, 'partial', 'Physics の特徴量が無い銘柄がある')
+  assert.equal(physics.recorded && physics.dayStatus, 'partial', 'Physics の特徴量が無い銘柄がある')
   assert.equal(Number((await run(2, 10))?.feature_missing), 3)
 
   // 40 日（米国株の期間）と米国株の DB には書かない

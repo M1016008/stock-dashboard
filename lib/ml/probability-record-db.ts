@@ -91,9 +91,10 @@ export type RecordProbabilitiesInput = {
 
 export type RecordProbabilitiesResult =
   | { recorded: false; reason: 'us_db' | 'horizon' | 'no_model' | 'model_changed' }
-  | { recorded: true; status: Exclude<MlProbabilityRunStatus, 'no_model'>; inserted: number; total: number; late: boolean }
+  // dayStatus は、その日に最初に行を書いた時の状態（後の回でそろっても変わらない）
+  | { recorded: true; dayStatus: Exclude<MlProbabilityRunStatus, 'no_model'>; inserted: number; total: number; late: boolean }
 
-type RunRow = { status: MlProbabilityRunStatus; up_model_name: string | null; down_model_name: string | null }
+type RunRow = { status: MlProbabilityRunStatus; up_model_name: string | null; down_model_name: string | null; written_rows: number }
 
 const INSERT_CHUNK = 250
 
@@ -118,10 +119,10 @@ export async function recordDailyProbabilities(input: RecordProbabilitiesInput):
 
   // 1 日に 1 つのモデルだけ。最初に書いたモデルと違うモデル（週次の作り直しなど）では、抜けた銘柄も足さない
   const existing = await execGet<RunRow>(
-    `SELECT status, up_model_name, down_model_name FROM ml_probability_runs WHERE as_of_date = ? AND model_family = ? AND horizon_days = ?`,
+    `SELECT status, up_model_name, down_model_name, written_rows FROM ml_probability_runs WHERE as_of_date = ? AND model_family = ? AND horizon_days = ?`,
     key,
   )
-  if (existing && existing.status !== 'no_model'
+  if (existing && existing.status !== 'no_model' && Number(existing.written_rows) > 0
     && (existing.up_model_name !== input.upModelName || existing.down_model_name !== input.downModelName)) {
     return { recorded: false, reason: 'model_changed' }
   }
@@ -143,7 +144,9 @@ export async function recordDailyProbabilities(input: RecordProbabilitiesInput):
       args: chunk.flatMap((row) => [...key, row.ticker, row.upPm, row.downPm, now, late ? 1 : 0]),
     })
   }
-  // 行と日の記録を 1 つの取引で書く。complete の日は partial に戻さない
+  // 行と日の記録を 1 つの取引で書く。日の状態とそろい方の数は、最初に行を書いた回（日の記録が無い・no_model・行が 0）の値のまま変えない
+  const firstWrite = `(ml_probability_runs.status = 'no_model' OR ml_probability_runs.written_rows = 0)`
+  const keepFirst = (column: string) => `${column} = CASE WHEN ${firstWrite} THEN excluded.${column} ELSE ml_probability_runs.${column} END`
   statements.push({
     sql: `INSERT INTO ml_probability_runs
             (as_of_date, model_family, horizon_days, status, up_model_name, down_model_name,
@@ -151,20 +154,21 @@ export async function recordDailyProbabilities(input: RecordProbabilitiesInput):
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
                   (SELECT COUNT(*) FROM ml_probability_daily WHERE as_of_date = ? AND model_family = ? AND horizon_days = ?), ?, ?)
           ON CONFLICT(as_of_date, model_family, horizon_days) DO UPDATE SET
-            status = CASE WHEN ml_probability_runs.status = 'complete' THEN 'complete' ELSE excluded.status END,
+            ${['status', 'price_expected', 'price_rows', 'feature_missing', 'first_recorded_at'].map(keepFirst).join(',\n            ')},
             up_model_name = excluded.up_model_name,
             down_model_name = excluded.down_model_name,
-            price_expected = excluded.price_expected,
-            price_rows = excluded.price_rows,
-            feature_missing = excluded.feature_missing,
             written_rows = excluded.written_rows,
             last_recorded_at = excluded.last_recorded_at`,
     args: [...key, status, input.upModelName, input.downModelName,
       coverage.priceExpected, coverage.priceRows, coverage.featureMissing, ...key, now, now],
   })
   await execBatch(statements)
-  const total = await countRows(key)
-  return { recorded: true, status, inserted: total - before, total, late }
+  const day = await execGet<{ status: Exclude<MlProbabilityRunStatus, 'no_model'>; written_rows: number }>(
+    `SELECT status, written_rows FROM ml_probability_runs WHERE as_of_date = ? AND model_family = ? AND horizon_days = ?`,
+    key,
+  )
+  const total = Number(day?.written_rows ?? 0)
+  return { recorded: true, dayStatus: day?.status ?? status, inserted: total - before, total, late }
 }
 
 async function countRows(key: Array<string | number>): Promise<number> {
@@ -181,7 +185,7 @@ export async function recordDailyProbabilitiesSafely(input: RecordProbabilitiesI
     const result = await recordDailyProbabilities(input)
     const label = `ml probability ${input.family} ${input.asOfDate} h${input.horizon}`
     if (result.recorded) {
-      console.log(`${label}: ${result.status} inserted=${result.inserted} total=${result.total}${result.late ? ' late_record' : ''}`)
+      console.log(`${label}: day=${result.dayStatus} inserted=${result.inserted} total=${result.total}${result.late ? ' late_record' : ''}`)
     } else if (result.reason !== 'us_db' && result.reason !== 'horizon') {
       console.log(`${label}: not recorded (${result.reason})`)
     }

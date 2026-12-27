@@ -8,8 +8,10 @@
 // - 1 日・1 モデル・1 期間・1 銘柄につき、最初の記録だけを残す（INSERT OR IGNORE）。週次の作り直しで上書きしない
 // - 期間は 10 日と 20 日。Classic と Physics の両方を同じ日から。日本株だけ
 // - モデルが無い日の代わりの点数（heuristic）は確率ではないので残さない
-// - その日の株価と特徴量がそろったかを日ごとに残す（complete / partial）
-// - 記録した時刻を残す。予測の日より後の株価が DB にもう入っていた時に書いた行は late_record = 1 にし、精度の確かめに使わない
+// - その日の株価と特徴量がそろったかを、日ごとに「最初に行を書いた時」の状態で残す（complete / partial）。後でそろっても変えない
+//   （Physics は業種の順位や市場の騰落も特徴量に使うので、一部の銘柄だけで計算した確率は、後で銘柄がそろっても正しくならない。12/28 オーナー）
+// - 記録した時刻を残す。予測の日より後の株価が DB にもう入っていた時に書いた行は late_record = 1
+// - 精度の確かめに使うのは、complete の日の late_record = 0 の行だけ（ML_PROBABILITY_ACCURACY_SELECT・usableForAccuracy）
 
 export const ML_PROBABILITY_HORIZONS = [10, 20] as const
 
@@ -36,6 +38,7 @@ export const ML_PROBABILITY_DDL = [
     late_record INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (as_of_date, model_family, horizon_days, ticker)
   ) WITHOUT ROWID`,
+  // status・price_expected・price_rows・feature_missing・first_recorded_at は、最初に行を書いた時の値のまま変えない
   `CREATE TABLE IF NOT EXISTS ml_probability_runs (
     as_of_date TEXT NOT NULL,
     model_family INTEGER NOT NULL,
@@ -96,7 +99,15 @@ export function isProbabilityHorizon(horizon: number): horizon is (typeof ML_PRO
   return (ML_PROBABILITY_HORIZONS as readonly number[]).includes(horizon)
 }
 
-// 精度の確かめに使える行か。late_record = 1（予測の日より後の株価が入った後に書いた）は使わない
-export function usableForAccuracy(row: { late_record: number }): boolean {
-  return row.late_record === 0
+// 精度の確かめに使える行か。最初に行を書いた時に株価と特徴量がそろっていた日（complete）で、
+// 予測の日より後の株価が入る前に書いた行（late_record = 0）だけ。partial の日は、後から足した行も含めて丸ごと使わない
+export function usableForAccuracy(row: { late_record: number; day_status: string }): boolean {
+  return row.day_status === 'complete' && row.late_record === 0
 }
+
+// 精度の確かめ（後の PR）が読む行。usableForAccuracy と同じ決まりを SQL にしたもの。副問い合わせとして使う
+export const ML_PROBABILITY_ACCURACY_SELECT = `SELECT d.as_of_date, d.model_family, d.horizon_days, d.ticker, d.up_prob_pm, d.down_prob_pm
+  FROM ml_probability_daily d
+  JOIN ml_probability_runs r
+    ON r.as_of_date = d.as_of_date AND r.model_family = d.model_family AND r.horizon_days = d.horizon_days
+  WHERE r.status = 'complete' AND d.late_record = 0`
