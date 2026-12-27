@@ -1,7 +1,7 @@
 import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
 import type { XbrlFact } from '@/lib/edinet-xbrl-facts'
 import type { ConsolidationScope } from '@/lib/financial-foundation'
-import { tradeTotal, TRADE_PARTS, type TradeLine, type TradeSide } from '@/lib/money-flow-trade-totals'
+import { tradeTotal, tradeTurnoverDays, TRADE_PARTS, type TradeLine, type TradeSide, type TradeTotal } from '@/lib/money-flow-trade-totals'
 
 /**
  * Whether what the money-flow diagrams take from a filing is made of the lines of its statements (お金の流れ PR-B,
@@ -211,4 +211,70 @@ export function checkMoneyFlowStatements(input: {
 /** Turnover days need a complete whole and a matched check of the side in the same scope. */
 export function tradeCheckAllowsTurnover(check: StatementCheckResult | null, scope: ConsolidationScope, side: TradeSide): boolean {
   return check?.version === MONEY_FLOW_STATEMENT_CHECK_VERSION && check.scopes[scope]?.trade[side].status === 'matched'
+}
+
+// The year's flow a side is measured against: the statement's sales line (read from the filing itself, v5) for
+// receivables, cost of sales for payables (owner decision 2026-12-27: each period's figures from the same filing).
+export const TURNOVER_FLOW: Record<TradeSide, DetailedFinancialMetric> = { receivables: 'filed_revenue', payables: 'cost_of_sales' }
+
+export interface TurnoverFact extends CheckFact {
+  periodStart: string | null
+}
+
+export interface TradeTurnover {
+  periodEnd: string
+  side: TradeSide
+  total: TradeTotal
+  /** The flow of the year ending at periodEnd, and the days of that year (a period of other length is used as filed). */
+  flow: { metric: DetailedFinancialMetric; value: number; sourceConcept: string; days: number } | null
+  days: number | null
+  /**
+   * Why there are no days: the total is not complete, the side did not match the statement check, the flow was read
+   * from an element on none of the statements, or there is no positive flow of the year.
+   */
+  reason: 'total_not_complete' | 'not_checked' | 'flow_not_on_statement' | 'no_flow' | null
+}
+
+const DAY = 24 * 60 * 60 * 1000
+const periodDays = (start: string | null, end: string) => {
+  if (!start) return null
+  const days = Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / DAY) + 1
+  return Number.isFinite(days) && days > 0 ? days : null
+}
+
+/**
+ * The trade totals and turnover days of one filing in one scope, for each period it reports: the total at the
+ * period's end and the flow of the year ending then, both from this filing. Days only for a complete total whose
+ * side matched the statement check, and a flow of the same accounting standard as the whole line, read from a
+ * statement. The standard is told by the element, as tradeTotal does: the stored accountingStandard of an older
+ * metric in the standalone statements of an IFRS filer is the filing's (IFRS) even for a Japanese GAAP line
+ * (S100YD7J: jppfs_cor:CostOfSales stored as IFRS).
+ */
+export function filingTradeTurnover(facts: TurnoverFact[], scope: ConsolidationScope, check: StatementCheckResult | null): TradeTurnover[] {
+  const own = facts.filter((fact) => fact.consolidationScope === scope)
+  const out: TradeTurnover[] = []
+  for (const periodEnd of [...new Set(own.map((fact) => fact.periodEnd))].sort().reverse()) {
+    for (const side of ['receivables', 'payables'] as const) {
+      const lines: Partial<Record<DetailedFinancialMetric, TradeLine>> = {}
+      for (const fact of own) {
+        if (fact.periodEnd === periodEnd && (fact.metric === WHOLE[side] || TRADE_PARTS[side].includes(fact.metric))) {
+          lines[fact.metric] = { value: fact.value, sourceConcept: fact.sourceConcept }
+        }
+      }
+      const total = tradeTotal(side, lines)
+      if (total.status === 'none') continue
+      const ifrs = total.whole != null && localName(total.whole.sourceConcept).endsWith('IFRS')
+      const flowFact = own.find((fact) => fact.periodEnd === periodEnd && fact.metric === TURNOVER_FLOW[side]
+        && localName(fact.sourceConcept).endsWith('IFRS') === ifrs)
+      const days = flowFact ? periodDays(flowFact.periodStart, flowFact.periodEnd) : null
+      const flow = flowFact && days ? { metric: flowFact.metric, value: flowFact.value, sourceConcept: flowFact.sourceConcept, days } : null
+      const reason: TradeTurnover['reason'] = total.status !== 'complete' ? 'total_not_complete'
+        : !tradeCheckAllowsTurnover(check, scope, side) ? 'not_checked'
+          : !flow || flow.value <= 0 ? 'no_flow'
+            : check!.scopes[scope]!.notOnStatement.some((item) => item.metric === flow.metric && item.element === localName(flow.sourceConcept))
+              ? 'flow_not_on_statement' : null
+      out.push({ periodEnd, side, total, flow, days: reason ? null : tradeTurnoverDays(total, flow!.value, flow!.days), reason })
+    }
+  }
+  return out
 }

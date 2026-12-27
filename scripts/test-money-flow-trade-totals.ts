@@ -22,14 +22,19 @@ const filings: Filing[] = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(p
 assert.equal(filings.length, 149)
 const WHOLE = { receivables: 'accounts_receivable', payables: 'accounts_payable' } as const
 const linesOf = (side: Side, which: TradeSide) => ({ ...side.parts, ...(side.whole ? { [WHOLE[which]]: side.whole } : {}) })
+const of0 = (docID: string) => filings.find((filing) => filing.docID === docID)!
 
 const summary: Record<string, Record<string, number>> = {}
+const withOther: Record<string, number> = { receivables: 0, payables: 0 }
 for (const which of ['receivables', 'payables'] as const) {
   const counts = { complete: 0, partial: 0, none: 0 }
   for (const filing of filings) {
     const side = filing[which]
     const total = tradeTotal(which, linesOf(side, which))
     counts[total.status] += 1
+    // 「その他を含む」: the IFRS lines …及びその他の債権 (債務) and no other.
+    assert.equal(total.includesOther, /^TradeAndOther\w*IFRS$/.test(side.whole?.sourceConcept.split(':').at(-1) ?? ''), `${filing.docID} ${which}`)
+    if (total.status === 'complete' && total.includesOther) withOther[which] += 1
     // A complete total is made of exactly the balance sheet's lines: the same lines (no line counted twice, as a
     // subtotal and its breakdown would be), the same sum, and no company-specific line it could not read.
     if (total.status === 'complete') {
@@ -50,6 +55,11 @@ for (const which of ['receivables', 'payables'] as const) {
 // 3 of the payables partial are construction lines ending in 等 (支払手形・工事未払金等) with 電子記録債務 beside them:
 // a line of its own on these balance sheets, but what 等 holds is the company's to say.
 assert.deepEqual(summary, { receivables: { complete: 109, partial: 29, none: 11 }, payables: { complete: 143, partial: 4, none: 2 } })
+// IFRS …及びその他の… lines are complete, with the mark (owner decision 2026-12-27): 34 and 45 of the complete totals.
+assert.deepEqual(withOther, { receivables: 34, payables: 45 })
+// 日立製作所 (S100YGBO) shows 買入債務 (TradePayables3CLIFRS): complete, without the mark.
+const hitachi = tradeTotal('payables', linesOf(of0('S100YGBO').payables, 'payables'))
+assert.deepEqual([hitachi.status, hitachi.includesOther], ['complete', false])
 
 // The filings where "the whole line plus the other parts" did not give the balance sheet's total (4 and 1) are
 // partial, each for its own reason.

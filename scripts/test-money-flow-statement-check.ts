@@ -19,7 +19,7 @@ import { parseEdinetDetailedFinancialFacts, type DetailedFinancialMetric } from 
 import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
 import type { ConsolidationScope } from '@/lib/financial-foundation'
 import {
-  checkMoneyFlowStatements, elementsWithValue, MONEY_FLOW_STATEMENT_CHECK_VERSION, readCompanyLabels, readStatementLines, tradeCheckAllowsTurnover,
+  checkMoneyFlowStatements, elementsWithValue, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION, readCompanyLabels, readStatementLines, tradeCheckAllowsTurnover,
   type CheckFact, type ScopeStatements, type TradeCheck,
 } from '@/lib/money-flow-statement-check'
 import type { TradeLine, TradeSide } from '@/lib/money-flow-trade-totals'
@@ -63,6 +63,37 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
   assert.equal(tradeCheckAllowsTurnover(result, 'consolidated', 'receivables'), true)
   assert.equal(tradeCheckAllowsTurnover({ ...result, version: 'money-flow-statement-check-v0' as typeof MONEY_FLOW_STATEMENT_CHECK_VERSION }, 'consolidated', 'receivables'), false)
   assert.equal(tradeCheckAllowsTurnover(null, 'consolidated', 'receivables'), false)
+  // Turnover days from the filing itself: each period's total and the sales (cost of sales) of the year ending then.
+  // HOYA's consolidated income statement (IFRS, by nature) has no cost of sales line, so payables have no days.
+  const turnover = filingTradeTurnover(facts, 'consolidated', result)
+  assert.deepEqual(turnover.map((item) => `${item.periodEnd} ${item.side} ${item.total.value} ${item.flow?.value ?? '-'} ${item.reason}`), [
+    '2026-03-31 receivables 209613000000 947749000000 null', '2026-03-31 payables 68831000000 - no_flow',
+    '2025-03-31 receivables 177145000000 866032000000 null', '2025-03-31 payables 68996000000 - no_flow',
+  ])
+  assert.equal(turnover[0].days, (209_613_000_000 / 947_749_000_000) * 365)
+  assert.equal(turnover[0].total.includesOther, true)
+  assert.equal(turnover[0].flow?.sourceConcept, 'jpigp_cor:RevenueIFRS')
+  // Standalone (Japanese GAAP): 買掛金 25,812 against 売上原価 116,088 million yen. The cost of sales is stored with the
+  // filing's standard (IFRS) but is a Japanese GAAP line, as the element says.
+  const standalone = filingTradeTurnover(facts, 'standalone', result)
+  const standalonePayables = standalone.find((item) => item.periodEnd === '2026-03-31' && item.side === 'payables')!
+  assert.equal(facts.find((fact) => fact.consolidationScope === 'standalone' && fact.metric === 'cost_of_sales')?.accountingStandard, 'IFRS')
+  assert.equal(standalonePayables.days, (25_812_000_000 / 116_088_000_000) * 365)
+  // No check, or sales read from an element on no statement: no days.
+  assert.ok(filingTradeTurnover(facts, 'consolidated', null).every((item) => item.days === null && item.reason !== null))
+  assert.equal(filingTradeTurnover(facts, 'consolidated', null)[0].reason, 'not_checked')
+  const revenueOffStatement = { ...result, scopes: { ...result.scopes, consolidated: { ...consolidated, notOnStatement: [{ metric: 'filed_revenue' as const, element: 'RevenueIFRS' }] } } }
+  assert.equal(filingTradeTurnover(facts, 'consolidated', revenueOffStatement)[0].reason, 'flow_not_on_statement')
+  // Sales of the other standard in the same scope and period (as in 4494's statements, S100Y6VZ) are not taken:
+  // HOYA's standalone 売上高 put first among the consolidated facts.
+  const japaneseSales = facts.find((fact) => fact.consolidationScope === 'standalone' && fact.metric === 'filed_revenue' && fact.periodEnd === '2026-03-31')!
+  const mixed = filingTradeTurnover([{ ...japaneseSales, consolidationScope: 'consolidated' }, ...facts], 'consolidated', result)[0]
+  assert.equal(mixed.flow?.sourceConcept, 'jpigp_cor:RevenueIFRS')
+  // A year of another length is used as filed (a nine-month period: 274 days).
+  const shortYear = facts.map((fact) => fact.metric === 'filed_revenue' && fact.periodEnd === '2026-03-31' && fact.consolidationScope === 'consolidated'
+    ? { ...fact, periodStart: '2025-07-01' } : fact)
+  const short = filingTradeTurnover(shortYear, 'consolidated', result)[0]
+  assert.deepEqual([short.flow?.days, short.days], [274, (209_613_000_000 / 947_749_000_000) * 274])
   // Laid out under none of the statement roles: nothing of it counts as checked.
   const none = checkMoneyFlowStatements({ facts, statements: {}, labels: new Map(), ownElementsWithValue: noValues() }).scopes.consolidated!
   assert.deepEqual(none.statements, { balance_sheet: false, income: false, cash_flows: false })

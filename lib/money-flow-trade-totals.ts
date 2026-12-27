@@ -31,6 +31,12 @@ export interface TradeTotal {
   parts: Array<TradeLine & { metric: DetailedFinancialMetric }>
   /** Why the total is partial. */
   reason: 'no_whole_line' | 'unknown_whole_line' | 'part_place_unknown' | 'mixed_standards' | null
+  /**
+   * The whole line also holds receivables or payables that are not trade ones: IFRS 営業債権及びその他の債権,
+   * 営業債務及びその他の債務 (owner decision 2026-12-27: complete, shown with the mark 「その他を含む」, also when
+   * compared with a Japanese GAAP company).
+   */
+  includesOther: boolean
 }
 
 const WHOLE: Record<TradeSide, DetailedFinancialMetric> = { receivables: 'accounts_receivable', payables: 'accounts_payable' }
@@ -101,14 +107,15 @@ export function tradeTotal(side: TradeSide, lines: Partial<Record<DetailedFinanc
     const line = lines[metric]
     return line ? [{ metric, value: line.value, sourceConcept: line.sourceConcept }] : []
   })
-  const partial = (reason: NonNullable<TradeTotal['reason']>): TradeTotal => ({ side, status: 'partial', value: null, whole, parts, reason })
-  if (!whole) return parts.length > 0 ? partial('no_whole_line') : { side, status: 'none', value: null, whole: null, parts: [], reason: null }
+  const includesOther = whole != null && /^TradeAndOther/.test(localName(whole.sourceConcept))
+  const partial = (reason: NonNullable<TradeTotal['reason']>): TradeTotal => ({ side, status: 'partial', value: null, whole, parts, reason, includesOther })
+  if (!whole) return parts.length > 0 ? partial('no_whole_line') : { side, status: 'none', value: null, whole: null, parts: [], reason: null, includesOther }
   const coverage = COVERAGE[localName(whole.sourceConcept)]
   if (!coverage) return partial('unknown_whole_line')
   if (parts.some((part) => isIfrs(part.sourceConcept) !== isIfrs(whole.sourceConcept))) return partial('mixed_standards')
   if (parts.some((part) => !coverage.holds.includes(part.metric) && !coverage.beside.includes(part.metric))) return partial('part_place_unknown')
   const added = parts.filter((part) => coverage.beside.includes(part.metric))
-  return { side, status: 'complete', value: whole.value + added.reduce((sum, part) => sum + part.value, 0), whole, parts: added, reason: null }
+  return { side, status: 'complete', value: whole.value + added.reduce((sum, part) => sum + part.value, 0), whole, parts: added, reason: null, includesOther }
 }
 
 /**
