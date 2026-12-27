@@ -88,6 +88,7 @@ async function catchUp() {
   assert.throws(() => request(['--catch-up', '--from', '2026-12-14']), /catch_up_uses_recorded_start/)
   assert.throws(() => request(['--from', '2026-12-14']), /invalid_from/)
   assert.throws(() => request(['--from=']), /invalid_from/)
+  for (const value of ['false', '0', '1']) assert.throws(() => request([`--catch-up=${value}`]), /invalid_catch_up/)
   // The scheduled job runs update-daily with no other argument: it never asks for the catch-up.
   const scheduledJob = fs.readFileSync(path.join(process.cwd(), 'scripts/run-large-holder-daily-current.ts'), 'utf8')
   assert.ok(!scheduledJob.includes('--catch-up') && scheduledJob.includes("['--import', 'tsx', script, command]"), 'the scheduled job passes no catch-up')

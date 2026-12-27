@@ -72,6 +72,8 @@ export function checkDailyUpdateRange(from: string, to: string, today: string,
 // always starts from the record: it is refused with --from, and a --from without a value (`--from=`, or
 // `--from 2026-12-14`) is refused rather than read as "not given".
 export function dailyUpdateRequest(args: ReadonlyMap<string, string>): { from: string | null; catchUp: boolean } {
+  // Only the bare flag asks for it; a value (`--catch-up=false`) is refused rather than read either way.
+  if (args.has('--catch-up') && args.get('--catch-up') !== '') throw new Error('invalid_catch_up')
   const catchUp = args.has('--catch-up')
   if (!args.has('--from')) return { from: null, catchUp }
   if (catchUp) throw new Error('catch_up_uses_recorded_start')
