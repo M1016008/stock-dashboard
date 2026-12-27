@@ -18,9 +18,12 @@ export type ScreenerProbabilityDay = {
   date: string
   // none: その日の記録が無い（モデルが無い日・記録を始める前の日）
   // partial: その日の最初の記録が、一部の銘柄がそろう前に計算された（精度の確かめには使わない。#202 の決まり）
-  status: 'complete' | 'partial' | 'none'
+  // no_table: 記録の表がまだ無い DB（T5a の表が作られる前）
+  // error: 読み込みに失敗した（一覧はそのまま出す）。「記録なし」とは分ける（12/28 オーナー）
+  status: 'complete' | 'partial' | 'none' | 'no_table' | 'error'
   models: Array<{ horizonDays: number; upModel: string | null; downModel: string | null; trainedAt: string | null }>
-  // 精度検証中（結果が出た日 N 日）の N: Classic・20 日で complete の日のうち、20 営業日がもう過ぎた日の数
+  // 精度検証中（結果が出た日 N 日）の N: 精度の確かめに使える日（ML_PROBABILITY_ACCURACY_SELECT と同じ決まり:
+  // complete の日の late_record = 0 の行）が Classic・20 日で 1 行でもあり、20 営業日がもう過ぎた日の数
   resolvedDays: number
 }
 
@@ -28,7 +31,18 @@ const CLASSIC = ML_PROBABILITY_FAMILY.classic
 
 type RunRow = { horizon_days: number; status: string; up_model_name: string | null; down_model_name: string | null; written_rows: number; trained_at: number | null }
 
-export async function loadScreenerProbabilities(date: string): Promise<{ day: ScreenerProbabilityDay; byTicker: Map<string, ScreenerProbability> }> {
+type Loaded = { day: ScreenerProbabilityDay; byTicker: Map<string, ScreenerProbability> }
+
+const emptyDay = (date: string, status: ScreenerProbabilityDay['status']): Loaded => ({
+  day: { date, status, models: [], resolvedDays: 0 },
+  byTicker: new Map(),
+})
+
+export async function loadScreenerProbabilities(date: string): Promise<Loaded> {
+  const tables = await execAll<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('ml_probability_daily', 'ml_probability_runs')`,
+  )
+  if (tables.length < 2) return emptyDay(date, 'no_table')
   const [runs, rows, resolved] = await Promise.all([
     execAll<RunRow>(
       `SELECT r.horizon_days, r.status, r.up_model_name, r.down_model_name, r.written_rows, m.trained_at
@@ -42,11 +56,18 @@ export async function loadScreenerProbabilities(date: string): Promise<{ day: Sc
       `SELECT ticker, horizon_days, up_prob_pm, down_prob_pm FROM ml_probability_daily WHERE as_of_date = ? AND model_family = ?`,
       [date, CLASSIC],
     ),
-    // 20 営業日が過ぎた日 = 一番新しい株価の日から数えて 21 番目に新しい日（/api/screener の pd.d20 と同じ決め方）以前
+    // 20 営業日が過ぎた日 = 一番新しい株価の日から数えて 21 番目に新しい日（/api/screener の pd.d20 と同じ決め方）以前。
+    // 使える行の決まりは ML_PROBABILITY_ACCURACY_SELECT（r.status = 'complete' AND d.late_record = 0）と同じ。
+    // 日を数えるだけなので、行を全部読まずに EXISTS で 1 行見つけたら止める（同じになることは試験で確かめる）
     execAll<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM ml_probability_runs
-       WHERE model_family = ? AND horizon_days = 20 AND status = 'complete'
-         AND as_of_date <= (
+      `SELECT COUNT(*) AS n FROM ml_probability_runs r
+       WHERE r.model_family = ? AND r.horizon_days = 20 AND r.status = 'complete'
+         AND EXISTS (
+           SELECT 1 FROM ml_probability_daily d
+           WHERE d.as_of_date = r.as_of_date AND d.model_family = r.model_family AND d.horizon_days = r.horizon_days
+             AND d.late_record = 0
+         )
+         AND r.as_of_date <= (
            SELECT CASE WHEN COUNT(*) = 21 THEN MIN(date) END
            FROM (SELECT DISTINCT date FROM ohlcv_daily ORDER BY date DESC LIMIT 21)
          )`,
@@ -83,13 +104,13 @@ export async function loadScreenerProbabilities(date: string): Promise<{ day: Sc
   }
 }
 
-// 確率は参考の列なので、読めなくても一覧は出す（表が無い DB・壊れた行など）。読めなかった日は「記録なし」と同じに見せる
-export async function loadScreenerProbabilitiesSafely(date: string): ReturnType<typeof loadScreenerProbabilities> {
+// 確率は参考の列なので、読めなくても一覧は出す。読めなかった時は「記録なし」と分けて error にする
+export async function loadScreenerProbabilitiesSafely(date: string): Promise<Loaded> {
   try {
     return await loadScreenerProbabilities(date)
   } catch (error) {
     console.error('screener ML probabilities failed:', error)
-    return { day: { date, status: 'none', models: [], resolvedDays: 0 }, byTicker: new Map() }
+    return emptyDay(date, 'error')
   }
 }
 

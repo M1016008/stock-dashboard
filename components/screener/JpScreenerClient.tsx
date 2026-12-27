@@ -39,7 +39,7 @@ type TableView = 'compact' | 'core' | 'all'
 // /api/screener の mlProbability（lib/server/screener/ml-probability.ts の ScreenerProbabilityDay と同じ形）
 type MlProbabilityDay = {
   date: string
-  status: 'complete' | 'partial' | 'none'
+  status: 'complete' | 'partial' | 'none' | 'no_table' | 'error'
   models: Array<{ horizonDays: number; upModel: string | null; downModel: string | null; trainedAt: string | null }>
   resolvedDays: number
 }
@@ -1829,7 +1829,9 @@ function resultColumns(view: TableView, context: {
     const model = probability?.models.find((item) => item.horizonDays === horizon)
     return [
       ML_PROBABILITY_MEANING,
-      model ? `モデル: 上昇 ${model.upModel ?? '—'}・下落 ${model.downModel ?? '—'}（学習日 ${model.trainedAt ?? '不明'}）` : 'この日のモデルの記録はありません',
+      probability?.status === 'error'
+        ? '確率を読めませんでした'
+        : model ? `モデル: 上昇 ${model.upModel ?? '—'}・下落 ${model.downModel ?? '—'}（学習日 ${model.trainedAt ?? '不明'}）` : 'この日のモデルの記録はありません',
       `精度検証中（結果が出た日 ${probability?.resolvedDays ?? 0} 日）`,
       '学習に使ったデータの正解率は出しません',
     ].join('\n')
@@ -2340,6 +2342,8 @@ function MlProbabilityNote({ probability }: { probability: MlProbabilityDay | nu
       <span className="font-semibold">{ML_PROBABILITY_GROUP}</span>　{ML_PROBABILITY_MEANING}。
       {probability?.status === 'partial' && <span className="ml-1 text-[var(--color-text-primary)]">この日は一部の銘柄がそろう前に計算した値です（精度の確かめには使いません）。</span>}
       {probability?.status === 'none' && <span className="ml-1">この日の確率の記録はありません（記録を始める前の日か、モデルが無かった日）。</span>}
+      {probability?.status === 'no_table' && <span className="ml-1">確率の記録はまだありません（記録の表が作られる前です）。</span>}
+      {probability?.status === 'error' && <span className="ml-1 text-[var(--color-text-primary)]">確率を読めませんでした（一覧はそのまま出しています）。</span>}
     </p>
   )
 }

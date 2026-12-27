@@ -32,10 +32,10 @@ type Row = { ticker: string; probUp10: number | null; probDown10: number | null;
 type Body = { results: Row[]; mlProbability?: { date: string; status: string; models: Array<{ horizonDays: number; upModel: string | null; downModel: string | null; trainedAt: string | null }>; resolvedDays: number } }
 
 async function main(): Promise<void> {
-  const { execRun, execBatch } = await import('@/lib/db/client')
+  const { execAll, execRun, execBatch } = await import('@/lib/db/client')
   const { GET } = await import('@/app/api/screener/route')
   const { loadScreenerProbabilities } = await import('@/lib/server/screener/ml-probability')
-  const { ML_PROBABILITY_LABELS } = await import('@/lib/ml/probability-record')
+  const { ML_PROBABILITY_ACCURACY_SELECT, ML_PROBABILITY_LABELS } = await import('@/lib/ml/probability-record')
 
   for (const ticker of ['1111', '2222', '3333']) {
     await execRun(`INSERT INTO ticker_universe (ticker, name, active) VALUES (?, ?, 1)`, [ticker, `Synthetic ${ticker}`])
@@ -60,9 +60,9 @@ async function main(): Promise<void> {
           VALUES (?, ?, ?, ?, ?, ?, ?, 1000, 1000)`,
     args: [date, family, horizon, status, up, up?.replace('-up-', '-down-') ?? null, written],
   })
-  const daily = (date: string, family: number, horizon: number, ticker: string, up: number, down: number) => ({
-    sql: `INSERT INTO ml_probability_daily (as_of_date, model_family, horizon_days, ticker, up_prob_pm, down_prob_pm, recorded_at) VALUES (?, ?, ?, ?, ?, ?, 1000)`,
-    args: [date, family, horizon, ticker, up, down],
+  const daily = (date: string, family: number, horizon: number, ticker: string, up: number, down: number, late = 0) => ({
+    sql: `INSERT INTO ml_probability_daily (as_of_date, model_family, horizon_days, ticker, up_prob_pm, down_prob_pm, recorded_at, late_record) VALUES (?, ?, ?, ?, ?, ?, 1000, ?)`,
+    args: [date, family, horizon, ticker, up, down, late],
   })
   await execBatch([
     // 一覧の日（complete）。3333 は記録なし。Physics（2）の行は付けない
@@ -75,9 +75,15 @@ async function main(): Promise<void> {
     daily(PARTIAL_DAY, 1, 10, '1111', 700, 300), daily(PARTIAL_DAY, 1, 20, '1111', 600, 400),
     // 記録なしの日: モデルが無かった（no_model）だけ
     run(NONE_DAY, 1, 10, 'no_model', null, 0), run(NONE_DAY, 1, 20, 'no_model', null, 0),
-    // N: Classic・20 日・complete で、21 番目に新しい日（DATES[4]）以前の日だけ = DATES[2]・DATES[4] の 2 日
-    run(DATES[2], 1, 20, 'complete'), run(DATES[4], 1, 20, 'complete'), run(DATES[5], 1, 20, 'complete'),
-    run(DATES[3], 1, 20, 'partial'), run(DATES[1], 1, 10, 'complete'), run(DATES[1], 2, 20, 'complete', 'physics-up-20'),
+    // N: 精度の確かめに使える行（complete の日の late_record = 0）が Classic・20 日で 1 行でもあり、
+    // 21 番目に新しい日（DATES[4]）以前の日だけ = DATES[2]・DATES[4] の 2 日
+    run(DATES[2], 1, 20, 'complete'), daily(DATES[2], 1, 20, '1111', 100, 100),
+    run(DATES[4], 1, 20, 'complete'), daily(DATES[4], 1, 20, '1111', 100, 100, 1), daily(DATES[4], 1, 20, '2222', 100, 100),
+    run(DATES[0], 1, 20, 'complete'), daily(DATES[0], 1, 20, '1111', 100, 100, 1), daily(DATES[0], 1, 20, '2222', 100, 100, 1), // late の行しか無い
+    run(DATES[5], 1, 20, 'complete'), daily(DATES[5], 1, 20, '1111', 100, 100), // 20 営業日がまだ
+    run(DATES[3], 1, 20, 'partial'), daily(DATES[3], 1, 20, '1111', 100, 100), // partial
+    run(DATES[1], 1, 10, 'complete'), daily(DATES[1], 1, 10, '1111', 100, 100), // 10 日
+    run(DATES[1], 2, 20, 'complete', 'physics-up-20'), daily(DATES[1], 2, 20, '1111', 100, 100), // Physics
   ])
 
   const screener = async (date: string) => {
@@ -98,7 +104,13 @@ async function main(): Promise<void> {
     { horizonDays: 10, upModel: 'classic-up-10', downModel: 'classic-down-10', trainedAt: '2026-12-19' },
     { horizonDays: 20, upModel: 'classic-up-20', downModel: 'classic-down-20', trainedAt: '2026-12-20' },
   ])
-  assert.equal(latest.body.mlProbability?.resolvedDays, 2, 'complete・20 日・20 営業日が過ぎた日だけ数える')
+  assert.equal(latest.body.mlProbability?.resolvedDays, 2, '使える行のある complete・20 日・20 営業日が過ぎた日だけ数える')
+  // ML_PROBABILITY_ACCURACY_SELECT（精度の確かめの決まり）で数えた日と同じ
+  const accuracyDays = await execAll<{ n: number }>(
+    `SELECT COUNT(DISTINCT a.as_of_date) AS n FROM (${ML_PROBABILITY_ACCURACY_SELECT}) a WHERE a.model_family = 1 AND a.horizon_days = 20 AND a.as_of_date <= ?`,
+    [DATES[4]],
+  )
+  assert.equal(Number(accuracyDays[0].n), latest.body.mlProbability?.resolvedDays)
 
   // ─── partial の日（一覧と同じ日付の記録を読む。後の日の値を混ぜない） ───
   const partial = await screener(PARTIAL_DAY)
@@ -141,12 +153,22 @@ async function main(): Promise<void> {
   assert.match(client, /一部の銘柄がそろう前に計算した値です（精度の確かめには使いません）/)
   assert.match(client, /width: `\$\{Math\.min\(52, Math\.round\(value \/ 50 \* 52\)\)\}px`/, '見本と同じ棒（50% で 52px）')
 
-  // ─── 読めなくても一覧は出す ───
+  assert.match(client, /確率を読めませんでした（一覧はそのまま出しています）/)
+  assert.match(client, /確率の記録はまだありません（記録の表が作られる前です）/)
+
+  // ─── 読めなくても一覧は出す。読み込みの失敗・表が無い DB・記録の無い日を分ける ───
+  // 読み込みの失敗: 表はあるが列が足りない
   await execRun(`DROP TABLE ml_probability_daily`)
-  const broken = await screener(LAST)
-  assert.equal(broken.body.mlProbability?.status, 'none')
-  assert.equal(broken.body.results.length, 3)
-  assert.deepEqual(pick(broken.byTicker.get('1111')), [null, null, null, null])
+  await execRun(`CREATE TABLE ml_probability_daily (as_of_date TEXT, model_family INTEGER, horizon_days INTEGER, ticker TEXT)`)
+  const failed = await screener(LAST)
+  assert.equal(failed.body.mlProbability?.status, 'error', '読めなかった時は「記録なし」でなく error')
+  assert.equal(failed.body.results.length, 3)
+  assert.deepEqual(pick(failed.byTicker.get('1111')), [null, null, null, null])
+  // 表がまだ無い DB
+  await execRun(`DROP TABLE ml_probability_daily`)
+  const noTable = await screener(LAST)
+  assert.equal(noTable.body.mlProbability?.status, 'no_table')
+  assert.equal(noTable.body.results.length, 3)
 
   fs.rmSync(runtimeDir, { recursive: true, force: true })
   console.log('screener ML probability tests passed')
