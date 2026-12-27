@@ -8,6 +8,7 @@ import { execAll, execBatch, execGet, execRun } from '@/lib/db/client'
 import { ML_PHYSICS_FEATURE_SET, type PhysicsFeatureProfile } from '@/lib/backtest/ml-physics'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
 import { analyzePhysicsProfile, type PhysicsStatus } from '@/lib/ml/physics-analysis'
+import { latestLabelDateQuery, missingStatusRowsQuery } from '@/lib/ml/physics-walkforward-rows'
 
 type TargetDirection = 'up' | 'down' | 'wait'
 
@@ -354,40 +355,8 @@ async function loadMissingStatusRows(
   startDate: string | null,
   cursor: { ticker: string; date: string } | null,
 ): Promise<FeatureStatusRow[]> {
-  const where = ['f.feature_set = ?']
-  const args: Array<string | number> = [ML_PHYSICS_FEATURE_SET]
-  if (startDate) {
-    where.push('f.date >= ?')
-    args.push(startDate)
-  }
-  if (END_DATE) {
-    where.push('f.date <= ?')
-    args.push(END_DATE)
-  }
-  if (cursor) {
-    where.push('(f.ticker > ? OR (f.ticker = ? AND f.date > ?))')
-    args.push(cursor.ticker, cursor.ticker, cursor.date)
-  }
-  where.push(`
-    NOT EXISTS (
-      SELECT 1
-      FROM ml_physics_feature_statuses s
-      WHERE s.feature_set = f.feature_set
-        AND s.ticker = f.ticker
-        AND s.date = f.date
-    )
-  `)
-
-  return execAll<FeatureStatusRow>(
-    `
-    SELECT f.ticker, f.date, f.feature_json
-    FROM ml_feature_vectors_v2 f INDEXED BY ml_feature_vectors_v2_feature_ticker_date_idx
-    WHERE ${where.join(' AND ')}
-    ORDER BY f.ticker ASC, f.date ASC
-    LIMIT ?
-    `,
-    [...args, STATUS_CACHE_PAGE_ROWS],
-  )
+  const query = missingStatusRowsQuery({ featureSet: ML_PHYSICS_FEATURE_SET, startDate, endDate: END_DATE, cursor, limit: STATUS_CACHE_PAGE_ROWS })
+  return execAll<FeatureStatusRow>(query.sql, query.args)
 }
 
 async function insertStatusCacheRows(rows: Array<{ ticker: string; date: string; statusLabel: PhysicsStatus }>): Promise<void> {
@@ -414,6 +383,7 @@ async function populateStatusCache(startDate: string | null): Promise<void> {
   let cursor: { ticker: string; date: string } | null = null
   let batches = 0
   let cachedRows = 0
+  const started = Date.now()
   for (;;) {
     const rows = await loadMissingStatusRows(startDate, cursor)
     if (rows.length === 0) break
@@ -430,23 +400,18 @@ async function populateStatusCache(startDate: string | null): Promise<void> {
     cursor = lastRow ? { ticker: lastRow.ticker, date: lastRow.date } : null
     if (batches % 10 === 0) {
       console.log(
-        `physics status cache: batches=${batches}, cached=${cachedRows.toLocaleString()}, cursor>${cursor ? `${cursor.ticker}@${cursor.date}` : '-'}`,
+        `physics status cache: batches=${batches}, cached=${cachedRows.toLocaleString()}, cursor>${cursor ? `${cursor.ticker}@${cursor.date}` : '-'}, elapsed=${Math.round((Date.now() - started) / 1000)}s`,
       )
     }
     if (!cursor || rows.length < STATUS_CACHE_PAGE_ROWS) break
   }
-  console.log(`physics status cache ready: feature_set=${ML_PHYSICS_FEATURE_SET}, added=${cachedRows.toLocaleString()}, start=${startDate ?? '-'}`)
+  console.log(`physics status cache ready: feature_set=${ML_PHYSICS_FEATURE_SET}, added=${cachedRows.toLocaleString()}, start=${startDate ?? '-'}, batches=${batches}, elapsed=${Math.round((Date.now() - started) / 1000)}s`)
 }
 
 async function cutoffDate(horizon: number): Promise<string | null> {
   if (RECENT_DAYS <= 0) return START_DATE
-  const latest = END_DATE ?? (await execGet<{ date: string | null }>(
-    `SELECT MAX(l.date) AS date
-     FROM ml_short_labels l
-     INNER JOIN ticker_universe u ON u.ticker = l.ticker AND u.active = 1
-     WHERE l.horizon_days = ?`,
-    [horizon],
-  ))?.date ?? null
+  const latestQuery = latestLabelDateQuery(horizon)
+  const latest = END_DATE ?? (await execGet<{ date: string | null }>(latestQuery.sql, latestQuery.args))?.date ?? null
   if (!latest) return null
   const recentStart = (await execGet<{ date: string | null }>(
     `
