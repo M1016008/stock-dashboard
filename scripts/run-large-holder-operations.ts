@@ -512,7 +512,7 @@ async function main() {
     const to = validatedDate(args.get('--to') || todayJst(), 'to')
     const givenFrom = Boolean(args.get('--from'))
     const from = validatedDate(args.get('--from') || await defaultDailyFrom(to), 'from')
-    checkDailyUpdateRange(from, to, todayJst(), givenFrom)
+    checkDailyUpdateRange(from, to, todayJst(), { givenFrom, catchUp: args.has('--catch-up') })
     const result = dryRun ? await dailyLocked(null as never, from, to)
       : await withLock((lock) => dailyLocked(lock, from, to))
     console.log(JSON.stringify(result, null, 2)); return

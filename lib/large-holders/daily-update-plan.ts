@@ -57,10 +57,13 @@ export function dailyUpdateStart(events: DailyIngestionEvent[], latestSubmittedA
   return shiftDate(anchor > to ? to : anchor, -1)
 }
 
-// A range given by the operator is held to 14 days. A range found from the record (after a long stop) may be
-// longer: it is read in parts of at most 14 days (dailyUpdateRanges).
-export function checkDailyUpdateRange(from: string, to: string, today: string, givenFrom: boolean): void {
-  if (from > to || to > today || (givenFrom && daysBetween(from, to) > DAILY_RANGE_MAX_DAYS - 1)) {
+// One update reads at most 14 days. Only an explicit catch-up (`update-daily --catch-up`, run by an operator)
+// may take a longer range, and only the one found from the record; it is read in parts of at most 14 days
+// (dailyUpdateRanges). The scheduled job never asks for it, so it keeps the 14-day limit.
+export function checkDailyUpdateRange(from: string, to: string, today: string,
+  options: { givenFrom: boolean; catchUp: boolean }): void {
+  const parts = options.catchUp && !options.givenFrom
+  if (from > to || to > today || (!parts && daysBetween(from, to) > DAILY_RANGE_MAX_DAYS - 1)) {
     throw new Error('daily_range_exceeds_14_days')
   }
 }

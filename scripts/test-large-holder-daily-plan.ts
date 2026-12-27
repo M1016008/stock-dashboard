@@ -57,13 +57,21 @@ async function catchUp() {
   const from = dailyUpdateStart(tail(record), noFiling, today)
   assert.equal(from, '2026-09-17')
   assert.equal(days(from, today).length, 102)
-  // The automatic range may be longer than 14 days; one the operator gives may not.
-  checkDailyUpdateRange(from, today, today, false)
-  assert.throws(() => checkDailyUpdateRange(from, today, today, true), /daily_range_exceeds_14_days/)
-  checkDailyUpdateRange('2026-12-14', today, today, true)
-  assert.throws(() => checkDailyUpdateRange('2026-12-13', today, today, true), /daily_range_exceeds_14_days/)
-  assert.throws(() => checkDailyUpdateRange('2026-12-28', today, today, false), /daily_range_exceeds_14_days/)
-  assert.throws(() => checkDailyUpdateRange(from, '2026-12-28', today, false), /daily_range_exceeds_14_days/)
+  // The scheduled job (no catch-up) keeps the 14-day limit: after a long stop it fails as before, and nothing
+  // is read until an operator runs the catch-up. Only the catch-up takes the longer range found from the record.
+  const scheduled = { givenFrom: false, catchUp: false }
+  const catchUpRun = { givenFrom: false, catchUp: true }
+  assert.throws(() => checkDailyUpdateRange(from, today, today, scheduled), /daily_range_exceeds_14_days/)
+  checkDailyUpdateRange(from, today, today, catchUpRun)
+  checkDailyUpdateRange('2026-12-14', today, today, scheduled)
+  // A range the operator gives is held to 14 days, with or without the catch-up.
+  for (const catchUp of [false, true]) {
+    assert.throws(() => checkDailyUpdateRange(from, today, today, { givenFrom: true, catchUp }), /daily_range_exceeds_14_days/)
+    checkDailyUpdateRange('2026-12-14', today, today, { givenFrom: true, catchUp })
+    assert.throws(() => checkDailyUpdateRange('2026-12-13', today, today, { givenFrom: true, catchUp }), /daily_range_exceeds_14_days/)
+  }
+  assert.throws(() => checkDailyUpdateRange('2026-12-28', today, today, catchUpRun), /daily_range_exceeds_14_days/)
+  assert.throws(() => checkDailyUpdateRange(from, '2026-12-28', today, catchUpRun), /daily_range_exceeds_14_days/)
 
   // Parts of at most 14 days, oldest first, each day once.
   const ranges = dailyUpdateRanges(from, today)
@@ -110,7 +118,8 @@ async function catchUp() {
   const nextDay = '2026-12-28'
   const resumed = dailyUpdateStart(tail(events), noFiling, nextDay)
   assert.equal(resumed, new Date(Date.parse(`${ranges[2].to}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))
-  checkDailyUpdateRange(resumed, nextDay, nextDay, false)
+  checkDailyUpdateRange(resumed, nextDay, nextDay, catchUpRun)
+  assert.throws(() => checkDailyUpdateRange(resumed, nextDay, nextDay, scheduled), /daily_range_exceeds_14_days/)
   calls.length = 0
   const second = dailyUpdateRanges(resumed, nextDay)
   const run2 = await runDailyUpdateRanges(second, steps())
