@@ -5,7 +5,8 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 // @ts-expect-error The pinned Node types predate Node 24's built-in SQLite module.
 import { DatabaseSync } from 'node:sqlite'
-import { planLargeHolderIndexDay, type StoredLargeHolderDocument } from '@/lib/large-holders/daily-update-plan'
+import { checkDailyUpdateRange, dailyUpdateRanges, dailyUpdateStart, planLargeHolderIndexDay, readDailyRanges,
+  type StoredLargeHolderDocument } from '@/lib/large-holders/daily-update-plan'
 import { LARGE_HOLDER_PARSER_VERSION } from '@/lib/server/large-holders/ingest'
 import { POSITION_FINGERPRINT_SQL, type RankingSnapshot } from '@/lib/large-holders/ranking-core'
 import { sha256 } from '@/lib/large-holders/evidence-provenance'
@@ -93,12 +94,7 @@ async function lastEvents(): Promise<OperationEvent[]> {
 }
 
 async function defaultDailyFrom(to: string): Promise<string> {
-  const latest = (await lastEvents()).filter((item) => item.stage === 'ingestion'
-    && ['PASS', 'SKIPPED'].includes(item.status) && typeof item.detail?.to === 'string').at(-1)
-  const anchor = typeof latest?.detail?.to === 'string' ? latest.detail.to
-    : sourceState().latestSubmittedAt?.slice(0, 10)
-  if (!anchor || !datePattern.test(anchor)) throw new Error('daily_bootstrap_requires_bounded_backfill')
-  return dateShift(anchor > to ? to : anchor, -1)
+  return dailyUpdateStart(await lastEvents(), () => sourceState().latestSubmittedAt, to)
 }
 
 async function previousPublication() {
@@ -445,19 +441,31 @@ async function ingestChangedDays(found: Awaited<ReturnType<typeof discover>>,
 
 async function dailyLocked(lock: UpdateLockHandle, from: string, to: string) {
   const start = Date.now()
-  const found = await discover(from, to)
-  if (dryRun) return { dryRun: true, source: found, snapshot: await snapshotStatus() }
-  await event('ingestion', 'STARTED', { from, to, indexRequests: found.requests,
-    newDocuments: found.missing.length, changedDocuments: found.changed.length,
-    withdrawals: found.withdrawals.length })
-  if (found.missing.length || found.changed.length || found.withdrawals.length) {
-    const ingest = await ingestChangedDays(found, lock)
-    await event('ingestion', 'PASS', { from, to, processed: ingest.processed, indexRequests: found.requests })
-  } else await event('ingestion', 'SKIPPED', { from, to,
-    reason: 'no_new_source', indexRequests: found.requests })
-  await lock.heartbeat()
+  // After a long stop the range is read in parts of at most 14 days, oldest first. Each part is recorded as an
+  // ingestion event before the next starts, so a run that stops resumes after the last recorded part.
+  const ranges = dailyUpdateRanges(from, to)
+  if (dryRun) {
+    const sources = await readDailyRanges(ranges, (range) => discover(range.from, range.to))
+    return { dryRun: true, ranges, source: sources.length === 1 ? sources[0] : sources, snapshot: await snapshotStatus() }
+  }
+  const sources = await readDailyRanges(ranges, async (range) => {
+    const found = await discover(range.from, range.to)
+    await event('ingestion', 'STARTED', { from: range.from, to: range.to, indexRequests: found.requests,
+      newDocuments: found.missing.length, changedDocuments: found.changed.length,
+      withdrawals: found.withdrawals.length })
+    if (found.missing.length || found.changed.length || found.withdrawals.length) {
+      const ingest = await ingestChangedDays(found, lock)
+      await event('ingestion', 'PASS', { from: range.from, to: range.to, processed: ingest.processed,
+        indexRequests: found.requests })
+    } else await event('ingestion', 'SKIPPED', { from: range.from, to: range.to,
+      reason: 'no_new_source', indexRequests: found.requests })
+    await lock.heartbeat()
+    return found
+  })
+  // The snapshot is made once, after every part has been read.
   const snapshot = await refreshLocked(lock)
-  return { dryRun: false, source: found, snapshot, elapsedMs: Date.now() - start }
+  return { dryRun: false, ranges, source: sources.length === 1 ? sources[0] : sources, snapshot,
+    elapsedMs: Date.now() - start }
 }
 
 async function backfillLocked(lock: UpdateLockHandle, from: string, to: string, chunkDays: number) {
@@ -514,10 +522,9 @@ async function main() {
   }
   if (command === 'update-daily') {
     const to = validatedDate(args.get('--to') || todayJst(), 'to')
+    const givenFrom = Boolean(args.get('--from'))
     const from = validatedDate(args.get('--from') || await defaultDailyFrom(to), 'from')
-    if (from > to || to > todayJst()
-      || Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 13 * 86_400_000)
-      throw new Error('daily_range_exceeds_14_days')
+    checkDailyUpdateRange(from, to, todayJst(), givenFrom)
     const result = dryRun ? await dailyLocked(null as never, from, to)
       : await withLock((lock) => dailyLocked(lock, from, to))
     console.log(JSON.stringify(result, null, 2)); return
