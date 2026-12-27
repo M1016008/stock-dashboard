@@ -8,11 +8,12 @@ import {
 } from '@/lib/detailed-financial-foundation'
 import { client, ensureReady } from '@/lib/db/client'
 import {
-  downloadEdinetPublicXbrl,
+  downloadEdinetPublicXbrlWithLinkbases,
   isAnnualSecuritiesReport,
   listEdinetDocuments,
   tickerFromEdinetSecurityCode,
   type EdinetDocumentIndexRow,
+  type EdinetLinkbases,
 } from '@/lib/server/edinet-api'
 import {
   detailedFinancialDocumentAlreadyProcessed,
@@ -22,8 +23,11 @@ import {
 import { calculateAndStoreAdvancedFinancialMetrics } from '@/lib/server/detailed-financial-metrics'
 import {
   buildNumericXbrlArchive,
+  hasLinkbaseArchives,
+  LINKBASE_KINDS,
   readNumericXbrlArchive,
   removeStaleArchiveTemporaries,
+  writeLinkbaseArchive,
   writeNumericXbrlArchive,
   XBRL_NUMERIC_ARCHIVE_FORMAT,
 } from '@/lib/server/edinet-xbrl-archive'
@@ -45,6 +49,11 @@ function readOptions() {
   const archiveDirectory = process.env.DETAIL_FIN_ARCHIVE_DIR?.trim() || undefined
   if (archiveDirectory && !archiveDirectory.startsWith('/')) {
     throw new Error('DETAIL_FIN_ARCHIVE_DIR must be an absolute path')
+  }
+  // A kept copy whose presentation or label linkbase is not kept is downloaded again (not only read from the copy).
+  const refetchMissingLinkbases = process.env.DETAIL_FIN_REFETCH_MISSING_LINKBASES === '1'
+  if (refetchMissingLinkbases && !archiveDirectory) {
+    throw new Error('DETAIL_FIN_REFETCH_MISSING_LINKBASES needs DETAIL_FIN_ARCHIVE_DIR')
   }
   // Only the lists of the dates are taken (and kept for the next run); no document is read.
   const indexOnly = process.env.DETAIL_FIN_INDEX_ONLY === '1'
@@ -71,19 +80,20 @@ function readOptions() {
     TICKERS: tickers?.length ? tickers : undefined,
     INDEX_ONLY: indexOnly,
     ARCHIVE_DIR: archiveDirectory,
+    REFETCH_MISSING_LINKBASES: refetchMissingLinkbases,
   }
 }
 
 export interface BackfillDependencies {
   listDocuments: (date: string) => Promise<EdinetDocumentIndexRow[]>
-  downloadXbrl: (documentId: string) => Promise<string>
+  downloadXbrl: (documentId: string) => Promise<{ xml: string; linkbases: EdinetLinkbases }>
   calculateMetrics: (ticker: string) => Promise<{ metrics: unknown[] }>
   now: () => number
 }
 
 const defaultDependencies: BackfillDependencies = {
   listDocuments: listEdinetDocuments,
-  downloadXbrl: (documentId) => downloadEdinetPublicXbrl(documentId),
+  downloadXbrl: (documentId) => downloadEdinetPublicXbrlWithLinkbases(documentId),
   calculateMetrics: (ticker) => calculateAndStoreAdvancedFinancialMetrics(ticker),
   now: () => Date.now(),
 }
@@ -273,7 +283,7 @@ function mergeConceptGaps(target: DetailedConceptGapReport, source: DetailedConc
 export async function runDetailedFinancialBackfill(deps: BackfillDependencies = defaultDependencies) {
   const {
     RATE_LIMIT_MS, MAX_DOCUMENTS, FORCE, PROGRESS_EVERY, WORKERS, PERIODS, REPROCESS_OLD_VERSIONS, STOP_AT, TICKERS,
-    INDEX_ONLY, ARCHIVE_DIR,
+    INDEX_ONLY, ARCHIVE_DIR, REFETCH_MISSING_LINKBASES,
   } = readOptions()
   const startedAt = Date.now()
   const stopRequested = () => STOP_AT !== undefined && deps.now() >= STOP_AT
@@ -433,6 +443,8 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
   const archiveCounts = {
     read: 0, written: 0, rejected: 0, errors: 0, bytesWritten: 0,
     temporariesRemoved: ARCHIVE_DIR ? removeStaleArchiveTemporaries(ARCHIVE_DIR, deps.now()) : 0,
+    // Linkbase files written; missing from the filing's zip; not kept beside a copy that was read; downloaded again for them.
+    linkbases: { written: 0, missing: 0, absent: 0, refetched: 0, bytesWritten: 0 },
   }
   let startedDocuments = 0
   let documentLimitReached = false
@@ -535,15 +547,31 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
         stoppedHere = true
         break
       }
-      let kept: { reader: XbrlFactReader; sourceFacts: number; bytes: number; sha256: string } | null = null
+      let kept: { reader: XbrlFactReader; sourceFacts: number; bytes: number; sha256: string; linkbases: boolean } | null = null
       if (ARCHIVE_DIR) {
         let rejected: string | null
         try {
           const found = readNumericXbrlArchive(ARCHIVE_DIR, document.docID)
           // A copy the reader cannot read is not used either: the document is downloaded and kept again.
-          if (found.found) kept = { reader: new XbrlFactReader(found.xml), sourceFacts: found.sourceFacts, bytes: found.bytes, sha256: found.sha256 }
+          if (found.found) {
+            kept = {
+              reader: new XbrlFactReader(found.xml), sourceFacts: found.sourceFacts, bytes: found.bytes, sha256: found.sha256,
+              linkbases: hasLinkbaseArchives(ARCHIVE_DIR, document.docID),
+            }
+          }
           rejected = found.found ? null : found.rejected
+          // A copy kept without both linkbases (before they were kept, or the filing had one missing) is read as it is,
+          // or, when asked, the document is downloaded again so they are kept too.
+          if (kept && !kept.linkbases) {
+            if (REFETCH_MISSING_LINKBASES) {
+              kept = null
+              archiveCounts.linkbases.refetched += 1
+            } else {
+              archiveCounts.linkbases.absent += 1
+            }
+          }
         } catch (error) {
+          kept = null
           rejected = error instanceof Error ? error.message : String(error)
         }
         if (rejected) {
@@ -562,10 +590,28 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
       startedDocuments += 1
       try {
         const documentStartedAt = Date.now()
-        const reader = kept ? kept.reader : new XbrlFactReader(await deps.downloadXbrl(document.docID))
+        const downloaded = kept ? null : await deps.downloadXbrl(document.docID)
+        const reader = kept ? kept.reader : new XbrlFactReader(downloaded!.xml)
         let archive = kept ? { bytes: kept.bytes, sha256: kept.sha256 } : null
-        if (ARCHIVE_DIR && !kept) {
+        let linkbases: Record<string, unknown> | string | null = kept ? (kept.linkbases ? 'kept' : 'absent') : null
+        if (ARCHIVE_DIR && downloaded) {
           try {
+            // The linkbases are kept as filed, before the numbers: a kept copy of the numbers then means they were
+            // written too (or were not in the zip, which is recorded and does not stop the document).
+            const written: Record<string, unknown> = {}
+            for (const kind of LINKBASE_KINDS) {
+              const content = downloaded.linkbases[kind]
+              if (!content) {
+                written[kind] = 'missing'
+                archiveCounts.linkbases.missing += 1
+                continue
+              }
+              const file = writeLinkbaseArchive(ARCHIVE_DIR, document.docID, kind, content)
+              written[kind] = file
+              archiveCounts.linkbases.written += 1
+              archiveCounts.linkbases.bytesWritten += file.bytes
+            }
+            linkbases = written
             archive = writeNumericXbrlArchive(ARCHIVE_DIR, document.docID, buildNumericXbrlArchive(reader, document.docID))
           } catch (error) {
             archiveCounts.errors += 1
@@ -607,7 +653,7 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
               periodEnd: document.periodEnd ?? null,
               conceptGaps: gaps,
               elapsedMs: Date.now() - documentStartedAt,
-              ...(archive ? { readFrom: kept ? 'archive' : 'edinet', archive: { format: XBRL_NUMERIC_ARCHIVE_FORMAT, ...archive } } : {}),
+              ...(archive ? { readFrom: kept ? 'archive' : 'edinet', archive: { format: XBRL_NUMERIC_ARCHIVE_FORMAT, ...archive }, linkbases } : {}),
             },
           },
         })

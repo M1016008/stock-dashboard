@@ -26,13 +26,16 @@ import {
   saveBackfillCheckpoint,
   storeDetailedFinancialDocument,
 } from '@/lib/server/detailed-financial-foundation-store'
-import type { EdinetDocumentIndexRow } from '@/lib/server/edinet-api'
+import { pickEdinetPublicFiles, type EdinetDocumentIndexRow } from '@/lib/server/edinet-api'
 import {
   buildNumericXbrlArchive,
+  hasLinkbaseArchives,
   isArchivedFact,
+  readLinkbaseArchive,
   readNumericXbrlArchive,
   removeStaleArchiveTemporaries,
   STALE_TEMPORARY_MS,
+  writeLinkbaseArchive,
   writeNumericXbrlArchive,
 } from '@/lib/server/edinet-xbrl-archive'
 import {
@@ -572,10 +575,28 @@ function fixtureFor(docID: string): string {
   return fixtureText.get(name)!
 }
 
+// The presentation and Japanese label linkbases are kept as filed, as bytes. These are the first lines of
+// JDI's 2026-03 filing (S100YH91, XBRL/PublicDoc/jpcrp030000-asr-001_E30481-000_2026-03-31_01_2026-06-23_lab.xml
+// and _pre.xml), byte order mark and CRLF line ends included, cut short to one label and one line of the balance sheet; the fake
+// download gives them for every document.
+const JDI_LAB = '\uFEFF<?xml version="1.0" encoding="utf-8"?>\r\n<!-- XBRL Document Created with WizLabo Platform -->\r\n'
+  + '<link:linkbase xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:link="http://www.xbrl.org/2003/linkbase">\r\n'
+  + '  <link:labelLink xlink:type="extended" xlink:role="http://www.xbrl.org/2003/role/link">\r\n'
+  + '    <link:label xml:lang="ja" xlink:type="resource" xlink:label="jpcrp030000-asr_E30481-000_AdvancesReceivedForSalesOfNonCurrentAssetsInvCF_label" xlink:role="http://www.xbrl.org/2003/role/label">固定資産売却に係る前受金の受領額</link:label>\r\n'
+  + '  </link:labelLink>\r\n</link:linkbase>\r\n'
+const JDI_PRE = '\uFEFF<?xml version="1.0" encoding="utf-8"?>\r\n<!-- XBRL Document Created with WizLabo Platform -->\r\n'
+  + '<link:linkbase xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:link="http://www.xbrl.org/2003/linkbase">\r\n'
+  + '  <link:presentationLink xlink:type="extended" xlink:role="http://disclosure.edinet-fsa.go.jp/role/jppfs/rol_ConsolidatedBalanceSheet">\r\n'
+  + '    <link:loc xlink:type="locator" xlink:href="http://disclosure.edinet-fsa.go.jp/taxonomy/jppfs/2025-11-01/jppfs_cor_2025-11-01.xsd#jppfs_cor_AccountsPayableOther" xlink:label="jppfs_cor_AccountsPayableOther" />\r\n'
+  + '  </link:presentationLink>\r\n</link:linkbase>\r\n'
+const LINKBASE_BYTES = { pre: Buffer.from(JDI_PRE, 'utf8'), lab: Buffer.from(JDI_LAB, 'utf8') }
+
 const START = Date.parse(`${TODAY}T10:00:00+09:00`)
 const fake = {
   clock: START, dates: [] as string[], downloads: [] as string[], startedAt: [] as number[], logs: [] as string[],
   failing: new Set<string>(), failingDates: new Set<string>(), listCost: 0, extraRows: [] as Array<[string, EdinetDocumentIndexRow]>,
+  // Documents whose zip has no Japanese label linkbase.
+  withoutLab: new Set<string>(),
 }
 const deps: BackfillDependencies = {
   listDocuments: async (date) => {
@@ -590,14 +611,14 @@ const deps: BackfillDependencies = {
     fake.startedAt.push(fake.clock)
     fake.clock += 10_000
     if (fake.failing.has(docID)) throw new Error(`EDINET document ${docID}: HTTP 500 request failed`)
-    return fixtureFor(docID)
+    return { xml: fixtureFor(docID), linkbases: { pre: LINKBASE_BYTES.pre, lab: fake.withoutLab.has(docID) ? null : LINKBASE_BYTES.lab } }
   },
   calculateMetrics: async () => ({ metrics: [] }),
   now: () => fake.clock,
 }
 const OPTION_KEYS = ['DETAIL_FIN_PERIODS', 'DETAIL_FIN_TICKERS', 'DETAIL_FIN_DOCUMENT_DATES', 'DETAIL_FIN_STOP_AT', 'DETAIL_FIN_WORKERS',
   'DETAIL_FIN_RATE_LIMIT_MS', 'DETAIL_FIN_FORCE', 'DETAIL_FIN_REPROCESS_OLD_VERSIONS', 'DETAIL_FIN_MAX_DOCUMENTS', 'DETAIL_FIN_FROM', 'DETAIL_FIN_TO',
-  'DETAIL_FIN_INDEX_ONLY', 'DETAIL_FIN_ARCHIVE_DIR', 'DETAIL_FIN_SCOPE_ONLY']
+  'DETAIL_FIN_INDEX_ONLY', 'DETAIL_FIN_ARCHIVE_DIR', 'DETAIL_FIN_SCOPE_ONLY', 'DETAIL_FIN_REFETCH_MISSING_LINKBASES']
 async function backfillRun(options: Record<string, string>) {
   const saved = Object.fromEntries(OPTION_KEYS.map((key) => [key, process.env[key]]))
   const consoleSaved = { log: console.log, warn: console.warn, error: console.error }
@@ -1174,16 +1195,71 @@ async function checkArchive() {
     assert.equal(fs.readFileSync(target, 'utf8'), 'not ours', 'a link is not followed')
     assert.equal(removeStaleArchiveTemporaries(path.join(directory, 'absent'), now), 0, 'no folder yet: nothing to remove')
 
+    // The two linkbases taken from the zip are those of the filing's XBRL (same name with _pre.xml or _lab.xml),
+    // the Japanese labels only: not the English ones, not the auditor's. Names as in the zip of S100XGYG.
+    const stem = 'XBRL/PublicDoc/jpcrp030000-asr-001_E38728-000_2025-10-31_01_2026-01-28'
+    const audit = 'XBRL/AuditDoc/jpaud-aar-cc-001_E38728-000_2025-10-31_01_2026-01-28'
+    const bytesOf = (value: string) => new Uint8Array(Buffer.from(value, 'utf8'))
+    const picked = pickEdinetPublicFiles({
+      [`${stem}.xbrl`]: bytesOf(SYNTHETIC), [`${stem}_pre.xml`]: LINKBASE_BYTES.pre, [`${stem}_lab.xml`]: LINKBASE_BYTES.lab,
+      [`${stem}_lab-en.xml`]: bytesOf('english labels'), [`${stem}_cal.xml`]: bytesOf('calculation'),
+      [`${audit}.xbrl`]: bytesOf(SYNTHETIC.repeat(2)), [`${audit}_pre.xml`]: bytesOf('auditor presentation'),
+    })
+    assert.equal(picked?.xbrlName, `${stem}.xbrl`, 'the auditor\'s XBRL is not the filing')
+    assert.deepEqual(picked?.linkbases, LINKBASE_BYTES)
+    const otherName = pickEdinetPublicFiles({ [`${stem}.xbrl`]: bytesOf(SYNTHETIC), 'XBRL/PublicDoc/other_pre.xml': LINKBASE_BYTES.pre })
+    assert.deepEqual(otherName?.linkbases, { pre: null, lab: null }, 'a linkbase of another name is not the filing\'s')
+    assert.equal(pickEdinetPublicFiles({ [`${stem}_pre.xml`]: LINKBASE_BYTES.pre }), null, 'no XBRL: nothing')
+
+    // Kept as filed, byte for byte, and read with the same checks as the numbers.
+    const linkbaseDirectory = path.join(directory, 'linkbases')
+    const pre = writeLinkbaseArchive(linkbaseDirectory, 'S100TEST', 'pre', LINKBASE_BYTES.pre)
+    assert.equal(hasLinkbaseArchives(linkbaseDirectory, 'S100TEST'), false, 'one of two is not both')
+    writeLinkbaseArchive(linkbaseDirectory, 'S100TEST', 'lab', LINKBASE_BYTES.lab)
+    assert.deepEqual(fs.readdirSync(linkbaseDirectory).sort(), ['S100TEST.lab.xml.gz', 'S100TEST.pre.xml.gz'])
+    assert.equal(hasLinkbaseArchives(linkbaseDirectory, 'S100TEST'), true)
+    for (const kind of ['pre', 'lab'] as const) {
+      const keptLinkbase = readLinkbaseArchive(linkbaseDirectory, 'S100TEST', kind)
+      assert.ok(keptLinkbase.found && keptLinkbase.content.equals(LINKBASE_BYTES[kind]), `${kind}: the bytes as filed`)
+    }
+    const preRead = readLinkbaseArchive(linkbaseDirectory, 'S100TEST', 'pre')
+    assert.ok(preRead.found && preRead.sha256 === pre.sha256 && preRead.bytes === pre.bytes)
+    assert.deepEqual(readLinkbaseArchive(linkbaseDirectory, 'S100NONE', 'pre'), { found: false, rejected: null })
+    const preTooLarge = readLinkbaseArchive(linkbaseDirectory, 'S100TEST', 'pre', pre.bytes - 1)
+    assert.ok(!preTooLarge.found && /^size: /.test(preTooLarge.rejected ?? ''))
+    fs.symlinkSync(path.join(linkbaseDirectory, 'S100TEST.lab.xml.gz'), path.join(linkbaseDirectory, 'S100LINK.lab.xml.gz'))
+    writeLinkbaseArchive(linkbaseDirectory, 'S100LINK', 'pre', LINKBASE_BYTES.pre)
+    assert.deepEqual(readLinkbaseArchive(linkbaseDirectory, 'S100LINK', 'lab'), { found: false, rejected: 'not a file' })
+    assert.equal(hasLinkbaseArchives(linkbaseDirectory, 'S100LINK'), false, 'a link is not taken for a kept linkbase')
+    fs.writeFileSync(path.join(linkbaseDirectory, 'S100CUT2.pre.xml.gz'), fs.readFileSync(path.join(linkbaseDirectory, 'S100TEST.pre.xml.gz')).subarray(0, 20))
+    assert.match((readLinkbaseArchive(linkbaseDirectory, 'S100CUT2', 'pre') as { rejected: string }).rejected, /^gzip/)
+    assert.throws(() => writeLinkbaseArchive(linkbaseDirectory, '../S100TEST', 'pre', LINKBASE_BYTES.pre), /not a document id/)
+    // Their temporary files are this module's own too: removed once an hour old.
+    aged(`S100OLD4.pre.xml.gz.123.${uuid}.tmp`, STALE_TEMPORARY_MS)
+    aged(`S100OLD5.lab.xml.gz.123.${uuid}.tmp`, STALE_TEMPORARY_MS)
+    aged(`S100OLD6.lab-en.xml.gz.123.${uuid}.tmp`, STALE_TEMPORARY_MS)
+    assert.equal(removeStaleArchiveTemporaries(temporaries, now), 2)
+    assert.ok(fs.existsSync(path.join(temporaries, `S100OLD6.lab-en.xml.gz.123.${uuid}.tmp`)), 'not a name of this module')
+
     // The backfill keeps each document it downloads, and reads a kept one again without downloading it: the
     // stored rows are the same. A kept copy that does not read back whole is downloaded and kept again.
     const keptDirectory = path.join(directory, 'kept')
+    // The counts of a run, the sizes left out (they depend on gzip).
+    const counts = (result: Record<string, unknown>) => {
+      const archive = result.archive as Record<string, unknown> & { linkbases: Record<string, number> }
+      return { ...archive, bytesWritten: 0, linkbases: { ...archive.linkbases, bytesWritten: 0 } }
+    }
+    const noLinkbases = { written: 0, missing: 0, absent: 0, refetched: 0, bytesWritten: 0 }
     await clearBackfillTables()
     fake.extraRows = []
     const options = { DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740', DETAIL_FIN_ARCHIVE_DIR: keptDirectory }
     const first = await backfillRun(options)
     const order = [...fake.downloads]
     assert.equal(fake.downloads.length, 5)
-    assert.deepEqual({ ...(first.archive as Record<string, number>), bytesWritten: 0 }, { read: 0, written: 5, rejected: 0, errors: 0, bytesWritten: 0, temporariesRemoved: 0 })
+    assert.deepEqual(counts(first), { read: 0, written: 5, rejected: 0, errors: 0, bytesWritten: 0, temporariesRemoved: 0, linkbases: { ...noLinkbases, written: 10 } })
+    for (const docID of order) assert.ok(hasLinkbaseArchives(keptDirectory, docID), `${docID}: both linkbases kept`)
+    const firstLinkbases = (await checkpointRow('detailed_financial', order[0]))?.details.linkbases as Record<string, { sha256: string }>
+    assert.equal(firstLinkbases.pre.sha256, createHash('sha256').update(fs.readFileSync(path.join(keptDirectory, `${order[0]}.pre.xml.gz`))).digest('hex'))
     const downloadedRows = await factRows('6740')
     const checkpoints = async () => (await client.execute(`SELECT checkpoint_key, status, source_rows, persisted_rows FROM financial_foundation_backfill_checkpoints
       WHERE checkpoint_type = 'detailed_financial' ORDER BY checkpoint_key`)).rows.map((item) => ({ ...item }))
@@ -1202,16 +1278,18 @@ async function checkArchive() {
     assert.deepEqual(await factRows('6740'), downloadedRows)
     assert.deepEqual(await checkpoints(), downloadedCheckpoints)
     assert.equal((await checkpointRow('detailed_financial', 'S100YH91'))?.details.readFrom, 'archive')
+    assert.equal((await checkpointRow('detailed_financial', 'S100YH91'))?.details.linkbases, 'kept')
+    assert.deepEqual((second.archive as { linkbases: unknown }).linkbases, noLinkbases)
     assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
     const cut = path.join(keptDirectory, 'S100YH91.xbrl.gz')
     fs.writeFileSync(cut, fs.readFileSync(cut).subarray(0, 100))
     await clearBackfillTables()
     const third = await backfillRun(options)
     assert.deepEqual(fake.downloads, ['S100YH91'])
-    assert.deepEqual({ ...(third.archive as Record<string, number>), bytesWritten: 0 }, { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0, temporariesRemoved: 0 })
+    assert.deepEqual(counts(third), { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0, temporariesRemoved: 0, linkbases: { ...noLinkbases, written: 2 } })
     assert.ok(readNumericXbrlArchive(keptDirectory, 'S100YH91').found)
     assert.deepEqual(await factRows('6740'), downloadedRows)
-    assert.deepEqual(fs.readdirSync(keptDirectory).filter((name) => !name.endsWith('.xbrl.gz')), [], 'no temporary file is left')
+    assert.deepEqual(fs.readdirSync(keptDirectory).filter((name) => !/\.(xbrl|pre\.xml|lab\.xml)\.gz$/.test(name)), [], 'no temporary file is left')
     // A kept copy whose gzip, header and end are right but whose XML does not read is not used either: the
     // document is downloaded and kept again.
     const broken = path.join(keptDirectory, `${order[1]}.xbrl.gz`)
@@ -1219,7 +1297,7 @@ async function checkArchive() {
     await clearBackfillTables()
     const fourth = await backfillRun(options)
     assert.deepEqual(fake.downloads, [order[1]])
-    assert.deepEqual({ ...(fourth.archive as Record<string, number>), bytesWritten: 0 }, { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0, temporariesRemoved: 0 })
+    assert.deepEqual(counts(fourth), { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0, temporariesRemoved: 0, linkbases: { ...noLinkbases, written: 2 } })
     const again = readNumericXbrlArchive(keptDirectory, order[1])
     assert.ok(again.found && new XbrlFactReader(again.xml).facts.length > 0)
     assert.deepEqual(await factRows('6740'), downloadedRows)
@@ -1234,6 +1312,44 @@ async function checkArchive() {
     assert.equal(stoppedRun.stopped, true)
     assert.equal((stoppedRun.archive as Record<string, number>).rejected, 0, 'the next kept copy was not opened after the stop time')
     await assert.rejects(backfillRun({ DETAIL_FIN_ARCHIVE_DIR: 'kept' }), /absolute/)
+
+    // A zip without one of the two linkbases: recorded as missing, the document is read and its numbers kept.
+    const linkedDirectory = path.join(directory, 'linked')
+    const linked = { ...options, DETAIL_FIN_ARCHIVE_DIR: linkedDirectory }
+    await clearBackfillTables()
+    fake.withoutLab.add(order[2])
+    const withMissing = await backfillRun(linked)
+    fake.withoutLab.clear()
+    assert.equal(fake.downloads.length, 5)
+    assert.deepEqual(counts(withMissing), { read: 0, written: 5, rejected: 0, errors: 0, bytesWritten: 0, temporariesRemoved: 0, linkbases: { ...noLinkbases, written: 9, missing: 1 } })
+    assert.equal((await checkpointRow('detailed_financial', order[2]))?.status, 'completed')
+    assert.equal(((await checkpointRow('detailed_financial', order[2]))?.details.linkbases as Record<string, unknown>).lab, 'missing')
+    assert.ok(readNumericXbrlArchive(linkedDirectory, order[2]).found && !hasLinkbaseArchives(linkedDirectory, order[2]))
+    assert.deepEqual(await factRows('6740'), downloadedRows)
+    // Read again as it is by default (counted as absent), or downloaded again when asked, so both are kept.
+    await clearBackfillTables()
+    const asItIs = await backfillRun(linked)
+    assert.deepEqual(fake.downloads, [])
+    assert.deepEqual((asItIs.archive as { linkbases: unknown }).linkbases, { ...noLinkbases, absent: 1 })
+    assert.equal((await checkpointRow('detailed_financial', order[2]))?.details.linkbases, 'absent')
+    await clearBackfillTables()
+    const refetched = await backfillRun({ ...linked, DETAIL_FIN_REFETCH_MISSING_LINKBASES: '1' })
+    assert.deepEqual(fake.downloads, [order[2]])
+    assert.deepEqual(counts(refetched), { read: 4, written: 1, rejected: 0, errors: 0, bytesWritten: 0, temporariesRemoved: 0, linkbases: { ...noLinkbases, written: 2, refetched: 1 } })
+    assert.ok(hasLinkbaseArchives(linkedDirectory, order[2]))
+    assert.deepEqual(await factRows('6740'), downloadedRows)
+    // A linkbase that cannot be written fails the document before its numbers are kept, so the next run downloads it.
+    const blockedDirectory = path.join(directory, 'blocked')
+    fs.mkdirSync(path.join(blockedDirectory, `${order[0]}.pre.xml.gz`), { recursive: true })
+    fs.writeFileSync(path.join(blockedDirectory, `${order[0]}.pre.xml.gz`, 'in the way'), '')
+    await clearBackfillTables()
+    const blocked = await backfillRun({ ...options, DETAIL_FIN_ARCHIVE_DIR: blockedDirectory })
+    assert.equal((blocked.archive as { errors: number }).errors, 1)
+    const blockedRow = await checkpointRow('detailed_financial', order[0])
+    assert.equal(blockedRow?.status, 'failed')
+    assert.equal(blockedRow?.details.errorCategory, 'archive_error')
+    assert.equal(fs.existsSync(path.join(blockedDirectory, `${order[0]}.xbrl.gz`)), false, 'no copy of the numbers without its linkbases')
+    await assert.rejects(backfillRun({ DETAIL_FIN_REFETCH_MISSING_LINKBASES: '1' }), /needs DETAIL_FIN_ARCHIVE_DIR/)
     return { fixtures: fixtures.length, keptFacts: kept.facts.length, droppedTextFacts: synthetic.facts.length - kept.facts.length }
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })

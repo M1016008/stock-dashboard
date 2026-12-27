@@ -19,6 +19,11 @@ import type { XbrlFact, XbrlFactReader } from '@/lib/edinet-xbrl-facts'
  * Files are written under a temporary name and renamed when complete, so a run stopped part-way never leaves
  * a broken file under the final name (the next run removes the temporary file it left, once an hour old); a file
  * that is too large, or does not read back whole (gzip check, size, header, end), is not used.
+ *
+ * Beside it, the filing's presentation (`<document>.pre.xml.gz`, 表示の順) and Japanese label
+ * (`<document>.lab.xml.gz`, 日本語の名前) linkbases are kept as filed, only compressed: nothing reads them
+ * here. They are written the same way, and before the numbers, so a kept copy of the numbers means its
+ * linkbases were written too, or were not in the filing.
  */
 export const XBRL_NUMERIC_ARCHIVE_FORMAT = 'stockboard-xbrl-numeric-v1'
 
@@ -35,7 +40,7 @@ export const MAX_ARCHIVE_XML_BYTES = 256 * 1024 * 1024
 export const MAX_ARCHIVE_GZ_BYTES = 32 * 1024 * 1024
 // A temporary file (<document>.xbrl.gz.<pid>.<uuid>.tmp) older than this was left by a run that stopped part-way:
 // one being written now is far younger.
-const TEMPORARY_FILE = /^[A-Za-z0-9_-]{1,40}\.xbrl\.gz\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/
+const TEMPORARY_FILE = /^[A-Za-z0-9_-]{1,40}\.(xbrl|pre\.xml|lab\.xml)\.gz\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/
 export const STALE_TEMPORARY_MS = 60 * 60 * 1000
 
 const text = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -100,15 +105,33 @@ export function buildNumericXbrlArchive(reader: XbrlFactReader, documentId: stri
   return `${lines.join('\n')}\n${END}`
 }
 
-function archivePath(directory: string, documentId: string): string {
+export type LinkbaseKind = 'pre' | 'lab'
+export const LINKBASE_KINDS: readonly LinkbaseKind[] = ['pre', 'lab']
+
+function archivePath(directory: string, documentId: string, kind: 'xbrl' | LinkbaseKind = 'xbrl'): string {
   if (!DOCUMENT_ID.test(documentId)) throw new Error(`not a document id: ${documentId}`)
-  return path.join(directory, `${documentId}.xbrl.gz`)
+  return path.join(directory, kind === 'xbrl' ? `${documentId}.xbrl.gz` : `${documentId}.${kind}.xml.gz`)
 }
 
 export function writeNumericXbrlArchive(directory: string, documentId: string, xml: string): { bytes: number; sha256: string } {
-  const target = archivePath(directory, documentId)
-  fs.mkdirSync(directory, { recursive: true })
-  const gz = zlib.gzipSync(Buffer.from(xml, 'utf8'), { level: 9 })
+  return writeKeptFile(archivePath(directory, documentId), documentId, Buffer.from(xml, 'utf8'))
+}
+
+/** Keeps a linkbase of the filing as filed, compressed; one that would unpack to more than the limit is refused. */
+export function writeLinkbaseArchive(directory: string, documentId: string, kind: LinkbaseKind, content: Uint8Array): { bytes: number; sha256: string } {
+  const target = archivePath(directory, documentId, kind)
+  if (content.byteLength > MAX_ARCHIVE_XML_BYTES) throw new Error(`${documentId} ${kind}: ${content.byteLength} bytes, over ${MAX_ARCHIVE_XML_BYTES}`)
+  return writeKeptFile(target, documentId, content)
+}
+
+/** Whether both linkbases of a document are kept (plain files; a link is not taken for one). */
+export function hasLinkbaseArchives(directory: string, documentId: string): boolean {
+  return LINKBASE_KINDS.every((kind) => fs.lstatSync(archivePath(directory, documentId, kind), { throwIfNoEntry: false })?.isFile() === true)
+}
+
+function writeKeptFile(target: string, documentId: string, content: Uint8Array): { bytes: number; sha256: string } {
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  const gz = zlib.gzipSync(content, { level: 9 })
   const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`
   try {
     const descriptor = fs.openSync(temporary, 'wx')
@@ -153,9 +176,8 @@ export type ArchiveRead =
   | { found: true; xml: string; sourceFacts: number; bytes: number; sha256: string }
   | { found: false; rejected: string | null }
 
-/** The kept copy of a document, or why there is none to use (null: no file). Its size is looked at before it is read. */
-export function readNumericXbrlArchive(directory: string, documentId: string, maxBytes = MAX_ARCHIVE_GZ_BYTES): ArchiveRead {
-  const target = archivePath(directory, documentId)
+/** A kept file unpacked, or why it is not used (null: no file). Its size is looked at before it is read. */
+function readKeptFile(target: string, maxBytes: number): { found: true; content: Buffer; bytes: number; sha256: string } | { found: false; rejected: string | null } {
   let descriptor: number
   try {
     // A link is not followed and a pipe does not block the open: either is then refused as not a plain file.
@@ -175,15 +197,29 @@ export function readNumericXbrlArchive(directory: string, documentId: string, ma
   } finally {
     fs.closeSync(descriptor)
   }
-  let xml: string
+  let content: Buffer
   try {
-    xml = zlib.gunzipSync(gz, { maxOutputLength: MAX_ARCHIVE_XML_BYTES }).toString('utf8')
+    content = zlib.gunzipSync(gz, { maxOutputLength: MAX_ARCHIVE_XML_BYTES })
   } catch (error) {
     return { found: false, rejected: `gzip: ${error instanceof Error ? error.message : String(error)}` }
   }
+  return { found: true, content, bytes: gz.length, sha256: createHash('sha256').update(gz).digest('hex') }
+}
+
+/** The kept copy of a document, or why there is none to use (null: no file). Its size is looked at before it is read. */
+export function readNumericXbrlArchive(directory: string, documentId: string, maxBytes = MAX_ARCHIVE_GZ_BYTES): ArchiveRead {
+  const kept = readKeptFile(archivePath(directory, documentId), maxBytes)
+  if (!kept.found) return kept
+  const xml = kept.content.toString('utf8')
   const header = xml.split('\n', 2)[1] ?? ''
   const match = header.match(/^<!-- (\S+) documentId=(\S+) sourceFacts=(\d+) -->$/)
   if (!match || match[1] !== XBRL_NUMERIC_ARCHIVE_FORMAT || match[2] !== documentId) return { found: false, rejected: 'header' }
   if (!xml.endsWith(END)) return { found: false, rejected: 'end' }
-  return { found: true, xml, sourceFacts: Number(match[3]), bytes: gz.length, sha256: createHash('sha256').update(gz).digest('hex') }
+  return { found: true, xml, sourceFacts: Number(match[3]), bytes: kept.bytes, sha256: kept.sha256 }
+}
+
+/** A kept linkbase as filed, or why there is none to use (null: no file); read with the same checks as the numbers. */
+export function readLinkbaseArchive(directory: string, documentId: string, kind: LinkbaseKind, maxBytes = MAX_ARCHIVE_GZ_BYTES):
+  { found: true; content: Buffer; bytes: number; sha256: string } | { found: false; rejected: string | null } {
+  return readKeptFile(archivePath(directory, documentId, kind), maxBytes)
 }
