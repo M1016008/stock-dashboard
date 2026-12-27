@@ -194,8 +194,8 @@ function toTradeDirection(direction: ProjectionDirection): 'bullish' | 'bearish'
 }
 
 function summaryTone(direction: SummaryDirection) {
-  if (direction === 'up') return { color: '#dc2626', bg: 'rgba(220, 38, 38, 0.07)', border: 'rgba(220, 38, 38, 0.24)' }
-  if (direction === 'down') return { color: '#2563eb', bg: 'rgba(37, 99, 235, 0.07)', border: 'rgba(37, 99, 235, 0.24)' }
+  if (direction === 'up') return { color: '#c62828', bg: 'rgba(220, 38, 38, 0.07)', border: 'rgba(220, 38, 38, 0.24)' }
+  if (direction === 'down') return { color: '#1565c0', bg: 'rgba(37, 99, 235, 0.07)', border: 'rgba(37, 99, 235, 0.24)' }
   if (direction === 'range') return { color: '#b45309', bg: 'rgba(245, 158, 11, 0.10)', border: 'rgba(245, 158, 11, 0.28)' }
   return { color: 'var(--text-secondary)', bg: 'var(--surface-muted)', border: 'var(--border-subtle)' }
 }
@@ -258,12 +258,12 @@ function ScenarioCanvas({ data, market }: { data: ProjectionResponse; market: Ma
     })
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#dc2626',
-      downColor: '#2563eb',
-      borderUpColor: '#dc2626',
-      borderDownColor: '#2563eb',
-      wickUpColor: '#dc2626',
-      wickDownColor: '#2563eb',
+      upColor: '#c62828',
+      downColor: '#1565c0',
+      borderUpColor: '#c62828',
+      borderDownColor: '#1565c0',
+      wickUpColor: '#c62828',
+      wickDownColor: '#1565c0',
     })
     candleSeries.setData(data.chart.candles.map((row) => ({
       time: dateToTime(row.date),
@@ -613,9 +613,9 @@ export function ScenarioProjectionChart({
               )}
               <ScenarioCanvas data={data} market={market} />
               <div style={legendStyle}>
-                <span><i style={{ background: '#dc2626' }} />上昇</span>
+                <span><i style={{ background: '#c62828' }} />上昇</span>
                 <span><i style={{ background: '#f59e0b' }} />横ばい</span>
-                <span><i style={{ background: '#2563eb' }} />下落</span>
+                <span><i style={{ background: '#1565c0' }} />下落</span>
                 {data.realized?.points.length ? <span><i style={{ background: '#047857' }} />事後実績</span> : null}
                 <span>#n = 下のシナリオ順位</span>
               </div>
@@ -686,9 +686,9 @@ function DirectionSummaryPanel({ data }: { data: ProjectionResponse }) {
       </div>
       <StackedShareBar
         segments={[
-          { key: 'up', label: '上昇', value: summary.totals.up, color: '#dc2626' },
+          { key: 'up', label: '上昇', value: summary.totals.up, color: '#c62828' },
           { key: 'range', label: '横ばい', value: summary.totals.range, color: '#b45309' },
-          { key: 'down', label: '下落', value: summary.totals.down, color: '#2563eb' },
+          { key: 'down', label: '下落', value: summary.totals.down, color: '#1565c0' },
         ]}
       />
     </div>
