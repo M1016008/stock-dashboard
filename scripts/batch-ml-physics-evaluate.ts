@@ -3,6 +3,7 @@
 // 現行 ma_physics 特徴量セットの短期モデルをウォークフォワード検証する。
 
 import { execAll, execBatch, execGet } from '@/lib/db/client'
+import { latestLabelDateQuery, loadWalkforwardRows, type WalkforwardLabeledRow } from '@/lib/ml/physics-walkforward-rows'
 import { dot, sigmoid } from '@/lib/backtest/ml'
 import {
   ML_PHYSICS_FEATURE_NAMES,
@@ -12,17 +13,6 @@ import {
   ML_PHYSICS_VERSION,
   type PhysicsDirection,
 } from '@/lib/backtest/ml-physics'
-
-type LabeledRow = {
-  date: string
-  vector_json: string
-  up_label: number
-  down_label: number
-  wait_label: number
-  return_pct: number | null
-  max_return_pct: number | null
-  min_return_pct: number | null
-}
 
 type ScoredRow = {
   score: number
@@ -81,33 +71,14 @@ function train(rows: Array<{ vector: number[]; label: number }>) {
 }
 
 async function maxLabelYear(horizon: number): Promise<number | null> {
-  const date = (await execGet<{ date: string | null }>(
-    `SELECT MAX(l.date) AS date
-     FROM ml_short_labels l
-     INNER JOIN ticker_universe u ON u.ticker = l.ticker AND u.active = 1
-     WHERE l.horizon_days = ?`,
-    [horizon],
-  ))?.date
+  // This script does not create ml_short_labels_horizon_date_ticker_idx, so it reads the index from lib/db/migrate.ts.
+  const query = latestLabelDateQuery(horizon, 'ml_short_labels_horizon_idx')
+  const date = (await execGet<{ date: string | null }>(query.sql, query.args))?.date
   return date ? Number(date.slice(0, 4)) : null
 }
 
-async function loadRows(horizon: number, from: string, to: string, limit: number): Promise<LabeledRow[]> {
-  return execAll<LabeledRow>(
-    `
-    SELECT f.date, f.vector_json, l.up_label, l.down_label, l.wait_label,
-           l.return_pct, l.max_return_pct, l.min_return_pct
-    FROM ml_feature_vectors_v2 f
-    INNER JOIN ml_short_labels l ON l.ticker = f.ticker AND l.date = f.date
-    INNER JOIN ticker_universe u ON u.ticker = f.ticker AND u.active = 1
-    WHERE f.feature_set = ?
-      AND l.horizon_days = ?
-      AND f.date >= ?
-      AND f.date < ?
-    ORDER BY ((CAST(f.ticker AS INTEGER) * 1009 + CAST(strftime('%j', f.date) AS INTEGER) * 917) % 1000003), f.date, f.ticker
-    LIMIT ?
-    `,
-    [ML_PHYSICS_FEATURE_SET, horizon, from, to, limit],
-  )
+async function loadRows(horizon: number, from: string, to: string, limit: number): Promise<WalkforwardLabeledRow[]> {
+  return loadWalkforwardRows(execAll, { featureSet: ML_PHYSICS_FEATURE_SET, horizon, from, to, limit })
 }
 
 function precisionAt(rows: ScoredRow[], n: number): number | null {

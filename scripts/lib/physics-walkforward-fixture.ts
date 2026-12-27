@@ -80,7 +80,10 @@ export async function buildPhysicsFixture(file: string, days: string[]): Promise
   for (const [ticker, active] of Object.entries(ACTIVE)) statements.push({ sql: `INSERT INTO ticker_universe (ticker, active) VALUES (?, ?)`, args: [ticker, active] })
   const insertFeature = `INSERT INTO ml_feature_vectors_v2 (ticker, date, feature_set, feature_json, vector_json) VALUES (?, ?, ?, ?, ?)`
   let seed = 0
-  FIXTURE_TICKERS.forEach((ticker, ti) => {
+  // Inserted in reverse ticker order, so rows that tie on an order's leading values come back from a scan in the wrong
+  // order unless the order itself breaks the tie.
+  ;[...FIXTURE_TICKERS].reverse().forEach((ticker) => {
+    const ti = FIXTURE_TICKERS.indexOf(ticker)
     days.forEach((date, di) => {
       if ((ti * 7 + di) % 11 === 0) return
       seed += 1

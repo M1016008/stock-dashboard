@@ -461,6 +461,7 @@
     "test:us-daily-coverage-sla": "tsx scripts/test-us-daily-coverage-sla.ts",
     "test:us-ml-data-quality": "tsx scripts/test-us-ml-data-quality.ts",
     "test:physics-status-seek": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-physics-status-seek.ts",
+    "test:physics-evaluate-rows": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-physics-evaluate-rows.ts",
     "repair:us-ml-continuity": "tsx --env-file=.env.local scripts/repair-us-ml-continuity.ts",
     "test:ml-pipeline-generation": "tsx scripts/test-ml-pipeline-generation.ts",
     "test:ml-deterioration-gate": "tsx scripts/test-ml-deterioration-gate.ts",

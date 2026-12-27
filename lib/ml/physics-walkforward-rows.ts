@@ -1,8 +1,83 @@
 // The queries the physics walk-forward batches read their rows with. The scripts run main() when imported, so the
-// queries live here, where tests can run them against a small database (週次を速くする直し 3-2, owner decision
+// queries live here, where tests can run them against a small database (週次を速くする直し 3-2・3-1, owner decision
 // 2026-12-28; design: weekly-speed-design-20261228.md §5).
 
 export type RowsQuery = { sql: string; args: Array<string | number> }
+export type ReadRows = <T>(sql: string, args: Array<string | number>) => Promise<T[]>
+
+export type WalkforwardLabeledRow = {
+  date: string
+  vector_json: string
+  up_label: number
+  down_label: number
+  wait_label: number
+  return_pct: number | null
+  max_return_pct: number | null
+  min_return_pct: number | null
+}
+
+/**
+ * The rows of one walk-forward fold of scripts/batch-ml-physics-evaluate.ts: the same rows, in the same order, as the
+ * single query it used before (labels of `horizon` joined to the feature rows of active tickers in [from, to), ordered by a
+ * fixed hash of ticker and day of year, then date and ticker; (ticker, date) is unique here, so the order is total).
+ * That query carried every candidate's vector_json through the sort, so each fold read the table for every row before
+ * `to` (5-day horizon, 2025: 9.5 minutes). Now step 1 chooses the keys from the indexes, and step 2 reads vector_json and
+ * the labels of the chosen keys only, `chunk` keys at a time, and puts them back in step-1 order. A chosen key that is
+ * missing or comes twice in step 2 (the data changed between the steps) throws instead of returning other rows.
+ */
+export async function loadWalkforwardRows(
+  read: ReadRows,
+  options: { featureSet: string; horizon: number; from: string; to: string; limit: number; chunk?: number },
+): Promise<WalkforwardLabeledRow[]> {
+  const keys = await read<{ ticker: string; date: string }>(
+    `
+    SELECT f.ticker, f.date
+    FROM ml_feature_vectors_v2 f INDEXED BY ml_feature_vectors_v2_feature_ticker_date_idx
+    INNER JOIN ml_short_labels l ON l.ticker = f.ticker AND l.date = f.date
+    INNER JOIN ticker_universe u ON u.ticker = f.ticker AND u.active = 1
+    WHERE f.feature_set = ?
+      AND l.horizon_days = ?
+      AND f.date >= ?
+      AND f.date < ?
+    ORDER BY ((CAST(f.ticker AS INTEGER) * 1009 + CAST(strftime('%j', f.date) AS INTEGER) * 917) % 1000003), f.date, f.ticker
+    LIMIT ?
+    `,
+    [options.featureSet, options.horizon, options.from, options.to, options.limit],
+  )
+  const slots = new Map<string, number>()
+  keys.forEach((key, index) => slots.set(`${key.ticker}\u0000${key.date}`, index))
+  const rows: Array<WalkforwardLabeledRow | undefined> = new Array(keys.length).fill(undefined)
+  const chunk = options.chunk ?? 5000
+  for (let start = 0; start < keys.length; start += chunk) {
+    const part = keys.slice(start, start + chunk)
+    // CROSS JOIN keeps the chosen keys outermost: one primary-key lookup per key in each table.
+    const found = await read<WalkforwardLabeledRow & { ticker: string }>(
+      `
+      WITH k AS (SELECT json_extract(value, '$[0]') AS ticker, json_extract(value, '$[1]') AS date FROM json_each(?))
+      SELECT f.ticker, f.date, f.vector_json, l.up_label, l.down_label, l.wait_label,
+             l.return_pct, l.max_return_pct, l.min_return_pct
+      FROM k
+      CROSS JOIN ml_feature_vectors_v2 f
+      CROSS JOIN ml_short_labels l
+      WHERE f.ticker = k.ticker AND f.date = k.date AND f.feature_set = ?
+        AND l.ticker = k.ticker AND l.date = k.date AND l.horizon_days = ?
+      `,
+      [JSON.stringify(part.map((key) => [key.ticker, key.date])), options.featureSet, options.horizon],
+    )
+    for (const { ticker, ...row } of found) {
+      const slot = slots.get(`${ticker}\u0000${row.date}`)
+      if (slot === undefined || slot < start || slot >= start + part.length || rows[slot] !== undefined) {
+        throw new Error(`walk-forward rows: ${ticker}@${row.date} was not chosen in this chunk or came twice (did the data change?)`)
+      }
+      rows[slot] = row
+    }
+  }
+  const missing = rows.findIndex((row) => row === undefined)
+  if (missing >= 0) {
+    throw new Error(`walk-forward rows: ${keys[missing].ticker}@${keys[missing].date} was chosen but not found when read (did the data change?)`)
+  }
+  return rows as WalkforwardLabeledRow[]
+}
 
 /**
  * Feature rows of one feature set whose physics status is not cached yet, in (ticker, date) order, limit at a time.
@@ -54,13 +129,17 @@ export function missingStatusRowsQuery(options: {
 
 /**
  * The latest label date of a horizon among active tickers: the value of MAX(l.date) over the join, read from the end of
- * the (horizon_days, date, ticker) index until the first active ticker, instead of over every label of the horizon.
- * No row (rather than a row of null) when the horizon has none.
+ * a (horizon_days, date, …) index until the first active ticker, instead of over every label of the horizon.
+ * No row (rather than a row of null) when the horizon has none. The (horizon_days, date, ticker) index answers from the
+ * index alone, but only status-evaluate creates it (ensureTables); (horizon_days, date) is in lib/db/migrate.ts.
  */
-export function latestLabelDateQuery(horizon: number): RowsQuery {
+export function latestLabelDateQuery(
+  horizon: number,
+  index: 'ml_short_labels_horizon_date_ticker_idx' | 'ml_short_labels_horizon_idx' = 'ml_short_labels_horizon_date_ticker_idx',
+): RowsQuery {
   return {
     sql: `SELECT l.date AS date
-     FROM ml_short_labels l INDEXED BY ml_short_labels_horizon_date_ticker_idx
+     FROM ml_short_labels l INDEXED BY ${index}
      INNER JOIN ticker_universe u ON u.ticker = l.ticker AND u.active = 1
      WHERE l.horizon_days = ?
      ORDER BY l.date DESC
