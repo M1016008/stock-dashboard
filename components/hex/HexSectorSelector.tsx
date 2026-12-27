@@ -158,12 +158,12 @@ function MarketRelativeHeatmap({
                   return (
                     <td key={stage} className="border-b border-r border-[var(--color-border-default)] p-1">
                       <div className="relative h-[62px] rounded-[4px]" style={{ backgroundColor: stageBackground(stage, share) }}>
-                        <span className={`absolute left-1.5 top-1 text-[8px] font-bold tabular-nums ${tone(dayDelta)}`}>
+                        <span className="absolute left-1.5 top-1 text-[8px] font-bold tabular-nums text-[var(--color-text-primary)]">
                           {previousDate ? `${dayDelta > 0 ? '▲ +' : dayDelta < 0 ? '▼ ' : '±'}${dayDelta}` : '--'}
                         </span>
                         <span className="absolute inset-0 flex items-center justify-center text-[17px] font-bold tabular-nums text-[var(--color-text-primary)]">{count}</span>
                         <span className="absolute bottom-1 left-1.5 text-[8px] font-bold tabular-nums text-[var(--color-text-secondary)]">{(share * 100).toFixed(1)}%</span>
-                        <span className={`absolute bottom-1 right-1.5 text-[8px] font-bold tabular-nums ${tone(marketDiff)}`}>
+                        <span className="absolute bottom-1 right-1.5 text-[8px] font-bold tabular-nums text-[var(--color-text-primary)]">
                           市場差 {marketDiff > 0 ? '+' : ''}{marketDiff.toFixed(1)}pt
                         </span>
                       </div>

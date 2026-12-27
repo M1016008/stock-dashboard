@@ -847,7 +847,7 @@ function DistributionHeatmap({
                           className={`relative h-[74px] w-full rounded-[5px] border text-left transition-[outline,box-shadow] hover:brightness-[0.97] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-brand-700)] ${selected ? 'border-[var(--color-brand-900)] outline outline-2 outline-[var(--color-brand-700)] outline-offset-[-2px] shadow-sm' : 'border-transparent'}`}
                           style={{ backgroundColor: stageBackground(stage, share) }}
                         >
-                          <span className={`absolute left-2 top-1.5 text-[9px] font-bold tabular-nums ${changeTone(delta)}`}>
+                          <span className="absolute left-2 top-1.5 text-[9px] font-bold tabular-nums text-[var(--color-text-primary)]">
                             {previousDate ? deltaLabel(delta) : '--'}
                           </span>
                           <span className="absolute inset-0 flex items-center justify-center text-[20px] font-bold tabular-nums text-[var(--color-text-primary)]">{count}</span>

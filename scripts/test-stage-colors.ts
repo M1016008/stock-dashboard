@@ -66,4 +66,17 @@ for (const file of ['components/hex/stage-screener/ResultCells.tsx', 'components
   assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /const STAGE_(INK|FILL)\b/, file)
 }
 
+// ステージの色のカード・マスの中の数（件数・割合・先週比・前日差・市場差）は黒い字。色は地と「Stage N」の見出しだけ（12/28 オーナー）
+const circle = fs.readFileSync('components/hex/SixStageCircleMock.tsx', 'utf8')
+assert.match(circle, /background: STAGE_BG_COLORS\[r\.stage\],\n\s+color: 'var\(--color-text-primary\)',/)
+assert.match(circle, /color: STAGE_INK\[r\.stage\] \}\}>Stage \{r\.stage\}</)
+assert.equal((circle.match(/STAGE_INK\[/g) ?? []).length, 1, '数の字にステージの色を使わない')
+// 業種のステージ構成のマス（前日差・市場差）。マスの始まりから閉じるまでに、上昇・下落の色の関数を使わない
+for (const [file, close, numbers] of [['components/sectors/SectorStructureBoard.tsx', '</button>', 3], ['components/hex/HexSectorSelector.tsx', '</div>', 4]] as const) {
+  const tiles = fs.readFileSync(file, 'utf8').split(/backgroundColor: stageBackground\(stage, share\) \}\}\n?\s*>/).slice(1).map((part) => part.split(close)[0])
+  assert.equal(tiles.length, 1, file)
+  assert.doesNotMatch(tiles[0], /(changeTone|tone)\(/, `${file} のマスの数に上昇・下落の色を使わない`)
+  assert.equal(tiles[0].match(/text-\[var\(--color-text-(primary|secondary)\)\]/g)?.length, numbers, file)
+}
+
 console.log('stage-colors tests passed')

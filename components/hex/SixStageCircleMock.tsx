@@ -1,5 +1,6 @@
 // components/hex/SixStageCircleMock.tsx
 // モック準拠: 6 ステージの大きなカード並び (角丸 8px、padding 12/10、Stage N + ステージ名 + 大数字 + サブ)
+// 色はカードの地と「Stage N」の見出しだけ。件数・割合・先週比は黒い字（上昇・下落の赤・青と見分けるため。12/28 オーナー）
 
 import { getStageCircle, type Timescale } from '@/lib/queries/hex'
 import { STAGE_LABELS } from '@/lib/hex-stage'
@@ -30,12 +31,12 @@ export async function SixStageCircleMock({
             key={r.stage}
             style={{
               background: STAGE_BG_COLORS[r.stage],
-              color: STAGE_INK[r.stage],
+              color: 'var(--color-text-primary)',
               borderRadius: 8,
               padding: '12px 10px',
             }}
           >
-            <div style={{ fontSize: 11, marginBottom: 4 }}>Stage {r.stage}</div>
+            <div style={{ fontSize: 11, marginBottom: 4, color: STAGE_INK[r.stage] }}>Stage {r.stage}</div>
             <div style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.2, marginBottom: 8 }}>
               {STAGE_LABELS[r.stage]}
             </div>
