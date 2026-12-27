@@ -6,6 +6,10 @@ import {
   type InventoryTotal, type StatementCheckResult, type TradeTurnover,
 } from '@/lib/money-flow-statement-check'
 import { TRADE_PARTS, type TradeSide } from '@/lib/money-flow-trade-totals'
+import {
+  bsDiagram, cfDiagram, crossChecks, flowPeriods, MONEY_FLOW_DIAGRAM_METRICS, plDiagram, turnoverDiagram,
+  type FlowCrossCheck, type FlowDiagram, type FlowPeriod,
+} from '@/lib/money-flow-diagrams'
 
 /**
  * お金の流れ (PR-B): what one ticker's annual reports give, period by period, read from the database only (owner
@@ -19,7 +23,11 @@ const TRADE_METRICS: DetailedFinancialMetric[] = [
   'accounts_receivable', ...TRADE_PARTS.receivables, 'accounts_payable', ...TRADE_PARTS.payables,
 ]
 const INVENTORY_METRICS: DetailedFinancialMetric[] = ['inventories', 'merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies']
-export const MONEY_FLOW_READ_METRICS: DetailedFinancialMetric[] = [...TRADE_METRICS, ...INVENTORY_METRICS, ...Object.values(TURNOVER_FLOW)]
+export const MONEY_FLOW_READ_METRICS: DetailedFinancialMetric[] = [
+  ...new Set([...TRADE_METRICS, ...INVENTORY_METRICS, ...Object.values(TURNOVER_FLOW), ...MONEY_FLOW_DIAGRAM_METRICS]),
+]
+/** Companies to compare with: 会社四季報の比較会社 first, then the same 60-way category (owner decision 2026-12-27). */
+export const MONEY_FLOW_CANDIDATE_LIMIT = 100
 
 /** The statements this model runs, kept here so a test can ask the database for their plans. */
 export const MONEY_FLOW_QUERIES = {
@@ -35,6 +43,15 @@ export const MONEY_FLOW_QUERIES = {
   checks: (count: number) => `
     SELECT checkpoint_key, status, details_json FROM financial_foundation_backfill_checkpoints
     WHERE checkpoint_type = ? AND checkpoint_key IN (${Array.from({ length: count }, () => '?').join(',')})`,
+  // The primary key (ticker, position).
+  rivals: `SELECT position, rival_code, rival_name FROM stock_shikiho_rivals WHERE ticker = ? ORDER BY position`,
+  // The primary key, then idx_classification_major.
+  category: `SELECT major_category FROM stock_classification WHERE ticker = ?`,
+  peers: `SELECT ticker FROM stock_classification WHERE major_category = ? AND ticker <> ? ORDER BY ticker LIMIT ${MONEY_FLOW_CANDIDATE_LIMIT}`,
+  // detailed_financial_facts_ticker_metric_period_idx: which of them have money-flow figures at all.
+  withFigures: (count: number) => `
+    SELECT DISTINCT ticker FROM detailed_financial_facts
+    WHERE ticker IN (${Array.from({ length: count }, () => '?').join(',')}) AND metric = 'total_assets'`,
 } as const
 
 export interface MoneyFlowPeriod {
@@ -51,6 +68,22 @@ export interface MoneyFlowPeriod {
   check: string
   trade: Record<TradeSide, { current: TradeTurnover | null; prior: TradeTurnover | null }>
   inventories: { current: InventoryTotal | null; prior: InventoryTotal | null }
+  /**
+   * The items of the period and of the year before, both from this report (前期比は同じ有報の前期の数字と比べる);
+   * null without a statement check of the current version.
+   */
+  flow: { current: FlowPeriod | null; prior: FlowPeriod | null }
+  /** The diagrams of the period (each drawn or not on its own, with the reason). */
+  diagrams: { pl: FlowDiagram; cf: FlowDiagram; bs: FlowDiagram; turnover: ReturnType<typeof turnoverDiagram> } | null
+  /** 3表のつながりの照合 against the year before in the same report. */
+  crossChecks: FlowCrossCheck[]
+}
+
+export interface MoneyFlowCandidate {
+  ticker: string | null
+  name: string | null
+  /** Has figures for お金の流れ (the company may still be one the diagrams leave out: its own answer says). */
+  hasFigures: boolean
 }
 
 export interface MoneyFlowReadModel {
@@ -60,6 +93,8 @@ export interface MoneyFlowReadModel {
   coverage: 'covered' | 'excluded' | 'no_data'
   reason: string | null
   periods: MoneyFlowPeriod[]
+  /** 会社四季報の比較会社 (in its order, a company without a code too), then the same 60-way category. */
+  candidates: { rivals: MoneyFlowCandidate[]; sameCategory: MoneyFlowCandidate[] }
 }
 
 function parseDetails(json: unknown): Record<string, unknown> {
@@ -85,7 +120,7 @@ export async function getMoneyFlowReadModel(ticker: string, requestedAsOf?: stri
   const asOf = requestedAsOf ? requestedAsOf.slice(0, 10) : null
   const scopeRow = (await client.execute({ sql: MONEY_FLOW_QUERIES.tickerScope, args: [ticker] })).rows[0]
   const tickerScope = scopeRow ? String(parseDetails(scopeRow.details_json).scope ?? '') : ''
-  if (EXCLUDED[tickerScope]) return { ticker, asOf, coverage: 'excluded', reason: EXCLUDED[tickerScope], periods: [] }
+  if (EXCLUDED[tickerScope]) return { ticker, asOf, coverage: 'excluded', reason: EXCLUDED[tickerScope], periods: [], candidates: { rivals: [], sameCategory: [] } }
 
   const rows = (await client.execute({
     sql: MONEY_FLOW_QUERIES.facts,
@@ -124,7 +159,7 @@ export async function getMoneyFlowReadModel(ticker: string, requestedAsOf?: stri
   }
   const chosen = [...latest.values()]
     .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd)).slice(0, MONEY_FLOW_PERIODS)
-  if (chosen.length === 0) return { ticker, asOf, coverage: 'no_data', reason: null, periods: [] }
+  if (chosen.length === 0) return { ticker, asOf, coverage: 'no_data', reason: null, periods: [], candidates: { rivals: [], sameCategory: [] } }
 
   const checkRows = (await client.execute({
     sql: MONEY_FLOW_QUERIES.checks(chosen.length),
@@ -143,6 +178,9 @@ export async function getMoneyFlowReadModel(ticker: string, requestedAsOf?: stri
     const priorEnd = [...new Set(own.map((fact) => fact.periodEnd))].sort().reverse().find((end) => end < document.periodEnd) ?? null
     const pick = <T extends { periodEnd: string }>(items: T[], end: string | null) => (end ? items.find((item) => item.periodEnd === end) ?? null : null)
     const revenue = own.find((fact) => fact.consolidationScope === scope && fact.periodEnd === document.periodEnd && fact.metric === 'filed_revenue')
+    const flows = flowPeriods({ documentId: document.id, publishedAt: document.publishedAt, scope, facts: own, check })
+    const current = flows.find((period) => period.periodEnd === document.periodEnd) ?? null
+    const prior = flows.find((period) => period.periodEnd < document.periodEnd) ?? null
     return {
       periodEnd: document.periodEnd,
       document: { id: document.id, publishedAt: document.publishedAt, corrected: document.corrected },
@@ -157,11 +195,30 @@ export async function getMoneyFlowReadModel(ticker: string, requestedAsOf?: stri
         payables: { current: pick(turnover.filter((item) => item.side === 'payables'), document.periodEnd), prior: pick(turnover.filter((item) => item.side === 'payables'), priorEnd) },
       },
       inventories: { current: pick(inventory, document.periodEnd), prior: pick(inventory, priorEnd) },
+      flow: { current, prior },
+      diagrams: current ? { pl: plDiagram(current), cf: cfDiagram(current), bs: bsDiagram(current), turnover: turnoverDiagram(current) } : null,
+      crossChecks: current ? crossChecks(current, prior) : [],
     }
   })
   for (let index = 0; index < periods.length - 1; index += 1) {
     periods[index].standardChanged = periods[index].accountingStandard !== periods[index + 1].accountingStandard
     periods[index].scopeChanged = periods[index].scope !== periods[index + 1].scope
   }
-  return { ticker, asOf, coverage: 'covered', reason: null, periods }
+  return { ticker, asOf, coverage: 'covered', reason: null, periods, candidates: await comparisonCandidates(ticker) }
+}
+
+async function comparisonCandidates(ticker: string): Promise<MoneyFlowReadModel['candidates']> {
+  const rivals = (await client.execute({ sql: MONEY_FLOW_QUERIES.rivals, args: [ticker] })).rows
+    .map((row) => ({ ticker: row.rival_code == null ? null : String(row.rival_code), name: String(row.rival_name) }))
+  const category = (await client.execute({ sql: MONEY_FLOW_QUERIES.category, args: [ticker] })).rows[0]?.major_category
+  const named = new Set([ticker, ...rivals.flatMap((rival) => (rival.ticker ? [rival.ticker] : []))])
+  const peers = category == null ? [] : (await client.execute({ sql: MONEY_FLOW_QUERIES.peers, args: [String(category), ticker] })).rows
+    .map((row) => String(row.ticker)).filter((peer) => !named.has(peer))
+  const asked = [...new Set([...rivals.flatMap((rival) => (rival.ticker ? [rival.ticker] : [])), ...peers])]
+  const withFigures = asked.length === 0 ? new Set<string>() : new Set((await client.execute({ sql: MONEY_FLOW_QUERIES.withFigures(asked.length), args: asked })).rows
+    .map((row) => String(row.ticker)))
+  return {
+    rivals: rivals.map((rival) => ({ ...rival, hasFigures: rival.ticker != null && withFigures.has(rival.ticker) })),
+    sameCategory: peers.map((peer) => ({ ticker: peer, name: null, hasFigures: withFigures.has(peer) })),
+  }
 }

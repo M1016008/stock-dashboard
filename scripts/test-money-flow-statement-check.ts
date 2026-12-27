@@ -367,6 +367,13 @@ async function job() {
   await storeDetailedFinancialDocument({ documentId: 'S100SOLO', facts: solo, checkpoint: { status: 'completed', sourceRows: 0, persistedRows: solo.length, details: {} } })
   // 三菱UFJ (8306), recorded by the ingestion as a financial company.
   await saveBackfillCheckpoint({ type: 'detailed_financial_periods', key: '8306', status: 'complete', sourceRows: 0, persistedRows: 0, details: { scope: 'financial' } })
+  // Companies to compare with, made up for this test (not 会社四季報's list): 7012, one without a code and 9999 (no
+  // figures) as 7741's 比較会社; 7731 (no figures) and 7742 beside it in the same 60-way category.
+  await client.execute(`INSERT INTO stock_shikiho_rivals (ticker, position, rival_code, rival_name) VALUES
+    ('7741', 1, '7012', '川崎重工業'), ('7741', 2, NULL, 'カール・ツァイス'), ('7741', 3, '9999', '数字の無い会社')`)
+  await client.execute(`INSERT INTO stock_classification (ticker, major_category, sub_industry) VALUES
+    ('7741', '精密機器', 'レンズ'), ('7742', '精密機器', 'レンズ'), ('7731', '精密機器', 'カメラ'), ('7012', '精密機器', '重工'),
+    ('9999', '精密機器', 'その他'), ('8306', '銀行', '銀行')`)
 
   const snapshot = async () => JSON.stringify((await client.execute(`
     SELECT (SELECT COUNT(*) FROM detailed_financial_facts) AS facts,
@@ -388,12 +395,31 @@ async function job() {
   assert.equal(latest.trade.payables.current?.reason, 'no_flow')
   assert.equal(latest.inventories.current?.status, 'complete')
   assert.deepEqual(latest.inventories.current?.lines.map((line) => line.sourceConcept), ['jpigp_cor:InventoriesCAIFRS'])
+  // The diagrams' items for the year and the one before, both from the corrected report; the diagrams; the 照合.
+  assert.deepEqual([latest.flow.current?.periodEnd, latest.flow.prior?.periodEnd, latest.flow.current?.documentId, latest.flow.prior?.documentId],
+    ['2026-03-31', '2025-03-31', 'S100YD7J', 'S100YD7J'])
+  assert.equal(latest.flow.current?.items.sales.value, 947_749_000_000)
+  assert.equal(latest.flow.current?.items.sales.publishedAt, latest.document.publishedAt)
+  assert.deepEqual(Object.values(latest.diagrams ?? {}).map((diagram) => diagram.ok), [true, true, true, true])
+  assert.deepEqual(latest.crossChecks.map((check) => check.key), ['retained', 'cash', 'fixed_assets', 'debt', 'working_capital'])
+  assert.equal(latest.crossChecks.find((check) => check.key === 'cash')?.difference, 0)
+  // 比較会社 in 会社四季報's order (one without a code too), then the rest of the category, each with whether it has figures.
+  assert.deepEqual(hoya.candidates, {
+    rivals: [
+      { ticker: '7012', name: '川崎重工業', hasFigures: true }, { ticker: null, name: 'カール・ツァイス', hasFigures: false },
+      { ticker: '9999', name: '数字の無い会社', hasFigures: false },
+    ],
+    sameCategory: [{ ticker: '7731', name: null, hasFigures: false }, { ticker: '7742', name: null, hasFigures: true }],
+  })
+  console.log(`money-flow read model: ${JSON.stringify(hoya).length} characters for 7741 (one period)`)
   // Asked as of a date before the correction: the original report, not checked, so no days.
   const asFiled = (await getMoneyFlowReadModel('7741', '2026-06-10')).periods[0]
   assert.deepEqual([asFiled.document.id, asFiled.document.corrected, asFiled.check], ['S100ORIG', false, 'not_checked'])
   assert.equal(asFiled.trade.receivables.current?.days, null)
   assert.equal(asFiled.trade.receivables.current?.reason, 'not_checked')
   assert.equal(asFiled.inventories.current?.reason, 'not_checked')
+  // Not checked: no diagram is drawn from it.
+  assert.deepEqual([asFiled.flow, asFiled.diagrams, asFiled.crossChecks], [{ current: null, prior: null }, null, []])
   assert.equal((await getMoneyFlowReadModel('7741', '2026-06-01')).coverage, 'no_data')
 
   // A change of standard is marked; each period's prior figures come from its own report (S100R4RQ's 2022-03 column
@@ -413,6 +439,7 @@ async function job() {
   const excluded = await getMoneyFlowReadModel('8306', null)
   assert.deepEqual([excluded.coverage, excluded.periods.length], ['excluded', 0])
   assert.match(excluded.reason ?? '', /金融業/)
+  assert.deepEqual(excluded.candidates, { rivals: [], sameCategory: [] })
   assert.equal((await getMoneyFlowReadModel('9999', null)).coverage, 'no_data')
   assert.equal(await snapshot(), unchanged)
   // A check of another version counts as none.
@@ -432,6 +459,17 @@ async function job() {
   for (const [sql, args] of [[MONEY_FLOW_QUERIES.tickerScope, ['7741']], [MONEY_FLOW_QUERIES.checks(2), [MONEY_FLOW_STATEMENT_CHECK_TYPE, 'S100YD7J', 'S100ORIG']]] as const) {
     const detail = await plan(sql, [...args])
     assert.match(detail, /SEARCH financial_foundation_backfill_checkpoints USING INDEX sqlite_autoindex_financial_foundation_backfill_checkpoints_1 \(checkpoint_type=\? AND checkpoint_key=\?\)/, detail)
+  }
+  const candidatePlans: Array<[string, Array<string | number>, RegExp]> = [
+    [MONEY_FLOW_QUERIES.rivals, ['7741'], /SEARCH stock_shikiho_rivals USING INDEX sqlite_autoindex_stock_shikiho_rivals_1 \(ticker=\?\)/],
+    [MONEY_FLOW_QUERIES.category, ['7741'], /SEARCH stock_classification USING INDEX sqlite_autoindex_stock_classification_1 \(ticker=\?\)/],
+    [MONEY_FLOW_QUERIES.peers, ['精密機器', '7741'], /SEARCH stock_classification USING INDEX idx_classification_major \(major_category=\?\)/],
+    [MONEY_FLOW_QUERIES.withFigures(2), ['7012', '7742'], /SEARCH detailed_financial_facts USING (COVERING )?INDEX detailed_financial_facts_ticker_metric_period_idx \(ticker=\? AND metric=\?\)/],
+  ]
+  for (const [sql, args, expected] of candidatePlans) {
+    const detail = await plan(sql, args)
+    assert.match(detail, expected, detail)
+    assert.doesNotMatch(detail, /SCAN/, detail)
   }
   // It opens no kept file and fetches nothing.
   const source = fs.readFileSync(path.join(process.cwd(), 'lib/server/money-flow-read-model.ts'), 'utf8')
