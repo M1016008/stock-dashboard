@@ -151,6 +151,7 @@
     "test:data-table": "tsx scripts/test-data-table.ts",
     "test:table-format": "tsx scripts/test-table-format.ts",
     "test:screener-twenty-day": "tsx scripts/test-screener-twenty-day.ts",
+    "test:screener-ml-probability": "tsx scripts/test-screener-ml-probability.ts",
     "test:explore-frame": "tsx scripts/test-explore-frame.ts",
     "test:explore-screener-api": "tsx scripts/test-explore-screener-api.ts",
     "test:feature-native-periods": "tsx scripts/test-feature-native-period-sampler.ts",
