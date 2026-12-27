@@ -298,10 +298,10 @@ async function main() {
 // March 2022, IFRS from March 2023).
 
 const FLOW_METRICS = new Set<string>(MONEY_FLOW_METRICS)
-assert.equal(FLOW_METRICS.size, 45)
+assert.equal(FLOW_METRICS.size, 65)
 const NEGATIVE = ['treasury_stock', 'dividends_paid', 'purchase_of_treasury_stock', 'repayments_of_long_term_borrowings', 'redemption_of_bonds',
   'repayments_of_short_term_borrowings', 'purchase_of_noncurrent_assets']
-const POSITIVE = ['non_operating_expenses', 'extraordinary_loss', 'finance_costs',
+const POSITIVE = ['non_operating_expenses', 'extraordinary_loss', 'finance_costs', 'other_expenses',
   'merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies', 'proceeds_from_short_term_borrowings',
   'notes_receivable_trade', 'accounts_receivable_trade', 'contract_assets', 'electronically_recorded_monetary_claims',
   'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations']
@@ -310,6 +310,10 @@ const INVENTORY_PARTS = ['merchandise_and_finished_goods', 'work_in_process', 'r
 // Trade receivable and payable lines under Japanese GAAP names (contract assets has an IFRS name too).
 const TRADE_PARTS_JGAAP = ['notes_receivable_trade', 'accounts_receivable_trade', 'electronically_recorded_monetary_claims',
   'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations']
+// Statement items of version 5 that one standard does not have.
+const IFRS_ONLY_V5 = ['other_income', 'other_expenses', 'equity_method_profit_loss', 'profit_from_discontinued_operations',
+  'net_change_in_cash_before_fx', 'equity_attributable_to_owners']
+const JGAAP_ONLY_V5 = ['filed_ordinary_income', 'other_changes_in_cash', 'subscription_rights_to_shares']
 const JGAAP_ONLY = ['cash_and_deposits', 'investments_and_other_assets', 'deferred_assets', 'shareholders_equity',
   'non_operating_income', 'non_operating_expenses', 'extraordinary_income', 'extraordinary_loss']
 
@@ -324,16 +328,22 @@ interface RealFiling {
   // Items this filing does not carry (or files empty): they must be missing, never 0.
   absent: string[]
   values: Record<string, number>
+  // Cash-flow lines under the company's own element, which are not read, by period end (as filed).
+  cashLinesNotRead?: Record<string, number>
 }
 const REAL: RealFiling[] = [
   {
     docID: 'S100YH2B', ticker: '7201', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
     existing: [71, '855d914a2baba3bf'],
     absent: ['dividends_paid', 'finance_income', 'finance_costs', 'proceeds_from_short_term_borrowings', 'repayments_of_short_term_borrowings',
-      ...TRADE_PARTS_JGAAP, 'contract_assets'],
+      ...TRADE_PARTS_JGAAP, 'contract_assets', ...IFRS_ONLY_V5, 'other_changes_in_cash', 'subscription_rights_to_shares'],
     values: { profit_loss: -526_666_000_000, deferred_assets: 9_944_000_000, cash_and_deposits: 1_575_442_000_000, purchase_of_treasury_stock: -1_000_000,
       merchandise_and_finished_goods: 976_935_000_000, work_in_process: 75_449_000_000, raw_materials_and_supplies: 576_860_000_000,
-      purchase_of_noncurrent_assets: -494_907_000_000 },
+      purchase_of_noncurrent_assets: -494_907_000_000,
+      filed_revenue: 12_007_888_000_000, filed_operating_income: 58_005_000_000, filed_ordinary_income: 1_081_000_000,
+      filed_profit_attributable_to_owners: -533_095_000_000, filed_profit_attributable_to_non_controlling_interests: 6_429_000_000,
+      operating_cash_flow: 794_674_000_000, fx_effect_on_cash: 135_012_000_000, net_change_in_cash: 67_288_000_000,
+      cash_flow_statement_cash: 2_264_801_000_000, accumulated_other_comprehensive_income: 567_873_000_000 },
   },
   {
     docID: 'S100YAHE', ticker: '6861', standard: 'JGAAP', periodEnd: '2026-03-20', documentType: '120',
@@ -341,40 +351,64 @@ const REAL: RealFiling[] = [
     absent: ['extraordinary_income', 'extraordinary_loss', 'short_term_borrowings_net_change', 'proceeds_from_long_term_borrowings',
       'repayments_of_long_term_borrowings', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock', 'deferred_assets',
       'raw_materials_and_supplies', 'purchase_of_noncurrent_assets', 'contract_assets', 'electronically_recorded_monetary_claims',
-      'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations'],
+      'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations',
+      // No non-controlling interests line on its statements.
+      'filed_profit_attributable_to_non_controlling_interests', ...IFRS_ONLY_V5, 'other_changes_in_cash', 'subscription_rights_to_shares'],
     // The balance sheet has one line (受取手形及び売掛金, 379,590); a note gives its breakdown under the part names
     // in the same context. The parts are kept as filed: they are the whole's breakdown, not lines to add to it.
     values: { total_assets: 3_670_655_000_000, cash_and_deposits: 596_976_000_000, dividends_paid: -109_136_000_000,
       merchandise_and_finished_goods: 43_992_000_000, work_in_process: 10_671_000_000,
-      accounts_receivable: 379_590_000_000, notes_receivable_trade: 68_535_000_000, accounts_receivable_trade: 311_054_000_000 },
+      accounts_receivable: 379_590_000_000, notes_receivable_trade: 68_535_000_000, accounts_receivable_trade: 311_054_000_000,
+      filed_revenue: 1_169_289_000_000, filed_operating_income: 595_759_000_000, filed_ordinary_income: 635_756_000_000,
+      filed_profit_attributable_to_owners: 445_185_000_000, net_change_in_cash: -445_000_000, cash_flow_statement_cash: 451_269_000_000 },
   },
   {
     docID: 'S100YE9I', ticker: '4063', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
-    existing: [75, '2075816fd01903dd'], absent: ['finance_income', 'finance_costs', 'proceeds_from_bonds', 'redemption_of_bonds'],
-    values: { treasury_stock: -612_696_000_000, purchase_of_treasury_stock: -500_006_000_000, cash_and_deposits: 1_660_060_000_000 },
+    existing: [75, '2075816fd01903dd'],
+    absent: ['finance_income', 'finance_costs', 'proceeds_from_bonds', 'redemption_of_bonds', ...IFRS_ONLY_V5, 'other_changes_in_cash'],
+    values: { treasury_stock: -612_696_000_000, purchase_of_treasury_stock: -500_006_000_000, cash_and_deposits: 1_660_060_000_000,
+      filed_revenue: 2_573_969_000_000, filed_operating_income: 635_204_000_000, investing_cash_flow: -544_806_000_000,
+      financing_cash_flow: -504_835_000_000, subscription_rights_to_shares: 7_596_000_000 },
   },
   {
     docID: 'S100YAUO', ticker: '4005', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
-    existing: [71, 'cd905b6e51841af6'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock'],
-    values: { finance_costs: 63_776_000_000, dividends_paid: -19_680_000_000, capital_surplus: 1_966_000_000 },
+    existing: [71, 'cd905b6e51841af6'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock',
+      ...JGAAP_ONLY_V5, 'profit_from_discontinued_operations', 'net_change_in_cash_before_fx'],
+    // Cash moved to (-18,266) and back from (+22,224) assets held for sale, filed under the company's own element.
+    cashLinesNotRead: { '2025-03-31': -18_266_000_000, '2026-03-31': 22_224_000_000 },
+    // Other operating income and expenses and the equity-method line sit between SG&A and operating profit.
+    values: { finance_costs: 63_776_000_000, dividends_paid: -19_680_000_000, capital_surplus: 1_966_000_000,
+      filed_revenue: 2_328_515_000_000, filed_operating_income: 151_744_000_000, other_income: 127_776_000_000, other_expenses: 35_524_000_000,
+      equity_method_profit_loss: -43_271_000_000, filed_profit_attributable_to_non_controlling_interests: 54_455_000_000,
+      equity_attributable_to_owners: 1_008_644_000_000 },
   },
   {
     docID: 'S100YD7J', ticker: '7741', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '130',
-    existing: [61, '832f1238ce40ebb9'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets'],
-    values: { purchase_of_treasury_stock: -171_970_000_000, treasury_stock: -78_759_000_000, total_assets: 1_300_897_000_000 },
+    // No operating profit line, and the net change in cash is shown before the exchange-rate effect.
+    existing: [61, '832f1238ce40ebb9'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets',
+      ...JGAAP_ONLY_V5, 'filed_operating_income', 'net_change_in_cash', 'profit_from_discontinued_operations'],
+    values: { purchase_of_treasury_stock: -171_970_000_000, treasury_stock: -78_759_000_000, total_assets: 1_300_897_000_000,
+      filed_revenue: 947_749_000_000, net_change_in_cash_before_fx: 9_601_000_000, fx_effect_on_cash: 30_524_000_000,
+      filed_profit_attributable_to_non_controlling_interests: -1_633_000_000 },
   },
   {
     docID: 'S100YGBO', ticker: '6501', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
-    existing: [69, '1530008d66098b41'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'capital_surplus', 'change_in_trade_receivables'],
-    values: { profit_loss: 851_431_000_000, total_assets: 15_041_246_000_000 },
+    // No operating profit line (its own EBIT line is not read).
+    existing: [69, '1530008d66098b41'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'capital_surplus', 'change_in_trade_receivables',
+      ...JGAAP_ONLY_V5, 'filed_operating_income', 'net_change_in_cash_before_fx'],
+    values: { profit_loss: 851_431_000_000, total_assets: 15_041_246_000_000,
+      filed_revenue: 10_586_781_000_000, filed_profit_attributable_to_owners: 802_368_000_000, operating_cash_flow: 1_668_061_000_000,
+      cash_flow_statement_cash: 1_323_480_000_000, equity_attributable_to_owners: 6_568_369_000_000 },
   },
   {
     // Equity below zero: the negative totals are stored as filed.
     docID: 'S100YH91', ticker: '6740', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
     existing: [59, 'a5ceab8f85df16c0'],
     absent: ['deferred_assets', 'finance_income', 'finance_costs', 'proceeds_from_long_term_borrowings', 'repayments_of_long_term_borrowings',
-      'proceeds_from_bonds', 'redemption_of_bonds', 'dividends_paid', 'purchase_of_treasury_stock'],
-    values: { total_equity: -7_412_000_000, shareholders_equity: -23_169_000_000, retained_earnings: -164_475_000_000, total_assets: 124_248_000_000,
+      'proceeds_from_bonds', 'redemption_of_bonds', 'dividends_paid', 'purchase_of_treasury_stock',
+      'filed_profit_attributable_to_non_controlling_interests', ...IFRS_ONLY_V5, 'other_changes_in_cash'],
+    values: { filed_revenue: 132_328_000_000, filed_operating_income: -18_692_000_000, filed_ordinary_income: -30_462_000_000,
+      operating_cash_flow: -23_286_000_000, subscription_rights_to_shares: 105_000_000, total_equity: -7_412_000_000, shareholders_equity: -23_169_000_000, retained_earnings: -164_475_000_000, total_assets: 124_248_000_000,
       merchandise_and_finished_goods: 7_233_000_000, work_in_process: 8_903_000_000, raw_materials_and_supplies: 11_330_000_000,
       purchase_of_noncurrent_assets: -1_194_000_000, accounts_receivable_trade: 17_902_000_000, accounts_payable_trade: 20_236_000_000,
       accounts_receivable: 17_902_000_000, accounts_payable: 20_236_000_000 },
@@ -383,8 +417,10 @@ const REAL: RealFiling[] = [
     docID: 'S100O7VN', ticker: '7012', standard: 'JGAAP', periodEnd: '2022-03-31', documentType: '120',
     existing: [75, 'f9a82ccf2a710c52'],
     // Its receivables change is filed under the company's own element: missing here, not taken from another line.
-    absent: ['deferred_assets', 'finance_income', 'finance_costs', 'change_in_trade_receivables', 'purchase_of_treasury_stock'],
-    values: { total_assets: 2_022_748_000_000, cash_and_deposits: 114_469_000_000, proceeds_from_bonds: 10_000_000_000, redemption_of_bonds: -30_000_000_000,
+    absent: ['deferred_assets', 'finance_income', 'finance_costs', 'change_in_trade_receivables', 'purchase_of_treasury_stock',
+      ...IFRS_ONLY_V5, 'other_changes_in_cash', 'subscription_rights_to_shares'],
+    values: { filed_revenue: 1_500_879_000_000, filed_operating_income: 45_805_000_000, filed_profit_attributable_to_owners: 21_801_000_000,
+      cash_flow_statement_cash: 108_511_000_000, total_assets: 2_022_748_000_000, cash_and_deposits: 114_469_000_000, proceeds_from_bonds: 10_000_000_000, redemption_of_bonds: -30_000_000_000,
       merchandise_and_finished_goods: 78_616_000_000, work_in_process: 419_954_000_000, raw_materials_and_supplies: 160_113_000_000,
       // Payables: two balance-sheet lines (支払手形及び買掛金, 電子記録債務). Receivables: one line (受取手形、売掛金及び
       // 契約資産, 418,625) and a note's breakdown of it (22,334 + 321,159 + 75,131).
@@ -394,8 +430,11 @@ const REAL: RealFiling[] = [
   },
   {
     docID: 'S100R4RQ', ticker: '7012', standard: 'IFRS', periodEnd: '2023-03-31', documentType: '120',
-    existing: [76, '98b4a15e774b6de8'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'purchase_of_treasury_stock'],
-    values: { accounts_receivable: 470_398_000_000, contract_assets: 159_422_000_000, total_assets: 2_457_725_000_000, change_in_trade_receivables: -59_334_000_000, change_in_trade_payables: 42_213_000_000, finance_costs: 14_297_000_000 },
+    // Its business profit line is the company's own element: no operating profit is read.
+    existing: [76, '98b4a15e774b6de8'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'purchase_of_treasury_stock',
+      ...JGAAP_ONLY_V5, 'filed_operating_income', 'net_change_in_cash_before_fx', 'profit_from_discontinued_operations'],
+    values: { filed_revenue: 1_725_609_000_000, net_change_in_cash: 29_909_000_000, equity_attributable_to_owners: 576_201_000_000,
+      accumulated_other_comprehensive_income: 36_852_000_000, accounts_receivable: 470_398_000_000, contract_assets: 159_422_000_000, total_assets: 2_457_725_000_000, change_in_trade_receivables: -59_334_000_000, change_in_trade_payables: 42_213_000_000, finance_costs: 14_297_000_000 },
   },
 ]
 
@@ -426,7 +465,8 @@ async function checkRealFilings() {
     const label = `${filing.docID} (${filing.ticker})`
     // The filing's standard on everything, except the money-flow items of standalone statements (Japanese GAAP).
     for (const fact of facts) {
-      const expected = FLOW_METRICS.has(fact.metric) && fact.consolidationScope === 'standalone' ? 'JGAAP' : filing.standard
+      const ownStandard = /IFRS$/.test(fact.sourceConcept) ? 'IFRS' : 'JGAAP'
+      const expected = FLOW_METRICS.has(fact.metric) && fact.consolidationScope === 'standalone' ? ownStandard : filing.standard
       assert.equal(fact.accountingStandard, expected, `${label}: ${fact.metric} ${fact.contextRef} accounting standard`)
     }
     // The existing cash item falls back to cash and deposits when a statement has no cash equivalents line.
@@ -488,6 +528,45 @@ async function checkRealFilings() {
     identity('current + non-current (+ deferred) assets = assets',
       [value('current_assets'), value('non_current_assets'), ...(deferred == null ? [] : [deferred])], value('total_assets'))
     identity('current + non-current liabilities = liabilities', [value('current_liabilities'), value('non_current_liabilities')], value('total_liabilities'))
+    // Statement totals (version 5), for both years each filing shows. Lines are rounded to a million yen.
+    const near = (name: string, parts: number[], total: number) => {
+      const sum = parts.reduce((left, right) => left + right, 0)
+      assert.ok(Math.abs(sum - total) <= 1_000_000 * (parts.length + 1), `${label}: ${name} ${sum} vs ${total}`)
+    }
+    const years = [...new Set(facts.filter((fact) => fact.metric === 'operating_cash_flow' && fact.consolidationScope === 'consolidated')
+      .map((fact) => `${fact.periodStart}|${fact.periodEnd}`))]
+    assert.equal(years.length, 2, `${label}: both years of the cash-flow statement`)
+    for (const year of years) {
+      const [start, end] = year.split('|')
+      const inYear = (metric: string) => facts.find((fact) => fact.metric === metric && fact.consolidationScope === 'consolidated'
+        && fact.periodStart === start && fact.periodEnd === end)?.value
+      const cashAt = (date: string) => facts.find((fact) => fact.metric === 'cash_flow_statement_cash'
+        && fact.consolidationScope === 'consolidated' && fact.periodEnd === date)?.value
+      const dayBefore = new Date(`${start}T00:00:00Z`)
+      dayBefore.setUTCDate(dayBefore.getUTCDate() - 1)
+      const [begin, finish] = [cashAt(dayBefore.toISOString().slice(0, 10)), cashAt(end)]
+      const [operating, investing, financing] = [inYear('operating_cash_flow'), inYear('investing_cash_flow'), inYear('financing_cash_flow')]
+      const [fx, net, beforeFx] = [inYear('fx_effect_on_cash') ?? 0, inYear('net_change_in_cash'), inYear('net_change_in_cash_before_fx')]
+      assert.ok(operating != null && investing != null && financing != null && begin != null && finish != null, `${label} ${end}: a cash line is missing`)
+      assert.ok((net == null) !== (beforeFx == null), `${label} ${end}: exactly one net change line`)
+      if (net != null) near(`${end} CFO + CFI + CFF + FX = net change`, [operating!, investing!, financing!, fx], net)
+      else near(`${end} CFO + CFI + CFF = net change before FX`, [operating!, investing!, financing!], beforeFx!)
+      near(`${end} beginning + change = end`, [begin!, net ?? beforeFx! + fx, inYear('other_changes_in_cash') ?? 0,
+        filing.cashLinesNotRead?.[end] ?? 0], finish!)
+      near(`${end} owners + non-controlling = profit`, [inYear('filed_profit_attributable_to_owners')!,
+        inYear('filed_profit_attributable_to_non_controlling_interests') ?? 0], inYear('profit_loss')!)
+      // Net sales - cost of sales - SG&A = operating income; on an IFRS statement the lines between them are added.
+      const operatingIncome = inYear('filed_operating_income')
+      if (operatingIncome == null) {
+        assert.ok(filing.absent.includes('filed_operating_income'), `${label} ${end}: operating income missing`)
+        continue
+      }
+      const between = filing.standard === 'IFRS'
+        ? [inYear('other_income')!, -inYear('other_expenses')!, inYear('equity_method_profit_loss')!] : []
+      near(`${end} sales - cost - SG&A = operating income`, [inYear('filed_revenue')!, -inYear('cost_of_sales')!,
+        -inYear('selling_general_admin_expenses')!, ...between], operatingIncome)
+    }
+
     // Cash and deposits is its own item; cash and cash equivalents still reads its own concept.
     if (filing.standard === 'JGAAP') {
       assert.equal(current('cash_and_cash_equivalents')[0]?.sourceConcept, 'jppfs_cor:CashAndCashEquivalents', `${label}: cash equivalents concept`)
@@ -1065,7 +1144,48 @@ ${facts}
   const ifrsTrade = read('IFRS', [fact('TradeAndOtherReceivablesCAIFRS', 9_000_000, 'Instant'), fact('ContractAssetsCAIFRS', 3_000_000, 'Instant')])
   assert.equal(ifrsTrade('contract_assets'), 3_000_000)
   assert.equal(ifrsTrade('accounts_receivable'), 9_000_000)
-  return { alone: alone.length, earlierWins: both.length, parts: 8, tradeParts: tradeParts.length + 1 }
+
+  // Statement totals of version 5 that the nine excerpts do not carry, with the values of the filings named.
+  // 売上高 is the top line where it is filed (9869, S100ZNK3, also files 営業収益 = 売上高 + other operating revenue);
+  // 営業収益 only where there is no 売上高 (3003, S100XR5L).
+  const salesFirst = read('Japan GAAP', [fact('NetSales', 1_208_582_000_000, 'Duration'), fact('OperatingRevenue1', 1_245_002_000_000, 'Duration')])
+  assert.equal(salesFirst('filed_revenue'), 1_208_582_000_000)
+  const topLines: Array<[string, string, number]> = [
+    ['Japan GAAP', 'OperatingRevenue1', 727_447_000_000], // 3003, S100XR5L
+    ['Japan GAAP', 'OperatingRevenueELE', 220_177_000_000], // 9511, S100YGEA
+    ['Japan GAAP', 'ShippingBusinessRevenueAndOtherOperatingRevenueWAT', 229_784_000_000], // 9110, S100YCN8
+    ['IFRS', 'NetSalesIFRS', 969_992_000_000], // 4911, S100XSCU
+  ]
+  for (const [standard, name, value] of topLines) assert.equal(read(standard, [fact(name, value, 'Duration')])('filed_revenue'), value, name)
+  // HOYA's 収益合計 (Revenue2IFRS, 670,325) adds finance and other income to 売上収益 (661,466; S100O6IV): never the top line.
+  assert.equal(read('IFRS', [fact('RevenueIFRS', 661_466_000_000, 'Duration'), fact('Revenue2IFRS', 670_325_000_000, 'Duration')])('filed_revenue'), 661_466_000_000)
+  assert.equal(read('IFRS', [fact('Revenue2IFRS', 670_325_000_000, 'Duration')])('filed_revenue'), undefined)
+  // Lines after the net change, summed (3003, S100XR5L: newly consolidated +52, excluded from consolidation -851).
+  const scope = read('Japan GAAP', [fact('IncreaseInCashAndCashEquivalentsFromNewlyConsolidatedSubsidiaryCCE', 52_000_000, 'Duration'),
+    fact('DecreaseInCashAndCashEquivalentsResultingFromExclusionOfSubsidiariesFromConsolidationCCE', -851_000_000, 'Duration')])
+  assert.equal(scope('other_changes_in_cash'), -799_000_000)
+  // The cash-flow statement's cash is never cash and deposits (7201, S100YH2B), unlike the existing cash item.
+  const deposits = read('Japan GAAP', [fact('CashAndDeposits', 1_575_442_000_000, 'Instant')])
+  assert.equal(deposits('cash_flow_statement_cash'), undefined)
+  assert.equal(deposits('cash_and_cash_equivalents'), 1_575_442_000_000)
+  // No consolidated statements, and an IFRS set beside the Japanese GAAP standalone ones (4494, S100Y6VZ, current
+  // year): each value keeps the standard of its own element, so the two are never taken for one another.
+  const standalone = parseEdinetDetailedFinancialFacts(new XbrlFactReader(`<?xml version="1.0" encoding="UTF-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:xbrldi="http://xbrl.org/2006/xbrldi" xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:jpdei_cor="urn:jpdei" xmlns:jppfs_cor="urn:jppfs" xmlns:jpigp_cor="urn:jpigp">
+  <xbrli:context id="FilingDateInstant"><xbrli:entity><xbrli:identifier scheme="x">E00003</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:instant>2026-06-26</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:context id="CurrentYearDuration_NonConsolidatedMember"><xbrli:entity><xbrli:identifier scheme="x">E00003</xbrli:identifier>
+    <xbrli:segment><xbrldi:explicitMember dimension="jppfs_cor:ConsolidatedOrNonConsolidatedAxis">jppfs_cor:NonConsolidatedMember</xbrldi:explicitMember></xbrli:segment></xbrli:entity>
+    <xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <jpdei_cor:AccountingStandardsDEI contextRef="FilingDateInstant">IFRS</jpdei_cor:AccountingStandardsDEI>
+  <jppfs_cor:OperatingIncome contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-3">302276000</jppfs_cor:OperatingIncome>
+  <jpigp_cor:OperatingProfitLossIFRS contextRef="CurrentYearDuration_NonConsolidatedMember" unitRef="JPY" decimals="-3">561509000</jpigp_cor:OperatingProfitLossIFRS>
+</xbrli:xbrl>`), { ticker: '4494', documentId: 'DOC-STANDALONE', publishedAt: '2026-06-26T15:00:00', periodEnd: '2026-03-31', documentType: '120' })
+    .filter((item) => item.metric === 'filed_operating_income')
+    .map((item) => `${item.consolidationScope}:${item.accountingStandard}:${item.value}`).sort()
+  assert.deepEqual(standalone, ['standalone:IFRS:561509000', 'standalone:JGAAP:302276000'])
+  return { alone: alone.length, earlierWins: both.length, parts: 8, tradeParts: tradeParts.length + 1, statementTotals: topLines.length + 6 }
 }
 
 // --- Scope: REITs and the companies whose names only look like one ------------------------------------------
