@@ -19,7 +19,7 @@ import { MA_SEQUENCE_VERSION } from '@/lib/ml/ma-sequence'
 import { ML_PIPELINE_GENERATION_VERSION, ML_PIPELINE_NAME } from '@/lib/ml/pipeline-generation'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import {
-  derivedRangeProblems, fullGenerationMetadata, reader, US_DERIVED_RULE_FILES, usDerivedRules, usWeeklyPath, verifyUsDerivedRange,
+  derivedRangeProblems, fullGenerationMetadata, reader, US_DERIVED_NOT_RULES, usDerivedRules, usWeeklyPath, verifyUsDerivedRange,
   type UsDerivedRules,
 } from '@/lib/us-derived-generation'
 
@@ -159,21 +159,71 @@ function testWeeklyPathRules(): void {
   assert.deepEqual(usWeeklyPath({ ...good, meta: { ...good.meta, full_generation_rules_json: JSON.stringify({ ...rules.files, 'lib/backtest/ml.ts': 'z' }) } }).changedFiles, ['lib/backtest/ml.ts'])
 }
 
+/** Steps of the full and weekly runs whose scripts are no rules, and why: what they write is made again in each run. */
+const STEPS_MADE_AGAIN: Record<string, string> = {
+  'batch:ml-train': 'models, trained again', 'batch:ml-physics-train': 'models, trained again',
+  'batch:ml-candidates': 'the latest date only', 'batch:ml-predict': 'the latest date only', 'batch:ml-physics-candidates': 'the latest date only',
+  'batch:ml-insights': 'serving tables', 'batch:serving-backtest': 'serving tables', 'batch:dashboard-cache': 'serving tables',
+  'batch:ml-similarity-evaluate': 'every stored date evaluated again', 'batch:ml-physics-evaluate': 'the current models evaluated again',
+  'batch:pattern-stats': 'totals, deleted and made again', 'batch:stage-transitions': 'totals, deleted and made again',
+  'batch:signal-stats': 'totals, deleted and made again', 'batch:signal-return-stats': 'totals, deleted and made again',
+  'batch:us-ml-health': 'checks', 'batch:ml-accuracy-health': 'checks',
+}
+
 function testRulesFingerprint(): void {
   const repo = usDerivedRules(root)
-  for (const file of US_DERIVED_RULE_FILES) assert.notEqual(repo.files[file], 'missing', `${file} is in the repository`)
-  assert.ok(Object.keys(repo.files).some((file) => file === 'lib/backtest/ml.ts') && repo.files['(versions)'])
-  assert.deepEqual(usDerivedRules(root), repo, 'the same files give the same fingerprint')
-  const copy = path.join(folder, 'rules')
-  for (const file of Object.keys(repo.files).filter((name) => name !== '(versions)')) {
-    fs.mkdirSync(path.dirname(path.join(copy, file)), { recursive: true })
-    fs.copyFileSync(path.join(root, file), path.join(copy, file))
+  for (const file of ['lib/ml/physics-sector-context.ts', 'lib/timeframes.ts', 'lib/stage-classification.ts', 'lib/db/ohlcv-history-sql.ts',
+    'scripts/run-us-ml-job.ts#runFullHistory', 'package.json#batch:forward-returns:ml', 'package.json#batch:us-ml-weekly-replay']) {
+    assert.ok(repo.files[file] && repo.files[file] !== 'missing', `${file} counts`)
   }
-  assert.deepEqual(usDerivedRules(copy), repo)
-  fs.appendFileSync(path.join(copy, 'scripts/batch-ml-labels.ts'), '\n// a note\n')
-  const changed = usDerivedRules(copy)
-  assert.notEqual(changed.fingerprint, repo.fingerprint)
-  assert.deepEqual(Object.keys(changed.files).filter((file) => changed.files[file] !== repo.files[file]), ['scripts/batch-ml-labels.ts'])
+  assert.deepEqual(Object.keys(repo.files).filter((file) => repo.files[file] === 'missing'), [], 'every import resolves')
+  assert.deepEqual(repo.skipped, Object.keys(US_DERIVED_NOT_RULES).sort(), 'every file left out is reached (no stale entry)')
+  assert.equal(repo.files['scripts/run-us-ml-job.ts'], undefined, 'only runFullHistory of the job counts')
+  assert.match(repo.files['(versions)'], /^[0-9a-f]{64}$/, 'the version constants count')
+  // Every step the full and weekly runs take is a rule (its script reached from the roots) or made again in each run.
+  const job = fs.readFileSync(path.join(root, 'scripts/run-us-ml-job.ts'), 'utf8')
+  const body = job.slice(job.indexOf('async function runFullHistory('), job.indexOf('async function runDailyServing('))
+  const commands = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts as Record<string, string>
+  const steps = [...new Set(body.match(/'batch:[a-z0-9:-]+'/g)!.map((step) => step.slice(1, -1)))]
+  assert.ok(steps.length >= 25, `steps ${steps.length}`)
+  for (const step of steps) {
+    const file = /scripts\/[\w.-]+\.ts/.exec(commands[step] ?? '')?.[0] ?? `(no script for ${step})`
+    assert.notEqual(step in STEPS_MADE_AGAIN, file in repo.files, `${step} (${file}): a rule, or made again in each run`)
+  }
+  assert.deepEqual(usDerivedRules(root), repo, 'the same files give the same fingerprint')
+
+  const copy = path.join(folder, 'rules')
+  const write = (file: string, text: string) => { fs.mkdirSync(path.dirname(path.join(copy, file)), { recursive: true }); fs.writeFileSync(path.join(copy, file), text) }
+  for (const file of Object.keys(repo.files).map((name) => name.split('#')[0]).filter((name) => name.includes('/'))) {
+    write(file, fs.readFileSync(path.join(root, file), 'utf8'))
+  }
+  write('package.json', fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+  const { skipped: _, ...copied } = usDerivedRules(copy)
+  const { skipped: __, ...expected } = repo
+  assert.deepEqual(copied, expected, 'the copy (without the files left out) gives the same fingerprint')
+  const changed = (edit: () => void) => {
+    const before = usDerivedRules(copy)
+    edit()
+    const after = usDerivedRules(copy)
+    assert.notEqual(after.fingerprint, before.fingerprint)
+    return [...new Set([...Object.keys(before.files), ...Object.keys(after.files)])].filter((file) => before.files[file] !== after.files[file]).sort()
+  }
+  assert.deepEqual(changed(() => fs.appendFileSync(path.join(copy, 'scripts/batch-ml-labels.ts'), '\n// a note\n')), ['scripts/batch-ml-labels.ts'])
+  assert.deepEqual(changed(() => {
+    write('lib/new-rule-part.ts', 'export const PART = 1\n')
+    write('lib/new-rule.ts', "import { PART } from './new-rule-part'\nexport const NEW_RULE = PART\n")
+    fs.appendFileSync(path.join(copy, 'lib/timeframes.ts'), "\nexport { NEW_RULE } from '@/lib/new-rule'\n")
+  }), ['lib/new-rule-part.ts', 'lib/new-rule.ts', 'lib/timeframes.ts'], 'a new import is followed, relative ones too')
+  const job2 = path.join(copy, 'scripts/run-us-ml-job.ts')
+  assert.deepEqual(changed(() => fs.writeFileSync(job2, fs.readFileSync(job2, 'utf8').replace("?? '420'", "?? '400'"))), ['scripts/run-us-ml-job.ts#runFullHistory'])
+  const before = usDerivedRules(copy).fingerprint
+  fs.appendFileSync(job2, '\nfunction helperOutsideTheRun() { return 1 }\n')
+  assert.equal(usDerivedRules(copy).fingerprint, before, 'a change outside runFullHistory does not count')
+  assert.deepEqual(changed(() => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(copy, 'package.json'), 'utf8'))
+    pkg.scripts['batch:forward-returns:ml'] = pkg.scripts['batch:forward-returns:ml'].replace('5,10,20', '5,10,30')
+    write('package.json', JSON.stringify(pkg))
+  }), ['package.json#batch:forward-returns:ml'])
   fs.rmSync(path.join(copy, 'lib/physical-momentum.ts'))
   assert.equal(usDerivedRules(copy).files['lib/physical-momentum.ts'], 'missing')
 }
@@ -309,7 +359,7 @@ async function main(): Promise<void> {
   await testDailyVerification()
   await testWeeklyRunner()
   fs.rmSync(folder, { recursive: true, force: true })
-  console.log('ok: us-derived-generation (path rules, rules fingerprint, daily verification and 13 breaks, weekly runner 8 runs)')
+  console.log('ok: us-derived-generation (path rules, rules from the imports and the job steps, daily verification and 13 breaks, weekly runner 8 runs)')
 }
 
 main().catch((error) => {

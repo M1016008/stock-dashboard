@@ -19,13 +19,29 @@ import { MA_SEQUENCE_VERSION } from '@/lib/ml/ma-sequence'
 import { ML_PIPELINE_GENERATION_VERSION } from '@/lib/ml/pipeline-generation'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 
-/** Besides lib/backtest/*.ts: the files whose rules make the derived data (PMS, features, forward returns and extrema, labels). */
-export const US_DERIVED_RULE_FILES = [
-  'lib/ml/ma-sequence.ts', 'lib/physical-momentum.ts', 'lib/us-adjusted-ohlcv.ts',
-  'scripts/batch-forward-extrema.ts', 'scripts/batch-forward-returns.ts', 'scripts/batch-ml-context-features.ts',
-  'scripts/batch-ml-features.ts', 'scripts/batch-ml-labels.ts', 'scripts/batch-ml-physics-features.ts',
-  'scripts/batch-ml-short-labels.ts', 'scripts/batch-physical-momentum.ts', 'scripts/run-us-physical-momentum-full.ts',
+/**
+ * Where the rules start (オーナー 12/28): the scripts that write per-date history which the short path recomputes only for its
+ * recent window (older rows stay from the full generation), and lib/backtest/*.ts. Everything they import is followed.
+ * scripts/run-us-ml-job.ts counts by its runFullHistory only: the steps' horizons, windows and switches, not its helpers.
+ */
+export const US_DERIVED_ROOTS = [
+  'lib/ml/ma-sequence.ts', 'lib/us-adjusted-ohlcv.ts', 'scripts/batch-forward-extrema.ts', 'scripts/batch-forward-returns.ts',
+  'scripts/batch-ml-context-features.ts', 'scripts/batch-ml-features.ts', 'scripts/batch-ml-labels.ts',
+  'scripts/batch-ml-physics-features.ts', 'scripts/batch-ml-physics-status-evaluate.ts', 'scripts/batch-ml-short-labels.ts',
+  'scripts/batch-physical-momentum.ts', 'scripts/batch-technical-signals.ts', 'scripts/batch-weekly-ohlcv.ts',
+  'scripts/run-us-ml-job.ts', 'scripts/run-us-physical-momentum-full.ts',
 ]
+const US_DERIVED_PARTS: Record<string, string> = { 'scripts/run-us-ml-job.ts': 'runFullHistory' }
+/** Imported on the way but no part of a computation: neither hashed nor followed. */
+export const US_DERIVED_NOT_RULES: Record<string, string> = {
+  'lib/db/client.ts': 'the database connection',
+  'lib/db/schema.ts': 'drizzle table definitions',
+  'lib/storage-paths.ts': 'where the databases are',
+  'lib/storage/external-storage-guard.ts': 'storage checks',
+  'lib/storage/guarded-libsql-client.ts': 'a connection with storage checks',
+  'lib/storage/sqlite-cli-read.ts': 'read-only queries through sqlite3',
+  'lib/system/memory-guard.ts': 'the memory watch',
+}
 export const US_GENERATION_KEYS = [
   'ohlcv_price_basis', 'derived_price_basis', 'derived_price_date', 'analog_index_price_basis', 'analog_index_price_date',
   'incremental_verified_date', 'full_generation_date', 'full_generation_rules_fp', 'full_generation_rules_json',
@@ -36,18 +52,59 @@ type Read = (sql: string, args?: InValue[]) => Promise<Array<Record<string, unkn
 
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
 
-/** The rules' fingerprint: each rule file's sha256 (missing counts as a change) and the version constants. */
-export function usDerivedRules(root = process.cwd()): UsDerivedRules {
+const IMPORT = /\b(?:import|export)\s[^'"]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)|\brequire\(\s*['"]([^'"]+)['"]\s*\)/g
+
+/** A project file an import names ('@/…' or relative); packages and node: are left out. Not found: `<path>.ts` (it reads as missing). */
+function importedFile(root: string, from: string, spec: string): string | null {
+  const base = spec.startsWith('@/') ? spec.slice(2) : spec.startsWith('.') ? path.join(path.dirname(from), spec) : null
+  if (base == null) return null
+  return ['.ts', '.tsx', '', '/index.ts', '.js'].map((ext) => path.normalize(base + ext)).find((file) => fs.statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()) ?? path.normalize(`${base}.ts`)
+}
+
+/** One top-level function's text, to its closing brace at the start of a line. */
+function functionText(text: string, name: string): string | null {
+  const start = text.search(new RegExp(`^(?:export )?(?:async )?function ${name}\\(`, 'm'))
+  const end = start < 0 ? -1 : text.indexOf('\n}\n', start)
+  return end < 0 ? null : text.slice(start, end + 3)
+}
+
+/**
+ * The rules' fingerprint: sha256 of every file reached from the roots through imports (missing counts as a change), of
+ * the npm commands that run those scripts (some carry horizons and switches), and of the version constants.
+ * `skipped` lists the files left out by US_DERIVED_NOT_RULES that were reached.
+ */
+export function usDerivedRules(root = process.cwd()): UsDerivedRules & { skipped: string[] } {
+  const found: Record<string, string> = {}
+  const skipped = new Set<string>()
   let backtest: string[] = []
   try {
     backtest = fs.readdirSync(path.join(root, 'lib/backtest')).filter((name) => name.endsWith('.ts')).map((name) => `lib/backtest/${name}`)
-  } catch { /* none: every file reads as missing below */ }
-  const files: Record<string, string> = {}
-  for (const file of [...backtest, ...US_DERIVED_RULE_FILES].sort()) {
-    try { files[file] = sha256(fs.readFileSync(path.join(root, file))) } catch { files[file] = 'missing' }
+  } catch { /* none: the roots below still count */ }
+  const pending = [...backtest, ...US_DERIVED_ROOTS]
+  while (pending.length > 0) {
+    const file = pending.pop()!
+    if (file in found) continue
+    if (file in US_DERIVED_NOT_RULES) { skipped.add(file); continue }
+    let text: string
+    try { text = fs.readFileSync(path.join(root, file), 'utf8') } catch { found[file] = 'missing'; continue }
+    const part = US_DERIVED_PARTS[file]
+    const counted = part ? functionText(text, part) : text
+    found[part ? `${file}#${part}` : file] = counted == null ? 'missing' : sha256(counted)
+    if (part) found[file] = 'followed'
+    for (const match of text.matchAll(IMPORT)) {
+      const next = importedFile(root, file, match.slice(1).find(Boolean)!)
+      if (next) pending.push(next)
+    }
   }
-  files['(versions)'] = sha256(JSON.stringify({ US_ADJUSTED_PRICE_BASIS, ML_PHYSICS_FEATURE_SET, ML_PIPELINE_GENERATION_VERSION, MA_SEQUENCE_VERSION }))
-  return { fingerprint: sha256(JSON.stringify(files)), files }
+  for (const file of Object.keys(found).filter((name) => found[name] === 'followed')) delete found[file]
+  try {
+    const scripts = Object.entries(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts ?? {}) as Array<[string, string]>
+    const runners = Object.keys(found).map((name) => name.split('#')[0]).filter((name) => name.startsWith('scripts/'))
+    for (const [name, command] of scripts) if (runners.some((file) => command.includes(file))) found[`package.json#${name}`] = sha256(command)
+  } catch { found['package.json'] = 'missing' }
+  found['(versions)'] = sha256(JSON.stringify({ US_ADJUSTED_PRICE_BASIS, ML_PHYSICS_FEATURE_SET, ML_PIPELINE_GENERATION_VERSION, MA_SEQUENCE_VERSION }))
+  const files = Object.fromEntries(Object.keys(found).sort().map((name) => [name, found[name]]))
+  return { fingerprint: sha256(JSON.stringify(files)), files, skipped: [...skipped].sort() }
 }
 
 /** What a full generation writes beside derived_price_date (ensure-us-adjusted-foundation.ts). */
