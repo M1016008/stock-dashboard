@@ -68,6 +68,13 @@ export type DetailedFinancialMetric =
   | 'redemption_of_bonds'
   | 'dividends_paid'
   | 'purchase_of_treasury_stock'
+  // Parts of a total, each as filed (PR-B adds them up only when the statement's every line was read).
+  | 'merchandise_and_finished_goods'
+  | 'work_in_process'
+  | 'raw_materials_and_supplies'
+  | 'proceeds_from_short_term_borrowings'
+  | 'repayments_of_short_term_borrowings'
+  | 'purchase_of_noncurrent_assets'
 
 export type DetailedFinancialSource = 'jquants_summary' | 'jquants_details' | 'edinet_xbrl' | 'calculated'
 
@@ -76,7 +83,7 @@ export type DetailedFinancialSource = 'jquants_summary' | 'jquants_details' | 'e
  * the backfill records it per document, and DETAIL_FIN_REPROCESS_OLD_VERSIONS=1 parses again only the
  * documents read by another version. Documents stored before versions were recorded count as old.
  */
-export const DETAILED_FINANCIAL_PARSER_VERSION = 'edinet-detailed-financial-v2'
+export const DETAILED_FINANCIAL_PARSER_VERSION = 'edinet-detailed-financial-v3'
 
 export interface DetailedFinancialSourcePolicy {
   metric: DetailedFinancialMetric
@@ -119,6 +126,12 @@ export const MONEY_FLOW_METRICS = [
   'redemption_of_bonds',
   'dividends_paid',
   'purchase_of_treasury_stock',
+  'merchandise_and_finished_goods',
+  'work_in_process',
+  'raw_materials_and_supplies',
+  'proceeds_from_short_term_borrowings',
+  'repayments_of_short_term_borrowings',
+  'purchase_of_noncurrent_assets',
 ] as const satisfies readonly DetailedFinancialMetric[]
 const MONEY_FLOW_METRIC_SET = new Set<DetailedFinancialMetric>(MONEY_FLOW_METRICS)
 const flowPolicy = (metric: DetailedFinancialMetric, note = FLOW_NOTE): DetailedFinancialSourcePolicy => (
@@ -196,6 +209,12 @@ export const DETAILED_FINANCIAL_SOURCE_POLICIES: Readonly<Record<DetailedFinanci
   redemption_of_bonds: flowPolicy('redemption_of_bonds', 'Negative as filed.'),
   dividends_paid: flowPolicy('dividends_paid', 'Dividends to owners of the parent only; negative as filed.'),
   purchase_of_treasury_stock: flowPolicy('purchase_of_treasury_stock', 'Gross purchases only (a net change line is not substituted); negative as filed.'),
+  merchandise_and_finished_goods: flowPolicy('merchandise_and_finished_goods', 'Japanese GAAP inventory line as filed; part of inventories, not summed here.'),
+  work_in_process: flowPolicy('work_in_process', 'Japanese GAAP inventory line as filed; part of inventories, not summed here.'),
+  raw_materials_and_supplies: flowPolicy('raw_materials_and_supplies', 'Japanese GAAP inventory line as filed; part of inventories, not summed here.'),
+  proceeds_from_short_term_borrowings: flowPolicy('proceeds_from_short_term_borrowings', 'Gross line as filed; the net change is not derived from it.'),
+  repayments_of_short_term_borrowings: flowPolicy('repayments_of_short_term_borrowings', 'Gross line as filed, negative; the net change is not derived from it.'),
+  purchase_of_noncurrent_assets: flowPolicy('purchase_of_noncurrent_assets', 'Japanese GAAP line for PPE and intangibles together, negative as filed; capex is not derived from it.'),
 }
 
 export interface DetailedFinancialFact {
@@ -368,6 +387,9 @@ const CONCEPT_RULES: ConceptRule[] = [
     metric: 'accounts_payable', valueKind: 'instant', concepts: [
       'TradeAndOtherPayablesCLIFRS', 'TradeAndOtherPayables2CLIFRS', 'TradePayables3CLIFRS',
       'NotesAndAccountsPayableTrade', 'AccountsPayableTrade',
+      // Same meaning under other names (construction, shipping, IFRS); after the names above, which keep their values.
+      'NotesPayableAccountsPayableForConstructionContractsAndOtherCNS', 'AccountsPayableForConstructionContractsCNS',
+      'NotesAndOperatingAccountsPayableTrade', 'TradePayablesCLIFRS',
     ],
   },
   // The EDINET IFRS taxonomy spells this element "Labilities".
@@ -390,6 +412,7 @@ const CONCEPT_RULES: ConceptRule[] = [
     metric: 'change_in_trade_receivables', valueKind: 'duration', concepts: [
       'DecreaseIncreaseInTradeReceivablesOpeCFIFRS', 'DecreaseIncreaseInTradeAndOtherReceivables2OpeCFIFRS',
       'DecreaseIncreaseInTradeAndOtherReceivablesOpeCFIFRS', 'DecreaseIncreaseInNotesAndAccountsReceivableTradeOpeCF', 'DecreaseIncreaseInAccountsReceivableTradeAndContractAssetsOpeCF',
+      'DecreaseIncreaseInOperatingReceivablesOpeCF', 'DecreaseIncreaseInTradeReceivables2OpeCFIFRS',
     ],
   },
   { metric: 'change_in_inventories', valueKind: 'duration', concepts: ['DecreaseIncreaseInInventoriesOpeCFIFRS', 'DecreaseIncreaseInInventoriesOpeCF'] },
@@ -402,6 +425,7 @@ const CONCEPT_RULES: ConceptRule[] = [
   {
     metric: 'short_term_borrowings_net_change', valueKind: 'duration', concepts: [
       'NetIncreaseDecreaseInShortTermBorrowingsFinCFIFRS', 'NetIncreaseDecreaseInShortTermLoansPayableFinCF',
+      'IncreaseDecreaseInShortTermLoansPayableFinCF',
     ],
   },
   {
@@ -416,12 +440,19 @@ const CONCEPT_RULES: ConceptRule[] = [
   },
   { metric: 'proceeds_from_bonds', valueKind: 'duration', concepts: ['ProceedsFromIssuanceOfBondsFinCFIFRS', 'ProceedsFromIssuanceOfBondsFinCF'] },
   { metric: 'redemption_of_bonds', valueKind: 'duration', concepts: ['RedemptionOfBondsFinCFIFRS', 'RedemptionOfBondsFinCF'] },
-  { metric: 'dividends_paid', valueKind: 'duration', concepts: ['DividendsPaidFinCFIFRS', 'CashDividendsPaidFinCF'] },
+  { metric: 'dividends_paid', valueKind: 'duration', concepts: ['DividendsPaidFinCFIFRS', 'CashDividendsPaidFinCF', 'DividendsPaidToOwnersOfParentFinCFIFRS'] },
   {
     metric: 'purchase_of_treasury_stock', valueKind: 'duration', concepts: [
       'PaymentsForPurchaseOfTreasurySharesFinCFIFRS', 'PurchaseOfTreasuryStockFinCF',
     ],
   },
+  // Parts, each its own line as filed; no total is made from them here.
+  { metric: 'merchandise_and_finished_goods', valueKind: 'instant', concepts: ['MerchandiseAndFinishedGoods'] },
+  { metric: 'work_in_process', valueKind: 'instant', concepts: ['WorkInProcess'] },
+  { metric: 'raw_materials_and_supplies', valueKind: 'instant', concepts: ['RawMaterialsAndSupplies'] },
+  { metric: 'proceeds_from_short_term_borrowings', valueKind: 'duration', concepts: ['ProceedsFromShortTermBorrowingsFinCFIFRS', 'IncreaseInShortTermLoansPayableFinCF'] },
+  { metric: 'repayments_of_short_term_borrowings', valueKind: 'duration', concepts: ['RepaymentsOfShortTermBorrowingsFinCFIFRS', 'DecreaseInShortTermLoansPayableFinCF'] },
+  { metric: 'purchase_of_noncurrent_assets', valueKind: 'duration', concepts: ['PurchaseOfNoncurrentAssetsInvCF'] },
 ]
 
 function stableId(parts: Array<string | number | null>): string {

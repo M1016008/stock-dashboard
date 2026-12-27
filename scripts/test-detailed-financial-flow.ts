@@ -2,6 +2,7 @@
 // per document, resuming a stopped run, the new items on real filings of eight companies, and the backfill run
 // (list order, period records, date lists used again, stop time). Runs on the isolated test database.
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -256,6 +257,7 @@ async function main() {
   const backfill = await checkBackfillRuns()
   const archive = await checkArchive()
   const scope = checkScope()
+  const added = checkAddedLines()
 
   // The three lookups of one document's rows search the disclosure index; none reads the whole table.
   // Checked after the last write: libsql leaves an EXPLAIN statement open, and a later commit would be refused.
@@ -278,6 +280,7 @@ async function main() {
     plans,
     archive,
     scope,
+    added,
     selection: { default: ids(selectAnnualReports(index, tickerOf)), fivePeriods: ids(five) },
     factsPerDocument: factsA.length,
     realFilings: real,
@@ -292,9 +295,13 @@ async function main() {
 // March 2022, IFRS from March 2023).
 
 const FLOW_METRICS = new Set<string>(MONEY_FLOW_METRICS)
-assert.equal(FLOW_METRICS.size, 31)
-const NEGATIVE = ['treasury_stock', 'dividends_paid', 'purchase_of_treasury_stock', 'repayments_of_long_term_borrowings', 'redemption_of_bonds']
-const POSITIVE = ['non_operating_expenses', 'extraordinary_loss', 'finance_costs']
+assert.equal(FLOW_METRICS.size, 37)
+const NEGATIVE = ['treasury_stock', 'dividends_paid', 'purchase_of_treasury_stock', 'repayments_of_long_term_borrowings', 'redemption_of_bonds',
+  'repayments_of_short_term_borrowings', 'purchase_of_noncurrent_assets']
+const POSITIVE = ['non_operating_expenses', 'extraordinary_loss', 'finance_costs',
+  'merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies', 'proceeds_from_short_term_borrowings']
+// The inventory parts are Japanese GAAP lines: an IFRS company files them only in its standalone statements.
+const INVENTORY_PARTS = ['merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies']
 const JGAAP_ONLY = ['cash_and_deposits', 'investments_and_other_assets', 'deferred_assets', 'shareholders_equity',
   'non_operating_income', 'non_operating_expenses', 'extraordinary_income', 'extraordinary_loss']
 
@@ -313,15 +320,20 @@ interface RealFiling {
 const REAL: RealFiling[] = [
   {
     docID: 'S100YH2B', ticker: '7201', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
-    existing: [71, '855d914a2baba3bf'], absent: ['dividends_paid', 'finance_income', 'finance_costs'],
-    values: { profit_loss: -526_666_000_000, deferred_assets: 9_944_000_000, cash_and_deposits: 1_575_442_000_000, purchase_of_treasury_stock: -1_000_000 },
+    existing: [71, '855d914a2baba3bf'],
+    absent: ['dividends_paid', 'finance_income', 'finance_costs', 'proceeds_from_short_term_borrowings', 'repayments_of_short_term_borrowings'],
+    values: { profit_loss: -526_666_000_000, deferred_assets: 9_944_000_000, cash_and_deposits: 1_575_442_000_000, purchase_of_treasury_stock: -1_000_000,
+      merchandise_and_finished_goods: 976_935_000_000, work_in_process: 75_449_000_000, raw_materials_and_supplies: 576_860_000_000,
+      purchase_of_noncurrent_assets: -494_907_000_000 },
   },
   {
     docID: 'S100YAHE', ticker: '6861', standard: 'JGAAP', periodEnd: '2026-03-20', documentType: '120',
     existing: [55, '28fed07ec102f016'],
     absent: ['extraordinary_income', 'extraordinary_loss', 'short_term_borrowings_net_change', 'proceeds_from_long_term_borrowings',
-      'repayments_of_long_term_borrowings', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock', 'deferred_assets'],
-    values: { total_assets: 3_670_655_000_000, cash_and_deposits: 596_976_000_000, dividends_paid: -109_136_000_000 },
+      'repayments_of_long_term_borrowings', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock', 'deferred_assets',
+      'raw_materials_and_supplies', 'purchase_of_noncurrent_assets'],
+    values: { total_assets: 3_670_655_000_000, cash_and_deposits: 596_976_000_000, dividends_paid: -109_136_000_000,
+      merchandise_and_finished_goods: 43_992_000_000, work_in_process: 10_671_000_000 },
   },
   {
     docID: 'S100YE9I', ticker: '4063', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
@@ -330,17 +342,17 @@ const REAL: RealFiling[] = [
   },
   {
     docID: 'S100YAUO', ticker: '4005', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
-    existing: [71, 'cd905b6e51841af6'], absent: [...JGAAP_ONLY, 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock'],
+    existing: [71, 'cd905b6e51841af6'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock'],
     values: { finance_costs: 63_776_000_000, dividends_paid: -19_680_000_000, capital_surplus: 1_966_000_000 },
   },
   {
     docID: 'S100YD7J', ticker: '7741', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '130',
-    existing: [61, '832f1238ce40ebb9'], absent: [...JGAAP_ONLY],
+    existing: [61, '832f1238ce40ebb9'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS],
     values: { purchase_of_treasury_stock: -171_970_000_000, treasury_stock: -78_759_000_000, total_assets: 1_300_897_000_000 },
   },
   {
     docID: 'S100YGBO', ticker: '6501', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
-    existing: [69, '1530008d66098b41'], absent: [...JGAAP_ONLY, 'capital_surplus', 'change_in_trade_receivables'],
+    existing: [69, '1530008d66098b41'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, 'capital_surplus', 'change_in_trade_receivables'],
     values: { profit_loss: 851_431_000_000, total_assets: 15_041_246_000_000 },
   },
   {
@@ -349,18 +361,21 @@ const REAL: RealFiling[] = [
     existing: [59, 'a5ceab8f85df16c0'],
     absent: ['deferred_assets', 'finance_income', 'finance_costs', 'proceeds_from_long_term_borrowings', 'repayments_of_long_term_borrowings',
       'proceeds_from_bonds', 'redemption_of_bonds', 'dividends_paid', 'purchase_of_treasury_stock'],
-    values: { total_equity: -7_412_000_000, shareholders_equity: -23_169_000_000, retained_earnings: -164_475_000_000, total_assets: 124_248_000_000 },
+    values: { total_equity: -7_412_000_000, shareholders_equity: -23_169_000_000, retained_earnings: -164_475_000_000, total_assets: 124_248_000_000,
+      merchandise_and_finished_goods: 7_233_000_000, work_in_process: 8_903_000_000, raw_materials_and_supplies: 11_330_000_000,
+      purchase_of_noncurrent_assets: -1_194_000_000 },
   },
   {
     docID: 'S100O7VN', ticker: '7012', standard: 'JGAAP', periodEnd: '2022-03-31', documentType: '120',
     existing: [75, 'f9a82ccf2a710c52'],
     // Its receivables change is filed under the company's own element: missing here, not taken from another line.
     absent: ['deferred_assets', 'finance_income', 'finance_costs', 'change_in_trade_receivables', 'purchase_of_treasury_stock'],
-    values: { total_assets: 2_022_748_000_000, cash_and_deposits: 114_469_000_000, proceeds_from_bonds: 10_000_000_000, redemption_of_bonds: -30_000_000_000 },
+    values: { total_assets: 2_022_748_000_000, cash_and_deposits: 114_469_000_000, proceeds_from_bonds: 10_000_000_000, redemption_of_bonds: -30_000_000_000,
+      merchandise_and_finished_goods: 78_616_000_000, work_in_process: 419_954_000_000, raw_materials_and_supplies: 160_113_000_000 },
   },
   {
     docID: 'S100R4RQ', ticker: '7012', standard: 'IFRS', periodEnd: '2023-03-31', documentType: '120',
-    existing: [76, '98b4a15e774b6de8'], absent: [...JGAAP_ONLY, 'purchase_of_treasury_stock'],
+    existing: [76, '98b4a15e774b6de8'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, 'purchase_of_treasury_stock'],
     values: { total_assets: 2_457_725_000_000, change_in_trade_receivables: -59_334_000_000, change_in_trade_payables: 42_213_000_000, finance_costs: 14_297_000_000 },
   },
 ]
@@ -910,6 +925,85 @@ async function factRows(ticker: string) {
   })).rows.map((item) => ({ ...item }))
 }
 
+// --- Lines of the same meaning, and parts kept as filed ---------------------------------------------------
+// Element names seen in the trial of about 100 companies (2026-12-27) for lines the earlier names missed:
+// construction, shipping and IFRS payables, operating receivables, a net short-term loans line, IFRS dividends to
+// owners of the parent. Each comes after the earlier names, so a filing that has both keeps the earlier value.
+function checkAddedLines() {
+  const document = (standard: string, facts: string) => new XbrlFactReader(`<?xml version="1.0" encoding="UTF-8"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:iso4217="http://www.xbrl.org/2003/iso4217" xmlns:dei="urn:dei" xmlns:c="urn:c">
+  <xbrli:context id="CurrentYearInstant"><xbrli:entity><xbrli:identifier scheme="x">E00002</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:instant>2026-03-31</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:context id="CurrentYearDuration"><xbrli:entity><xbrli:identifier scheme="x">E00002</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:startDate>2025-04-01</xbrli:startDate><xbrli:endDate>2026-03-31</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:unit id="JPY"><xbrli:measure>iso4217:JPY</xbrli:measure></xbrli:unit>
+  <dei:AccountingStandardsDEI contextRef="CurrentYearInstant">${standard}</dei:AccountingStandardsDEI>
+${facts}
+</xbrli:xbrl>`)
+  const fact = (name: string, value: number, kind: 'Instant' | 'Duration') => `  <c:${name} contextRef="CurrentYear${kind}" unitRef="JPY" decimals="-6">${value}</c:${name}>`
+  const read = (standard: string, facts: string[]) => {
+    const values = new Map<string, number[]>()
+    for (const item of parseEdinetDetailedFinancialFacts(document(standard, facts.join('\n')), {
+      ticker: '2222', documentId: 'DOC-ADDED', publishedAt: '2026-06-19T15:00:00', periodEnd: '2026-03-31', documentType: '120',
+    })) values.set(item.metric, [...(values.get(item.metric) ?? []), item.value])
+    return (metric: string) => {
+      const found = values.get(metric) ?? []
+      assert.ok(found.length <= 1, `${metric} read twice`)
+      return found[0]
+    }
+  }
+  // Each added name alone is read as its line.
+  const alone: Array<[string, string, 'Instant' | 'Duration', string]> = [
+    ['Japan GAAP', 'NotesPayableAccountsPayableForConstructionContractsAndOtherCNS', 'Instant', 'accounts_payable'],
+    ['Japan GAAP', 'AccountsPayableForConstructionContractsCNS', 'Instant', 'accounts_payable'],
+    ['Japan GAAP', 'NotesAndOperatingAccountsPayableTrade', 'Instant', 'accounts_payable'],
+    ['IFRS', 'TradePayablesCLIFRS', 'Instant', 'accounts_payable'],
+    ['Japan GAAP', 'DecreaseIncreaseInOperatingReceivablesOpeCF', 'Duration', 'change_in_trade_receivables'],
+    ['IFRS', 'DecreaseIncreaseInTradeReceivables2OpeCFIFRS', 'Duration', 'change_in_trade_receivables'],
+    ['Japan GAAP', 'IncreaseDecreaseInShortTermLoansPayableFinCF', 'Duration', 'short_term_borrowings_net_change'],
+    ['IFRS', 'DividendsPaidToOwnersOfParentFinCFIFRS', 'Duration', 'dividends_paid'],
+  ]
+  for (const [standard, name, kind, metric] of alone) {
+    const value = metric === 'dividends_paid' ? -7_000_000 : 7_000_000
+    assert.equal(read(standard, [fact(name, value, kind)])(metric), value, `${name} alone must be read as ${metric}`)
+  }
+  // With an earlier name in the same statement, the earlier one keeps its value.
+  const both: Array<[string, string, string, 'Instant' | 'Duration', string]> = [
+    ['Japan GAAP', 'NotesAndAccountsPayableTrade', 'NotesPayableAccountsPayableForConstructionContractsAndOtherCNS', 'Instant', 'accounts_payable'],
+    ['Japan GAAP', 'AccountsPayableTrade', 'NotesAndOperatingAccountsPayableTrade', 'Instant', 'accounts_payable'],
+    ['IFRS', 'TradeAndOtherPayablesCLIFRS', 'TradePayablesCLIFRS', 'Instant', 'accounts_payable'],
+    ['Japan GAAP', 'DecreaseIncreaseInNotesAndAccountsReceivableTradeOpeCF', 'DecreaseIncreaseInOperatingReceivablesOpeCF', 'Duration', 'change_in_trade_receivables'],
+    ['IFRS', 'DecreaseIncreaseInTradeReceivablesOpeCFIFRS', 'DecreaseIncreaseInTradeReceivables2OpeCFIFRS', 'Duration', 'change_in_trade_receivables'],
+    ['Japan GAAP', 'NetIncreaseDecreaseInShortTermLoansPayableFinCF', 'IncreaseDecreaseInShortTermLoansPayableFinCF', 'Duration', 'short_term_borrowings_net_change'],
+    ['IFRS', 'DividendsPaidFinCFIFRS', 'DividendsPaidToOwnersOfParentFinCFIFRS', 'Duration', 'dividends_paid'],
+  ]
+  for (const [standard, earlier, added, kind, metric] of both) {
+    const value = read(standard, [fact(added, -9_000_000, kind), fact(earlier, -1_000_000, kind)])(metric)
+    assert.equal(value, -1_000_000, `${metric}: ${earlier} must win over ${added}`)
+  }
+  // Parts are their own items, as filed. No total is made from them, and the existing items are not built from them.
+  const parts = read('Japan GAAP', [
+    fact('MerchandiseAndFinishedGoods', 30_000_000, 'Instant'), fact('WorkInProcess', 20_000_000, 'Instant'),
+    fact('RawMaterialsAndSupplies', 10_000_000, 'Instant'),
+    fact('IncreaseInShortTermLoansPayableFinCF', 50_000_000, 'Duration'), fact('DecreaseInShortTermLoansPayableFinCF', -40_000_000, 'Duration'),
+    fact('PurchaseOfNoncurrentAssetsInvCF', -25_000_000, 'Duration'),
+  ])
+  assert.equal(parts('merchandise_and_finished_goods'), 30_000_000)
+  assert.equal(parts('work_in_process'), 20_000_000)
+  assert.equal(parts('raw_materials_and_supplies'), 10_000_000)
+  assert.equal(parts('proceeds_from_short_term_borrowings'), 50_000_000)
+  assert.equal(parts('repayments_of_short_term_borrowings'), -40_000_000)
+  assert.equal(parts('purchase_of_noncurrent_assets'), -25_000_000)
+  for (const metric of ['inventories', 'short_term_borrowings_net_change', 'capex', 'capex_property_plant_equipment', 'capex_intangible_assets']) {
+    assert.equal(parts(metric), undefined, `${metric} must not be made from parts`)
+  }
+  const ifrs = read('IFRS', [
+    fact('ProceedsFromShortTermBorrowingsFinCFIFRS', 60_000_000, 'Duration'), fact('RepaymentsOfShortTermBorrowingsFinCFIFRS', -45_000_000, 'Duration'),
+  ])
+  assert.equal(ifrs('proceeds_from_short_term_borrowings'), 60_000_000)
+  assert.equal(ifrs('repayments_of_short_term_borrowings'), -45_000_000)
+  assert.equal(ifrs('short_term_borrowings_net_change'), undefined)
+  return { alone: alone.length, earlierWins: both.length, parts: 8 }
+}
+
 // --- Scope: REITs and the companies whose names only look like one ------------------------------------------
 // Rows as ticker_universe holds them (J-Quants /equities/master: CoName, MktNm, S17Nm, S33Nm). Names: EDINET filer
 // names without 「株式会社」 (document list; docIDs below). Markets and sectors: no record here (guessed); the
@@ -1002,6 +1096,12 @@ async function checkArchive() {
     assert.ok(readNumericXbrlArchive(directory, 'S100TEST', whole.length).found, 'a file at the limit is read')
     fs.mkdirSync(path.join(directory, 'S100DIRX.xbrl.gz'))
     assert.equal(rejected('S100DIRX'), 'not a file')
+    // A link to a whole kept copy is not followed, and a pipe does not block the open.
+    fs.writeFileSync(path.join(directory, 'outside.gz'), zlib.gzipSync(xml.replace('documentId=S100TEST', 'documentId=S100LINK')))
+    fs.symlinkSync(path.join(directory, 'outside.gz'), path.join(directory, 'S100LINK.xbrl.gz'))
+    assert.equal(rejected('S100LINK'), 'not a file')
+    execFileSync('mkfifo', [path.join(directory, 'S100FIFO.xbrl.gz')])
+    assert.equal(rejected('S100FIFO'), 'not a file')
     // Temporary files left by a stopped run are removed once an hour old: only this module's own names, only
     // plain files. A younger one may be in the middle of being written, so it stays.
     const temporaries = path.join(directory, 'temporaries')

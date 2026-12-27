@@ -158,9 +158,12 @@ export function readNumericXbrlArchive(directory: string, documentId: string, ma
   const target = archivePath(directory, documentId)
   let descriptor: number
   try {
-    descriptor = fs.openSync(target, 'r')
+    // A link is not followed and a pipe does not block the open: either is then refused as not a plain file.
+    descriptor = fs.openSync(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { found: false, rejected: null }
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT') return { found: false, rejected: null }
+    if (code === 'ELOOP') return { found: false, rejected: 'not a file' }
     throw error
   }
   let gz: Buffer
