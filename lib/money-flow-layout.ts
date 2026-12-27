@@ -5,9 +5,12 @@ import type { FlowDiagram, FlowLink, FlowNode } from '@/lib/money-flow-diagrams'
  * nothing flows into in the first column (an operating loss, 債務超過 and 自己株式 would stand among the assets) and has
  * no way to set the balance sheet's two sides against each other. So:
  * - a node stands one column right of the furthest node flowing into it; a node nothing flows into stands just left of
- *   the nearest node it flows into along with others (an item on the other side stays beside what it goes to);
+ *   the nearest node it flows into along with others, counting first the nodes that something else also flows into
+ *   (an item that only gives to a deduction, 資本剰余金, stands with the other parts of its total, not at the far left);
  * - the liabilities and net assets stand against the total assets (the links marked balance, not drawn), and a second
- *   graph (資産の回転's sales) against the first one's last column, top to top, to compare their sizes;
+ *   graph (資産の回転's sales) against the first one's last column, top to top, to compare their sizes; a graph of
+ *   deductions only (資本金など → 累積損失 under 債務超過, which feeds nothing) stands under the liabilities, in the
+ *   columns right of them, as in the mock;
  * - in a column the nodes keep the order the API gives (the statement's), never sorted by size.
  * Browser-safe: no DB, no React.
  */
@@ -60,11 +63,14 @@ export function layoutSankey(diagram: Pick<DrawnDiagram, 'nodes' | 'links'>, opt
   // flows into, 端数 of 特別利益, then follows it rather than holding it in the first column); then the paths again.
   // Moving one such node can move what another goes to (営業収入 moves 営業利益, which 営業外収益 goes beside): again
   // until nothing moves.
+  const fedFromInside = (to: number) => ins[to].some((link) => ins[ends[link][0]].length > 0)
   for (let round = 0; round <= nodes.length; round += 1) {
     const start = nodes.map(() => 0)
     for (const index of order) {
       const shared = outs[index].map((link) => ends[link][1]).filter((to) => ins[to].length > 1)
-      if (ins[index].length === 0 && shared.length > 0) start[index] = Math.min(...shared.map((to) => depth[to])) - 1
+      const inside = shared.filter(fedFromInside)
+      const targets = inside.length > 0 ? inside : shared
+      if (ins[index].length === 0 && targets.length > 0) start[index] = Math.min(...targets.map((to) => depth[to])) - 1
     }
     for (const index of order) for (const link of outs[index]) start[ends[link][1]] = Math.max(start[ends[link][1]], start[index] + 1)
     if (start.every((value, index) => value === depth[index])) break
@@ -78,11 +84,19 @@ export function layoutSankey(diagram: Pick<DrawnDiagram, 'nodes' | 'links'>, opt
   const column = nodes.map(() => 0)
   const attached = new Set<number>()
   let offset = 0
-  for (const group of [...new Set(nodes.map((_, index) => find(index)))]) {
-    const members = nodes.map((_, index) => index).filter((index) => find(index) === group)
+  const groups = [...new Set(nodes.map((_, index) => find(index)))].map((group) => nodes.map((_, index) => index).filter((index) => find(index) === group))
+  const deductionsOnly = (members: number[]) => ends.some(([from]) => members.includes(from)) &&
+    ends.every(([from], link) => !members.includes(from) || links[link].deduction)
+  for (const members of groups.filter((list) => !deductionsOnly(list))) {
     if (offset > 0) attached.add(offset)
     for (const index of members) column[index] = offset + depth[index]
     offset += Math.max(...members.map((index) => depth[index])) + 1
+  }
+  const balanced = ends.filter((_, link) => links[link].balance).map(([, to]) => column[to])
+  for (const members of groups.filter(deductionsOnly)) {
+    const first = balanced.length > 0 ? Math.max(...balanced) + 1 : offset
+    for (const index of members) column[index] = first + depth[index] - Math.min(...members.map((other) => depth[other]))
+    offset = Math.max(offset, ...members.map((index) => column[index] + 1))
   }
   const tight = new Set<number>()
   links.forEach((link, index) => {
@@ -110,7 +124,13 @@ export function layoutSankey(diagram: Pick<DrawnDiagram, 'nodes' | 'links'>, opt
     const list = members[at]
     const total = list.reduce((sum, index) => sum + height[index], 0) + spaces[at]
     const anchor = attached.has(at) && at > 0 ? (members[at - 1].find((index) => tight.has(index) && list.some((other) => tight.has(other))) ?? members[at - 1][0]) : null
-    let top = anchor != null ? y[anchor] : margin.top + (room - total) / 2
+    // A column of deductions only (自己株式 right of 利益剰余金) starts level with what gives to its first node. A column
+    // taller than the room starts at the top; the picture grows downward (its labels are not cut off above).
+    const takers = list.length > 0 && list.every((index) => ins[index].length > 0 && ins[index].every((link) => links[link].deduction))
+    const lowest = margin.top + Math.max(0, room - total)
+    let top = anchor != null ? y[anchor]
+      : takers ? Math.max(margin.top, Math.min(y[ends[ins[list[0]][0]][0]], lowest))
+        : margin.top + Math.max(0, (room - total) / 2)
     list.forEach((index, place) => {
       if (place > 0) top += space(list[place - 1], index)
       y[index] = top
@@ -177,7 +197,7 @@ export function placeLabels(nodes: PlacedNode[], nw: number, widthOf: (node: Pla
   const spots = new Map<string, LabelSpot>()
   const boxes: Array<[number, number, number, number]> = []
   const rects = new Map(nodes.map((placed) => [placed.node.id, [placed.x, placed.x + nw, placed.y, placed.y + placed.height] as [number, number, number, number]]))
-  const box = (spot: Spot, width: number): [number, number, number, number] => {
+  const box = (spot: LabelSpot, width: number): [number, number, number, number] => {
     const left = spot.anchor === 'end' ? spot.x - width : spot.anchor === 'middle' ? spot.x - width / 2 : spot.x
     return [left, left + width, spot.top - 11, spot.top + LINE + 3]
   }

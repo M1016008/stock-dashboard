@@ -13,7 +13,7 @@ import type { ConsolidationScope } from '@/lib/financial-foundation'
 import { bsDiagram, cfDiagram, flowPeriods, plDiagram, turnoverDiagram, type FlowDiagram, type FlowPeriod } from '@/lib/money-flow-diagrams'
 import { layoutSankey, layoutWithLabels, placeLabels, type DrawnDiagram, type SankeyLayout } from '@/lib/money-flow-layout'
 import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
-import { formatShare, formatYen, labelLines, labelWidth } from '@/lib/money-flow-view'
+import { CHOSEN_COLOR, flowTone, formatShare, formatYen, labelLines, labelWidth, linkColor, MINUS_COLORS, screenOrder, TONE_COLORS } from '@/lib/money-flow-view'
 
 type Row = {
   docID: string
@@ -33,10 +33,10 @@ const DIAGRAMS = { pl: plDiagram, cf: cfDiagram, bs: bsDiagram, turnover: turnov
 type Statement = keyof typeof DIAGRAMS
 const baseOf = (period: FlowPeriod, statement: Statement) => (statement === 'pl' || statement === 'cf' ? period.items.sales.value : period.items.total_assets.value)
 
-/** As the screen lays a diagram out. */
+/** As the screen lays a diagram out (使えた現金 first, lib/money-flow-view.ts screenOrder). */
 function screen(diagram: DrawnDiagram, base: number | null, width = 860) {
   const quiet = new Set(diagram.rests.filter((rest) => rest.reason === 'rounding').map((rest) => rest.id))
-  const layout = layoutWithLabels(diagram, { width, height: 440, quiet, widthOf: (node) => labelWidth(labelLines(node, base)) })
+  const layout = layoutWithLabels(screenOrder(diagram), { width, height: 440, quiet, widthOf: (node) => labelWidth(labelLines(node, base)) })
   assert.ok(layout)
   return { layout, spots: placeLabels(layout.nodes, layout.nodeWidth, (placed) => labelWidth(labelLines(placed.node, base))) }
 }
@@ -67,13 +67,44 @@ function checkLayout(diagram: DrawnDiagram, layout: SankeyLayout, where: string)
     const [from, to] = [at(layout, link.from), at(layout, link.to)]
     assert.ok(near(to.x, from.x + layout.nodeWidth), `${where} ${link.from}>${link.to}`)
   }
-  // A box nothing flows into stands just left of the nearest box it flows into along with others.
+  // A box nothing flows into stands just left of the nearest box it flows into along with others, counting first the
+  // boxes that a box with something flowing into it also flows into.
+  const fed = (id: string) => diagram.links.some((link) => link.to === id)
   for (const node of diagram.nodes) {
-    if (diagram.links.some((link) => link.to === node.id)) continue
+    if (fed(node.id)) continue
     const shared = diagram.links.filter((link) => link.from === node.id && diagram.links.some((other) => other.to === link.to && other.from !== node.id))
-    if (shared.length) assert.equal(at(layout, node.id).column, Math.min(...shared.map((link) => at(layout, link.to).column)) - 1, `${where} ${node.id}`)
+    const inside = shared.filter((link) => diagram.links.some((other) => other.to === link.to && fed(other.from)))
+    const targets = inside.length ? inside : shared
+    if (targets.length) assert.equal(at(layout, node.id).column, Math.min(...targets.map((link) => at(layout, link.to).column)) - 1, `${where} ${node.id}`)
+  }
+  // A deduction band goes from a part above zero to one below it, on its right.
+  for (const link of diagram.links.filter((item) => item.deduction)) {
+    assert.ok(at(layout, link.to).node.value!.value! < 0 && at(layout, link.from).node.value!.value! > 0, `${where} ${link.from}>${link.to}`)
   }
 }
+
+/**
+ * The mock's colors (owner decision 2026-12-28): a rest and an item below zero are hatched, except on the C/F, where
+ * below zero is money going out (the cash lines stay assets); only the mock's colors, never the prices' red or blue.
+ */
+const CASH_LINES = new Set(['cash_begin', 'cash_end', 'cash_available', 'fx', 'other_cash_changes'])
+const PALETTE = new Set<string>([...Object.values(TONE_COLORS), MINUS_COLORS.stripe])
+function checkColors(diagram: DrawnDiagram, where: string) {
+  const tones = new Map(diagram.nodes.map((node) => [node.id, flowTone(diagram.statement, node)]))
+  for (const node of diagram.nodes) {
+    const value = node.value?.value ?? null
+    const tone = tones.get(node.id)
+    if (node.value?.kind === 'difference') assert.equal(tone, 'minus', `${where} ${node.id}`)
+    else if (value != null && value < 0) assert.equal(tone, diagram.statement !== 'cf' ? 'minus' : CASH_LINES.has(node.id) ? 'asset' : 'cost', `${where} ${node.id}`)
+    else assert.notEqual(tone, 'minus', `${where} ${node.id}`)
+  }
+  for (const link of diagram.links) {
+    const color = linkColor(link, tones)
+    assert.ok(PALETTE.has(color), `${where} ${link.from}>${link.to} ${color}`)
+    if (link.deduction) assert.equal(color, MINUS_COLORS.stripe, `${where} ${link.from}>${link.to}`)
+  }
+}
+assert.ok(![...PALETTE, CHOSEN_COLOR, MINUS_COLORS.fill].some((color) => ['#C62828', '#1565C0'].includes(color.toUpperCase())))
 
 // 1. The 149 filings: every drawn diagram is laid out, and keeps the above; the labels cover no other label or box.
 const placedCount = { diagrams: 0, moved: 0, labels: 0 }
@@ -87,7 +118,8 @@ for (const row of rows) {
     const base = baseOf(period, statement)
     const { layout, spots } = screen(diagram, base)
     const where = `${row.docID} ${statement}`
-    checkLayout(diagram, layout, where)
+    checkLayout(screenOrder(diagram), layout, where)
+    checkColors(diagram, where)
     placedCount.diagrams += 1
     const boxes = layout.nodes.flatMap((placed) => {
       const spot = spots.get(placed.node.id)
@@ -128,11 +160,13 @@ const of = (ticker: string, statement: Statement) => {
   assert.deepEqual(['sales', 'gross_profit', 'operating_revenue', 'operating_income', 'non_operating_income', 'ordinary_income', 'extraordinary_income', 'profit_before_tax'].map(column), [0, 1, 1, 2, 2, 3, 3, 4])
   assert.equal(column('pl_rest_3'), 4)
 }
-// 8217 B/S: 自己株式（控除）, below zero, stands beside 利益剰余金 that it goes to, not among the assets; 負債・純資産
-// stand against 総資産, top to top.
+// 8217 B/S: 自己株式, below zero, stays on the net assets' side (owner decision 2026-12-28, Q1 = B): right of 利益剰余金,
+// which gives to it (a deduction band), level with it; 負債・純資産 stand against 総資産, top to top.
 {
   const { layout } = of('8217', 'bs')
-  assert.equal(at(layout, 'treasury_stock').column, at(layout, 'retained_earnings').column - 1)
+  assert.equal(at(layout, 'treasury_stock').column, at(layout, 'retained_earnings').column + 1)
+  assert.equal(at(layout, 'treasury_stock').y, at(layout, 'retained_earnings').y)
+  assert.ok(layout.links.some((band) => band.link.deduction && band.link.from === 'retained_earnings' && band.link.to === 'treasury_stock'))
   assert.equal(at(layout, 'total_liabilities').y, at(layout, 'total_assets').y)
   const sides = ['total_liabilities', 'total_equity'].map((id) => at(layout, id))
   assert.ok(Math.abs(sides[1].y - (sides[0].y + sides[0].height)) < 1e-6)
@@ -148,6 +182,34 @@ const of = (ticker: string, statement: Statement) => {
   // first line 16px down (a box of 株主資本（マイナス） stands where it would go), with the thin line back to it.
   const spot = spots.get('total_equity')!
   assert.ok(spot.anchor === 'end' && spot.x <= deficit.x && spot.top - 11 - (deficit.y + deficit.height) < 24, JSON.stringify(spot))
+  // 資本金など → 累積損失 stand under the liabilities, in the columns right of them (as in the mock).
+  const [current, payables, stock, surplus, earnings] = ['current_liabilities', 'payables', 'capital_stock', 'capital_surplus', 'retained_earnings'].map((id) => at(layout, id))
+  assert.deepEqual([stock.column, surplus.column, earnings.column], [current.column, current.column, payables.column])
+  assert.ok(stock.y > current.y && earnings.y > payables.y)
+}
+// 2656 B/S: 資本剰余金 gives only to deductions (利益剰余金・自己株式 below zero); it stands with 資本金, not at the far left.
+{
+  const { layout } = of('2656', 'bs')
+  const [stock, surplus, earnings, treasury] = ['capital_stock', 'capital_surplus', 'retained_earnings', 'treasury_stock'].map((id) => at(layout, id))
+  assert.deepEqual([surplus.column, earnings.column, treasury.column], [stock.column, stock.column + 1, stock.column + 1])
+  assert.ok(surplus.column > at(layout, 'total_assets').column)
+}
+// 8217 C/F: 使えた現金 stands at the top of its column, as in the mock (the API's order is kept; the screen moves it).
+{
+  const { diagram, layout } = of('8217', 'cf')
+  assert.notEqual(diagram.nodes[0].id, 'cash_available')
+  const hub = at(layout, 'cash_available')
+  assert.ok(layout.nodes.every((placed) => placed.column !== hub.column || placed.y >= hub.y))
+}
+// 6740 P/L (net loss): 純損失 is hatched and feeds the costs; 営業損失・経常損失・税引前損失 are given as numbers.
+{
+  const { diagram } = of('6740', 'pl')
+  const tones = new Map(diagram.nodes.map((node) => [node.id, flowTone('pl', node)]))
+  assert.equal(tones.get('profit'), 'minus')
+  const fed = diagram.links.filter((link) => link.from === 'profit' && tones.get(link.to) !== 'minus')
+  assert.deepEqual(fed.map((link) => [link.to, linkColor(link, tones)]), ['non_operating_expenses', 'extraordinary_loss', 'income_tax'].map((id) => [id, TONE_COLORS.cost]))
+  assert.deepEqual(diagram.aside.map((node) => labelLines(node, 1)[0]).slice(0, 3), ['営業損失', '経常損失', '税引前損失'])
+  assert.deepEqual(diagram.aside.map((node) => formatYen(node.value?.value ?? null)).slice(0, 3), ['−187億', '−305億', '−185億'])
 }
 // 資産の回転: the sales graph stands against 総資産, top to top, to compare their sizes.
 {

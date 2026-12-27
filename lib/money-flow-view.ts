@@ -1,4 +1,4 @@
-import type { FlowKind, FlowNode, FlowValue } from '@/lib/money-flow-diagrams'
+import type { FlowKind, FlowLink, FlowNode, FlowStatement, FlowValue } from '@/lib/money-flow-diagrams'
 
 /**
  * What the money-flow screen says about the API's values (PR-C). Browser-safe: no DB, no React.
@@ -49,4 +49,48 @@ export function labelLines(node: FlowNode, base: number | null): [string, string
 /** A rough width of a label's lines in pixels (12px text): full-width characters 12.5, the rest 7. */
 export function labelWidth(lines: readonly string[]): number {
   return Math.max(...lines.map((line) => [...line].reduce((sum, char) => sum + (char.charCodeAt(0) > 0xff ? 12.5 : 7), 0)))
+}
+
+/**
+ * The mock's colors (owner decision 2026-12-28, in place of the grays): assets, sales and cash; profits and what comes
+ * in; costs, liabilities and what goes out. A flow is its color, lighter. A rest (差し引き) and an item below zero are
+ * hatched; on the cash flow statement an item below zero is money going out, colored as such (as in the mock). The
+ * chosen item is the link color. Never the stock prices' red and blue. Names and signs say the same, for those who
+ * cannot tell the colors apart.
+ */
+export type FlowTone = 'asset' | 'gain' | 'cost' | 'minus'
+export const TONE_COLORS = { asset: '#334155', gain: '#0F766E', cost: '#A9744F' } as const
+export const MINUS_COLORS = { fill: '#FEF3C7', stripe: '#92400E' } as const
+export const CHOSEN_COLOR = '#1A4FA0'
+
+const ASSET_KEYS = new Set([
+  'sales', 'cash', 'receivables', 'inventories', 'current_assets', 'ppe', 'intangible', 'goodwill', 'investments_other',
+  'non_current_assets', 'deferred_assets', 'total_assets', 'cash_begin', 'cash_end', 'cash_available', 'fx', 'other_cash_changes',
+])
+const COST_KEYS = new Set([
+  'cost_of_sales', 'sga', 'other_expenses', 'non_operating_expenses', 'extraordinary_loss', 'finance_costs', 'income_tax',
+  'payables', 'short_debt', 'current_liabilities', 'long_debt', 'non_current_liabilities', 'total_liabilities',
+])
+
+export function flowTone(statement: FlowStatement, node: FlowNode): FlowTone {
+  const value = node.value?.value ?? null
+  if (node.value?.kind === 'difference') return 'minus'
+  if (ASSET_KEYS.has(node.id)) return statement === 'cf' || value == null || value >= 0 ? 'asset' : 'minus'
+  if (statement === 'cf') return value != null && value < 0 ? 'cost' : 'gain'
+  if (value != null && value < 0) return 'minus'
+  return COST_KEYS.has(node.id) ? 'cost' : 'gain'
+}
+
+/** A band's color: what it goes to if that is a cost or an outflow, else what it comes from; a deduction is hatched's ink. */
+export function linkColor(link: FlowLink, tones: ReadonlyMap<string, FlowTone>): string {
+  if (link.deduction) return MINUS_COLORS.stripe
+  const [from, to] = [tones.get(link.from), tones.get(link.to)]
+  const tone = to === 'cost' ? to : from && from !== 'minus' ? from : to && to !== 'minus' ? to : 'minus'
+  return tone === 'minus' ? MINUS_COLORS.stripe : TONE_COLORS[tone]
+}
+
+/** The order the screen lays a diagram out in: the API's, but 使えた現金 at the top of its column, as in the mock. */
+export function screenOrder<T extends { nodes: FlowNode[] }>(diagram: T): T {
+  const hub = diagram.nodes.findIndex((node) => node.id === 'cash_available')
+  return hub <= 0 ? diagram : { ...diagram, nodes: [diagram.nodes[hub], ...diagram.nodes.filter((_, index) => index !== hub)] }
 }
