@@ -48,7 +48,8 @@ const IFRS_LINE: Coverage = { holds: [], beside: [] }
  * Per whole-line element: the parts it holds, and the parts that are lines of their own beside it. A part in
  * neither may be either. Under 売掛金 alone a contract asset may be a line of its own or sit in another line
  * (S100Z3MP, 1382: in a note only); under the construction line 受取手形・完成工事未収入金等 it may be held
- * (S100YG4M, 1848). An IFRS line only meets IFRS parts: a Japanese GAAP part in its context comes from another
+ * (S100YG4M, 1848). What a line ending in 等 holds beyond the names it gives is the company's to say, so only
+ * those names are held and nothing is known to be beside it. An IFRS line only meets IFRS parts: a Japanese GAAP part in its context comes from another
  * statement (a filer with standalone IFRS and Japanese GAAP statements, S100Y6VZ, 4494).
  */
 const COVERAGE: Record<string, Coverage> = {
@@ -67,9 +68,7 @@ const COVERAGE: Record<string, Coverage> = {
   AccountsReceivableTradeAndContractAssets: {
     holds: ['accounts_receivable_trade', 'contract_assets'], beside: ['notes_receivable_trade', 'electronically_recorded_monetary_claims'],
   },
-  NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS: {
-    holds: ['notes_receivable_trade', 'accounts_receivable_trade'], beside: [],
-  },
+  NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS: { holds: ['notes_receivable_trade'], beside: [] },
   TradeAndOtherPayablesCLIFRS: IFRS_LINE,
   TradeAndOtherPayables2CLIFRS: IFRS_LINE,
   TradePayables3CLIFRS: IFRS_LINE,
@@ -81,7 +80,7 @@ const COVERAGE: Record<string, Coverage> = {
     beside: ['notes_payable_trade', 'electronically_recorded_obligations', 'accounts_payable_for_construction_contracts'],
   },
   NotesPayableAccountsPayableForConstructionContractsAndOtherCNS: {
-    holds: ['notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts'], beside: ['electronically_recorded_obligations'],
+    holds: ['notes_payable_trade', 'accounts_payable_for_construction_contracts'], beside: [],
   },
   AccountsPayableForConstructionContractsCNS: {
     holds: ['accounts_payable_for_construction_contracts'], beside: ['notes_payable_trade', 'accounts_payable_trade', 'electronically_recorded_obligations'],

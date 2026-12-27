@@ -47,7 +47,9 @@ for (const which of ['receivables', 'payables'] as const) {
 }
 // 10 of the receivables partial are IFRS lines with a contract asset beside them: on these balance sheets it is a line of
 // its own, but what an IFRS line holds is the company's to say, so it is not added.
-assert.deepEqual(summary, { receivables: { complete: 109, partial: 29, none: 11 }, payables: { complete: 146, partial: 1, none: 2 } })
+// 3 of the payables partial are construction lines ending in 等 (支払手形・工事未払金等) with 電子記録債務 beside them:
+// a line of its own on these balance sheets, but what 等 holds is the company's to say.
+assert.deepEqual(summary, { receivables: { complete: 109, partial: 29, none: 11 }, payables: { complete: 143, partial: 4, none: 2 } })
 
 // The filings where "the whole line plus the other parts" did not give the balance sheet's total (4 and 1) are
 // partial, each for its own reason.
@@ -66,6 +68,16 @@ assert.equal(partialBecause('1382', 'receivables'), 'part_place_unknown')
 // 4494: standalone IFRS and Japanese GAAP statements in one context; the IFRS line meets a Japanese GAAP part.
 assert.equal(partialBecause('4494', 'receivables'), 'mixed_standards')
 assert.equal(partialBecause('4494', 'payables'), 'mixed_standards')
+// 1848, 1720 and 1420: 電子記録債務 beside 支払手形・工事未払金等 is not added.
+for (const ticker of ['1848', '1720', '1420']) {
+  assert.ok(of(ticker).payables.parts.electronically_recorded_obligations, ticker)
+  assert.equal(partialBecause(ticker, 'payables'), 'part_place_unknown')
+}
+// 売掛金 next to 受取手形・完成工事未収入金等 may be in it or a line of its own (no such filing among the 149).
+assert.equal(tradeTotal('receivables', {
+  accounts_receivable: { value: 10, sourceConcept: 'jppfs_cor:NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS' },
+  accounts_receivable_trade: { value: 3, sourceConcept: 'jppfs_cor:AccountsReceivableTrade' },
+}).reason, 'part_place_unknown')
 // 4771: the whole read is the note's 売掛金, while the statement shows 売掛金及び契約資産: partial too.
 assert.equal(partialBecause('4771', 'receivables'), 'part_place_unknown')
 
