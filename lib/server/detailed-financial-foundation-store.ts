@@ -300,3 +300,59 @@ export async function detailedFinancialDocumentAlreadyProcessed(
   if (await detailedFinancialDocumentExists(documentId)) return true
   return ['completed', 'no_data'].includes(String(checkpointRow?.status ?? ''))
 }
+
+/** The rows of one document, as stored (by both ids, so the disclosure_id index is used). */
+export async function loadDetailedFinancialFactsOfDocument(documentId: string): Promise<DetailedFinancialFact[]> {
+  await ensureReady()
+  const result = await client.execute({
+    sql: `SELECT * FROM detailed_financial_facts WHERE disclosure_id = ? AND document_id = ? ORDER BY period_end, metric`,
+    args: [documentId, documentId],
+  })
+  return result.rows.map((row) => rowToFact({ ...row }))
+}
+
+export interface DocumentToCheck {
+  documentId: string
+  /** The parser version the document's rows were stored by (null: rows kept from an earlier parse). */
+  parserVersion: string | null
+  /** The document's last check of the type, if any. */
+  check: { status: string; details: Record<string, unknown> } | null
+}
+
+function details(json: unknown): Record<string, unknown> | null {
+  if (json == null) return null
+  try {
+    const value = JSON.parse(String(json))
+    return value && typeof value === 'object' ? value as Record<string, unknown> : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Documents read by the detailed-financial ingestion (completed, or no_data that may keep rows of an earlier parse),
+ * with their last check of the given type.
+ */
+export async function listDocumentsToCheck(checkType: string): Promise<DocumentToCheck[]> {
+  await ensureReady()
+  const result = await client.execute({
+    sql: `
+      SELECT document.checkpoint_key AS document_id, document.details_json AS read_details,
+        checked.status AS check_status, checked.details_json AS check_details
+      FROM financial_foundation_backfill_checkpoints AS document
+      LEFT JOIN financial_foundation_backfill_checkpoints AS checked
+        ON checked.checkpoint_type = ? AND checked.checkpoint_key = document.checkpoint_key
+      WHERE document.checkpoint_type = 'detailed_financial' AND document.status IN ('completed', 'no_data')
+      ORDER BY document.checkpoint_key
+    `,
+    args: [checkType],
+  })
+  return result.rows.map((row) => {
+    const version = details(row.read_details)?.parserVersion
+    return {
+      documentId: String(row.document_id),
+      parserVersion: typeof version === 'string' ? version : null,
+      check: row.check_status == null ? null : { status: String(row.check_status), details: details(row.check_details) ?? {} },
+    }
+  })
+}

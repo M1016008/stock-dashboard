@@ -1,0 +1,214 @@
+import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
+import type { XbrlFact } from '@/lib/edinet-xbrl-facts'
+import type { ConsolidationScope } from '@/lib/financial-foundation'
+import { tradeTotal, TRADE_PARTS, type TradeLine, type TradeSide } from '@/lib/money-flow-trade-totals'
+
+/**
+ * Whether what the money-flow diagrams take from a filing is made of the lines of its statements (お金の流れ PR-B,
+ * owner decision 2026-12-27, B-1). A job run after the ingestion reads the kept presentation and label linkbases
+ * (`<doc>.pre.xml.gz`, `<doc>.lab.xml.gz`) and stores the result as a checkpoint; pages and APIs read only that,
+ * never the kept files. Turnover days are given only for a side whose check matched.
+ */
+export const MONEY_FLOW_STATEMENT_CHECK_VERSION = 'money-flow-statement-check-v1'
+export const MONEY_FLOW_STATEMENT_CHECK_TYPE = 'money_flow_statement_check'
+
+export type StatementKind = 'balance_sheet' | 'income' | 'cash_flows'
+
+// The statement roles of the 149 kept filings (Japanese GAAP and IFRS, consolidated and standalone). A filing laid
+// out under another role has no statement here, so nothing of it counts as checked.
+const STATEMENT_ROLES: Record<StatementKind, RegExp> = {
+  balance_sheet: /^rol_(?:Consolidated)?(?:BalanceSheet|StatementOfFinancialPositionIFRS)$/,
+  income: /^rol_(?:Consolidated)?(?:StatementOfIncome|StatementOfProfitOrLossIFRS|StatementOfComprehensiveIncome(?:IFRS|SingleStatementIFRS)?)$/,
+  cash_flows: /^rol_(?:Consolidated)?(?:StatementOfCashFlows-indirect|StatementOfCashFlowsIFRS)$/,
+}
+const KINDS = Object.keys(STATEMENT_ROLES) as StatementKind[]
+// Elements of the EDINET taxonomies the parser reads; any other prefix is the company's own.
+const STANDARD_ID = /^(?:jppfs_cor|jpigp_cor|jpcrp_cor)_(.+)$/
+
+/** The lines of one scope's statements. */
+export interface ScopeStatements {
+  /** Standard elements (local names) on each statement. */
+  standard: Record<StatementKind, Set<string>>
+  /** The company's own elements on the balance sheet (ids as in the linkbase). */
+  companyBalanceSheet: Set<string>
+}
+
+const emptyScope = (): ScopeStatements => ({
+  standard: { balance_sheet: new Set(), income: new Set(), cash_flows: new Set() },
+  companyBalanceSheet: new Set(),
+})
+
+function attribute(tag: string, name: string): string | null {
+  return tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] ?? null
+}
+
+/** The statements of a presentation linkbase, by scope; a scope without any statement role is left out. */
+export function readStatementLines(preXml: string): Partial<Record<ConsolidationScope, ScopeStatements>> {
+  const out: Partial<Record<ConsolidationScope, ScopeStatements>> = {}
+  for (const link of preXml.split(/<link:presentationLink\b/).slice(1)) {
+    const role = (attribute(link.slice(0, link.indexOf('>')), 'xlink:role') ?? '').split('/').at(-1) ?? ''
+    const kind = KINDS.find((item) => STATEMENT_ROLES[item].test(role))
+    if (!kind) continue
+    const scope: ConsolidationScope = role.startsWith('rol_Consolidated') ? 'consolidated' : 'standalone'
+    const lines = out[scope] ??= emptyScope()
+    const body = link.slice(0, link.indexOf('</link:presentationLink>') >>> 0)
+    for (const loc of body.match(/<link:loc\b[^>]*>/g) ?? []) {
+      const id = (attribute(loc, 'xlink:href') ?? '').split('#')[1]
+      if (!id) continue
+      const standard = id.match(STANDARD_ID)?.[1]
+      if (standard) lines.standard[kind].add(standard)
+      else if (kind === 'balance_sheet') lines.companyBalanceSheet.add(id)
+    }
+  }
+  return out
+}
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+const decode = (text: string) => text.replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (_, code: string) => (
+  code[0] === '#' ? String.fromCodePoint(code[1].toLowerCase() === 'x' ? parseInt(code.slice(2), 16) : Number(code.slice(1))) : ENTITIES[code.toLowerCase()]
+))
+
+/** The Japanese standard labels of a filing's own elements (label linkbase), by element id. */
+export function readCompanyLabels(labXml: string): Map<string, string> {
+  const locs = new Map<string, string>()
+  for (const tag of labXml.match(/<link:loc\b[^>]*>/g) ?? []) {
+    const id = (attribute(tag, 'xlink:href') ?? '').split('#')[1]
+    const label = attribute(tag, 'xlink:label')
+    if (id && label) locs.set(label, id)
+  }
+  const texts = new Map<string, string>()
+  for (const match of labXml.matchAll(/<link:label\b([^>]*)>([^<]*)<\/link:label>/g)) {
+    const tag = ` ${match[1]}`
+    if (attribute(tag, 'xlink:role') !== 'http://www.xbrl.org/2003/role/label') continue
+    const lang = attribute(tag, 'xml:lang')
+    const key = attribute(tag, 'xlink:label')
+    if (key && (!lang || lang === 'ja')) texts.set(key, decode(match[2]).trim())
+  }
+  const out = new Map<string, string>()
+  for (const tag of labXml.match(/<link:labelArc\b[^>]*>/g) ?? []) {
+    const id = locs.get(attribute(tag, 'xlink:from') ?? '')
+    const text = texts.get(attribute(tag, 'xlink:to') ?? '')
+    if (id && text) out.set(id, text)
+  }
+  return out
+}
+
+// A company's own balance-sheet line that reads as a trade receivable or payable (as in the 149 kept filings:
+// 完成工事未収入金及び契約資産, 受取手形、営業未収金及び契約資産, 売上債権及び契約資産, …).
+const OWN_TRADE_LABEL: Record<TradeSide, RegExp> = {
+  receivables: /(売掛|受取手形|営業未収|完成工事未収|契約資産|電子記録債権|営業債権|売上債権)/,
+  payables: /(買掛|支払手形|工事未払|営業未払|電子記録債務|営業債務|仕入債務)/,
+}
+const WHOLE: Record<TradeSide, DetailedFinancialMetric> = { receivables: 'accounts_receivable', payables: 'accounts_payable' }
+
+export interface CheckFact {
+  metric: DetailedFinancialMetric
+  value: number
+  sourceConcept: string
+  periodEnd: string
+  consolidationScope: ConsolidationScope
+  derivationMethod: string | null
+}
+
+export interface TradeCheck {
+  /**
+   * matched: every element of the whole is a balance-sheet line and no own line of the side has a value;
+   * not_on_statement: an element of the whole is not on the balance sheet (a note); own_line: the balance sheet
+   * has an own line of the side with a value; no_statement: there is no balance sheet for the scope;
+   * nothing_read: no whole is made (no line, or partial in every period).
+   */
+  status: 'matched' | 'not_on_statement' | 'own_line' | 'no_statement' | 'nothing_read'
+  elements: string[]
+  notOnStatement: string[]
+  ownLines: Array<{ id: string; label: string }>
+}
+
+export interface ScopeCheck {
+  statements: Record<StatementKind, boolean>
+  trade: Record<TradeSide, TradeCheck>
+  /** Values read from an element on none of the scope's statements (a note, a table of key figures). */
+  notOnStatement: Array<{ metric: DetailedFinancialMetric; element: string }>
+}
+
+export interface StatementCheckResult {
+  version: typeof MONEY_FLOW_STATEMENT_CHECK_VERSION
+  scopes: Partial<Record<ConsolidationScope, ScopeCheck>>
+}
+
+const localName = (concept: string) => concept.split(':').at(-1) ?? concept
+// A company's own element id in a linkbase: <prefix>_<EDINET code>_<name> (jpcrp030000-asr_E00109-000_X).
+const ownName = (id: string) => id.replace(/^[^_]+_[^_]+_/, '')
+
+/** Names of the elements with a value other than 0 in a context of each scope with no axis but consolidation. */
+export function elementsWithValue(facts: readonly XbrlFact[]): Record<ConsolidationScope, Set<string>> {
+  const out: Record<ConsolidationScope, Set<string>> = { consolidated: new Set(), standalone: new Set() }
+  for (const fact of facts) {
+    const context = fact.context
+    if (fact.numericValue == null || fact.numericValue === 0 || !context) continue
+    if (context.dimensions.some((item) => !/ConsolidatedOrNonConsolidatedAxis$/.test(item.dimension))) continue
+    if (context.consolidation === 'consolidated') out.consolidated.add(fact.localName)
+    else if (context.consolidation === 'non_consolidated') out.standalone.add(fact.localName)
+  }
+  return out
+}
+
+/**
+ * The check of one document: its facts as stored, the statements of its presentation linkbase, its own labels,
+ * and the names of the elements with a value other than 0 in each scope (`elementsWithValue`).
+ */
+export function checkMoneyFlowStatements(input: {
+  facts: CheckFact[]
+  statements: Partial<Record<ConsolidationScope, ScopeStatements>>
+  labels: Map<string, string>
+  ownElementsWithValue: Record<ConsolidationScope, Set<string>>
+}): StatementCheckResult {
+  const scopes: StatementCheckResult['scopes'] = {}
+  for (const scope of ['consolidated', 'standalone'] as const) {
+    const facts = input.facts.filter((fact) => fact.consolidationScope === scope)
+    if (facts.length === 0) continue
+    const lines = input.statements[scope] ?? emptyScope()
+    const onAny = (concept: string) => KINDS.some((kind) => lines.standard[kind].has(localName(concept)))
+    const trade = {} as Record<TradeSide, TradeCheck>
+    for (const side of ['receivables', 'payables'] as const) {
+      const used = new Set<string>()
+      for (const periodEnd of new Set(facts.map((fact) => fact.periodEnd))) {
+        const metrics = [WHOLE[side], ...TRADE_PARTS[side]]
+        const read: Partial<Record<DetailedFinancialMetric, TradeLine>> = {}
+        for (const fact of facts) {
+          if (fact.periodEnd === periodEnd && metrics.includes(fact.metric)) read[fact.metric] = { value: fact.value, sourceConcept: fact.sourceConcept }
+        }
+        const total = tradeTotal(side, read)
+        if (total.status !== 'complete' || !total.whole) continue
+        for (const line of [total.whole, ...total.parts]) used.add(localName(line.sourceConcept))
+      }
+      const elements = [...used].sort()
+      const notOnStatement = elements.filter((element) => !lines.standard.balance_sheet.has(element))
+      const ownLines = [...lines.companyBalanceSheet]
+        .filter((id) => input.ownElementsWithValue[scope].has(ownName(id)) && OWN_TRADE_LABEL[side].test(input.labels.get(id) ?? ''))
+        .map((id) => ({ id, label: input.labels.get(id) ?? '' }))
+      const status: TradeCheck['status'] = lines.standard.balance_sheet.size === 0 ? 'no_statement'
+        : elements.length === 0 ? 'nothing_read'
+          : notOnStatement.length > 0 ? 'not_on_statement'
+            : ownLines.length > 0 ? 'own_line' : 'matched'
+      trade[side] = { status, elements, notOnStatement, ownLines }
+    }
+    const notOnStatement = new Map<string, { metric: DetailedFinancialMetric; element: string }>()
+    for (const fact of facts) {
+      // A value the parser adds up has its parts' elements, not one of its own.
+      if (fact.derivationMethod || onAny(fact.sourceConcept)) continue
+      const element = localName(fact.sourceConcept)
+      notOnStatement.set(`${fact.metric}|${element}`, { metric: fact.metric, element })
+    }
+    scopes[scope] = {
+      statements: Object.fromEntries(KINDS.map((kind) => [kind, lines.standard[kind].size > 0])) as Record<StatementKind, boolean>,
+      trade,
+      notOnStatement: [...notOnStatement.values()].sort((a, b) => a.metric.localeCompare(b.metric)),
+    }
+  }
+  return { version: MONEY_FLOW_STATEMENT_CHECK_VERSION, scopes }
+}
+
+/** Turnover days need a complete whole and a matched check of the side in the same scope. */
+export function tradeCheckAllowsTurnover(check: StatementCheckResult | null, scope: ConsolidationScope, side: TradeSide): boolean {
+  return check?.version === MONEY_FLOW_STATEMENT_CHECK_VERSION && check.scopes[scope]?.trade[side].status === 'matched'
+}

@@ -1,0 +1,245 @@
+// お金の流れ PR-B, B-1 (owner decision 2026-12-27): whether what the diagrams take from a filing is made of the
+// lines of its statements, read from the kept presentation and label linkbases after the ingestion.
+//
+// fixtures/edinet-money-flow/linkbases/ holds the kept _pre.xml and _lab.xml of three real filings, cut down to the
+// statement roles and the labels of the company's own elements on them: S100YD7J (7741 HOYA, 2026-03, IFRS, a
+// correction), S100YCWL (1972, 2026-03, standalone statements only) and S100YIXJ (4771, consolidated). The numbers of
+// S100YD7J are its copy in fixtures/edinet-money-flow; the trade lines of the other two are their rows in
+// trade-lines-149.json.gz. statement-lines-149.json.gz holds, for each of the 149 kept filings and the scope of its
+// statements, what readStatementLines and readCompanyLabels give for the balance sheet: the standard trade elements on
+// it, and the company's own elements whose label reads as a trade line, with whether they carry a value in a context
+// of that scope (elementsWithValue on the filing's numbers). Both were made on 2026-12-27 by a script outside the
+// repository from the kept copies (the 149 filings of the PR-A trial, downloaded through the EDINET API); no DB.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
+
+import { parseEdinetDetailedFinancialFacts, type DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
+import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
+import type { ConsolidationScope } from '@/lib/financial-foundation'
+import {
+  checkMoneyFlowStatements, elementsWithValue, MONEY_FLOW_STATEMENT_CHECK_VERSION, readCompanyLabels, readStatementLines, tradeCheckAllowsTurnover,
+  type CheckFact, type ScopeStatements, type TradeCheck,
+} from '@/lib/money-flow-statement-check'
+import type { TradeLine, TradeSide } from '@/lib/money-flow-trade-totals'
+
+const FIXTURES = path.join(process.cwd(), 'fixtures/edinet-money-flow')
+const gunzip = (file: string) => zlib.gunzipSync(fs.readFileSync(path.join(FIXTURES, file))).toString('utf8')
+const SIDES = ['receivables', 'payables'] as const
+const WHOLE = { receivables: 'accounts_receivable', payables: 'accounts_payable' } as const
+const noValues = (): Record<ConsolidationScope, Set<string>> => ({ consolidated: new Set(), standalone: new Set() })
+
+type Side = { whole: TradeLine | null; parts: Partial<Record<DetailedFinancialMetric, TradeLine>> }
+type TradeRow = { docID: string; ticker: string; scope: ConsolidationScope; receivables: Side; payables: Side }
+const tradeRows: TradeRow[] = JSON.parse(gunzip('trade-lines-149.json.gz'))
+const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckFact[] => SIDES.flatMap((side) => (
+  Object.entries({ ...row[side].parts, ...(row[side].whole ? { [WHOLE[side]]: row[side].whole } : {}) }) as Array<[DetailedFinancialMetric, TradeLine]>
+).filter(([metric]) => !drop.includes(metric)).map(([metric, line]) => ({
+  metric, value: line.value, sourceConcept: line.sourceConcept, periodEnd: 'current', consolidationScope: row.scope, derivationMethod: null,
+})))
+
+// 1. HOYA (S100YD7J): the IFRS trade lines are on the statement of financial position; the equity-method line of the
+// income statement is the company's own element, so the standard one read comes from the segment note, as does
+// interest expense.
+{
+  const reader = new XbrlFactReader(gunzip('S100YD7J.xbrl.gz'))
+  const facts = parseEdinetDetailedFinancialFacts(reader, {
+    ticker: '7741', documentId: 'S100YD7J', publishedAt: '2026-06-17T00:00:00', periodEnd: '2026-03-31', documentType: '130',
+  })
+  const statements = readStatementLines(gunzip('linkbases/S100YD7J.pre.xml.gz'))
+  const result = checkMoneyFlowStatements({ facts, statements, labels: readCompanyLabels(gunzip('linkbases/S100YD7J.lab.xml.gz')), ownElementsWithValue: noValues() })
+  assert.equal(result.version, MONEY_FLOW_STATEMENT_CHECK_VERSION)
+  const consolidated = result.scopes.consolidated!
+  assert.deepEqual(consolidated.statements, { balance_sheet: true, income: true, cash_flows: true })
+  assert.deepEqual(consolidated.trade.receivables, { status: 'matched', elements: ['TradeAndOtherReceivables2CAIFRS'], notOnStatement: [], ownLines: [] })
+  assert.deepEqual(consolidated.trade.payables, { status: 'matched', elements: ['TradeAndOtherPayables2CLIFRS'], notOnStatement: [], ownLines: [] })
+  assert.deepEqual(consolidated.notOnStatement, [
+    { metric: 'equity_method_profit_loss', element: 'ShareOfProfitLossOfInvestmentsAccountedForUsingEquityMethodIFRS' },
+    { metric: 'interest_expense', element: 'InterestExpensesIFRS' },
+  ])
+  assert.ok(statements.consolidated!.standard.income.has('OtherIncomeIFRS'))
+  assert.ok(!statements.consolidated!.standard.income.has('ShareOfProfitLossOfInvestmentsAccountedForUsingEquityMethodIFRS'))
+  assert.equal(tradeCheckAllowsTurnover(result, 'consolidated', 'receivables'), true)
+  assert.equal(tradeCheckAllowsTurnover({ ...result, version: 'money-flow-statement-check-v0' as typeof MONEY_FLOW_STATEMENT_CHECK_VERSION }, 'consolidated', 'receivables'), false)
+  assert.equal(tradeCheckAllowsTurnover(null, 'consolidated', 'receivables'), false)
+  // Laid out under none of the statement roles: nothing of it counts as checked.
+  const none = checkMoneyFlowStatements({ facts, statements: {}, labels: new Map(), ownElementsWithValue: noValues() }).scopes.consolidated!
+  assert.deepEqual(none.statements, { balance_sheet: false, income: false, cash_flows: false })
+  assert.deepEqual([none.trade.receivables.status, none.trade.payables.status], ['no_statement', 'no_statement'])
+  // Elements with a value, by scope: the IFRS line is consolidated only; the same fact at 0, or under a segment, is not.
+  const valued = elementsWithValue(reader.facts)
+  assert.ok(valued.consolidated.has('TradeAndOtherReceivables2CAIFRS') && !valued.standalone.has('TradeAndOtherReceivables2CAIFRS'))
+  const line = reader.facts.find((fact) => fact.localName === 'TradeAndOtherReceivables2CAIFRS' && fact.context?.dimensions.length === 0)!
+  assert.ok(elementsWithValue([line]).consolidated.has('TradeAndOtherReceivables2CAIFRS'))
+  assert.equal(elementsWithValue([{ ...line, numericValue: 0 }]).consolidated.size, 0)
+  // A segment context of the filing (Prior1YearDuration_…LifeCareMember, under OperatingSegmentsAxis).
+  const segment = reader.facts.find((fact) => fact.context?.dimensions.some((item) => /OperatingSegmentsAxis$/.test(item.dimension)))!.context!
+  assert.equal(segment.consolidation, 'consolidated')
+  assert.equal(elementsWithValue([{ ...line, context: segment }]).consolidated.size, 0)
+}
+
+// 2. S100YIXJ (4771): the whole read is 売掛金 (AccountsReceivableTrade) from a note, while the balance sheet says
+// 売掛金及び契約資産 (AccountsReceivableTradeAndContractAssets). As filed the total is partial (where its contract
+// asset sits is not known); without that part it would be complete, and then the check finds the note.
+{
+  const row = tradeRows.find((item) => item.docID === 'S100YIXJ')!
+  const statements = readStatementLines(gunzip('linkbases/S100YIXJ.pre.xml.gz'))
+  const labels = readCompanyLabels(gunzip('linkbases/S100YIXJ.lab.xml.gz'))
+  const asFiled = checkMoneyFlowStatements({ facts: tradeFacts(row), statements, labels, ownElementsWithValue: noValues() }).scopes.consolidated!
+  assert.equal(asFiled.trade.receivables.status, 'nothing_read')
+  assert.deepEqual(asFiled.trade.payables, { status: 'matched', elements: ['AccountsPayableTrade'], notOnStatement: [], ownLines: [] })
+  const withoutPart = checkMoneyFlowStatements({ facts: tradeFacts(row, ['contract_assets']), statements, labels, ownElementsWithValue: noValues() })
+  assert.deepEqual(withoutPart.scopes.consolidated!.trade.receivables,
+    { status: 'not_on_statement', elements: ['AccountsReceivableTrade'], notOnStatement: ['AccountsReceivableTrade'], ownLines: [] })
+  assert.equal(tradeCheckAllowsTurnover(withoutPart, 'consolidated', 'receivables'), false)
+}
+
+// 3. S100YCWL (1972): standalone statements only; the balance sheet has the company's own 完成工事未収入金及び契約資産
+// beside the standard lines. As filed the total is partial; without the contract asset part it would be complete,
+// and the own line keeps it from counting.
+{
+  const row = tradeRows.find((item) => item.docID === 'S100YCWL')!
+  const statements = readStatementLines(gunzip('linkbases/S100YCWL.pre.xml.gz'))
+  assert.deepEqual(Object.keys(statements), ['standalone'])
+  const labels = readCompanyLabels(gunzip('linkbases/S100YCWL.lab.xml.gz'))
+  const own = 'jpcrp030000-asr_E00109-000_AccountsReceivableFromCompletedConstructionContractsAndContractAssetsCA'
+  // The standard label, not the verbose one (完成工事未収入金及び契約資産、流動資産).
+  assert.equal(labels.get(own), '完成工事未収入金及び契約資産')
+  const values = { consolidated: new Set<string>(), standalone: new Set(['AccountsReceivableFromCompletedConstructionContractsAndContractAssetsCA']) }
+  const asFiled = checkMoneyFlowStatements({ facts: tradeFacts(row), statements, labels, ownElementsWithValue: values })
+  assert.equal(asFiled.scopes.consolidated, undefined)
+  assert.equal(asFiled.scopes.standalone!.trade.receivables.status, 'nothing_read')
+  const withoutPart = checkMoneyFlowStatements({ facts: tradeFacts(row, ['contract_assets']), statements, labels, ownElementsWithValue: values })
+  assert.deepEqual(withoutPart.scopes.standalone!.trade.receivables, {
+    status: 'own_line', elements: ['AccountsReceivableTrade', 'ElectronicallyRecordedMonetaryClaimsOperatingCA', 'NotesReceivableTrade'],
+    notOnStatement: [], ownLines: [{ id: own, label: '完成工事未収入金及び契約資産' }],
+  })
+  // An own line with no value in the scope does not count.
+  const empty = checkMoneyFlowStatements({ facts: tradeFacts(row, ['contract_assets']), statements, labels, ownElementsWithValue: noValues() })
+  assert.equal(empty.scopes.standalone!.trade.receivables.status, 'matched')
+}
+
+// 4. The 149 kept filings.
+{
+  type LineRow = { docID: string; scope: ConsolidationScope; statements: Record<string, boolean> | null; balanceSheetTrade: string[]
+    ownBalanceSheet: Array<{ id: string; label: string; hasValue: boolean }> }
+  const lineRows: LineRow[] = JSON.parse(gunzip('statement-lines-149.json.gz'))
+  assert.equal(lineRows.length, 149)
+  const counts: Record<TradeSide, Record<TradeCheck['status'], number>> = {
+    receivables: { matched: 0, not_on_statement: 0, own_line: 0, no_statement: 0, nothing_read: 0 },
+    payables: { matched: 0, not_on_statement: 0, own_line: 0, no_statement: 0, nothing_read: 0 },
+  }
+  const notMatched: string[] = []
+  for (const lines of lineRows) {
+    const row = tradeRows.find((item) => item.docID === lines.docID && item.scope === lines.scope)!
+    assert.ok(row, lines.docID)
+    assert.ok(lines.statements?.balance_sheet && lines.statements.income, `${lines.docID}: a balance sheet and an income statement`)
+    const scopeLines: ScopeStatements = {
+      standard: { balance_sheet: new Set(lines.balanceSheetTrade), income: new Set(), cash_flows: new Set() },
+      companyBalanceSheet: new Set(lines.ownBalanceSheet.map((item) => item.id)),
+    }
+    const values = noValues()
+    for (const item of lines.ownBalanceSheet) if (item.hasValue) values[lines.scope].add(item.id.replace(/^[^_]+_[^_]+_/, ''))
+    const result = checkMoneyFlowStatements({
+      facts: tradeFacts(row), statements: { [lines.scope]: scopeLines },
+      labels: new Map(lines.ownBalanceSheet.map((item) => [item.id, item.label])), ownElementsWithValue: values,
+    })
+    for (const side of SIDES) {
+      const check = result.scopes[lines.scope]!.trade[side]
+      counts[side][check.status] += 1
+      if (check.status !== 'matched' && check.status !== 'nothing_read') notMatched.push(`${lines.docID}:${side}:${check.status}`)
+    }
+  }
+  // Every complete total of the 149 (109 and 143, as in test-money-flow-trade-totals) is made of balance-sheet lines,
+  // with no own trade line beside it; the rest have no whole (partial or no line).
+  assert.deepEqual(counts, {
+    receivables: { matched: 109, not_on_statement: 0, own_line: 0, no_statement: 0, nothing_read: 40 },
+    payables: { matched: 143, not_on_statement: 0, own_line: 0, no_statement: 0, nothing_read: 6 },
+  })
+  assert.deepEqual(notMatched, [])
+}
+
+// 5. The job after the ingestion, on the isolated test database (npm run test:money-flow-statement-check): it reads
+// the kept files of each stored document, saves one checkpoint per document, and writes no fact.
+async function job() {
+  if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test') throw new Error('run through npm run test:money-flow-statement-check (isolated test database)')
+  const { client } = await import('@/lib/db/client')
+  const { DETAILED_FINANCIAL_PARSER_VERSION } = await import('@/lib/detailed-financial-foundation')
+  const { storeDetailedFinancialDocument } = await import('@/lib/server/detailed-financial-foundation-store')
+  const { buildNumericXbrlArchive, writeLinkbaseArchive, writeNumericXbrlArchive } = await import('@/lib/server/edinet-xbrl-archive')
+  const { runMoneyFlowStatementCheck } = await import('./check-money-flow-statements')
+  const { MONEY_FLOW_STATEMENT_CHECK_TYPE } = await import('@/lib/money-flow-statement-check')
+
+  const reader = new XbrlFactReader(gunzip('S100YD7J.xbrl.gz'))
+  const parse = (documentId: string) => parseEdinetDetailedFinancialFacts(reader, {
+    ticker: '7741', documentId, publishedAt: '2026-06-17T00:00:00', periodEnd: '2026-03-31', documentType: '130',
+  })
+  const parsed = parse('S100YD7J')
+  // S100MISS: the same filing read as another document, whose linkbases were not kept.
+  const copy = parse('S100MISS')
+  assert.ok(copy.every((fact) => !parsed.some((other) => other.factId === fact.factId)))
+  for (const [documentId, facts] of [['S100YD7J', parsed], ['S100MISS', copy]] as const) {
+    await storeDetailedFinancialDocument({ documentId, facts, checkpoint: { status: 'completed', sourceRows: reader.facts.length, persistedRows: facts.length, details: {} } })
+  }
+  const archiveDir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'statement-check-'))
+  for (const documentId of ['S100YD7J', 'S100MISS']) writeNumericXbrlArchive(archiveDir, documentId, buildNumericXbrlArchive(reader, documentId))
+  for (const kind of ['pre', 'lab'] as const) {
+    writeLinkbaseArchive(archiveDir, 'S100YD7J', kind, Buffer.from(gunzip(`linkbases/S100YD7J.${kind}.xml.gz`), 'utf8'))
+  }
+  const factRows = async () => Number((await client.execute(`SELECT COUNT(*) AS count FROM detailed_financial_facts`)).rows[0].count)
+  const before = await factRows()
+  const saved = async (documentId: string) => {
+    const row = (await client.execute({
+      sql: `SELECT status, details_json FROM financial_foundation_backfill_checkpoints WHERE checkpoint_type = ? AND checkpoint_key = ?`,
+      args: [MONEY_FLOW_STATEMENT_CHECK_TYPE, documentId],
+    })).rows[0]
+    return row ? { status: String(row.status), details: JSON.parse(String(row.details_json)) } : null
+  }
+  await assert.rejects(runMoneyFlowStatementCheck({ archiveDir: '' }), /DETAIL_FIN_ARCHIVE_DIR is required/)
+
+  // A limit stops the run after that many documents (they are taken in id order: S100MISS first).
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir, limit: 1 }), { documents: 2, checked: 0, skipped: 0, missingFiles: 1, noRows: 0 })
+  assert.equal(await saved('S100YD7J'), null)
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), { documents: 2, checked: 1, skipped: 0, missingFiles: 1, noRows: 0 })
+  const checked = await saved('S100YD7J')
+  assert.equal(checked?.status, 'completed')
+  assert.equal(checked?.details.version, MONEY_FLOW_STATEMENT_CHECK_VERSION)
+  assert.equal(checked?.details.parserVersion, DETAILED_FINANCIAL_PARSER_VERSION)
+  assert.equal(checked?.details.scopes.consolidated.trade.receivables.status, 'matched')
+  assert.equal(tradeCheckAllowsTurnover(checked?.details, 'consolidated', 'payables'), true)
+  assert.deepEqual(await saved('S100MISS'), {
+    status: 'missing_files', details: { version: MONEY_FLOW_STATEMENT_CHECK_VERSION, parserVersion: DETAILED_FINANCIAL_PARSER_VERSION, missing: { pre: 'absent', lab: 'absent', numbers: null } },
+  })
+  assert.equal(await factRows(), before)
+
+  // Checked once; a document whose files were missing is looked at again, and found once they are kept.
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), { documents: 2, checked: 0, skipped: 1, missingFiles: 1, noRows: 0 })
+  for (const kind of ['pre', 'lab'] as const) {
+    writeLinkbaseArchive(archiveDir, 'S100MISS', kind, Buffer.from(gunzip(`linkbases/S100YD7J.${kind}.xml.gz`), 'utf8'))
+  }
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), { documents: 2, checked: 1, skipped: 1, missingFiles: 0, noRows: 0 })
+  assert.equal((await saved('S100MISS'))?.status, 'completed')
+  // Rows stored by another parser version are checked again; so is everything when asked.
+  await client.execute({
+    sql: `UPDATE financial_foundation_backfill_checkpoints SET details_json = ? WHERE checkpoint_type = 'detailed_financial' AND checkpoint_key = 'S100YD7J'`,
+    args: [JSON.stringify({ parserVersion: 'edinet-detailed-financial-v4' })],
+  })
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), { documents: 2, checked: 1, skipped: 1, missingFiles: 0, noRows: 0 })
+  assert.equal((await saved('S100YD7J'))?.details.parserVersion, 'edinet-detailed-financial-v4')
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir, recheck: true }), { documents: 2, checked: 2, skipped: 0, missingFiles: 0, noRows: 0 })
+  // A document read with no rows (no_data, nothing kept) is recorded as such.
+  await client.execute(`DELETE FROM detailed_financial_facts WHERE disclosure_id = 'S100MISS'`)
+  await client.execute(`UPDATE financial_foundation_backfill_checkpoints SET status = 'no_data', details_json = '{}' WHERE checkpoint_type = 'detailed_financial' AND checkpoint_key = 'S100MISS'`)
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), { documents: 2, checked: 0, skipped: 1, missingFiles: 0, noRows: 1 })
+  assert.equal((await saved('S100MISS'))?.status, 'no_rows')
+  // Only the checkpoints of the check were written by it.
+  const types = (await client.execute(`SELECT checkpoint_type, COUNT(*) AS count FROM financial_foundation_backfill_checkpoints GROUP BY checkpoint_type ORDER BY checkpoint_type`)).rows
+  assert.deepEqual(types.map((row) => `${row.checkpoint_type}:${row.count}`), ['detailed_financial:2', `${MONEY_FLOW_STATEMENT_CHECK_TYPE}:2`])
+  fs.rmSync(archiveDir, { recursive: true, force: true })
+}
+
+job().then(() => console.log('money-flow statement check: ok')).catch((error) => {
+  console.error(error)
+  process.exit(1)
+})

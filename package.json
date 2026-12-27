@@ -193,6 +193,8 @@
     "test:detailed-financial": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-detailed-financial-foundation.ts",
     "test:detailed-financial-flow": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-detailed-financial-flow.ts",
     "test:money-flow-trade-totals": "tsx scripts/test-money-flow-trade-totals.ts",
+    "test:money-flow-statement-check": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-money-flow-statement-check.ts",
+    "check:money-flow-statements": "USE_LOCAL_DB=1 tsx scripts/check-money-flow-statements.ts",
     "verify:detailed-financial:edinet": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-detailed-financial-edinet.ts",
     "test:stock-decision-summary": "tsx scripts/test-stock-decision-summary.ts",
     "test:stock-sector-context": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-stock-sector-context.ts",
