@@ -1,5 +1,5 @@
 // components/ui/RankingStockCell.tsx
-// 順位つきの表（RankingTable）の銘柄の欄。のぞき見（StockPreviewTrigger）はチャートを読み込むので、表の部品とは別のファイルに置く。
+// 表（DataTable）の銘柄の欄。のぞき見（StockPreviewTrigger）はチャートを読み込むので、表の部品とは別のファイルに置く。
 
 import Link from 'next/link'
 import type { ReactNode } from 'react'
