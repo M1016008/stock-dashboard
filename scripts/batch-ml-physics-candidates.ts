@@ -13,6 +13,8 @@ import {
   type PhysicsDirection,
   type PhysicsFeatureProfile,
 } from '@/lib/backtest/ml-physics'
+import { isProbabilityHorizon } from '@/lib/ml/probability-record'
+import { recordDailyProbabilitiesSafely } from '@/lib/ml/probability-record-db'
 
 type FeatureRow = {
   ticker: string
@@ -85,6 +87,13 @@ function modelScore(row: FeatureRow, model: ModelRow | undefined, direction: Phy
     return { profile, score: sigmoid((model.intercept ?? 0) + dot(weights, vector)) }
   }
   return { profile, score: heuristic(profile, direction) }
+}
+
+// 全銘柄の確率（③ T5a）。モデルがあり、特徴量の数が合うときだけ。代わりの点数（heuristic）は確率ではないので出さない
+function modelProbability(row: FeatureRow, model: ModelRow | undefined): number | null {
+  if (!model || parseJson<number[]>(row.vector_json, []).length !== ML_PHYSICS_FEATURE_NAMES.length) return null
+  const { profile, score } = modelScore(row, model, model.direction)
+  return profile ? score : null
 }
 
 async function latestDate(): Promise<string | null> {
@@ -182,6 +191,18 @@ async function main() {
     for (const direction of ['up', 'down', 'wait'] as PhysicsDirection[]) {
       const count = await buildDirection(date, horizon, direction, rows, modelMap.get(`${horizon}:${direction}`))
       console.log(`ml physics candidates ${date}: horizon=${horizon} direction=${direction} rows=${count}/${rows.length}`)
+    }
+    if (isProbabilityHorizon(horizon)) {
+      const upModel = modelMap.get(`${horizon}:up`)
+      const downModel = modelMap.get(`${horizon}:down`)
+      await recordDailyProbabilitiesSafely({
+        asOfDate: date,
+        family: 'physics',
+        horizon,
+        upModelName: upModel?.model_name,
+        downModelName: downModel?.model_name,
+        scores: rows.map((row) => ({ ticker: row.ticker, up: modelProbability(row, upModel), down: modelProbability(row, downModel) })),
+      })
     }
   }
 }
