@@ -572,8 +572,10 @@ const CONCEPT_RULES: ConceptRule[] = [
   { metric: 'filed_ordinary_income', valueKind: 'duration', concepts: ['OrdinaryIncome'] },
   { metric: 'filed_profit_attributable_to_owners', valueKind: 'duration', concepts: ['ProfitLossAttributableToOwnersOfParentIFRS', 'ProfitLossAttributableToOwnersOfParent'] },
   { metric: 'filed_profit_attributable_to_non_controlling_interests', valueKind: 'duration', concepts: ['ProfitLossAttributableToNonControllingInterestsIFRS', 'ProfitLossAttributableToNonControllingInterests'] },
-  { metric: 'other_income', valueKind: 'duration', concepts: ['OtherIncomeIFRS', 'OtherOperatingIncomeIFRS'] },
-  { metric: 'other_expenses', valueKind: 'duration', concepts: ['OtherExpensesIFRS', 'OtherOperatingExpensesIFRS'] },
+  // その他の営業収益・費用 first: a filer that puts them on the statement may file その他の収益・費用 in the note
+  // that breaks them down (4005, 2914, 2501); a filer whose statement says その他の収益・費用 files only those.
+  { metric: 'other_income', valueKind: 'duration', concepts: ['OtherOperatingIncomeIFRS', 'OtherIncomeIFRS'] },
+  { metric: 'other_expenses', valueKind: 'duration', concepts: ['OtherOperatingExpensesIFRS', 'OtherExpensesIFRS'] },
   { metric: 'equity_method_profit_loss', valueKind: 'duration', concepts: ['ShareOfProfitLossOfInvestmentsAccountedForUsingEquityMethodIFRS'] },
   { metric: 'profit_from_discontinued_operations', valueKind: 'duration', concepts: ['ProfitLossFromDiscontinuedOperationsIFRS'] },
   { metric: 'operating_cash_flow', valueKind: 'duration', concepts: ['NetCashProvidedByUsedInOperatingActivitiesIFRS', 'NetCashProvidedByUsedInOperatingActivities'] },

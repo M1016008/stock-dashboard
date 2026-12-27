@@ -314,6 +314,13 @@ const TRADE_PARTS_JGAAP = ['notes_receivable_trade', 'accounts_receivable_trade'
 const IFRS_ONLY_V5 = ['other_income', 'other_expenses', 'equity_method_profit_loss', 'profit_from_discontinued_operations',
   'net_change_in_cash_before_fx', 'equity_attributable_to_owners']
 const JGAAP_ONLY_V5 = ['filed_ordinary_income', 'other_changes_in_cash', 'subscription_rights_to_shares']
+// The items version 5 added: the money-flow items read before it must read as they did.
+const V5_METRICS = new Set<string>(['filed_revenue', 'filed_operating_income', 'filed_ordinary_income', 'filed_profit_attributable_to_owners',
+  'filed_profit_attributable_to_non_controlling_interests', 'other_income', 'other_expenses', 'equity_method_profit_loss',
+  'profit_from_discontinued_operations', 'operating_cash_flow', 'investing_cash_flow', 'financing_cash_flow', 'fx_effect_on_cash',
+  'net_change_in_cash', 'net_change_in_cash_before_fx', 'other_changes_in_cash', 'cash_flow_statement_cash',
+  'equity_attributable_to_owners', 'accumulated_other_comprehensive_income', 'subscription_rights_to_shares'])
+assert.equal(V5_METRICS.size, 20)
 const JGAAP_ONLY = ['cash_and_deposits', 'investments_and_other_assets', 'deferred_assets', 'shareholders_equity',
   'non_operating_income', 'non_operating_expenses', 'extraordinary_income', 'extraordinary_loss']
 
@@ -325,16 +332,20 @@ interface RealFiling {
   documentType: '120' | '130'
   // Count and digest of the existing items as main (aad6b3a) reads the same fixture: they must not change.
   existing: [number, string]
+  // Count and digest of the money-flow items read before version 5, as c22b544 reads its own copy of the fixture.
+  earlierFlow: [number, string]
   // Items this filing does not carry (or files empty): they must be missing, never 0.
   absent: string[]
   values: Record<string, number>
   // Cash-flow lines under the company's own element, which are not read, by period end (as filed).
   cashLinesNotRead?: Record<string, number>
+  // The element a current consolidated value must come from, where a note files the same value under another.
+  sources?: Record<string, string>
 }
 const REAL: RealFiling[] = [
   {
     docID: 'S100YH2B', ticker: '7201', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
-    existing: [71, '855d914a2baba3bf'],
+    existing: [71, '855d914a2baba3bf'], earlierFlow: [115, '03360650c2561beb'],
     absent: ['dividends_paid', 'finance_income', 'finance_costs', 'proceeds_from_short_term_borrowings', 'repayments_of_short_term_borrowings',
       ...TRADE_PARTS_JGAAP, 'contract_assets', ...IFRS_ONLY_V5, 'other_changes_in_cash', 'subscription_rights_to_shares'],
     values: { profit_loss: -526_666_000_000, deferred_assets: 9_944_000_000, cash_and_deposits: 1_575_442_000_000, purchase_of_treasury_stock: -1_000_000,
@@ -347,7 +358,7 @@ const REAL: RealFiling[] = [
   },
   {
     docID: 'S100YAHE', ticker: '6861', standard: 'JGAAP', periodEnd: '2026-03-20', documentType: '120',
-    existing: [55, '28fed07ec102f016'],
+    existing: [55, '28fed07ec102f016'], earlierFlow: [92, 'cb3a5189defcca5e'],
     absent: ['extraordinary_income', 'extraordinary_loss', 'short_term_borrowings_net_change', 'proceeds_from_long_term_borrowings',
       'repayments_of_long_term_borrowings', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock', 'deferred_assets',
       'raw_materials_and_supplies', 'purchase_of_noncurrent_assets', 'contract_assets', 'electronically_recorded_monetary_claims',
@@ -364,7 +375,7 @@ const REAL: RealFiling[] = [
   },
   {
     docID: 'S100YE9I', ticker: '4063', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
-    existing: [75, '2075816fd01903dd'],
+    existing: [75, '2075816fd01903dd'], earlierFlow: [108, '03ac903a9637fb8f'],
     absent: ['finance_income', 'finance_costs', 'proceeds_from_bonds', 'redemption_of_bonds', ...IFRS_ONLY_V5, 'other_changes_in_cash'],
     values: { treasury_stock: -612_696_000_000, purchase_of_treasury_stock: -500_006_000_000, cash_and_deposits: 1_660_060_000_000,
       filed_revenue: 2_573_969_000_000, filed_operating_income: 635_204_000_000, investing_cash_flow: -544_806_000_000,
@@ -372,7 +383,10 @@ const REAL: RealFiling[] = [
   },
   {
     docID: 'S100YAUO', ticker: '4005', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
-    existing: [71, 'cd905b6e51841af6'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock',
+    existing: [71, 'cd905b6e51841af6'], earlierFlow: [93, '69b9b447d3f4b596'],
+    // その他の営業収益・費用 are the statement lines; the note that breaks them down files the same values as その他の収益・費用.
+    sources: { other_income: 'OtherOperatingIncomeIFRS', other_expenses: 'OtherOperatingExpensesIFRS' },
+    absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock',
       ...JGAAP_ONLY_V5, 'profit_from_discontinued_operations', 'net_change_in_cash_before_fx'],
     // Cash moved to (-18,266) and back from (+22,224) assets held for sale, filed under the company's own element.
     cashLinesNotRead: { '2025-03-31': -18_266_000_000, '2026-03-31': 22_224_000_000 },
@@ -385,7 +399,7 @@ const REAL: RealFiling[] = [
   {
     docID: 'S100YD7J', ticker: '7741', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '130',
     // No operating profit line, and the net change in cash is shown before the exchange-rate effect.
-    existing: [61, '832f1238ce40ebb9'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets',
+    existing: [61, '832f1238ce40ebb9'], earlierFlow: [95, 'b65c83c7a99cbcdd'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets',
       ...JGAAP_ONLY_V5, 'filed_operating_income', 'net_change_in_cash', 'profit_from_discontinued_operations'],
     values: { purchase_of_treasury_stock: -171_970_000_000, treasury_stock: -78_759_000_000, total_assets: 1_300_897_000_000,
       filed_revenue: 947_749_000_000, net_change_in_cash_before_fx: 9_601_000_000, fx_effect_on_cash: 30_524_000_000,
@@ -394,7 +408,7 @@ const REAL: RealFiling[] = [
   {
     docID: 'S100YGBO', ticker: '6501', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
     // No operating profit line (its own EBIT line is not read).
-    existing: [69, '1530008d66098b41'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'capital_surplus', 'change_in_trade_receivables',
+    existing: [69, '1530008d66098b41'], earlierFlow: [82, '9138c2238d3e5f54'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'capital_surplus', 'change_in_trade_receivables',
       ...JGAAP_ONLY_V5, 'filed_operating_income', 'net_change_in_cash_before_fx'],
     values: { profit_loss: 851_431_000_000, total_assets: 15_041_246_000_000,
       filed_revenue: 10_586_781_000_000, filed_profit_attributable_to_owners: 802_368_000_000, operating_cash_flow: 1_668_061_000_000,
@@ -403,7 +417,7 @@ const REAL: RealFiling[] = [
   {
     // Equity below zero: the negative totals are stored as filed.
     docID: 'S100YH91', ticker: '6740', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
-    existing: [59, 'a5ceab8f85df16c0'],
+    existing: [59, 'a5ceab8f85df16c0'], earlierFlow: [102, 'af037951dddffa1b'],
     absent: ['deferred_assets', 'finance_income', 'finance_costs', 'proceeds_from_long_term_borrowings', 'repayments_of_long_term_borrowings',
       'proceeds_from_bonds', 'redemption_of_bonds', 'dividends_paid', 'purchase_of_treasury_stock',
       'filed_profit_attributable_to_non_controlling_interests', ...IFRS_ONLY_V5, 'other_changes_in_cash'],
@@ -415,7 +429,7 @@ const REAL: RealFiling[] = [
   },
   {
     docID: 'S100O7VN', ticker: '7012', standard: 'JGAAP', periodEnd: '2022-03-31', documentType: '120',
-    existing: [75, 'f9a82ccf2a710c52'],
+    existing: [75, 'f9a82ccf2a710c52'], earlierFlow: [117, '57e70b6e712ac4ad'],
     // Its receivables change is filed under the company's own element: missing here, not taken from another line.
     absent: ['deferred_assets', 'finance_income', 'finance_costs', 'change_in_trade_receivables', 'purchase_of_treasury_stock',
       ...IFRS_ONLY_V5, 'other_changes_in_cash', 'subscription_rights_to_shares'],
@@ -431,7 +445,7 @@ const REAL: RealFiling[] = [
   {
     docID: 'S100R4RQ', ticker: '7012', standard: 'IFRS', periodEnd: '2023-03-31', documentType: '120',
     // Its business profit line is the company's own element: no operating profit is read.
-    existing: [76, '98b4a15e774b6de8'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'purchase_of_treasury_stock',
+    existing: [76, '98b4a15e774b6de8'], earlierFlow: [109, '389cbd926e90d81f'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'purchase_of_treasury_stock',
       ...JGAAP_ONLY_V5, 'filed_operating_income', 'net_change_in_cash_before_fx', 'profit_from_discontinued_operations'],
     values: { filed_revenue: 1_725_609_000_000, net_change_in_cash: 29_909_000_000, equity_attributable_to_owners: 576_201_000_000,
       accumulated_other_comprehensive_income: 36_852_000_000, accounts_receivable: 470_398_000_000, contract_assets: 159_422_000_000, total_assets: 2_457_725_000_000, change_in_trade_receivables: -59_334_000_000, change_in_trade_payables: 42_213_000_000, finance_costs: 14_297_000_000 },
@@ -443,12 +457,14 @@ function readFixture(docID: string): XbrlFactReader {
   return new XbrlFactReader(zlib.gunzipSync(fs.readFileSync(file)).toString('utf8'))
 }
 
-function existingDigest(facts: DetailedFinancialFact[]): [number, string] {
-  const lines = facts.filter((fact) => !FLOW_METRICS.has(fact.metric))
-    .map((fact) => `${fact.metric}|${fact.periodStart}|${fact.periodEnd}|${fact.consolidationScope}|${fact.sourceConcept}|${fact.value}`)
+function digest(facts: DetailedFinancialFact[], keep: (metric: string) => boolean, withStandard = false): [number, string] {
+  const lines = facts.filter((fact) => keep(fact.metric))
+    .map((fact) => `${fact.metric}|${fact.periodStart}|${fact.periodEnd}|${fact.consolidationScope}|${withStandard ? `${fact.accountingStandard}|` : ''}${fact.sourceConcept}|${fact.value}`)
     .sort()
   return [lines.length, createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16)]
 }
+const existingDigest = (facts: DetailedFinancialFact[]) => digest(facts, (metric) => !FLOW_METRICS.has(metric))
+const earlierFlowDigest = (facts: DetailedFinancialFact[]) => digest(facts, (metric) => FLOW_METRICS.has(metric) && !V5_METRICS.has(metric), true)
 
 async function checkRealFilings() {
   const summary: Record<string, { facts: number; flowItems: number }> = {}
@@ -480,6 +496,11 @@ async function checkRealFilings() {
     assert.ok(facts.filter((fact) => fact.metric === 'cash_and_cash_equivalents' && fact.consolidationScope === 'consolidated'
       && fact.periodEnd === filing.periodEnd).every((fact) => !replaced.includes(fact)), `${label}: the consolidated cash equivalents must be the filed line`)
     assert.deepEqual(existingDigest(facts), filing.existing, `${label}: the existing items must read as before`)
+    assert.deepEqual(earlierFlowDigest(facts), filing.earlierFlow, `${label}: the money-flow items before version 5 must read as before`)
+    for (const [metric, element] of Object.entries(filing.sources ?? {})) {
+      const found = facts.find((fact) => fact.metric === metric && fact.consolidationScope === 'consolidated' && fact.periodEnd === filing.periodEnd)
+      assert.ok(found?.sourceConcept.endsWith(`:${element}`), `${label}: ${metric} must come from ${element}, not ${found?.sourceConcept}`)
+    }
 
     // Consolidated and standalone are kept apart, by the context the value was filed in.
     for (const fact of facts) {
