@@ -1,15 +1,15 @@
 // 週次を速くする直し 3-2 の試験: status-evaluate の「続きの探し方」と「最新のラベルの日」が、元（aad6b3a）と同じ結果になること。
-// 表の形は lib/db/migrate.ts（ticker_universe :125、ml_feature_vectors_v2 :2427、ml_short_labels :2457）と
-// scripts/batch-ml-physics-status-evaluate.ts の ensureTables の写し。値は作ったもの: 問い合わせは feature_json の中身を読まないので、
-// 状態が散らばるように速度・距離を変えただけ。元の問い合わせは、この試験の中にだけ残す。
+// 小さな DB は scripts/lib/physics-walkforward-fixture.ts（表の形は lib/db/migrate.ts の写し、値は作ったもの）。
+// 元の問い合わせは、この試験の中にだけ残す。
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { createClient, type Client, type InValue } from '@libsql/client'
+import { createClient, type Client } from '@libsql/client'
 import { analyzePhysicsProfile, type PhysicsStatus } from '@/lib/ml/physics-analysis'
 import { latestLabelDateQuery, missingStatusRowsQuery, type RowsQuery } from '@/lib/ml/physics-walkforward-rows'
+import { buildPhysicsFixture, FIXTURE_FEATURE_SET as FEATURE_SET, weekdays } from './lib/physics-walkforward-fixture'
 
 if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
   throw new Error('Run with npm run test:physics-status-seek (the isolated test runtime)')
@@ -17,10 +17,8 @@ if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_D
 const root = process.cwd()
 const runtimeDatabase = process.env.STOCKBOARD_DB_PATH
 const workDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'physics-status-seek-'))
-const FEATURE_SET = 'ma_physics_v4'
-const OTHER_SET = 'ma_physics_v3'
-const TICKERS = ['1301', '130A', '7203', '7203.T', '72030', 'AAPL', 'BRK-B', 'BRK.B', 'aapl']
-const ACTIVE: Record<string, number> = { '1301': 1, '130A': 1, '7203': 1, '7203.T': 1, '72030': 0, AAPL: 1, 'BRK.B': 1, aapl: 1 } // BRK-B は一覧に無い
+const DAYS = weekdays('2024-01-02', '2024-03-08') // うるう日 2024-02-29 を含む
+const buildFixture = (file: string) => buildPhysicsFixture(file, DAYS)
 // scripts/batch-ml-physics-status-evaluate.ts の STATUS_TARGET の写し（元のやり方で下ごしらえを埋めるため）
 const STATUS_TARGET: Record<PhysicsStatus, string> = {
   上昇加速: 'up', 上昇継続: 'up', 押し目形成: 'up', 反発準備: 'up', 過熱注意: 'down', 失速警戒: 'down', 下落加速: 'down', 見送り: 'wait', 算出待ち: 'wait',
@@ -53,83 +51,6 @@ async function oldCutoff(client: Client, horizon: number, recentDays: number, en
     args: [horizon, latest, recentDays],
   })
   return (rows.rows[0]?.date as string | null) ?? null
-}
-
-function weekdays(): string[] {
-  const days: string[] = []
-  for (let t = Date.UTC(2024, 0, 2); t <= Date.UTC(2024, 2, 8); t += 86_400_000) {
-    const day = new Date(t)
-    if (day.getUTCDay() !== 0 && day.getUTCDay() !== 6) days.push(day.toISOString().slice(0, 10))
-  }
-  return days
-}
-const DAYS = weekdays()
-
-function profileJson(seed: number): string {
-  if (seed === 17) return '{broken'
-  if (seed === 23) return '{}'
-  const r = (k: number) => ((seed * 9301 + k * 49297) % 233280) / 233280
-  const s = (k: number, span: number) => Number(((r(k) - 0.5) * span).toFixed(3))
-  return JSON.stringify({
-    maOrder: r(1) > 0.5 ? '5日>25日>75日>200日' : '200日>75日>25日>5日',
-    velocities: { sma5: { d5: s(2, 5) }, sma25: { d5: s(3, 2) }, sma75: { d10: s(4, 2) }, sma200: { d10: s(5, 1) } },
-    accelerations: { sma5: { d5: s(6, 1) }, sma25: { d5: s(7, 0.5) } },
-    gaps: { sma5To25Pct: s(8, 30), sma25To75Pct: s(9, 20), sma75To200Pct: s(10, 20) },
-    gapVelocity: { sma5To25D5: s(11, 2), sma25To75D5: s(12, 2) },
-    pricePosition: { sma5: s(13, 8), sma25: s(14, 16) },
-    distanceToRecentHighPct: s(15, 20),
-    ...(seed === 31 ? { note: 'x'.repeat(200_000) } : {}),
-  })
-}
-
-async function buildFixture(file: string): Promise<void> {
-  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(file + suffix, { force: true })
-  const client = createClient({ url: `file:${file}` })
-  const statements: Array<string | { sql: string; args: InValue[] }> = [
-    `CREATE TABLE ticker_universe (ticker TEXT PRIMARY KEY, name TEXT, active INTEGER NOT NULL DEFAULT 1, added_at INTEGER NOT NULL DEFAULT (unixepoch()))`,
-    `CREATE TABLE ml_feature_vectors_v2 (ticker TEXT NOT NULL, date TEXT NOT NULL, feature_set TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, stage_code TEXT,
-      feature_json TEXT NOT NULL, vector_json TEXT NOT NULL, computed_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY (ticker, date, feature_set))`,
-    `CREATE INDEX ml_feature_vectors_v2_date_idx ON ml_feature_vectors_v2(feature_set, date)`,
-    `CREATE INDEX ml_feature_vectors_v2_date_only_idx ON ml_feature_vectors_v2(date)`,
-    `CREATE INDEX ml_feature_vectors_v2_ticker_date_idx ON ml_feature_vectors_v2(ticker, date)`,
-    `CREATE INDEX ml_feature_vectors_v2_feature_ticker_date_idx ON ml_feature_vectors_v2(feature_set, ticker, date)`,
-    `CREATE TABLE ml_short_labels (ticker TEXT NOT NULL, date TEXT NOT NULL, horizon_days INTEGER NOT NULL, return_pct REAL, max_return_pct REAL, min_return_pct REAL,
-      up_label INTEGER NOT NULL DEFAULT 0, down_label INTEGER NOT NULL DEFAULT 0, wait_label INTEGER NOT NULL DEFAULT 0, reward_long REAL, reward_short REAL, reward_wait REAL,
-      label_json TEXT NOT NULL, computed_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY (ticker, date, horizon_days))`,
-    `CREATE INDEX ml_short_labels_date_idx ON ml_short_labels(date, horizon_days)`,
-    `CREATE INDEX ml_short_labels_horizon_idx ON ml_short_labels(horizon_days, date)`,
-    `CREATE INDEX ml_short_labels_horizon_date_ticker_idx ON ml_short_labels(horizon_days, date, ticker)`,
-    `CREATE TABLE ml_physics_feature_statuses (feature_set TEXT NOT NULL, ticker TEXT NOT NULL, date TEXT NOT NULL, status_label TEXT NOT NULL,
-      target_direction TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY (feature_set, ticker, date))`,
-  ]
-  for (const [ticker, active] of Object.entries(ACTIVE)) statements.push({ sql: `INSERT INTO ticker_universe (ticker, active) VALUES (?, ?)`, args: [ticker, active] })
-  let seed = 0
-  TICKERS.forEach((ticker, ti) => {
-    DAYS.forEach((date, di) => {
-      if ((ti * 7 + di) % 11 === 0) return // 銘柄ごとに穴
-      seed += 1
-      const json = profileJson(seed)
-      statements.push({ sql: `INSERT INTO ml_feature_vectors_v2 (ticker, date, feature_set, feature_json, vector_json) VALUES (?, ?, ?, ?, '[]')`, args: [ticker, date, FEATURE_SET, json] })
-      if (di % 3 === 0) {
-        statements.push({ sql: `INSERT INTO ml_feature_vectors_v2 (ticker, date, feature_set, feature_json, vector_json) VALUES (?, ?, ?, ?, '[]')`, args: [ticker, date, OTHER_SET, json] })
-        statements.push({ sql: `INSERT INTO ml_physics_feature_statuses VALUES (?, ?, ?, '見送り', 'wait', 0)`, args: [OTHER_SET, ticker, date] })
-      }
-      // 先に入っている状態: 1301 は全部、AAPL は最後の日だけ欠け、ほかは 2 つに 1 つ
-      const cached = ticker === '1301' || (ticker === 'AAPL' ? di !== DAYS.length - 1 : (ti + di) % 2 !== 0)
-      if (cached) statements.push({ sql: `INSERT INTO ml_physics_feature_statuses VALUES (?, ?, ?, '見送り', 'wait', 0)`, args: [FEATURE_SET, ticker, date] })
-      for (const horizon of [5, 10]) {
-        if (di >= DAYS.length - horizon && !(horizon === 5 && di === DAYS.length - 1 && (ticker === '72030' || ticker === 'BRK-B'))) continue
-        const r = ((seed * 7919 + horizon * 104729) % 1000) / 100 - 5
-        statements.push({
-          sql: `INSERT INTO ml_short_labels (ticker, date, horizon_days, return_pct, max_return_pct, min_return_pct, up_label, down_label, wait_label, reward_long, reward_short, reward_wait, label_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}')`,
-          args: [ticker, date, horizon, r, Math.abs(r) + 1, -Math.abs(r) - 1, r > 1 ? 1 : 0, r < -1 ? 1 : 0, Math.abs(r) <= 1 ? 1 : 0, r, -r, 0],
-        })
-      }
-    })
-  })
-  await client.batch(statements, 'write')
-  client.close()
 }
 
 type Page = Array<[string, string, string]>
