@@ -17,8 +17,8 @@ import type { XbrlFact, XbrlFactReader } from '@/lib/edinet-xbrl-facts'
  * root carries its own declaration, so that its name reads back as in the filing.
  *
  * Files are written under a temporary name and renamed when complete, so a run stopped part-way never leaves
- * a broken file under the final name; a file that does not read back whole (gzip check, size, header, end) is
- * not used.
+ * a broken file under the final name (the next run removes the temporary file it left, once an hour old); a file
+ * that is too large, or does not read back whole (gzip check, size, header, end), is not used.
  */
 export const XBRL_NUMERIC_ARCHIVE_FORMAT = 'stockboard-xbrl-numeric-v1'
 
@@ -31,6 +31,12 @@ const DOCUMENT_ID = /^[A-Za-z0-9_-]{1,40}$/
 const END = '</xbrli:xbrl>\n'
 // A kept copy is far smaller than this (a few MB at most); a file that unpacks to more is not used.
 export const MAX_ARCHIVE_XML_BYTES = 256 * 1024 * 1024
+// Compressed, a kept copy is a few tens of KB (27 KB at most in the 98-company trial); a larger file is not read.
+export const MAX_ARCHIVE_GZ_BYTES = 32 * 1024 * 1024
+// A temporary file (<document>.xbrl.gz.<pid>.<uuid>.tmp) older than this was left by a run that stopped part-way:
+// one being written now is far younger.
+const TEMPORARY_FILE = /^[A-Za-z0-9_-]{1,40}\.xbrl\.gz\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/
+export const STALE_TEMPORARY_MS = 60 * 60 * 1000
 
 const text = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const attr = (value: string) => text(value).replace(/"/g, '&quot;')
@@ -122,19 +128,49 @@ export function writeNumericXbrlArchive(directory: string, documentId: string, x
   return { bytes: gz.length, sha256: createHash('sha256').update(gz).digest('hex') }
 }
 
+/** Removes the temporary files that stopped runs left (only this module's own, only plain files); returns how many. */
+export function removeStaleArchiveTemporaries(directory: string, now: number, olderThanMs = STALE_TEMPORARY_MS): number {
+  let names: string[]
+  try {
+    names = fs.readdirSync(directory)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0
+    throw error
+  }
+  let removed = 0
+  for (const name of names) {
+    if (!TEMPORARY_FILE.test(name)) continue
+    const file = path.join(directory, name)
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+    if (!stat?.isFile() || now - stat.mtimeMs < olderThanMs) continue
+    fs.rmSync(file, { force: true })
+    removed += 1
+  }
+  return removed
+}
+
 export type ArchiveRead =
   | { found: true; xml: string; sourceFacts: number; bytes: number; sha256: string }
   | { found: false; rejected: string | null }
 
-/** The kept copy of a document, or why there is none to use (null: no file). */
-export function readNumericXbrlArchive(directory: string, documentId: string): ArchiveRead {
+/** The kept copy of a document, or why there is none to use (null: no file). Its size is looked at before it is read. */
+export function readNumericXbrlArchive(directory: string, documentId: string, maxBytes = MAX_ARCHIVE_GZ_BYTES): ArchiveRead {
   const target = archivePath(directory, documentId)
-  let gz: Buffer
+  let descriptor: number
   try {
-    gz = fs.readFileSync(target)
+    descriptor = fs.openSync(target, 'r')
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { found: false, rejected: null }
     throw error
+  }
+  let gz: Buffer
+  try {
+    const stat = fs.fstatSync(descriptor)
+    if (!stat.isFile()) return { found: false, rejected: 'not a file' }
+    if (stat.size > maxBytes) return { found: false, rejected: `size: ${stat.size} bytes, over ${maxBytes}` }
+    gz = fs.readFileSync(descriptor)
+  } finally {
+    fs.closeSync(descriptor)
   }
   let xml: string
   try {

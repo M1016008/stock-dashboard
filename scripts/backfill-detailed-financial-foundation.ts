@@ -23,6 +23,7 @@ import { calculateAndStoreAdvancedFinancialMetrics } from '@/lib/server/detailed
 import {
   buildNumericXbrlArchive,
   readNumericXbrlArchive,
+  removeStaleArchiveTemporaries,
   writeNumericXbrlArchive,
   XBRL_NUMERIC_ARCHIVE_FORMAT,
 } from '@/lib/server/edinet-xbrl-archive'
@@ -114,7 +115,7 @@ function requestedDates(periods: number | undefined): string[] {
   return dateRange(start, end)
 }
 
-type UniverseTicker = {
+export type UniverseTicker = {
   ticker: string
   name: string
   marketSegment: string
@@ -129,12 +130,28 @@ type ScopeClassification = {
   reason: string
 }
 
-function classifyScope(row: UniverseTicker): ScopeClassification {
+// The markets of ordinary shares (J-Quants MktNm), and REIT as a word.
+const ORDINARY_SHARE_MARKETS = new Set(['プライム', 'スタンダード', 'グロース'])
+const REIT_WORD = /reit|ｒｅｉｔ|リート/i
+
+/**
+ * A REIT or an infrastructure fund: an investment corporation (投資法人) by name, REIT in the market or sector, or
+ * REIT in the name of an issue outside the markets and sectors of ordinary companies. A company on an ordinary
+ * market is not taken for one by its name alone (アクリート, コンクリート and the like).
+ */
+function isReitLike(row: UniverseTicker): boolean {
+  if (row.name.includes('投資法人')) return true
+  if (REIT_WORD.test(`${row.marketSegment} ${row.sector17Name} ${row.sector33Name}`)) return true
+  const ordinaryCompany = ORDINARY_SHARE_MARKETS.has(row.marketSegment) && row.sector33Name !== '' && row.sector33Name !== 'その他'
+  return !ordinaryCompany && REIT_WORD.test(row.name)
+}
+
+export function classifyScope(row: UniverseTicker): ScopeClassification {
   const text = `${row.name} ${row.marketSegment} ${row.sector17Name} ${row.sector33Name}`.toLowerCase()
   if (/etf|ｅｔｆ|etn|ｅｔｎ|上場投信|上場投資信託|投資信託|投信投資顧問|指数連動証券/i.test(text)) {
     return { status: 'fund_etf', eligibleForEdinet: false, eligibleForAdvancedMetrics: false, reason: 'ETF・ETN・ファンド' }
   }
-  if (/投資法人|reit|ｒｅｉｔ|リート/i.test(text)) {
+  if (isReitLike(row)) {
     return { status: 'reit', eligibleForEdinet: false, eligibleForAdvancedMetrics: false, reason: 'REIT・投資法人' }
   }
   if (/優先株式|優先株/.test(text)) {
@@ -412,7 +429,11 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
   let completedTickers = 0
   let completedWork = 0
   let nextWorkIndex = 0
-  const archiveCounts = { read: 0, written: 0, rejected: 0, errors: 0, bytesWritten: 0 }
+  // Temporary files that a run stopped part-way left in the archive are removed before documents are read.
+  const archiveCounts = {
+    read: 0, written: 0, rejected: 0, errors: 0, bytesWritten: 0,
+    temporariesRemoved: ARCHIVE_DIR ? removeStaleArchiveTemporaries(ARCHIVE_DIR, deps.now()) : 0,
+  }
   let startedDocuments = 0
   let documentLimitReached = false
   let nextDownloadAt = 0

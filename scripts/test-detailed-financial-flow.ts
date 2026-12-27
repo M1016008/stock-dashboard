@@ -30,9 +30,17 @@ import {
   buildNumericXbrlArchive,
   isArchivedFact,
   readNumericXbrlArchive,
+  removeStaleArchiveTemporaries,
+  STALE_TEMPORARY_MS,
   writeNumericXbrlArchive,
 } from '@/lib/server/edinet-xbrl-archive'
-import { listOnlyExitCode, runDetailedFinancialBackfill, type BackfillDependencies } from './backfill-detailed-financial-foundation'
+import {
+  classifyScope,
+  listOnlyExitCode,
+  runDetailedFinancialBackfill,
+  type BackfillDependencies,
+  type UniverseTicker,
+} from './backfill-detailed-financial-foundation'
 
 // --- 1. Which annual reports are read --------------------------------------------------------------
 
@@ -247,6 +255,7 @@ async function main() {
   const real = await checkRealFilings()
   const backfill = await checkBackfillRuns()
   const archive = await checkArchive()
+  const scope = checkScope()
 
   // The three lookups of one document's rows search the disclosure index; none reads the whole table.
   // Checked after the last write: libsql leaves an EXPLAIN statement open, and a later commit would be refused.
@@ -268,6 +277,7 @@ async function main() {
     parserVersion: DETAILED_FINANCIAL_PARSER_VERSION,
     plans,
     archive,
+    scope,
     selection: { default: ids(selectAnnualReports(index, tickerOf)), fivePeriods: ids(five) },
     factsPerDocument: factsA.length,
     realFilings: real,
@@ -900,6 +910,40 @@ async function factRows(ticker: string) {
   })).rows.map((item) => ({ ...item }))
 }
 
+// --- Scope: REITs and the companies whose names only look like one ------------------------------------------
+// Rows as ticker_universe holds them (J-Quants /equities/master: CoName, MktNm, S17Nm, S33Nm). Names: EDINET filer
+// names without 「株式会社」 (document list; docIDs below). Markets and sectors: no record here (guessed); the
+// rule is checked against the whole ticker_universe in production, read only.
+function checkScope() {
+  const row = (ticker: string, name: string, marketSegment: string, sector: string): UniverseTicker => ({
+    ticker, name, marketSegment, sector17Name: sector, sector33Name: sector,
+  })
+  // Companies with 「リート」 in their names (コンクリート, フオームクリート, スパンクリート, アクリート) are read.
+  const companies = [
+    row('1730', '麻生フオームクリート', 'スタンダード', '建設業'), // S100OE2H
+    row('4395', 'アクリート', 'グロース', '情報・通信業'), // S100NQL4
+    row('5268', '旭コンクリート工業', 'スタンダード', 'ガラス・土石製品'), // S100OLSU
+    row('5269', '日本コンクリート工業', 'プライム', 'ガラス・土石製品'), // S100OMES
+    row('5277', 'スパンクリートコーポレーション', 'スタンダード', 'ガラス・土石製品'), // S100OF4K
+  ]
+  for (const company of companies) assert.equal(classifyScope(company).status, 'eligible', company.name)
+  // Investment corporations (REITs and an infrastructure fund) are not, whatever their market or sector says,
+  // and neither is a REIT name off the ordinary markets or in the sector 「その他」, or REIT as a market (constructed
+  // rows 見本). Their securities codes are not in the EDINET list: the tickers are placeholders.
+  const funds = [
+    row('F1', 'ケネディクス商業リート投資法人', 'その他', 'その他'), // S100OCY9
+    row('F2', 'ジャパンリアルエステイト投資法人', 'プライム', '不動産業'), // S100OFE3
+    row('F3', '大和証券リビング投資法人', 'その他', 'その他'), // S100O9Z3 (「証券」 does not make it a financial company)
+    row('F4', '東京インフラ・エネルギー投資法人', 'その他', 'その他'), // S100OATA
+    row('F5', '見本リート', 'その他', 'その他'),
+    row('F6', '見本ＲＥＩＴ', 'スタンダード', 'その他'),
+    row('F7', '見本リート', '', ''),
+    row('F8', '見本', 'REIT', 'その他'),
+  ]
+  for (const fund of funds) assert.equal(classifyScope(fund).status, 'reit', fund.name)
+  return { companies: companies.length, funds: funds.length }
+}
+
 async function checkArchive() {
   // The real filings: what is kept reads back to the same numeric and DEI facts, contexts and units, and the
   // parser and the gap report give the same output.
@@ -952,6 +996,40 @@ async function checkArchive() {
     assert.equal(rejected('S100NEND'), 'end')
     assert.equal(rejected('S100TEMP'), null)
     assert.throws(() => readNumericXbrlArchive(directory, '../S100TEST'), /not a document id/)
+    // Its size is looked at before it is read: a file over the limit, or not a plain file, is not read.
+    const tooLarge = readNumericXbrlArchive(directory, 'S100TEST', whole.length - 1)
+    assert.ok(!tooLarge.found && /^size: /.test(tooLarge.rejected ?? ''), 'a file over the size limit is not read')
+    assert.ok(readNumericXbrlArchive(directory, 'S100TEST', whole.length).found, 'a file at the limit is read')
+    fs.mkdirSync(path.join(directory, 'S100DIRX.xbrl.gz'))
+    assert.equal(rejected('S100DIRX'), 'not a file')
+    // Temporary files left by a stopped run are removed once an hour old: only this module's own names, only
+    // plain files. A younger one may be in the middle of being written, so it stays.
+    const temporaries = path.join(directory, 'temporaries')
+    fs.mkdirSync(temporaries)
+    const uuid = '0f8fad5b-d9cb-469f-a165-70867728950e'
+    const now = Date.now()
+    const aged = (name: string, ageMs: number, content: string | null = 'partial') => {
+      const file = path.join(temporaries, name)
+      if (content === null) fs.mkdirSync(file)
+      else fs.writeFileSync(file, content)
+      fs.utimesSync(file, new Date(now - ageMs), new Date(now - ageMs))
+      return file
+    }
+    aged(`S100OLD1.xbrl.gz.123.${uuid}.tmp`, STALE_TEMPORARY_MS)
+    aged(`S100NEW1.xbrl.gz.123.${uuid}.tmp`, STALE_TEMPORARY_MS - 60_000)
+    aged('S100OLD2.xbrl.gz', 2 * STALE_TEMPORARY_MS, 'a kept copy')
+    aged('S100OLD3.xbrl.gz.1.a.tmp', 2 * STALE_TEMPORARY_MS)
+    aged('notes.tmp', 2 * STALE_TEMPORARY_MS)
+    aged(`S100DIR1.xbrl.gz.123.${uuid}.tmp`, 2 * STALE_TEMPORARY_MS, null)
+    const target = aged('target.txt', 2 * STALE_TEMPORARY_MS, 'not ours')
+    fs.symlinkSync(target, path.join(temporaries, `S100LNK1.xbrl.gz.123.${uuid}.tmp`))
+    assert.equal(removeStaleArchiveTemporaries(temporaries, now), 1)
+    assert.deepEqual(fs.readdirSync(temporaries).sort(), [
+      `S100DIR1.xbrl.gz.123.${uuid}.tmp`, `S100LNK1.xbrl.gz.123.${uuid}.tmp`, `S100NEW1.xbrl.gz.123.${uuid}.tmp`,
+      'S100OLD2.xbrl.gz', 'S100OLD3.xbrl.gz.1.a.tmp', 'notes.tmp', 'target.txt',
+    ])
+    assert.equal(fs.readFileSync(target, 'utf8'), 'not ours', 'a link is not followed')
+    assert.equal(removeStaleArchiveTemporaries(path.join(directory, 'absent'), now), 0, 'no folder yet: nothing to remove')
 
     // The backfill keeps each document it downloads, and reads a kept one again without downloading it: the
     // stored rows are the same. A kept copy that does not read back whole is downloaded and kept again.
@@ -962,14 +1040,20 @@ async function checkArchive() {
     const first = await backfillRun(options)
     const order = [...fake.downloads]
     assert.equal(fake.downloads.length, 5)
-    assert.deepEqual({ ...(first.archive as Record<string, number>), bytesWritten: 0 }, { read: 0, written: 5, rejected: 0, errors: 0, bytesWritten: 0 })
+    assert.deepEqual({ ...(first.archive as Record<string, number>), bytesWritten: 0 }, { read: 0, written: 5, rejected: 0, errors: 0, bytesWritten: 0, temporariesRemoved: 0 })
     const downloadedRows = await factRows('6740')
     const checkpoints = async () => (await client.execute(`SELECT checkpoint_key, status, source_rows, persisted_rows FROM financial_foundation_backfill_checkpoints
       WHERE checkpoint_type = 'detailed_financial' ORDER BY checkpoint_key`)).rows.map((item) => ({ ...item }))
     const downloadedCheckpoints = await checkpoints()
     assert.ok(downloadedRows.length > 0)
+    // A run that reads documents first removes the temporary files a stopped run left (an hour old on its clock).
+    const left = path.join(keptDirectory, `S100YH91.xbrl.gz.99.0f8fad5b-d9cb-469f-a165-70867728950e.tmp`)
+    fs.writeFileSync(left, 'partial')
+    fs.utimesSync(left, new Date(fake.clock - STALE_TEMPORARY_MS), new Date(fake.clock - STALE_TEMPORARY_MS))
     await clearBackfillTables()
     const second = await backfillRun(options)
+    assert.equal((second.archive as Record<string, number>).temporariesRemoved, 1)
+    assert.equal(fs.existsSync(left), false)
     assert.deepEqual(fake.downloads, [], 'read from the kept copies, not downloaded')
     assert.equal((second.archive as Record<string, number>).read, 5)
     assert.deepEqual(await factRows('6740'), downloadedRows)
@@ -981,7 +1065,7 @@ async function checkArchive() {
     await clearBackfillTables()
     const third = await backfillRun(options)
     assert.deepEqual(fake.downloads, ['S100YH91'])
-    assert.deepEqual({ ...(third.archive as Record<string, number>), bytesWritten: 0 }, { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0 })
+    assert.deepEqual({ ...(third.archive as Record<string, number>), bytesWritten: 0 }, { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0, temporariesRemoved: 0 })
     assert.ok(readNumericXbrlArchive(keptDirectory, 'S100YH91').found)
     assert.deepEqual(await factRows('6740'), downloadedRows)
     assert.deepEqual(fs.readdirSync(keptDirectory).filter((name) => !name.endsWith('.xbrl.gz')), [], 'no temporary file is left')
@@ -992,7 +1076,7 @@ async function checkArchive() {
     await clearBackfillTables()
     const fourth = await backfillRun(options)
     assert.deepEqual(fake.downloads, [order[1]])
-    assert.deepEqual({ ...(fourth.archive as Record<string, number>), bytesWritten: 0 }, { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0 })
+    assert.deepEqual({ ...(fourth.archive as Record<string, number>), bytesWritten: 0 }, { read: 4, written: 1, rejected: 1, errors: 0, bytesWritten: 0, temporariesRemoved: 0 })
     const again = readNumericXbrlArchive(keptDirectory, order[1])
     assert.ok(again.found && new XbrlFactReader(again.xml).facts.length > 0)
     assert.deepEqual(await factRows('6740'), downloadedRows)
