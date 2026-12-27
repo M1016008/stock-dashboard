@@ -1338,6 +1338,38 @@ async function checkArchive() {
     assert.deepEqual(counts(refetched), { read: 4, written: 1, rejected: 0, errors: 0, bytesWritten: 0, temporariesRemoved: 0, linkbases: { ...noLinkbases, written: 2, refetched: 1 } })
     assert.ok(hasLinkbaseArchives(linkedDirectory, order[2]))
     assert.deepEqual(await factRows('6740'), downloadedRows)
+    // A document already read by this version is skipped, unless asked: then one whose kept copy lacks a linkbase,
+    // or keeps a broken one, is downloaded again.
+    fs.rmSync(path.join(linkedDirectory, `${order[1]}.lab.xml.gz`))
+    const labFile = path.join(linkedDirectory, `${order[3]}.lab.xml.gz`)
+    fs.writeFileSync(labFile, fs.readFileSync(labFile).subarray(0, 10))
+    assert.equal(hasLinkbaseArchives(linkedDirectory, order[3]), false, 'a cut file is not a kept linkbase')
+    await backfillRun(linked)
+    assert.deepEqual(fake.downloads, [], 'read already: skipped')
+    const filled = await backfillRun({ ...linked, DETAIL_FIN_REFETCH_MISSING_LINKBASES: '1' })
+    assert.deepEqual(fake.downloads, [order[1], order[3]])
+    assert.equal((filled.archive as { linkbases: { refetched: number } }).linkbases.refetched, 2)
+    assert.ok(hasLinkbaseArchives(linkedDirectory, order[1]) && hasLinkbaseArchives(linkedDirectory, order[3]))
+    assert.deepEqual(await factRows('6740'), downloadedRows)
+    // A new download replaces what an earlier one kept: a linkbase the new zip lacks does not stay behind.
+    fs.rmSync(path.join(linkedDirectory, `${order[4]}.xbrl.gz`))
+    fake.withoutLab.add(order[4])
+    await clearBackfillTables()
+    await backfillRun(linked)
+    fake.withoutLab.clear()
+    assert.deepEqual(fake.downloads, [order[4]])
+    assert.equal(fs.existsSync(path.join(linkedDirectory, `${order[4]}.lab.xml.gz`)), false, 'the old label file is not kept as this zip\'s')
+    assert.ok(readNumericXbrlArchive(linkedDirectory, order[4]).found)
+    // The old copy of the numbers goes before the linkbases are written: a stop part-way leaves none, so the
+    // next run downloads the document again rather than reading a copy with a part of its linkbases.
+    fs.rmSync(path.join(linkedDirectory, `${order[0]}.lab.xml.gz`))
+    fs.mkdirSync(path.join(linkedDirectory, `${order[0]}.lab.xml.gz`, 'in the way'), { recursive: true })
+    await clearBackfillTables()
+    const stuck = await backfillRun({ ...linked, DETAIL_FIN_REFETCH_MISSING_LINKBASES: '1' })
+    assert.deepEqual(fake.downloads, [order[0], order[4]])
+    assert.equal((stuck.archive as { errors: number }).errors, 1)
+    assert.equal((await checkpointRow('detailed_financial', order[0]))?.details.errorCategory, 'archive_error')
+    assert.equal(fs.existsSync(path.join(linkedDirectory, `${order[0]}.xbrl.gz`)), false, 'no copy of the numbers is left')
     // A linkbase that cannot be written fails the document before its numbers are kept, so the next run downloads it.
     const blockedDirectory = path.join(directory, 'blocked')
     fs.mkdirSync(path.join(blockedDirectory, `${order[0]}.pre.xml.gz`), { recursive: true })
