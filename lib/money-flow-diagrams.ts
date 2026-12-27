@@ -17,6 +17,13 @@ import {
  * A missing line is 「本表に記載なし」 (not_filed) only when the statement shows nothing like it; when it shows a line
  * that looks like it, it is 「本表に行はあるが、読めていない」 (unread_line), with those lines (owner decision 2026-12-28).
  * A filing whose check has not been made gives no period: the read model calls it 未確認 (not_checked).
+ *
+ * Losses and net assets below zero take the mock's shapes (owner decision 2026-12-28). A P/L subtotal below zero
+ * (営業損失・経常損失…) is not a band: what flows into it goes on to where it goes, so the net loss sits beside the
+ * gains and feeds the costs they did not cover; it is given as a number (aside), as is who a net loss belongs to. On the
+ * balance sheet a net-asset item below zero (累積損失・自己株式) stays on the right: the items above zero give it
+ * what they hold beyond what their whole gives them (a deduction link, 資本金など → 累積損失). 債務超過 sits under
+ * 総資産 and feeds nothing, so its items below zero are longer than what they are given.
  */
 
 export type FlowKind = 'filed' | 'sum_of_parts' | 'difference' | 'not_filed' | 'unread_line'
@@ -59,9 +66,9 @@ export const FLOW_ITEMS = {
   profit_before_tax: { label: '税引前利益', below: '税引前損失' },
   income_tax: { label: '法人税等', ifrs: '法人所得税' },
   discontinued: { label: '非継続事業' },
-  profit: { label: '当期純利益', ifrs: '当期利益', below: '当期純損失' },
-  owners_profit: { label: '親会社株主に帰属する当期純利益', ifrs: '親会社の所有者に帰属する当期利益', below: '親会社株主に帰属する当期純損失' },
-  nci_profit: { label: '非支配株主に帰属する当期純利益', ifrs: '非支配持分に帰属する当期利益' },
+  profit: { label: '当期純利益', ifrs: '当期利益', below: '当期純損失', ifrsBelow: '当期損失' },
+  owners_profit: { label: '親会社株主に帰属する当期純利益', ifrs: '親会社の所有者に帰属する当期利益', below: '親会社株主に帰属する当期純損失', ifrsBelow: '親会社の所有者に帰属する当期損失' },
+  nci_profit: { label: '非支配株主に帰属する当期純利益', ifrs: '非支配持分に帰属する当期利益', below: '非支配株主に帰属する当期純損失', ifrsBelow: '非支配持分に帰属する当期損失' },
   // C/F
   cf_start: { label: '税引前利益', below: '税引前損失' },
   depreciation: { label: '減価償却費' },
@@ -107,7 +114,7 @@ export const FLOW_ITEMS = {
   subscription_rights: { label: '新株予約権' },
   nci: { label: '非支配株主持分', ifrs: '非支配持分' },
   total_equity: { label: '純資産', ifrs: '資本', below: '債務超過' },
-} as const satisfies Record<string, { label: string; ifrs?: string; below?: string }>
+} as const satisfies Record<string, { label: string; ifrs?: string; below?: string; ifrsBelow?: string }>
 
 export type FlowItemKey = keyof typeof FLOW_ITEMS
 export type FlowItems = Record<FlowItemKey, FlowValue>
@@ -278,6 +285,11 @@ export interface FlowLink {
   value: number
   /** Joins the assets to the liabilities and net assets (the mock draws them side by side without a link). */
   balance?: true
+  /**
+   * What a net-asset item gives one below zero (資本剰余金 → 累積損失): not a flow through it. The item that gives is
+   * as long as what flows in plus what it gives; the item below zero is as long as its value.
+   */
+  deduction?: true
 }
 
 export type FlowStatement = 'pl' | 'cf' | 'bs' | 'turnover'
@@ -290,6 +302,8 @@ export type FlowDiagram =
      * statement does not confirm); unread: those of them the statement shows as a line not read; note: what to say.
      */
     rests: Array<{ id: string; reason: 'not_filed' | 'other_lines' | 'rounding'; standsFor: FlowItemKey[]; unread: FlowItemKey[]; note?: string }>
+    /** Filed items the diagram leaves out, to show as numbers (営業損失, who a net loss belongs to, 株主資本 below zero). */
+    aside: FlowNode[]
   }
   | { statement: FlowStatement; ok: false; reason: 'missing_total' | 'not_balanced' | 'impossible_rest' | 'not_checked'; detail: string }
 
@@ -308,7 +322,7 @@ function deductionNote(lines: string[]) {
  */
 type Equation = {
   left: Term[]; right: Term[]; hub?: 'right' | { id: string; label: string }; rest?: string; restSide?: 'left'; bridge?: boolean
-  also?: FlowItemKey[]; assets?: 'current' | 'non_current'
+  also?: FlowItemKey[]; assets?: 'current' | 'non_current'; deduct?: boolean
 }
 
 const cost = (key: FlowItemKey): Term => ({ key, sign: 'cost' })
@@ -390,12 +404,12 @@ function assetEquations(period: FlowPeriod): Equation[] {
 function bsEquations(period: FlowPeriod): Equation[] {
   const equity: Equation[] = period.standard === 'ifrs'
     ? [
-        { left: [{ key: 'total_equity' }], right: [sub('owners_equity'), { key: 'nci' }] },
-        { left: [sub('owners_equity')], right: [{ key: 'capital_stock' }, { key: 'capital_surplus' }, { key: 'retained_earnings' }, { key: 'treasury_stock' }], rest: 'その他の資本の構成要素（差し引き）' },
+        { left: [{ key: 'total_equity' }], right: [sub('owners_equity'), { key: 'nci' }], deduct: true },
+        { left: [sub('owners_equity')], right: [{ key: 'capital_stock' }, { key: 'capital_surplus' }, { key: 'retained_earnings' }, { key: 'treasury_stock' }], rest: 'その他の資本の構成要素（差し引き）', deduct: true },
       ]
     : [
-        { left: [{ key: 'total_equity' }], right: [sub('shareholders_equity'), { key: 'aoci' }, { key: 'subscription_rights' }, { key: 'nci' }] },
-        { left: [sub('shareholders_equity')], right: [{ key: 'capital_stock' }, { key: 'capital_surplus' }, { key: 'retained_earnings' }, { key: 'treasury_stock' }] },
+        { left: [{ key: 'total_equity' }], right: [sub('shareholders_equity'), { key: 'aoci' }, { key: 'subscription_rights' }, { key: 'nci' }], deduct: true },
+        { left: [sub('shareholders_equity')], right: [{ key: 'capital_stock' }, { key: 'capital_surplus' }, { key: 'retained_earnings' }, { key: 'treasury_stock' }], deduct: true },
       ]
   return [
     ...assetEquations(period),
@@ -415,7 +429,8 @@ const REQUIRED: Record<FlowStatement, FlowItemKey[]> = {
 }
 
 const labelOf = (period: FlowPeriod, key: FlowItemKey, below: boolean) => {
-  const item: { label: string; ifrs?: string; below?: string } = FLOW_ITEMS[key]
+  const item: { label: string; ifrs?: string; below?: string; ifrsBelow?: string } = FLOW_ITEMS[key]
+  if (below && period.standard === 'ifrs' && item.ifrsBelow) return item.ifrsBelow
   if (below && item.below) return item.below
   return period.standard === 'ifrs' && item.ifrs ? item.ifrs : item.label
 }
@@ -427,18 +442,20 @@ function unitOf(period: FlowPeriod): number {
   return 1
 }
 
-/** Folds every missing subtotal into the equations on its two sides. */
-function fold(equations: Equation[], period: FlowPeriod): Equation[] {
+/** Folds every missing subtotal, and those set aside, into the equations on its two sides. */
+function fold(equations: Equation[], period: FlowPeriod, aside: FlowItemKey[]): Equation[] {
   let list = equations.map((equation) => ({ ...equation, left: [...equation.left], right: [...equation.right] }))
   for (;;) {
-    const missing = list.flatMap((equation) => equation.right).find((term) => term.merge && period.items[term.key].value == null)
+    const missing = list.flatMap((equation) => equation.right).find((term) => term.merge && (period.items[term.key].value == null || aside.includes(term.key)))
     if (!missing) return list
     const upper = list.find((equation) => equation.right.some((term) => term.key === missing.key))!
     const lower = list.find((equation) => equation.left.some((term) => term.key === missing.key))
-    upper.right = upper.right.filter((term) => term.key !== missing.key)
+    const at = upper.right.findIndex((term) => term.key === missing.key)
+    upper.right.splice(at, 1)
     if (lower) {
       upper.left.push(...lower.left.filter((term) => term.key !== missing.key))
-      upper.right.push(...lower.right)
+      // Its parts take its place (流動負債 missing: 仕入債務・借入金 before 固定負債).
+      upper.right.splice(at, 0, ...lower.right)
       upper.rest = upper.rest ?? lower.rest
       upper.restSide = upper.restSide ?? lower.restSide
       upper.also = [...new Set([...(upper.also ?? []), ...(lower.also ?? [])])]
@@ -449,7 +466,11 @@ function fold(equations: Equation[], period: FlowPeriod): Equation[] {
 }
 
 /** Builds one diagram from equations; see the comment at the top of this file. */
-function build(statement: FlowStatement, period: FlowPeriod, equations: Equation[]): FlowDiagram {
+/**
+ * aside: filed items the diagram leaves out. A subtotal among them is folded into its neighbours (fold), or (pass) its
+ * equations stay apart, each with its own rest, and what flows into it flows on to where it goes, in order.
+ */
+function build(statement: FlowStatement, period: FlowPeriod, equations: Equation[], aside: FlowItemKey[] = [], how: 'fold' | 'pass' = 'fold'): FlowDiagram {
   const missingTotal = REQUIRED[statement].filter((key) => period.items[key].value == null)
   if (missingTotal.length > 0) {
     return { statement, ok: false, reason: 'missing_total', detail: `本表に無い合計: ${missingTotal.map((key) => labelOf(period, key, false)).join('・')}` }
@@ -458,18 +479,32 @@ function build(statement: FlowStatement, period: FlowPeriod, equations: Equation
   const nodes = new Map<string, FlowNode>()
   const flowIn = new Map<string, number>()
   const flowOut = new Map<string, number>()
+  const given = new Map<string, number>()
+  const taken = new Map<string, number>()
   const links: FlowLink[] = []
   const rests: Extract<FlowDiagram, { ok: true }>['rests'] = []
   const node = (id: string, make: () => FlowNode) => nodes.get(id) ?? nodes.set(id, make()).get(id)!
-  const link = (from: string, to: string, value: number, balance?: boolean) => {
+  const link = (from: string, to: string, value: number, kind?: 'balance' | 'deduction') => {
     if (value <= 0) return
-    links.push(balance ? { from, to, value, balance: true } : { from, to, value })
-    flowOut.set(from, (flowOut.get(from) ?? 0) + value)
-    flowIn.set(to, (flowIn.get(to) ?? 0) + value)
+    links.push(kind ? { from, to, value, [kind]: true } : { from, to, value })
+    const [outs, ins] = kind === 'deduction' ? [given, taken] : [flowOut, flowIn]
+    outs.set(from, (outs.get(from) ?? 0) + value)
+    ins.set(to, (ins.get(to) ?? 0) + value)
+  }
+  /** Fills the second list from the first in order (the first subtotal feeds the costs first, as in the mock). */
+  type Placed = { id: string; amount: number }
+  const fill = (from: Placed[], to: Placed[], kind?: 'balance' | 'deduction') => {
+    for (let i = 0, j = 0; i < from.length && j < to.length;) {
+      const amount = Math.min(from[i].amount, to[j].amount)
+      link(from[i].id, to[j].id, amount, kind)
+      from[i].amount -= amount
+      to[j].amount -= amount
+      if (from[i].amount === 0) i += 1
+      if (to[j].amount === 0) j += 1
+    }
   }
 
-  for (const [index, equation] of fold(equations, period).entries()) {
-    type Placed = { id: string; amount: number }
+  for (const [index, equation] of fold(equations, period, how === 'fold' ? aside : []).entries()) {
     const leftSide: Placed[] = []
     const rightSide: Placed[] = []
     const place = (id: string, signed: number, onLeft: boolean) => {
@@ -549,20 +584,15 @@ function build(statement: FlowStatement, period: FlowPeriod, equations: Equation
       }
       leftSide.forEach((term) => link(term.id, hubId, term.amount))
       rightSide.forEach((term) => link(hubId, term.id, term.amount))
+    } else if (equation.deduct) {
+      // The whole feeds the items above zero; what they hold beyond it goes to the items below zero. A whole below
+      // zero (債務超過) feeds nothing here: it is on the left only as the balance with 総資産.
+      const whole = equation.left[0]?.key
+      const above = rightSide.filter((term) => term.id !== whole).map((term) => ({ ...term }))
+      fill(leftSide.filter((term) => term.id === whole).map((term) => ({ ...term })), above)
+      fill(above.filter((term) => term.amount > 0), leftSide.filter((term) => term.id !== whole).map((term) => ({ ...term })), 'deduction')
     } else {
-      // Fill the right side from the left in order (the first subtotal feeds the costs first, as in the mock).
-      let i = 0
-      let j = 0
-      const left = leftSide.map((term) => ({ ...term }))
-      const right = rightSide.map((term) => ({ ...term }))
-      while (i < left.length && j < right.length) {
-        const amount = Math.min(left[i].amount, right[j].amount)
-        link(left[i].id, right[j].id, amount, equation.bridge)
-        left[i].amount -= amount
-        right[j].amount -= amount
-        if (left[i].amount === 0) i += 1
-        if (right[j].amount === 0) j += 1
-      }
+      fill(leftSide.map((term) => ({ ...term })), rightSide.map((term) => ({ ...term })), equation.bridge ? 'balance' : undefined)
     }
   }
 
@@ -573,15 +603,61 @@ function build(statement: FlowStatement, period: FlowPeriod, equations: Equation
     if (into > 0 && out > 0 && into !== out) {
       return { statement, ok: false, reason: 'not_balanced', detail: `${item.label}に入る ${into} 円と出る ${out} 円が合わない` }
     }
-    item.flow = Math.max(into, out)
+    const gives = given.get(item.id) ?? 0
+    const own = Math.abs(item.value?.value ?? 0)
+    if ((gives > 0 && (out > 0 || into + gives !== own)) || (taken.get(item.id) ?? 0) > own) {
+      return { statement, ok: false, reason: 'not_balanced', detail: `${item.label}の控除が値 ${own} 円と合わない` }
+    }
+    item.flow = gives > 0 || taken.has(item.id) ? own : Math.max(into, out)
+  }
+  for (const key of how === 'pass' ? aside : []) {
+    const ins = links.filter((item) => item.to === key).map((item) => ({ ...item }))
+    if (ins.length === 0 || !links.some((item) => item.from === key)) continue
+    let i = 0
+    links.splice(0, links.length, ...links.flatMap((item) => {
+      if (item.to === key) return []
+      if (item.from !== key) return [item]
+      const through: FlowLink[] = []
+      for (let left = item.value; left > 0 && i < ins.length;) {
+        const amount = Math.min(left, ins[i].value)
+        through.push({ from: ins[i].from, to: item.to, value: amount })
+        left -= amount
+        ins[i].value -= amount
+        if (ins[i].value === 0) i += 1
+      }
+      return through
+    }))
   }
   const used = new Set(links.flatMap((item) => [item.from, item.to]))
-  return { statement, ok: true, nodes: [...nodes.values()].filter((item) => used.has(item.id)), links, rests }
+  const asideNodes = aside.flatMap((key) => {
+    const value = period.items[key]
+    return value.value == null || used.has(key) ? [] : [{ id: key, label: labelOf(period, key, value.value < 0), flow: 0, value, opposite: value.value < 0 }]
+  })
+  return { statement, ok: true, nodes: [...nodes.values()].filter((item) => used.has(item.id)), links, rests, aside: asideNodes }
 }
 
-export const plDiagram = (period: FlowPeriod) => build('pl', period, plEquations(period))
+/** The P/L subtotals that are not bands when below zero (what flows into them goes on to where they go). */
+const PL_SUBTOTALS: FlowItemKey[] = ['gross_profit', 'operating_income', 'ordinary_income', 'profit_before_tax']
+
+export function plDiagram(period: FlowPeriod) {
+  const i = period.items
+  const loss = (i.profit.value ?? 0) < 0
+  const equations = plEquations(period).filter((equation) => !(loss && equation.left[0].key === 'profit'))
+  const folded = PL_SUBTOTALS.filter((key) => (i[key].value ?? 0) < 0)
+  return build('pl', period, equations, [...folded, ...(loss ? ['owners_profit', 'nci_profit'] as FlowItemKey[] : [])], 'pass')
+}
+
 export const cfDiagram = (period: FlowPeriod) => build('cf', period, CF_EQUATIONS)
-export const bsDiagram = (period: FlowPeriod) => build('bs', period, bsEquations(period))
+
+export function bsDiagram(period: FlowPeriod) {
+  // 純資産 fills 株主資本 (IFRS: 親会社の所有者に帰属する持分) first. When it cannot fill it (an item beside it is
+  // below zero by more than the others above zero hold, 債務超過), or 株主資本 is below zero, 株主資本 is folded:
+  // only items without parts give to those below zero (one with parts would give more than it holds).
+  const whole = period.items[period.standard === 'ifrs' ? 'owners_equity' : 'shareholders_equity']
+  const total = period.items.total_equity.value
+  const folded = whole.value != null && total != null && (whole.value < 0 || total < whole.value)
+  return build('bs', period, bsEquations(period), folded ? [period.standard === 'ifrs' ? 'owners_equity' : 'shareholders_equity'] : [])
+}
 
 /** The assets and the sales beside each other (the mock's 資産の回転): what was held, and what it sold. */
 export function turnoverDiagram(period: FlowPeriod): FlowDiagram & { ratios: Record<'totalAssets' | 'receivables' | 'inventories' | 'ppe', number | null> } {

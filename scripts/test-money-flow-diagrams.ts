@@ -51,25 +51,43 @@ const restsOf = (diagram: Drawn) => diagram.rests.map((rest) => ({ ...rest, node
 // The nodes that gather (their height is the gross amount, not their value).
 const HUBS = new Set(['operating_cf', 'investing_cf', 'financing_cf', 'cash_available'])
 
-/** What every drawn diagram keeps: in = out at each node, sources = sinks, each item as tall as its value. */
+/**
+ * What every drawn diagram keeps: in = out at each node, sources = sinks, each item as tall as its value. A deduction
+ * (資本剰余金 → 累積損失) goes from an item without parts that gives what it holds beyond its inflow, to an item below
+ * zero; the items below zero fall short of their value by 債務超過 only.
+ */
 function checkDiagram(diagram: Drawn, where: string) {
   const into = new Map<string, number>()
   const out = new Map<string, number>()
+  const gives = new Map<string, number>()
+  const takes = new Map<string, number>()
   const ids = new Set(diagram.nodes.map((item) => item.id))
   for (const link of diagram.links) {
     assert.ok(link.value > 0 && ids.has(link.from) && ids.has(link.to), `${where} ${JSON.stringify(link)}`)
-    out.set(link.from, (out.get(link.from) ?? 0) + link.value)
-    into.set(link.to, (into.get(link.to) ?? 0) + link.value)
+    assert.ok(!(link.balance && link.deduction), `${where} ${JSON.stringify(link)}`)
+    const [from, to] = link.deduction ? [gives, takes] : [out, into]
+    from.set(link.from, (from.get(link.from) ?? 0) + link.value)
+    to.set(link.to, (to.get(link.to) ?? 0) + link.value)
   }
   let sources = 0
   let sinks = 0
+  let short = 0
   for (const item of diagram.nodes) {
     const a = into.get(item.id) ?? 0
     const b = out.get(item.id) ?? 0
     if (a > 0 && b > 0) assert.equal(a, b, `${where} ${item.id}`)
     if (a === 0) sources += b
     if (b === 0) sinks += a
-    assert.equal(item.flow, Math.max(a, b), `${where} ${item.id}`)
+    const g = gives.get(item.id) ?? 0
+    const t = takes.get(item.id) ?? 0
+    if (g > 0 || t > 0) {
+      assert.ok(diagram.statement === 'bs' && b === 0 && !(g > 0 && t > 0), `${where} ${item.id}`)
+      assert.ok(g > 0 ? item.value!.value! > 0 && a + g === item.value!.value! : item.value!.value! < 0 && a === 0 && t <= -item.value!.value!, `${where} ${item.id}`)
+      short += t > 0 ? -item.value!.value! - t : 0
+      assert.equal(item.flow, Math.abs(item.value!.value!), `${where} ${item.id}`)
+    } else {
+      assert.equal(item.flow, Math.max(a, b), `${where} ${item.id}`)
+    }
     if (item.id === 'cash_available') {
       assert.equal(item.value, null)
       continue
@@ -81,6 +99,8 @@ function checkDiagram(diagram: Drawn, where: string) {
     assert.ok(rest ? item.value.kind === 'difference' : item.value.kind === 'filed' || item.value.kind === 'sum_of_parts', `${where} ${item.id}`)
   }
   assert.equal(sources, sinks, where)
+  const deficit = diagram.nodes.find((item) => item.id === 'total_equity')?.value?.value ?? 0
+  assert.equal(short, deficit < 0 && gives.size > 0 ? -deficit : 0, where)
 }
 
 // 1. All 149 filings: what is drawn, what is not and why, and the rests by name.
@@ -224,7 +244,7 @@ function checkDiagram(diagram: Drawn, where: string) {
     for (const make of Object.values(DIAGRAMS)) {
       const diagram = make(current)
       if (!diagram.ok) continue
-      for (const item of diagram.nodes as FlowNode[]) {
+      for (const item of [...diagram.nodes, ...diagram.aside] as FlowNode[]) {
         const value = item.value
         if (!value || value.kind === 'difference' || value.concepts.length === 0) continue
         const end = item.id === 'cash_begin' ? prior.periodEnd : current.periodEnd
@@ -421,6 +441,56 @@ function checkDiagram(diagram: Drawn, where: string) {
     assert.deepEqual(near.map((rest) => rest.reason), rounding ? ['rounding'] : [], docID)
   }
   assert.equal(periodOf(row('S100ZNK3'))[0].items.operating_revenue.value, null)
+}
+
+// 9. Losses and net assets below zero take the mock's shapes (owner decision 2026-12-28).
+{
+  const sumOf = (diagram: Drawn, ids: string[]) => ids.reduce((total, id) => total + Math.abs(nodeOf(diagram, id)!.value!.value!), 0)
+  // 6740 (2025-03): 営業損失・経常損失・税引前損失 are not bands, and who the loss belongs to is not drawn: they are
+  // given as numbers. 売上総利益・営業外収益・特別利益 and the net loss feed the costs directly, as in the mock; what
+  // goes in equals what goes out (one 端数 on each side, 1 million yen).
+  const jdi = periodOf(row('S100YH91'))[0]
+  const pl = drawn(plDiagram(jdi))
+  assert.deepEqual(pl.aside.map((item) => [item.label, item.value!.value]), [
+    ['営業損失', -18_692_000_000], ['経常損失', -30_462_000_000], ['税引前損失', -18_528_000_000], ['親会社株主に帰属する当期純損失', -19_810_000_000],
+  ])
+  for (const key of ['operating_income', 'ordinary_income', 'profit_before_tax', 'owners_profit']) assert.equal(nodeOf(pl, key), undefined, key)
+  assert.deepEqual([nodeOf(pl, 'profit')!.label, pl.links.some((link) => link.to === 'profit')], ['当期純損失', false])
+  const gains = ['gross_profit', 'non_operating_income', 'extraordinary_income', 'profit']
+  const costs = ['sga', 'non_operating_expenses', 'extraordinary_loss', 'income_tax']
+  assert.deepEqual([sumOf(pl, gains), sumOf(pl, costs)], [47_476_000_000, 47_476_000_000])
+  assert.ok(pl.links.every((link) => !gains.includes(link.from) || costs.includes(link.to) || link.to.startsWith('pl_rest_')))
+  assert.deepEqual(pl.links.filter((link) => link.from === 'profit').map((link) => link.to), ['non_operating_expenses', 'extraordinary_loss', 'pl_rest_3', 'income_tax'])
+  // 7201 (2025-03) is in profit down to 経常利益: those stay bands, and the net loss sits beside 経常利益 and
+  // 特別利益, feeding 特別損失 and 法人税等.
+  const nissan = drawn(plDiagram(periodOf(row('S100W2UQ'))[0]))
+  assert.ok(nodeOf(nissan, 'operating_income') && nodeOf(nissan, 'ordinary_income') && !nodeOf(nissan, 'profit_before_tax'))
+  assert.deepEqual(nissan.links.filter((link) => link.to === 'extraordinary_loss').map((link) => link.from), ['ordinary_income', 'extraordinary_income', 'profit'])
+  assert.deepEqual(nissan.aside.map((item) => item.label), ['税引前損失', '親会社株主に帰属する当期純損失', '非支配株主に帰属する当期純利益'])
+  // 4911 (IFRS): each step keeps its own rest; the one beside 営業損失 is not taken for 非継続事業.
+  const shiseido = drawn(plDiagram(periodOf(row('S100XSCU'))[0]))
+  assert.deepEqual(restsOf(shiseido).map((rest) => [rest.node.label, rest.reason, rest.standsFor]), [['その他（差し引き）', 'other_lines', []], ['その他（差し引き）', 'other_lines', []]])
+  assert.deepEqual(shiseido.aside.map((item) => item.label), ['営業損失', '税引前損失', '親会社の所有者に帰属する当期損失', '非支配持分に帰属する当期利益'])
+
+  // 6740 has 債務超過: it sits under 総資産 and feeds nothing else. 株主資本 is below zero and given as a number;
+  // 資本金・資本剰余金 and the other items above zero give to 累積損失, which is longer than what it is given by
+  // 債務超過 (as in the mock).
+  const bs = drawn(bsDiagram(jdi))
+  assert.deepEqual(bs.links.filter((link) => link.from === 'total_equity' || link.to === 'total_equity').map((link) => [link.to, !!link.balance]), [['total_liabilities', true]])
+  assert.deepEqual(bs.aside.map((item) => [item.label, item.value!.value]), [['株主資本（マイナス）', -23_169_000_000]])
+  const deficit = bs.links.filter((link) => link.to === 'retained_earnings')
+  assert.ok(deficit.every((link) => link.deduction))
+  assert.deepEqual(deficit.map((link) => link.from), ['capital_stock', 'capital_surplus', 'aoci', 'subscription_rights', 'bs_rest_7'])
+  assert.equal(nodeOf(bs, 'retained_earnings')!.flow - deficit.reduce((total, link) => total + link.value, 0), 7_412_000_000)
+  // 8217: 利益剰余金 gives 自己株式 what 株主資本 does not hold; 株主資本 stays.
+  const okuwa = drawn(bsDiagram(periodOf(row('S100Y362'))[0]))
+  assert.deepEqual(okuwa.links.filter((link) => link.deduction), [{ from: 'retained_earnings', to: 'treasury_stock', value: 1_178_000_000, deduction: true }])
+  assert.ok(nodeOf(okuwa, 'shareholders_equity') && okuwa.aside.length === 0)
+  // 1420: その他の包括利益累計額 below zero takes more than the items beside 株主資本 hold, so 株主資本 is given as
+  // a number and its parts give instead.
+  const sanyo = drawn(bsDiagram(periodOf(row('S100YGLY'))[0]))
+  assert.deepEqual(sanyo.aside.map((item) => item.id), ['shareholders_equity'])
+  assert.deepEqual(sanyo.links.filter((link) => link.deduction).map((link) => [link.from, link.to]), [['retained_earnings', 'treasury_stock'], ['retained_earnings', 'aoci'], ['subscription_rights', 'aoci']])
 }
 
 console.log('money-flow diagrams: ok')
