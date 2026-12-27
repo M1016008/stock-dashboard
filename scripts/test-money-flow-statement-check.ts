@@ -343,6 +343,99 @@ async function job() {
   const types = (await client.execute(`SELECT checkpoint_type, COUNT(*) AS count FROM financial_foundation_backfill_checkpoints GROUP BY checkpoint_type ORDER BY checkpoint_type`)).rows
   assert.deepEqual(types.map((row) => `${row.checkpoint_type}:${row.count}`), ['detailed_financial:2', `${MONEY_FLOW_STATEMENT_CHECK_TYPE}:2`])
   fs.rmSync(archiveDir, { recursive: true, force: true })
+
+  // 6. The read model (GET /api/money-flow/[ticker]): from the database only, nothing written.
+  const { getMoneyFlowReadModel, MONEY_FLOW_QUERIES } = await import('@/lib/server/money-flow-read-model')
+  const { saveBackfillCheckpoint } = await import('@/lib/server/detailed-financial-foundation-store')
+  // 川崎重工業 (7012): 2022-03 under Japanese GAAP (S100O7VN, filed 2022-06-24), 2023-03 under IFRS with the prior
+  // year restated in IFRS (S100R4RQ, filed 2023-06-28). Neither is checked.
+  for (const [documentId, publishedAt] of [['S100O7VN', '2022-06-24T00:00:00'], ['S100R4RQ', '2023-06-28T00:00:00']] as const) {
+    const facts = parseEdinetDetailedFinancialFacts(new XbrlFactReader(gunzip(`${documentId}.xbrl.gz`)), {
+      ticker: '7012', documentId, publishedAt, periodEnd: '', documentType: '120',
+    })
+    await storeDetailedFinancialDocument({ documentId, facts, checkpoint: { status: 'completed', sourceRows: 0, persistedRows: facts.length, details: {} } })
+  }
+  // HOYA's original report for 2026-03 (S100ORIG, filed 2026-06-05), corrected by S100YD7J (filed 2026-06-17).
+  const original = parseEdinetDetailedFinancialFacts(reader, {
+    ticker: '7741', documentId: 'S100ORIG', publishedAt: '2026-06-05T00:00:00', periodEnd: '2026-03-31', documentType: '120',
+  })
+  await storeDetailedFinancialDocument({ documentId: 'S100ORIG', facts: original, checkpoint: { status: 'completed', sourceRows: 0, persistedRows: original.length, details: {} } })
+  // A report with standalone figures only: HOYA's standalone figures of S100YD7J stored alone under 7742.
+  const solo = parseEdinetDetailedFinancialFacts(reader, {
+    ticker: '7742', documentId: 'S100SOLO', publishedAt: '2026-06-17T00:00:00', periodEnd: '2026-03-31', documentType: '120',
+  }).filter((fact) => fact.consolidationScope === 'standalone')
+  await storeDetailedFinancialDocument({ documentId: 'S100SOLO', facts: solo, checkpoint: { status: 'completed', sourceRows: 0, persistedRows: solo.length, details: {} } })
+  // 三菱UFJ (8306), recorded by the ingestion as a financial company.
+  await saveBackfillCheckpoint({ type: 'detailed_financial_periods', key: '8306', status: 'complete', sourceRows: 0, persistedRows: 0, details: { scope: 'financial' } })
+
+  const snapshot = async () => JSON.stringify((await client.execute(`
+    SELECT (SELECT COUNT(*) FROM detailed_financial_facts) AS facts,
+      (SELECT COUNT(*) FROM financial_foundation_backfill_checkpoints) AS checkpoints,
+      (SELECT MAX(updated_at) FROM financial_foundation_backfill_checkpoints) AS updated`)).rows[0])
+  const unchanged = await snapshot()
+
+  const hoya = await getMoneyFlowReadModel('7741', null)
+  assert.equal(hoya.coverage, 'covered')
+  assert.equal(hoya.periods.length, 1)
+  const [latest] = hoya.periods
+  // The correction is the latest report for 2026-03, and it is checked; days for this year and the one before, both
+  // from the corrected report.
+  assert.deepEqual([latest.periodEnd, latest.document.id, latest.document.corrected, latest.scope, latest.accountingStandard, latest.check],
+    ['2026-03-31', 'S100YD7J', true, 'consolidated', 'IFRS', 'completed'])
+  assert.equal(latest.trade.receivables.current?.days, (209_613_000_000 / 947_749_000_000) * 365)
+  assert.equal(latest.trade.receivables.prior?.days, (177_145_000_000 / 866_032_000_000) * 365)
+  assert.equal(latest.trade.receivables.current?.total.includesOther, true)
+  assert.equal(latest.trade.payables.current?.reason, 'no_flow')
+  assert.equal(latest.inventories.current?.status, 'complete')
+  assert.deepEqual(latest.inventories.current?.lines.map((line) => line.sourceConcept), ['jpigp_cor:InventoriesCAIFRS'])
+  // Asked as of a date before the correction: the original report, not checked, so no days.
+  const asFiled = (await getMoneyFlowReadModel('7741', '2026-06-10')).periods[0]
+  assert.deepEqual([asFiled.document.id, asFiled.document.corrected, asFiled.check], ['S100ORIG', false, 'not_checked'])
+  assert.equal(asFiled.trade.receivables.current?.days, null)
+  assert.equal(asFiled.trade.receivables.current?.reason, 'not_checked')
+  assert.equal(asFiled.inventories.current?.reason, 'not_checked')
+  assert.equal((await getMoneyFlowReadModel('7741', '2026-06-01')).coverage, 'no_data')
+
+  // A change of standard is marked; each period's prior figures come from its own report (S100R4RQ's 2022-03 column
+  // is in IFRS, not S100O7VN's Japanese GAAP figures).
+  const kawasaki = await getMoneyFlowReadModel('7012', null)
+  assert.deepEqual(kawasaki.periods.map((period) => [period.periodEnd, period.document.id, period.accountingStandard, period.standardChanged]), [
+    ['2023-03-31', 'S100R4RQ', 'IFRS', true], ['2022-03-31', 'S100O7VN', 'JGAAP', false],
+  ])
+  const restated = kawasaki.periods[0].trade.receivables.prior?.total.whole?.sourceConcept
+  const asReported = kawasaki.periods[1].trade.receivables.current?.total.whole?.sourceConcept
+  assert.ok(restated?.endsWith('IFRS') && !asReported?.endsWith('IFRS'), `${restated} ${asReported}`)
+
+  const standalone = (await getMoneyFlowReadModel('7742', null)).periods[0]
+  assert.deepEqual([standalone.scope, standalone.standaloneOnly, standalone.accountingStandard], ['standalone', true, 'JGAAP'])
+  assert.equal(standalone.trade.receivables.current?.total.value, 57_226_000_000)
+
+  const excluded = await getMoneyFlowReadModel('8306', null)
+  assert.deepEqual([excluded.coverage, excluded.periods.length], ['excluded', 0])
+  assert.match(excluded.reason ?? '', /金融業/)
+  assert.equal((await getMoneyFlowReadModel('9999', null)).coverage, 'no_data')
+  assert.equal(await snapshot(), unchanged)
+  // A check of another version counts as none.
+  await client.execute({
+    sql: `UPDATE financial_foundation_backfill_checkpoints SET details_json = json_set(details_json, '$.version', 'money-flow-statement-check-v0')
+      WHERE checkpoint_type = ? AND checkpoint_key = 'S100YD7J'`,
+    args: [MONEY_FLOW_STATEMENT_CHECK_TYPE],
+  })
+  const older = (await getMoneyFlowReadModel('7741', null)).periods[0]
+  assert.deepEqual([older.check, older.trade.receivables.current?.days], ['not_checked', null])
+
+  // Read by index (after the last write: libsql leaves an EXPLAIN statement open).
+  const plan = async (sql: string, args: Array<string | number>) => (await client.execute({ sql: `EXPLAIN QUERY PLAN ${sql}`, args })).rows
+    .map((step) => String(step.detail)).join(' | ')
+  const factsPlan = await plan(MONEY_FLOW_QUERIES.facts, ['7741', ...Array.from({ length: (MONEY_FLOW_QUERIES.facts.match(/\?/g) ?? []).length - 2 }, () => 'inventories'), '9999'])
+  assert.match(factsPlan, /SEARCH detailed_financial_facts USING INDEX detailed_financial_facts_ticker_metric_period_idx \(ticker=\? AND metric=\?/, factsPlan)
+  for (const [sql, args] of [[MONEY_FLOW_QUERIES.tickerScope, ['7741']], [MONEY_FLOW_QUERIES.checks(2), [MONEY_FLOW_STATEMENT_CHECK_TYPE, 'S100YD7J', 'S100ORIG']]] as const) {
+    const detail = await plan(sql, [...args])
+    assert.match(detail, /SEARCH financial_foundation_backfill_checkpoints USING INDEX sqlite_autoindex_financial_foundation_backfill_checkpoints_1 \(checkpoint_type=\? AND checkpoint_key=\?\)/, detail)
+  }
+  // It opens no kept file and fetches nothing.
+  const source = fs.readFileSync(path.join(process.cwd(), 'lib/server/money-flow-read-model.ts'), 'utf8')
+  assert.doesNotMatch(source, /edinet-xbrl-archive|edinet-api|node:fs|fetch\(/)
 }
 
 job().then(() => console.log('money-flow statement check: ok')).catch((error) => {
