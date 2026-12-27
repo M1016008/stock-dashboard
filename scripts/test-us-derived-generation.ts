@@ -20,6 +20,7 @@ import { ML_PIPELINE_GENERATION_VERSION, ML_PIPELINE_NAME } from '@/lib/ml/pipel
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import {
   derivedRangeProblems, fullGenerationMetadata, reader, US_DERIVED_RULE_FILES, usDerivedRules, usWeeklyPath, verifyUsDerivedRange,
+  type UsDerivedRules,
 } from '@/lib/us-derived-generation'
 
 if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
@@ -126,8 +127,8 @@ async function verify(files: { us: string; analog: string }, write: boolean) {
 }
 
 function testWeeklyPathRules(): void {
-  const rules = { fingerprint: 'fp', files: { 'lib/backtest/ml.ts': 'a', 'scripts/batch-ml-features.ts': 'b' } }
-  const good = {
+  const rules: UsDerivedRules = { fingerprint: 'fp', files: { 'lib/backtest/ml.ts': 'a', 'scripts/batch-ml-features.ts': 'b' } }
+  const good: Parameters<typeof usWeeklyPath>[0] = {
     meta: { ohlcv_price_basis: US_ADJUSTED_PRICE_BASIS, derived_price_basis: US_ADJUSTED_PRICE_BASIS, analog_index_price_basis: US_ADJUSTED_PRICE_BASIS,
       analog_index_price_date: D, incremental_verified_date: D, full_generation_date: '2026-11-30', full_generation_rules_fp: 'fp',
       full_generation_rules_json: JSON.stringify(rules.files) },
@@ -197,6 +198,7 @@ async function testDailyVerification(): Promise<void> {
     ['analog price changed', '', `UPDATE analog_sequence_prices SET close = close + 0.01 WHERE ticker = 'NVDA' AND date = '${DATES[238]}'`, /analog prices 5\/6/],
     ['analog price missing', '', `DELETE FROM analog_sequence_prices WHERE ticker = 'ZZGONE' AND date = '${D}'`, /analog prices 5\/6/],
     ['analog generation old', '', `UPDATE analog_sequence_meta SET value = '${VERIFIED}' WHERE key = 'price_source_date'`, /analog index not done/],
+    ['analog chunks old', '', `UPDATE analog_sequence_meta SET value = '${VERIFIED}' WHERE key = 'price_chunks_source_date'`, /analog index not done/],
     ['derived basis', `UPDATE us_analytics_metadata SET value = 'raw' WHERE key = 'derived_price_basis'`, '', /derived_price_basis=raw/],
     ['no verified date', `DELETE FROM us_analytics_metadata WHERE key = 'incremental_verified_date'`, '', /no verified date yet/],
   ]
@@ -307,7 +309,7 @@ async function main(): Promise<void> {
   await testDailyVerification()
   await testWeeklyRunner()
   fs.rmSync(folder, { recursive: true, force: true })
-  console.log('ok: us-derived-generation (path rules, rules fingerprint, daily verification and 12 breaks, weekly runner 8 runs)')
+  console.log('ok: us-derived-generation (path rules, rules fingerprint, daily verification and 13 breaks, weekly runner 8 runs)')
 }
 
 main().catch((error) => {
