@@ -295,13 +295,18 @@ async function main() {
 // March 2022, IFRS from March 2023).
 
 const FLOW_METRICS = new Set<string>(MONEY_FLOW_METRICS)
-assert.equal(FLOW_METRICS.size, 37)
+assert.equal(FLOW_METRICS.size, 45)
 const NEGATIVE = ['treasury_stock', 'dividends_paid', 'purchase_of_treasury_stock', 'repayments_of_long_term_borrowings', 'redemption_of_bonds',
   'repayments_of_short_term_borrowings', 'purchase_of_noncurrent_assets']
 const POSITIVE = ['non_operating_expenses', 'extraordinary_loss', 'finance_costs',
-  'merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies', 'proceeds_from_short_term_borrowings']
+  'merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies', 'proceeds_from_short_term_borrowings',
+  'notes_receivable_trade', 'accounts_receivable_trade', 'contract_assets', 'electronically_recorded_monetary_claims',
+  'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations']
 // The inventory parts are Japanese GAAP lines: an IFRS company files them only in its standalone statements.
 const INVENTORY_PARTS = ['merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies']
+// Trade receivable and payable lines under Japanese GAAP names (contract assets has an IFRS name too).
+const TRADE_PARTS_JGAAP = ['notes_receivable_trade', 'accounts_receivable_trade', 'electronically_recorded_monetary_claims',
+  'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations']
 const JGAAP_ONLY = ['cash_and_deposits', 'investments_and_other_assets', 'deferred_assets', 'shareholders_equity',
   'non_operating_income', 'non_operating_expenses', 'extraordinary_income', 'extraordinary_loss']
 
@@ -321,7 +326,8 @@ const REAL: RealFiling[] = [
   {
     docID: 'S100YH2B', ticker: '7201', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
     existing: [71, '855d914a2baba3bf'],
-    absent: ['dividends_paid', 'finance_income', 'finance_costs', 'proceeds_from_short_term_borrowings', 'repayments_of_short_term_borrowings'],
+    absent: ['dividends_paid', 'finance_income', 'finance_costs', 'proceeds_from_short_term_borrowings', 'repayments_of_short_term_borrowings',
+      ...TRADE_PARTS_JGAAP, 'contract_assets'],
     values: { profit_loss: -526_666_000_000, deferred_assets: 9_944_000_000, cash_and_deposits: 1_575_442_000_000, purchase_of_treasury_stock: -1_000_000,
       merchandise_and_finished_goods: 976_935_000_000, work_in_process: 75_449_000_000, raw_materials_and_supplies: 576_860_000_000,
       purchase_of_noncurrent_assets: -494_907_000_000 },
@@ -331,9 +337,13 @@ const REAL: RealFiling[] = [
     existing: [55, '28fed07ec102f016'],
     absent: ['extraordinary_income', 'extraordinary_loss', 'short_term_borrowings_net_change', 'proceeds_from_long_term_borrowings',
       'repayments_of_long_term_borrowings', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock', 'deferred_assets',
-      'raw_materials_and_supplies', 'purchase_of_noncurrent_assets'],
+      'raw_materials_and_supplies', 'purchase_of_noncurrent_assets', 'contract_assets', 'electronically_recorded_monetary_claims',
+      'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations'],
+    // The balance sheet has one line (受取手形及び売掛金, 379,590); a note gives its breakdown under the part names
+    // in the same context. The parts are kept as filed: they are the whole's breakdown, not lines to add to it.
     values: { total_assets: 3_670_655_000_000, cash_and_deposits: 596_976_000_000, dividends_paid: -109_136_000_000,
-      merchandise_and_finished_goods: 43_992_000_000, work_in_process: 10_671_000_000 },
+      merchandise_and_finished_goods: 43_992_000_000, work_in_process: 10_671_000_000,
+      accounts_receivable: 379_590_000_000, notes_receivable_trade: 68_535_000_000, accounts_receivable_trade: 311_054_000_000 },
   },
   {
     docID: 'S100YE9I', ticker: '4063', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
@@ -342,17 +352,17 @@ const REAL: RealFiling[] = [
   },
   {
     docID: 'S100YAUO', ticker: '4005', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
-    existing: [71, 'cd905b6e51841af6'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock'],
+    existing: [71, 'cd905b6e51841af6'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock'],
     values: { finance_costs: 63_776_000_000, dividends_paid: -19_680_000_000, capital_surplus: 1_966_000_000 },
   },
   {
     docID: 'S100YD7J', ticker: '7741', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '130',
-    existing: [61, '832f1238ce40ebb9'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS],
+    existing: [61, '832f1238ce40ebb9'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets'],
     values: { purchase_of_treasury_stock: -171_970_000_000, treasury_stock: -78_759_000_000, total_assets: 1_300_897_000_000 },
   },
   {
     docID: 'S100YGBO', ticker: '6501', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
-    existing: [69, '1530008d66098b41'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, 'capital_surplus', 'change_in_trade_receivables'],
+    existing: [69, '1530008d66098b41'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'capital_surplus', 'change_in_trade_receivables'],
     values: { profit_loss: 851_431_000_000, total_assets: 15_041_246_000_000 },
   },
   {
@@ -363,7 +373,8 @@ const REAL: RealFiling[] = [
       'proceeds_from_bonds', 'redemption_of_bonds', 'dividends_paid', 'purchase_of_treasury_stock'],
     values: { total_equity: -7_412_000_000, shareholders_equity: -23_169_000_000, retained_earnings: -164_475_000_000, total_assets: 124_248_000_000,
       merchandise_and_finished_goods: 7_233_000_000, work_in_process: 8_903_000_000, raw_materials_and_supplies: 11_330_000_000,
-      purchase_of_noncurrent_assets: -1_194_000_000 },
+      purchase_of_noncurrent_assets: -1_194_000_000, accounts_receivable_trade: 17_902_000_000, accounts_payable_trade: 20_236_000_000,
+      accounts_receivable: 17_902_000_000, accounts_payable: 20_236_000_000 },
   },
   {
     docID: 'S100O7VN', ticker: '7012', standard: 'JGAAP', periodEnd: '2022-03-31', documentType: '120',
@@ -371,12 +382,17 @@ const REAL: RealFiling[] = [
     // Its receivables change is filed under the company's own element: missing here, not taken from another line.
     absent: ['deferred_assets', 'finance_income', 'finance_costs', 'change_in_trade_receivables', 'purchase_of_treasury_stock'],
     values: { total_assets: 2_022_748_000_000, cash_and_deposits: 114_469_000_000, proceeds_from_bonds: 10_000_000_000, redemption_of_bonds: -30_000_000_000,
-      merchandise_and_finished_goods: 78_616_000_000, work_in_process: 419_954_000_000, raw_materials_and_supplies: 160_113_000_000 },
+      merchandise_and_finished_goods: 78_616_000_000, work_in_process: 419_954_000_000, raw_materials_and_supplies: 160_113_000_000,
+      // Payables: two balance-sheet lines (支払手形及び買掛金, 電子記録債務). Receivables: one line (受取手形、売掛金及び
+      // 契約資産, 418,625) and a note's breakdown of it (22,334 + 321,159 + 75,131).
+      accounts_payable: 239_976_000_000, electronically_recorded_obligations: 104_336_000_000,
+      accounts_receivable: 418_625_000_000, notes_receivable_trade: 22_334_000_000, accounts_receivable_trade: 321_159_000_000,
+      contract_assets: 75_131_000_000 },
   },
   {
     docID: 'S100R4RQ', ticker: '7012', standard: 'IFRS', periodEnd: '2023-03-31', documentType: '120',
-    existing: [76, '98b4a15e774b6de8'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, 'purchase_of_treasury_stock'],
-    values: { total_assets: 2_457_725_000_000, change_in_trade_receivables: -59_334_000_000, change_in_trade_payables: 42_213_000_000, finance_costs: 14_297_000_000 },
+    existing: [76, '98b4a15e774b6de8'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'purchase_of_treasury_stock'],
+    values: { accounts_receivable: 470_398_000_000, contract_assets: 159_422_000_000, total_assets: 2_457_725_000_000, change_in_trade_receivables: -59_334_000_000, change_in_trade_payables: 42_213_000_000, finance_costs: 14_297_000_000 },
   },
 ]
 
@@ -960,6 +976,11 @@ ${facts}
     ['IFRS', 'DecreaseIncreaseInTradeReceivables2OpeCFIFRS', 'Duration', 'change_in_trade_receivables'],
     ['Japan GAAP', 'IncreaseDecreaseInShortTermLoansPayableFinCF', 'Duration', 'short_term_borrowings_net_change'],
     ['IFRS', 'DividendsPaidToOwnersOfParentFinCFIFRS', 'Duration', 'dividends_paid'],
+    ['Japan GAAP', 'NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS', 'Instant', 'accounts_receivable'],
+    ['Japan GAAP', 'AccountsReceivableTradeAndContractAssets', 'Instant', 'accounts_receivable'],
+    ['IFRS', 'TradeReceivablesCAIFRS', 'Instant', 'accounts_receivable'],
+    ['IFRS', 'TradeReceivables2CAIFRS', 'Instant', 'accounts_receivable'],
+    ['Japan GAAP', 'SellingGeneralAndAdministrativeExpensesGAS', 'Duration', 'selling_general_admin_expenses'],
   ]
   for (const [standard, name, kind, metric] of alone) {
     const value = metric === 'dividends_paid' ? -7_000_000 : 7_000_000
@@ -974,6 +995,11 @@ ${facts}
     ['IFRS', 'DecreaseIncreaseInTradeReceivablesOpeCFIFRS', 'DecreaseIncreaseInTradeReceivables2OpeCFIFRS', 'Duration', 'change_in_trade_receivables'],
     ['Japan GAAP', 'NetIncreaseDecreaseInShortTermLoansPayableFinCF', 'IncreaseDecreaseInShortTermLoansPayableFinCF', 'Duration', 'short_term_borrowings_net_change'],
     ['IFRS', 'DividendsPaidFinCFIFRS', 'DividendsPaidToOwnersOfParentFinCFIFRS', 'Duration', 'dividends_paid'],
+    ['Japan GAAP', 'AccountsReceivableTrade', 'NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS', 'Instant', 'accounts_receivable'],
+    ['Japan GAAP', 'AccountsReceivableTrade', 'AccountsReceivableTradeAndContractAssets', 'Instant', 'accounts_receivable'],
+    ['IFRS', 'TradeAndOtherReceivablesCAIFRS', 'TradeReceivablesCAIFRS', 'Instant', 'accounts_receivable'],
+    ['IFRS', 'TradeReceivables2AssetsIFRS', 'TradeReceivables2CAIFRS', 'Instant', 'accounts_receivable'],
+    ['Japan GAAP', 'SellingGeneralAndAdministrativeExpenses', 'SellingGeneralAndAdministrativeExpensesGAS', 'Duration', 'selling_general_admin_expenses'],
   ]
   for (const [standard, earlier, added, kind, metric] of both) {
     const value = read(standard, [fact(added, -9_000_000, kind), fact(earlier, -1_000_000, kind)])(metric)
@@ -1001,7 +1027,24 @@ ${facts}
   assert.equal(ifrs('proceeds_from_short_term_borrowings'), 60_000_000)
   assert.equal(ifrs('repayments_of_short_term_borrowings'), -45_000_000)
   assert.equal(ifrs('short_term_borrowings_net_change'), undefined)
-  return { alone: alone.length, earlierWins: both.length, parts: 8 }
+  // Trade receivables and payables over several lines: each line is its own part; the whole keeps its one line
+  // (the earliest name filed) and is never their sum.
+  const trade = read('Japan GAAP', [
+    fact('NotesReceivableTrade', 1_000_000, 'Instant'), fact('AccountsReceivableTrade', 2_000_000, 'Instant'),
+    fact('ContractAssets', 3_000_000, 'Instant'), fact('ElectronicallyRecordedMonetaryClaimsOperatingCA', 4_000_000, 'Instant'),
+    fact('NotesPayableTrade', 5_000_000, 'Instant'), fact('AccountsPayableTrade', 6_000_000, 'Instant'),
+    fact('AccountsPayableForConstructionContractsCNS', 7_000_000, 'Instant'), fact('ElectronicallyRecordedObligationsOperatingCL', 8_000_000, 'Instant'),
+  ])
+  const tradeParts: Array<[string, number]> = [['notes_receivable_trade', 1_000_000], ['accounts_receivable_trade', 2_000_000],
+    ['contract_assets', 3_000_000], ['electronically_recorded_monetary_claims', 4_000_000], ['notes_payable_trade', 5_000_000],
+    ['accounts_payable_trade', 6_000_000], ['accounts_payable_for_construction_contracts', 7_000_000], ['electronically_recorded_obligations', 8_000_000]]
+  for (const [metric, value] of tradeParts) assert.equal(trade(metric), value, `${metric} as filed`)
+  assert.equal(trade('accounts_receivable'), 2_000_000, 'the whole keeps its one line, not the sum of the parts')
+  assert.equal(trade('accounts_payable'), 6_000_000, 'the whole keeps its one line, not the sum of the parts')
+  const ifrsTrade = read('IFRS', [fact('TradeAndOtherReceivablesCAIFRS', 9_000_000, 'Instant'), fact('ContractAssetsCAIFRS', 3_000_000, 'Instant')])
+  assert.equal(ifrsTrade('contract_assets'), 3_000_000)
+  assert.equal(ifrsTrade('accounts_receivable'), 9_000_000)
+  return { alone: alone.length, earlierWins: both.length, parts: 8, tradeParts: tradeParts.length + 1 }
 }
 
 // --- Scope: REITs and the companies whose names only look like one ------------------------------------------

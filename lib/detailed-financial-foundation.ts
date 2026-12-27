@@ -75,6 +75,14 @@ export type DetailedFinancialMetric =
   | 'proceeds_from_short_term_borrowings'
   | 'repayments_of_short_term_borrowings'
   | 'purchase_of_noncurrent_assets'
+  | 'notes_receivable_trade'
+  | 'accounts_receivable_trade'
+  | 'contract_assets'
+  | 'electronically_recorded_monetary_claims'
+  | 'notes_payable_trade'
+  | 'accounts_payable_trade'
+  | 'accounts_payable_for_construction_contracts'
+  | 'electronically_recorded_obligations'
 
 export type DetailedFinancialSource = 'jquants_summary' | 'jquants_details' | 'edinet_xbrl' | 'calculated'
 
@@ -83,7 +91,7 @@ export type DetailedFinancialSource = 'jquants_summary' | 'jquants_details' | 'e
  * the backfill records it per document, and DETAIL_FIN_REPROCESS_OLD_VERSIONS=1 parses again only the
  * documents read by another version. Documents stored before versions were recorded count as old.
  */
-export const DETAILED_FINANCIAL_PARSER_VERSION = 'edinet-detailed-financial-v3'
+export const DETAILED_FINANCIAL_PARSER_VERSION = 'edinet-detailed-financial-v4'
 
 export interface DetailedFinancialSourcePolicy {
   metric: DetailedFinancialMetric
@@ -132,6 +140,14 @@ export const MONEY_FLOW_METRICS = [
   'proceeds_from_short_term_borrowings',
   'repayments_of_short_term_borrowings',
   'purchase_of_noncurrent_assets',
+  'notes_receivable_trade',
+  'accounts_receivable_trade',
+  'contract_assets',
+  'electronically_recorded_monetary_claims',
+  'notes_payable_trade',
+  'accounts_payable_trade',
+  'accounts_payable_for_construction_contracts',
+  'electronically_recorded_obligations',
 ] as const satisfies readonly DetailedFinancialMetric[]
 const MONEY_FLOW_METRIC_SET = new Set<DetailedFinancialMetric>(MONEY_FLOW_METRICS)
 const flowPolicy = (metric: DetailedFinancialMetric, note = FLOW_NOTE): DetailedFinancialSourcePolicy => (
@@ -215,6 +231,14 @@ export const DETAILED_FINANCIAL_SOURCE_POLICIES: Readonly<Record<DetailedFinanci
   proceeds_from_short_term_borrowings: flowPolicy('proceeds_from_short_term_borrowings', 'Gross line as filed; the net change is not derived from it.'),
   repayments_of_short_term_borrowings: flowPolicy('repayments_of_short_term_borrowings', 'Gross line as filed, negative; the net change is not derived from it.'),
   purchase_of_noncurrent_assets: flowPolicy('purchase_of_noncurrent_assets', 'Japanese GAAP line for PPE and intangibles together, negative as filed; capex is not derived from it.'),
+  notes_receivable_trade: flowPolicy('notes_receivable_trade', 'Trade receivables line as filed; part of accounts receivable, not summed here.'),
+  accounts_receivable_trade: flowPolicy('accounts_receivable_trade', 'Trade receivables line as filed; part of accounts receivable, not summed here.'),
+  contract_assets: flowPolicy('contract_assets', 'Trade receivables line as filed; part of accounts receivable, not summed here.'),
+  electronically_recorded_monetary_claims: flowPolicy('electronically_recorded_monetary_claims', 'Trade receivables line as filed; part of accounts receivable, not summed here.'),
+  notes_payable_trade: flowPolicy('notes_payable_trade', 'Trade payables line as filed; part of accounts payable, not summed here.'),
+  accounts_payable_trade: flowPolicy('accounts_payable_trade', 'Trade payables line as filed; part of accounts payable, not summed here.'),
+  accounts_payable_for_construction_contracts: flowPolicy('accounts_payable_for_construction_contracts', 'Trade payables line as filed (construction); part of accounts payable, not summed here.'),
+  electronically_recorded_obligations: flowPolicy('electronically_recorded_obligations', 'Trade payables line as filed; part of accounts payable, not summed here.'),
 }
 
 export interface DetailedFinancialFact {
@@ -286,6 +310,9 @@ const CONCEPT_RULES: ConceptRule[] = [
       'TradeAndOtherReceivablesCAIFRS', 'TradeAndOtherReceivables2CAIFRS', 'TradeReceivables2AssetsIFRS',
       'NotesAndAccountsReceivableTradeAndContractAssets',
       'NotesAndAccountsReceivableTrade', 'AccountsReceivableTrade',
+      // Same meaning under other names (construction, without notes, IFRS); after the names above, which keep their values.
+      'NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS',
+      'AccountsReceivableTradeAndContractAssets', 'TradeReceivablesCAIFRS', 'TradeReceivables2CAIFRS',
     ],
   },
   { metric: 'inventories', valueKind: 'instant', concepts: ['InventoriesCAIFRS', 'Inventories'] },
@@ -331,6 +358,8 @@ const CONCEPT_RULES: ConceptRule[] = [
   {
     metric: 'selling_general_admin_expenses', valueKind: 'duration', concepts: [
       'SellingGeneralAndAdministrativeExpensesIFRS', 'SellingGeneralAndAdministrativeExpenses',
+      // The gas-utility form's total (after the names above, which keep their values).
+      'SellingGeneralAndAdministrativeExpensesGAS',
     ],
   },
   {
@@ -453,6 +482,16 @@ const CONCEPT_RULES: ConceptRule[] = [
   { metric: 'proceeds_from_short_term_borrowings', valueKind: 'duration', concepts: ['ProceedsFromShortTermBorrowingsFinCFIFRS', 'IncreaseInShortTermLoansPayableFinCF'] },
   { metric: 'repayments_of_short_term_borrowings', valueKind: 'duration', concepts: ['RepaymentsOfShortTermBorrowingsFinCFIFRS', 'DecreaseInShortTermLoansPayableFinCF'] },
   { metric: 'purchase_of_noncurrent_assets', valueKind: 'duration', concepts: ['PurchaseOfNoncurrentAssetsInvCF'] },
+  // Trade receivables and payables split over several lines: each line as filed, so that PR-B can add them up
+  // only when every line is there. The whole (accounts_receivable / accounts_payable) keeps its one line.
+  { metric: 'notes_receivable_trade', valueKind: 'instant', concepts: ['NotesReceivableTrade'] },
+  { metric: 'accounts_receivable_trade', valueKind: 'instant', concepts: ['AccountsReceivableTrade'] },
+  { metric: 'contract_assets', valueKind: 'instant', concepts: ['ContractAssetsCAIFRS', 'ContractAssets'] },
+  { metric: 'electronically_recorded_monetary_claims', valueKind: 'instant', concepts: ['ElectronicallyRecordedMonetaryClaimsOperatingCA'] },
+  { metric: 'notes_payable_trade', valueKind: 'instant', concepts: ['NotesPayableTrade'] },
+  { metric: 'accounts_payable_trade', valueKind: 'instant', concepts: ['AccountsPayableTrade'] },
+  { metric: 'accounts_payable_for_construction_contracts', valueKind: 'instant', concepts: ['AccountsPayableForConstructionContractsCNS'] },
+  { metric: 'electronically_recorded_obligations', valueKind: 'instant', concepts: ['ElectronicallyRecordedObligationsOperatingCL'] },
 ]
 
 function stableId(parts: Array<string | number | null>): string {
