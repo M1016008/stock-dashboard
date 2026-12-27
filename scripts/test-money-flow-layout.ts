@@ -1,0 +1,172 @@
+// お金の流れ PR-C: where the diagrams' boxes, bands and labels go (lib/money-flow-layout.ts) and how the amounts are
+// written (lib/money-flow-view.ts). No database, no browser.
+//
+// The diagrams are those of the 149 kept filings (fixtures/edinet-money-flow/flow-facts-149.json.gz, described in
+// scripts/test-money-flow-diagrams.ts), made by the API's own functions, and laid out as the screen does (860px wide).
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
+
+import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
+import type { ConsolidationScope } from '@/lib/financial-foundation'
+import { bsDiagram, cfDiagram, flowPeriods, plDiagram, turnoverDiagram, type FlowDiagram, type FlowPeriod } from '@/lib/money-flow-diagrams'
+import { layoutSankey, layoutWithLabels, placeLabels, type DrawnDiagram, type SankeyLayout } from '@/lib/money-flow-layout'
+import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
+import { formatShare, formatYen, labelLines, labelWidth } from '@/lib/money-flow-view'
+
+type Row = {
+  docID: string
+  ticker: string
+  scope: ConsolidationScope
+  facts: Array<[DetailedFinancialMetric, number, string, string | null, string, string | null]>
+  check: StatementCheckResult
+}
+const rows: Row[] = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(process.cwd(), 'fixtures/edinet-money-flow/flow-facts-149.json.gz'))).toString('utf8'))
+const periodOf = (row: Row): FlowPeriod => flowPeriods({
+  documentId: row.docID, publishedAt: '2026-06-30T00:00:00', scope: row.scope, check: row.check,
+  facts: row.facts.map(([metric, value, sourceConcept, periodStart, periodEnd, derivationMethod]) => ({
+    metric, value, sourceConcept, periodStart, periodEnd, derivationMethod, consolidationScope: row.scope,
+  })),
+})[0]
+const DIAGRAMS = { pl: plDiagram, cf: cfDiagram, bs: bsDiagram, turnover: turnoverDiagram } as const
+type Statement = keyof typeof DIAGRAMS
+const baseOf = (period: FlowPeriod, statement: Statement) => (statement === 'pl' || statement === 'cf' ? period.items.sales.value : period.items.total_assets.value)
+
+/** As the screen lays a diagram out. */
+function screen(diagram: DrawnDiagram, base: number | null, width = 860) {
+  const quiet = new Set(diagram.rests.filter((rest) => rest.reason === 'rounding').map((rest) => rest.id))
+  const layout = layoutWithLabels(diagram, { width, height: 440, quiet, widthOf: (node) => labelWidth(labelLines(node, base)) })
+  assert.ok(layout)
+  return { layout, spots: placeLabels(layout.nodes, layout.nodeWidth, (placed) => labelWidth(labelLines(placed.node, base))) }
+}
+const at = (layout: SankeyLayout, id: string) => layout.nodes.find((placed) => placed.node.id === id)!
+
+/** What every layout keeps. */
+function checkLayout(diagram: DrawnDiagram, layout: SankeyLayout, where: string) {
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-6
+  // Every box, in the API's order; inside the picture.
+  assert.deepEqual(layout.nodes.map((placed) => placed.node.id), diagram.nodes.map((node) => node.id), where)
+  for (const placed of layout.nodes) assert.ok(placed.x >= 0 && placed.x + layout.nodeWidth <= layout.width && placed.y >= 0 && placed.y + placed.height <= layout.height, `${where} ${placed.node.id}`)
+  // In a column the boxes keep the API's order from the top and do not overlap.
+  const columns = new Map<number, typeof layout.nodes>()
+  for (const placed of layout.nodes) columns.set(placed.column, [...(columns.get(placed.column) ?? []), placed])
+  for (const list of columns.values()) {
+    list.slice(1).forEach((placed, index) => assert.ok(placed.y >= list[index].y + list[index].height - 1e-6, `${where} ${list[index].node.id} / ${placed.node.id}`))
+  }
+  // Every band goes from left to right (the balance links are not drawn: the two sides stand against each other).
+  assert.equal(layout.links.length, diagram.links.filter((link) => !link.balance).length, where)
+  for (const band of layout.links) {
+    assert.ok(band.x1 > band.x0, `${where} ${band.link.from}>${band.link.to}`)
+    const [from, to] = [at(layout, band.link.from), at(layout, band.link.to)]
+    assert.ok(band.y0 >= from.y - 1e-6 && band.y0 + band.width <= from.y + Math.max(from.height, band.width) + 1e-6, `${where} out ${band.link.from}`)
+    assert.ok(band.y1 >= to.y - 1e-6 && band.y1 + band.width <= to.y + Math.max(to.height, band.width) + 1e-6, `${where} in ${band.link.to}`)
+  }
+  // The two sides of the balance sheet: the one set against the other starts at its top, a box's width to the right.
+  for (const link of diagram.links.filter((item) => item.balance)) {
+    const [from, to] = [at(layout, link.from), at(layout, link.to)]
+    assert.ok(near(to.x, from.x + layout.nodeWidth), `${where} ${link.from}>${link.to}`)
+  }
+  // A box nothing flows into stands just left of the nearest box it flows into along with others.
+  for (const node of diagram.nodes) {
+    if (diagram.links.some((link) => link.to === node.id)) continue
+    const shared = diagram.links.filter((link) => link.from === node.id && diagram.links.some((other) => other.to === link.to && other.from !== node.id))
+    if (shared.length) assert.equal(at(layout, node.id).column, Math.min(...shared.map((link) => at(layout, link.to).column)) - 1, `${where} ${node.id}`)
+  }
+}
+
+// 1. The 149 filings: every drawn diagram is laid out, and keeps the above; the labels cover no other label or box.
+const placedCount = { diagrams: 0, moved: 0, labels: 0 }
+const covered: string[] = []
+let lowest = 0
+for (const row of rows) {
+  const period = periodOf(row)
+  for (const statement of Object.keys(DIAGRAMS) as Statement[]) {
+    const diagram: FlowDiagram = DIAGRAMS[statement](period)
+    if (!diagram.ok) continue
+    const base = baseOf(period, statement)
+    const { layout, spots } = screen(diagram, base)
+    const where = `${row.docID} ${statement}`
+    checkLayout(diagram, layout, where)
+    placedCount.diagrams += 1
+    const boxes = layout.nodes.flatMap((placed) => {
+      const spot = spots.get(placed.node.id)
+      if (!spot) return []
+      const width = labelWidth(labelLines(placed.node, base))
+      const left = spot.anchor === 'end' ? spot.x - width : spot.anchor === 'middle' ? spot.x - width / 2 : spot.x
+      placedCount.labels += 1
+      // Above the top or past the bottom, the screen makes the picture taller; nothing is cut off at the top.
+      assert.ok(spot.top - 11 >= 0, `${where} ${placed.node.id}`)
+      lowest = Math.max(lowest, spot.top + 17)
+      if (spot.leader) placedCount.moved += 1
+      return [{ id: placed.node.id, box: [left, left + width, spot.top - 11, spot.top + 17] }]
+    })
+    const overlaps = (a: number[], b: number[]) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3]
+    for (const [index, label] of boxes.entries()) {
+      for (const other of boxes.slice(index + 1)) if (overlaps(label.box, other.box)) covered.push(`${where} ${label.id} / ${other.id}`)
+    }
+    // 端数 has no label; every other box has one.
+    const quiet = new Set(diagram.rests.filter((rest) => rest.reason === 'rounding').map((rest) => rest.id))
+    assert.deepEqual(layout.nodes.filter((placed) => !spots.has(placed.node.id)).map((placed) => placed.node.id), [...quiet].filter((id) => layout.nodes.some((placed) => placed.node.id === id)), where)
+  }
+}
+console.log('money-flow layout:', JSON.stringify(placedCount), 'lowest label', Math.round(lowest))
+assert.deepEqual(covered, [])
+assert.ok(placedCount.diagrams > 500)
+
+// 2. The cases the owner looks at first (2026-12-28).
+const of = (ticker: string, statement: Statement) => {
+  const period = periodOf(rows.filter((row) => row.ticker === ticker).sort((a, b) => b.docID.localeCompare(a.docID))[0])
+  const diagram = DIAGRAMS[statement](period) as DrawnDiagram
+  return { diagram, ...screen(diagram, baseOf(period, statement)) }
+}
+// 8217 P/L: 営業収入 stands beside 売上総利益, and so 営業外収益 and 特別利益 move with 営業利益 and 経常利益 (again until
+// nothing moves); 端数 of 特別利益 follows 特別利益, not the first column.
+{
+  const { layout } = of('8217', 'pl')
+  const column = (id: string) => at(layout, id).column
+  assert.deepEqual(['sales', 'gross_profit', 'operating_revenue', 'operating_income', 'non_operating_income', 'ordinary_income', 'extraordinary_income', 'profit_before_tax'].map(column), [0, 1, 1, 2, 2, 3, 3, 4])
+  assert.equal(column('pl_rest_3'), 4)
+}
+// 8217 B/S: 自己株式（控除）, below zero, stands beside 利益剰余金 that it goes to, not among the assets; 負債・純資産
+// stand against 総資産, top to top.
+{
+  const { layout } = of('8217', 'bs')
+  assert.equal(at(layout, 'treasury_stock').column, at(layout, 'retained_earnings').column - 1)
+  assert.equal(at(layout, 'total_liabilities').y, at(layout, 'total_assets').y)
+  const sides = ['total_liabilities', 'total_equity'].map((id) => at(layout, id))
+  assert.ok(Math.abs(sides[1].y - (sides[0].y + sides[0].height)) < 1e-6)
+}
+// 6740 B/S (債務超過): 債務超過 stands right below 総資産, and 負債 against both.
+{
+  const { layout, spots } = of('6740', 'bs')
+  const [assets, deficit, liabilities] = ['total_assets', 'total_equity', 'total_liabilities'].map((id) => at(layout, id))
+  assert.ok(deficit.node.opposite && Math.abs(deficit.y - (assets.y + assets.height)) < 1e-6)
+  assert.equal(liabilities.y, assets.y)
+  assert.ok(liabilities.height >= assets.height + deficit.height - 1e-6)
+  // Its label stays by it (the balance sheet's two sides choose their labels first): at 860px, just below it, its
+  // first line 16px down (a box of 株主資本（マイナス） stands where it would go), with the thin line back to it.
+  const spot = spots.get('total_equity')!
+  assert.ok(spot.anchor === 'end' && spot.x <= deficit.x && spot.top - 11 - (deficit.y + deficit.height) < 24, JSON.stringify(spot))
+}
+// 資産の回転: the sales graph stands against 総資産, top to top, to compare their sizes.
+{
+  const { layout } = of('8217', 'turnover')
+  const [assets, sales] = ['total_assets', 'sales'].map((id) => at(layout, id))
+  assert.deepEqual([sales.x, sales.y], [assets.x + layout.nodeWidth, assets.y])
+}
+// A cycle, or a link to a box that is not there, is not laid out.
+{
+  const node = (id: string) => ({ id, label: id, flow: 1, value: null, opposite: false })
+  assert.equal(layoutSankey({ nodes: [node('a'), node('b')], links: [{ from: 'a', to: 'b', value: 1 }, { from: 'b', to: 'a', value: 1 }] }, { width: 860, height: 440 }), null)
+  assert.equal(layoutSankey({ nodes: [node('a')], links: [{ from: 'a', to: 'x', value: 1 }] }, { width: 860, height: 440 }), null)
+}
+
+// 3. Amounts: 3 or 4 significant digits in 万・億・兆 (the design rules), − for below zero, — for none; shares to 0.1.
+assert.deepEqual(
+  [1_878_000_000, 239_549_000_000, 1_080_163_000_000, -18_692_000_000, 56_300_000_000, 19_000_000, -3_890_000, 0, null].map(formatYen),
+  ['18.8億', '2,395億', '1.08兆', '−187億', '563億', '1,900万', '−389万', '0円', '—'],
+)
+assert.deepEqual([formatShare(-18_692, 132_328), formatShare(1, 3_000), formatShare(5, null), formatShare(5, 0)], ['−14.1%', '0.0%', '—', '—'])
+
+console.log('money-flow layout: ok')
