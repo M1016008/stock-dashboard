@@ -46,6 +46,9 @@ async function main() {
   assert.equal(calls.length, 5)
   for (const call of calls) assert.match(call, /, lock\)?$/, `every child is given the lock: ${call.slice(0, 60)}`)
   assert.match(operations, /const source = await discover\(cursor, end\)\n.*\n {4}await lock\.heartbeat\(\)/)
+  // The daily update's ML step keeps going past its own failures, but not past a lost lock.
+  const updateLatest = fs.readFileSync(path.join(process.cwd(), 'scripts/update-latest.ts'), 'utf8')
+  assert.match(updateLatest, /\} catch \(err\) \{\n.*\n\s*if \(\/update_lock_lost:\/\.test\(errorMessage\(err\)\)\) throw err\n\s*const mlError = `daily-ml:/)
   console.log(JSON.stringify({ ok: true }))
 }
 
