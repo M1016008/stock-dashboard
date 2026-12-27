@@ -26,6 +26,7 @@ import {
   hasLinkbaseArchives,
   LINKBASE_KINDS,
   readNumericXbrlArchive,
+  removeKeptFiles,
   removeStaleArchiveTemporaries,
   writeLinkbaseArchive,
   writeNumericXbrlArchive,
@@ -528,11 +529,20 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
     let tickerFailures = 0
     let stoppedHere = false
     for (const document of tickerDocuments) {
+      // When asked, a document already read whose kept copy lacks a linkbase is read again (downloaded below).
+      const linkbasesToFetch = () => {
+        if (!REFETCH_MISSING_LINKBASES || ARCHIVE_DIR === undefined) return false
+        try {
+          return readNumericXbrlArchive(ARCHIVE_DIR, document.docID).found && !hasLinkbaseArchives(ARCHIVE_DIR, document.docID)
+        } catch {
+          return false
+        }
+      }
       if (!FORCE && await detailedFinancialDocumentAlreadyProcessed(document.docID, {
         reprocessOldVersions: REPROCESS_OLD_VERSIONS,
         // With N periods a document whose last reading failed is tried again, even when older rows are kept.
         retryFailed: PERIODS !== undefined,
-      })) {
+      }) && !linkbasesToFetch()) {
         skipped += 1
         continue
       }
@@ -597,7 +607,9 @@ export async function runDetailedFinancialBackfill(deps: BackfillDependencies = 
         if (ARCHIVE_DIR && downloaded) {
           try {
             // The linkbases are kept as filed, before the numbers: a kept copy of the numbers then means they were
-            // written too (or were not in the zip, which is recorded and does not stop the document).
+            // written too (or were not in the zip, which is recorded and does not stop the document). What an
+            // earlier download kept is removed first, so a stop part-way leaves no copy of the numbers.
+            removeKeptFiles(ARCHIVE_DIR, document.docID)
             const written: Record<string, unknown> = {}
             for (const kind of LINKBASE_KINDS) {
               const content = downloaded.linkbases[kind]

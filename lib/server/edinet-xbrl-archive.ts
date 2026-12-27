@@ -124,9 +124,23 @@ export function writeLinkbaseArchive(directory: string, documentId: string, kind
   return writeKeptFile(target, documentId, content)
 }
 
-/** Whether both linkbases of a document are kept (plain files; a link is not taken for one). */
+/** Whether both linkbases of a document are kept and read back whole (a link, a cut or broken file is not). */
 export function hasLinkbaseArchives(directory: string, documentId: string): boolean {
-  return LINKBASE_KINDS.every((kind) => fs.lstatSync(archivePath(directory, documentId, kind), { throwIfNoEntry: false })?.isFile() === true)
+  return LINKBASE_KINDS.every((kind) => readKeptFile(archivePath(directory, documentId, kind), MAX_ARCHIVE_GZ_BYTES).found)
+}
+
+/**
+ * Removes a document's kept files (its numbers and both linkbases) before they are written again from a new
+ * download, so that a run stopped part-way leaves no copy of the numbers (the next run downloads the document
+ * again) and no file the new zip did not have. Only plain files and links are removed (a link, not what it
+ * points to); anything else under those names is left, and writing over it then fails.
+ */
+export function removeKeptFiles(directory: string, documentId: string): void {
+  for (const kind of ['xbrl', ...LINKBASE_KINDS] as const) {
+    const target = archivePath(directory, documentId, kind)
+    const stat = fs.lstatSync(target, { throwIfNoEntry: false })
+    if (stat && (stat.isFile() || stat.isSymbolicLink())) fs.unlinkSync(target)
+  }
 }
 
 function writeKeptFile(target: string, documentId: string, content: Uint8Array): { bytes: number; sha256: string } {
