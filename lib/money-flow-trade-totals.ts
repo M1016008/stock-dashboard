@@ -1,0 +1,120 @@
+import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
+
+/**
+ * Trade receivables and trade payables as a whole (お金の流れ PR-B, rule A, owner decision 2026-12-27).
+ *
+ * The whole is the one line the parser read (accounts_receivable / accounts_payable), plus the parts PR-A keeps
+ * as filed that are lines of their own beside that line. A part the whole line already holds is not added again:
+ * the same elements also carry the note that splits a line such as 受取手形及び売掛金. When it cannot be told
+ * whether a part is held by the whole line or stands beside it (that depends on the company), or there is no
+ * whole line, the total is "partial": no value is given as the whole, and no turnover days.
+ *
+ * Which parts a whole line holds is known from its element alone. The table below was checked against the
+ * balance sheets (presentation linkbase) of the 149 kept filings: no complete total differs from the sum of
+ * the balance-sheet lines, and the filings where adding up would go wrong are partial.
+ */
+export type TradeSide = 'receivables' | 'payables'
+
+export interface TradeLine {
+  value: number
+  sourceConcept: string
+}
+
+export interface TradeTotal {
+  side: TradeSide
+  status: 'complete' | 'partial' | 'none'
+  /** The whole, only when complete. */
+  value: number | null
+  whole: TradeLine | null
+  /** The parts added to the whole line (complete), or the parts there are (partial). */
+  parts: Array<TradeLine & { metric: DetailedFinancialMetric }>
+  /** Why the total is partial. */
+  reason: 'no_whole_line' | 'unknown_whole_line' | 'part_place_unknown' | 'mixed_standards' | null
+}
+
+const WHOLE: Record<TradeSide, DetailedFinancialMetric> = { receivables: 'accounts_receivable', payables: 'accounts_payable' }
+export const TRADE_PARTS: Record<TradeSide, readonly DetailedFinancialMetric[]> = {
+  receivables: ['notes_receivable_trade', 'accounts_receivable_trade', 'contract_assets', 'electronically_recorded_monetary_claims'],
+  payables: ['notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations'],
+}
+
+type Coverage = { holds: readonly DetailedFinancialMetric[]; beside: readonly DetailedFinancialMetric[] }
+const IFRS_RECEIVABLES: Coverage = { holds: [], beside: ['contract_assets'] }
+const IFRS_PAYABLES: Coverage = { holds: [], beside: [] }
+
+/**
+ * Per whole-line element: the parts it holds, and the parts that are lines of their own beside it. A part in
+ * neither may be either. Under 売掛金 alone a contract asset may be a line of its own or sit in another line
+ * (S100Z3MP, 1382: in a note only); under the construction line 受取手形・完成工事未収入金等 it may be held
+ * (S100YG4M, 1848). An IFRS line only meets IFRS parts: a Japanese GAAP part in its context comes from another
+ * statement (a filer with standalone IFRS and Japanese GAAP statements, S100Y6VZ, 4494).
+ */
+const COVERAGE: Record<string, Coverage> = {
+  TradeAndOtherReceivablesCAIFRS: IFRS_RECEIVABLES,
+  TradeAndOtherReceivables2CAIFRS: IFRS_RECEIVABLES,
+  TradeReceivables2AssetsIFRS: IFRS_RECEIVABLES,
+  TradeReceivablesCAIFRS: IFRS_RECEIVABLES,
+  TradeReceivables2CAIFRS: IFRS_RECEIVABLES,
+  NotesAndAccountsReceivableTradeAndContractAssets: {
+    holds: ['notes_receivable_trade', 'accounts_receivable_trade', 'contract_assets'], beside: ['electronically_recorded_monetary_claims'],
+  },
+  NotesAndAccountsReceivableTrade: {
+    holds: ['notes_receivable_trade', 'accounts_receivable_trade'], beside: ['contract_assets', 'electronically_recorded_monetary_claims'],
+  },
+  AccountsReceivableTrade: { holds: ['accounts_receivable_trade'], beside: ['notes_receivable_trade', 'electronically_recorded_monetary_claims'] },
+  AccountsReceivableTradeAndContractAssets: {
+    holds: ['accounts_receivable_trade', 'contract_assets'], beside: ['notes_receivable_trade', 'electronically_recorded_monetary_claims'],
+  },
+  NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS: {
+    holds: ['notes_receivable_trade', 'accounts_receivable_trade'], beside: [],
+  },
+  TradeAndOtherPayablesCLIFRS: IFRS_PAYABLES,
+  TradeAndOtherPayables2CLIFRS: IFRS_PAYABLES,
+  TradePayables3CLIFRS: IFRS_PAYABLES,
+  TradePayablesCLIFRS: IFRS_PAYABLES,
+  NotesAndAccountsPayableTrade: { holds: ['notes_payable_trade', 'accounts_payable_trade'], beside: ['electronically_recorded_obligations'] },
+  NotesAndOperatingAccountsPayableTrade: { holds: ['notes_payable_trade', 'accounts_payable_trade'], beside: ['electronically_recorded_obligations'] },
+  AccountsPayableTrade: {
+    holds: ['accounts_payable_trade'],
+    beside: ['notes_payable_trade', 'electronically_recorded_obligations', 'accounts_payable_for_construction_contracts'],
+  },
+  NotesPayableAccountsPayableForConstructionContractsAndOtherCNS: {
+    holds: ['notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts'], beside: ['electronically_recorded_obligations'],
+  },
+  AccountsPayableForConstructionContractsCNS: {
+    holds: ['accounts_payable_for_construction_contracts'], beside: ['notes_payable_trade', 'accounts_payable_trade', 'electronically_recorded_obligations'],
+  },
+}
+
+// Elements of the EDINET IFRS taxonomy end in IFRS; the Japanese GAAP ones do not.
+const isIfrs = (concept: string) => concept.endsWith('IFRS')
+
+/**
+ * The whole of one side, from the lines of one filing's statement (one period, one scope): `lines` holds the
+ * whole line and the parts by metric, each with the element it was read from.
+ */
+export function tradeTotal(side: TradeSide, lines: Partial<Record<DetailedFinancialMetric, TradeLine>>): TradeTotal {
+  const whole = lines[WHOLE[side]] ?? null
+  const parts = TRADE_PARTS[side].flatMap((metric) => {
+    const line = lines[metric]
+    return line ? [{ metric, value: line.value, sourceConcept: line.sourceConcept }] : []
+  })
+  const partial = (reason: NonNullable<TradeTotal['reason']>): TradeTotal => ({ side, status: 'partial', value: null, whole, parts, reason })
+  if (!whole) return parts.length > 0 ? partial('no_whole_line') : { side, status: 'none', value: null, whole: null, parts: [], reason: null }
+  const coverage = COVERAGE[whole.sourceConcept]
+  if (!coverage) return partial('unknown_whole_line')
+  if (parts.some((part) => isIfrs(part.sourceConcept) !== isIfrs(whole.sourceConcept))) return partial('mixed_standards')
+  if (parts.some((part) => !coverage.holds.includes(part.metric) && !coverage.beside.includes(part.metric))) return partial('part_place_unknown')
+  const added = parts.filter((part) => coverage.beside.includes(part.metric))
+  return { side, status: 'complete', value: whole.value + added.reduce((sum, part) => sum + part.value, 0), whole, parts: added, reason: null }
+}
+
+/**
+ * Days of the year's flow (sales for receivables, cost of sales for payables) that the whole stands for; none
+ * unless the whole is complete and the flow is positive.
+ */
+export function tradeTurnoverDays(total: TradeTotal, yearFlow: number | null, daysInYear = 365): number | null {
+  if (total.status !== 'complete' || total.value == null || total.value < 0) return null
+  if (yearFlow == null || !Number.isFinite(yearFlow) || yearFlow <= 0) return null
+  return (total.value / yearFlow) * daysInYear
+}
