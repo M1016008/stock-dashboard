@@ -68,6 +68,18 @@ export function checkDailyUpdateRange(from: string, to: string, today: string,
   }
 }
 
+// What update-daily was asked for, from its arguments as the script splits them (at the first '='). The catch-up
+// always starts from the record: it is refused with --from, and a --from without a value (`--from=`, or
+// `--from 2026-12-14`) is refused rather than read as "not given".
+export function dailyUpdateRequest(args: ReadonlyMap<string, string>): { from: string | null; catchUp: boolean } {
+  const catchUp = args.has('--catch-up')
+  if (!args.has('--from')) return { from: null, catchUp }
+  if (catchUp) throw new Error('catch_up_uses_recorded_start')
+  const from = args.get('--from') ?? ''
+  if (!from) throw new Error('invalid_from')
+  return { from, catchUp }
+}
+
 // The days from..to in parts of at most 14 days, oldest first.
 export function dailyUpdateRanges(from: string, to: string): Array<{ from: string; to: string }> {
   const ranges: Array<{ from: string; to: string }> = []

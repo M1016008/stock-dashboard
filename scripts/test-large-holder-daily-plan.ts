@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { checkDailyUpdateRange, dailyUpdateRanges, dailyUpdateStart, planLargeHolderIndexDay, runDailyUpdateRanges,
+import fs from 'node:fs'
+import path from 'node:path'
+import { checkDailyUpdateRange, dailyUpdateRanges, dailyUpdateRequest, dailyUpdateStart, planLargeHolderIndexDay, runDailyUpdateRanges,
   type DailyIngestionEvent, type StoredLargeHolderDocument } from '@/lib/large-holders/daily-update-plan'
 import type { EdinetDocumentIndexRow } from '@/lib/server/edinet-api'
 
@@ -72,6 +74,23 @@ async function catchUp() {
   }
   assert.throws(() => checkDailyUpdateRange('2026-12-28', today, today, catchUpRun), /daily_range_exceeds_14_days/)
   assert.throws(() => checkDailyUpdateRange(from, '2026-12-28', today, catchUpRun), /daily_range_exceeds_14_days/)
+
+  // The arguments, split as scripts/run-large-holder-operations.ts splits them (at the first '=').
+  const request = (argv: string[]) => dailyUpdateRequest(new Map(argv.map((item) => {
+    const [key, ...rest] = item.split('=')
+    return [key, rest.join('=')] as [string, string]
+  })))
+  assert.deepEqual(request([]), { from: null, catchUp: false })
+  assert.deepEqual(request(['--catch-up']), { from: null, catchUp: true })
+  assert.deepEqual(request(['--dry-run', '--catch-up']), { from: null, catchUp: true })
+  assert.deepEqual(request(['--from=2026-12-14']), { from: '2026-12-14', catchUp: false })
+  assert.throws(() => request(['--catch-up', '--from=2026-12-14']), /catch_up_uses_recorded_start/)
+  assert.throws(() => request(['--catch-up', '--from', '2026-12-14']), /catch_up_uses_recorded_start/)
+  assert.throws(() => request(['--from', '2026-12-14']), /invalid_from/)
+  assert.throws(() => request(['--from=']), /invalid_from/)
+  // The scheduled job runs update-daily with no other argument: it never asks for the catch-up.
+  const scheduledJob = fs.readFileSync(path.join(process.cwd(), 'scripts/run-large-holder-daily-current.ts'), 'utf8')
+  assert.ok(!scheduledJob.includes('--catch-up') && scheduledJob.includes("['--import', 'tsx', script, command]"), 'the scheduled job passes no catch-up')
 
   // Parts of at most 14 days, oldest first, each day once.
   const ranges = dailyUpdateRanges(from, today)

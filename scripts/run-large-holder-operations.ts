@@ -5,7 +5,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 // @ts-expect-error The pinned Node types predate Node 24's built-in SQLite module.
 import { DatabaseSync } from 'node:sqlite'
-import { checkDailyUpdateRange, dailyUpdateRanges, dailyUpdateStart, planLargeHolderIndexDay, readDailyRanges,
+import { checkDailyUpdateRange, dailyUpdateRanges, dailyUpdateRequest, dailyUpdateStart, planLargeHolderIndexDay, readDailyRanges,
   runDailyUpdateRanges, type StoredLargeHolderDocument } from '@/lib/large-holders/daily-update-plan'
 import { LARGE_HOLDER_PARSER_VERSION } from '@/lib/server/large-holders/ingest'
 import { POSITION_FINGERPRINT_SQL, type RankingSnapshot } from '@/lib/large-holders/ranking-core'
@@ -510,9 +510,9 @@ async function main() {
   }
   if (command === 'update-daily') {
     const to = validatedDate(args.get('--to') || todayJst(), 'to')
-    const givenFrom = Boolean(args.get('--from'))
-    const from = validatedDate(args.get('--from') || await defaultDailyFrom(to), 'from')
-    checkDailyUpdateRange(from, to, todayJst(), { givenFrom, catchUp: args.has('--catch-up') })
+    const request = dailyUpdateRequest(args)
+    const from = validatedDate(request.from ?? await defaultDailyFrom(to), 'from')
+    checkDailyUpdateRange(from, to, todayJst(), { givenFrom: request.from != null, catchUp: request.catchUp })
     const result = dryRun ? await dailyLocked(null as never, from, to)
       : await withLock((lock) => dailyLocked(lock, from, to))
     console.log(JSON.stringify(result, null, 2)); return
