@@ -55,7 +55,8 @@ for (const stage of [1, 2, 3, 4, 5, 6]) {
   assert.ok(contrast(STAGE_BG_COLORS[stage], STAGE_INK[stage]) >= 4.5, `薄い色の上の字 ${stage} が薄い`)
 }
 
-// 画面は色を lib/stage-colors.ts から読む。lib/hex-stage.ts に残る古い色（次の FULL の配置で消す）は読まない
+// 画面は色を lib/stage-colors.ts から読む。lib/hex-stage.ts の古い色の表 2 つは ③ T4 で消した（もう置かない）
+assert.doesNotMatch(fs.readFileSync('lib/hex-stage.ts', 'utf8'), /STAGE_(BG|BORDER)_COLORS/)
 const importers = execFileSync('git', ['grep', '-l', '-E', "STAGE_(BG_COLORS|BORDER_COLORS|INK)", '--', 'app', 'components'], { encoding: 'utf8' }).trim().split('\n')
 assert.ok(importers.length >= 10)
 for (const file of importers) {
