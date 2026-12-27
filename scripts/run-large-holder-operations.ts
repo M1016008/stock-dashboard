@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve, sep } from 'node:path'
 // @ts-expect-error The pinned Node types predate Node 24's built-in SQLite module.
 import { DatabaseSync } from 'node:sqlite'
 import { checkDailyUpdateRange, dailyUpdateRanges, dailyUpdateStart, planLargeHolderIndexDay, readDailyRanges,
-  type StoredLargeHolderDocument } from '@/lib/large-holders/daily-update-plan'
+  runDailyUpdateRanges, type StoredLargeHolderDocument } from '@/lib/large-holders/daily-update-plan'
 import { LARGE_HOLDER_PARSER_VERSION } from '@/lib/server/large-holders/ingest'
 import { POSITION_FINGERPRINT_SQL, type RankingSnapshot } from '@/lib/large-holders/ranking-core'
 import { sha256 } from '@/lib/large-holders/evidence-provenance'
@@ -441,29 +441,17 @@ async function ingestChangedDays(found: Awaited<ReturnType<typeof discover>>,
 
 async function dailyLocked(lock: UpdateLockHandle, from: string, to: string) {
   const start = Date.now()
-  // After a long stop the range is read in parts of at most 14 days, oldest first. Each part is recorded as an
-  // ingestion event before the next starts, so a run that stops resumes after the last recorded part.
+  // After a long stop the range is read in parts of at most 14 days, oldest first (runDailyUpdateRanges).
   const ranges = dailyUpdateRanges(from, to)
   if (dryRun) {
     const sources = await readDailyRanges(ranges, (range) => discover(range.from, range.to))
     return { dryRun: true, ranges, source: sources.length === 1 ? sources[0] : sources, snapshot: await snapshotStatus() }
   }
-  const sources = await readDailyRanges(ranges, async (range) => {
-    const found = await discover(range.from, range.to)
-    await event('ingestion', 'STARTED', { from: range.from, to: range.to, indexRequests: found.requests,
-      newDocuments: found.missing.length, changedDocuments: found.changed.length,
-      withdrawals: found.withdrawals.length })
-    if (found.missing.length || found.changed.length || found.withdrawals.length) {
-      const ingest = await ingestChangedDays(found, lock)
-      await event('ingestion', 'PASS', { from: range.from, to: range.to, processed: ingest.processed,
-        indexRequests: found.requests })
-    } else await event('ingestion', 'SKIPPED', { from: range.from, to: range.to,
-      reason: 'no_new_source', indexRequests: found.requests })
-    await lock.heartbeat()
-    return found
+  const { sources, snapshot } = await runDailyUpdateRanges(ranges, {
+    discover: (range: { from: string; to: string }) => discover(range.from, range.to),
+    ingest: (found) => ingestChangedDays(found, lock),
+    event, heartbeat: () => lock.heartbeat(), refresh: () => refreshLocked(lock),
   })
-  // The snapshot is made once, after every part has been read.
-  const snapshot = await refreshLocked(lock)
   return { dryRun: false, ranges, source: sources.length === 1 ? sources[0] : sources, snapshot,
     elapsedMs: Date.now() - start }
 }

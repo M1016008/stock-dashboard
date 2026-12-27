@@ -75,11 +75,43 @@ export function dailyUpdateRanges(from: string, to: string): Array<{ from: strin
   return ranges
 }
 
-// Reads the parts in order. Each part records its ingestion before the next starts; the first part that fails
-// stops the run (no later part is tried), and the next run starts again after the last recorded part.
+// Reads the parts in order. The first part that fails stops the run (no later part is tried).
 export async function readDailyRanges<T>(ranges: Array<{ from: string; to: string }>,
   read: (range: { from: string; to: string }) => Promise<T>): Promise<T[]> {
   const results: T[] = []
   for (const range of ranges) results.push(await read(range))
   return results
+}
+
+export type DailyRangeSource = { requests: number; missing: string[]; changed: string[]; withdrawals: string[] }
+
+// One update-daily run: each part's lists are read, then its changed days are ingested, and the part is recorded
+// (ingestion STARTED, then PASS or SKIPPED) before the next part starts, so a run that stops resumes after the
+// last recorded part. The lock is extended after the lists are read and after each part. The snapshot is made
+// once, after every part has been read; a failed part stops the run before it.
+export async function runDailyUpdateRanges<S extends DailyRangeSource, R>(ranges: Array<{ from: string; to: string }>,
+  steps: {
+    discover: (range: { from: string; to: string }) => Promise<S>
+    ingest: (source: S) => Promise<{ processed: number }>
+    event: (stage: 'ingestion', status: 'STARTED' | 'PASS' | 'SKIPPED',
+      detail: Record<string, string | number | boolean | null>) => Promise<void>
+    heartbeat: () => Promise<void>
+    refresh: () => Promise<R>
+  }): Promise<{ sources: S[]; snapshot: R }> {
+  const sources = await readDailyRanges(ranges, async (range) => {
+    const found = await steps.discover(range)
+    await steps.heartbeat()
+    await steps.event('ingestion', 'STARTED', { from: range.from, to: range.to, indexRequests: found.requests,
+      newDocuments: found.missing.length, changedDocuments: found.changed.length,
+      withdrawals: found.withdrawals.length })
+    if (found.missing.length || found.changed.length || found.withdrawals.length) {
+      const ingest = await steps.ingest(found)
+      await steps.event('ingestion', 'PASS', { from: range.from, to: range.to, processed: ingest.processed,
+        indexRequests: found.requests })
+    } else await steps.event('ingestion', 'SKIPPED', { from: range.from, to: range.to,
+      reason: 'no_new_source', indexRequests: found.requests })
+    await steps.heartbeat()
+    return found
+  })
+  return { sources, snapshot: await steps.refresh() }
 }

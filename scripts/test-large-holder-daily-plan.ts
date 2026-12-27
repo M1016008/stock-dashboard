@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { checkDailyUpdateRange, dailyUpdateRanges, dailyUpdateStart, planLargeHolderIndexDay, readDailyRanges,
+import { checkDailyUpdateRange, dailyUpdateRanges, dailyUpdateStart, planLargeHolderIndexDay, runDailyUpdateRanges,
   type DailyIngestionEvent, type StoredLargeHolderDocument } from '@/lib/large-holders/daily-update-plan'
 import type { EdinetDocumentIndexRow } from '@/lib/server/edinet-api'
 
@@ -73,28 +73,52 @@ async function catchUp() {
   assert.deepEqual(ranges.map((range) => range.from), [...ranges.map((range) => range.from)].sort())
   assert.deepEqual(dailyUpdateRanges('2026-12-14', today), [{ from: '2026-12-14', to: today }])
 
-  // Run 1 stops at the fourth part: the parts after it are not read, the three before it are recorded.
+  // The steps of a run as scripts/run-large-holder-operations.ts wires them (runDailyUpdateRanges), with the EDINET
+  // lists, the ingestion children, the lock and the snapshot faked. Weekdays have new filings; weekends none.
   const events = [...record]
-  const read: string[] = []
-  const readPart = (failAt?: string) => async (range: { from: string; to: string }) => {
-    read.push(`${range.from}:${range.to}`)
-    events.push({ at: 'run', stage: 'ingestion', status: 'STARTED', detail: { from: range.from, to: range.to } })
-    if (range.from === failAt) throw new Error(`large_holder_ingestion_incomplete:${range.from}`)
-    events.push(pass('run', range.from, range.to))
-    return range
-  }
-  await assert.rejects(readDailyRanges(ranges, readPart(ranges[3].from)), /large_holder_ingestion_incomplete/)
-  assert.deepEqual(read, ranges.slice(0, 4).map((range) => `${range.from}:${range.to}`))
+  const calls: string[] = []
+  const steps = (failAt?: string) => ({
+    discover: async (range: { from: string; to: string }) => {
+      calls.push(`discover ${range.from}:${range.to}`)
+      const filed = days(range.from, range.to).filter((day) => ![0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay()))
+      return { range, requests: span(range), missing: filed.map((day) => `S100${day}`), changed: [], withdrawals: [] }
+    },
+    ingest: async (source: { range: { from: string }; missing: string[] }) => {
+      calls.push(`ingest ${source.range.from}`)
+      if (source.range.from === failAt) throw new Error(`large_holder_ingestion_incomplete:${source.range.from}`)
+      return { processed: source.missing.length }
+    },
+    event: async (stage: string, status: string, detail: Record<string, string | number | boolean | null>) => {
+      calls.push(`${stage} ${status} ${detail.from}:${detail.to}`)
+      events.push({ at: 'run', stage, status, detail })
+    },
+    heartbeat: async () => { calls.push('heartbeat') },
+    refresh: async () => { calls.push('snapshot'); return 'snapshot' },
+  })
+
+  // Run 1 stops at the fourth part: the parts after it are not read, no snapshot is made, the three before it
+  // are recorded, and the fourth has only its STARTED.
+  await assert.rejects(runDailyUpdateRanges(ranges, steps(ranges[3].from)), /large_holder_ingestion_incomplete/)
+  const part = (range: { from: string; to: string }, end: string) => [`discover ${range.from}:${range.to}`, 'heartbeat',
+    `ingestion STARTED ${range.from}:${range.to}`, `ingest ${range.from}`, ...(end ? [end, 'heartbeat'] : [])]
+  assert.deepEqual(calls, [...ranges.slice(0, 3).flatMap((range) => part(range, `ingestion PASS ${range.from}:${range.to}`)),
+    ...part(ranges[3], '')])
   events.push(failedDaily('run'))
 
-  // Run 2 (the next day) starts the day before the end of the third part, and reads to the new day.
+  // Run 2 (the next day) starts the day before the end of the third part, reads to the new day, and makes the
+  // snapshot once, after its last part.
   const nextDay = '2026-12-28'
   const resumed = dailyUpdateStart(tail(events), noFiling, nextDay)
   assert.equal(resumed, new Date(Date.parse(`${ranges[2].to}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10))
   checkDailyUpdateRange(resumed, nextDay, nextDay, false)
-  read.length = 0
+  calls.length = 0
   const second = dailyUpdateRanges(resumed, nextDay)
-  await readDailyRanges(second, readPart())
+  const run2 = await runDailyUpdateRanges(second, steps())
+  assert.equal(run2.snapshot, 'snapshot')
+  assert.equal(run2.sources.length, second.length)
+  assert.deepEqual(calls.filter((call) => call === 'snapshot'), ['snapshot'])
+  assert.equal(calls.at(-1), 'snapshot')
+  assert.equal(calls.at(-2), 'heartbeat')
   assert.ok(second.every((range) => span(range) <= 14))
   // Every day from the first start to the new day was read in a part that was recorded; none was skipped.
   const recorded = new Set(events.filter((item) => item.stage === 'ingestion' && item.status === 'PASS')
@@ -102,9 +126,17 @@ async function catchUp() {
   assert.deepEqual(days(from, nextDay).filter((day) => !recorded.has(day)), [])
   // The days of the failed part were read again in run 2.
   assert.ok(days(ranges[3].from, ranges[3].to).every((day) => second.some((range) => range.from <= day && day <= range.to)))
-  // Run 3 on the same day starts the day before the new day: the range is back to one part.
-  assert.deepEqual(dailyUpdateRanges(dailyUpdateStart(tail(events), noFiling, nextDay), nextDay),
-    [{ from: '2026-12-27', to: nextDay }])
+
+  // Run 3 on the same day starts the day before the new day: one part, a weekend with nothing new is SKIPPED
+  // (and still recorded, so the next run starts after it), then the snapshot.
+  const third = dailyUpdateRanges(dailyUpdateStart(tail(events), noFiling, nextDay), nextDay)
+  assert.deepEqual(third, [{ from: '2026-12-27', to: nextDay }])
+  calls.length = 0
+  const weekend = [{ from: '2026-12-26', to: '2026-12-27' }]
+  await runDailyUpdateRanges(weekend, steps())
+  assert.deepEqual(calls, ['discover 2026-12-26:2026-12-27', 'heartbeat', 'ingestion STARTED 2026-12-26:2026-12-27',
+    'ingestion SKIPPED 2026-12-26:2026-12-27', 'heartbeat', 'snapshot'])
+  assert.equal(dailyUpdateStart(tail(events), noFiling, nextDay), '2026-12-26')
 
   // When the last ingestion is more than 100 lines back, the start comes from the latest stored filing.
   const crowded = [...record, ...Array.from({ length: 100 }, () => failedDaily('later'))]
