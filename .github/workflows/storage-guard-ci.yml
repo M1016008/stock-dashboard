@@ -45,6 +45,8 @@ on:
       - 'scripts/batch-ml-*.ts'
       - 'scripts/run-ml-serving-fast.ts'
       - 'scripts/test-ml-classic-candidates.ts'
+      - 'lib/ml/probability-record*.ts'
+      - 'scripts/test-ml-probability-record.ts'
       - 'docs/us-stockboard-parity-*'
       - 'types/stock.ts'
       - 'package.json'
@@ -100,7 +102,7 @@ jobs:
         run: npx tsx scripts/test-us-automation-foundation.ts
 
       - name: JP classic ML candidates and outcome checks
-        run: npm run test:ml-classic-candidates
+        run: npm run test:ml-classic-candidates && npm run test:ml-probability-record
 
       - name: US and JP parity contracts
         run: npm run test:us-parity:targeted
