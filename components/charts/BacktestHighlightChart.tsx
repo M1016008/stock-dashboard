@@ -217,12 +217,12 @@ export function BacktestHighlightChart({
     })
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#dc2626',
-      downColor: '#2563eb',
-      borderUpColor: '#dc2626',
-      borderDownColor: '#2563eb',
-      wickUpColor: '#dc2626',
-      wickDownColor: '#2563eb',
+      upColor: '#c62828',
+      downColor: '#1565c0',
+      borderUpColor: '#c62828',
+      borderDownColor: '#1565c0',
+      wickUpColor: '#c62828',
+      wickDownColor: '#1565c0',
     })
     candleSeries.setData(candles)
 

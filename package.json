@@ -146,6 +146,7 @@
     "test:monthly-ma-api": "tsx scripts/test-monthly-ma-api.ts",
     "audit:monthly-ma-monitor": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/audit-monthly-ma-monitor.ts",
     "test:stage-classification": "tsx scripts/test-stage-classification.ts",
+    "test:stage-colors": "tsx scripts/test-stage-colors.ts",
     "test:stage-code": "tsx scripts/test-stage-code.ts",
     "test:data-table": "tsx scripts/test-data-table.ts",
     "test:table-format": "tsx scripts/test-table-format.ts",

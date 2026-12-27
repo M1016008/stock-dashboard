@@ -110,7 +110,8 @@ import {
   buildStockDecisionSummaryUrls,
   selectPhysicalMomentumScoreRow,
 } from '@/lib/stock-decision-summary'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import { buildShortTermCheck, formatShortTermStrength, type ShortTermCheckTone } from '@/lib/short-term-check'
 import { physicsStatusTone, type PhysicsStatus } from '@/lib/ml/physics-analysis'
 import {

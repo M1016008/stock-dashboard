@@ -13,7 +13,8 @@ import HexMap from '@/components/hex/HexMap'
 import { MarketDateCalendar } from '@/components/ui/MarketDateCalendar'
 import { useMarketDates } from '@/lib/client/market-dates'
 import { replaceCurrentUrlFilters } from '@/lib/client/url-filter-state'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import { getUniverseFilterMeta, parseUniverseFilter, UNIVERSE_FILTER_PARAM } from '@/lib/market-universe'
 import {
   decodeUsHexColumnar,

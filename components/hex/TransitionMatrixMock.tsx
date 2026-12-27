@@ -1,7 +1,8 @@
 // components/hex/TransitionMatrixMock.tsx
 // 期間内のステージ遷移を、行=移動前 / 列=移動先のフローマップとして表示する。
 
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import { STAGE_DIRECTION_META, getStageTransitionInfo, type StageTransitionDirection } from '@/lib/hex-stage'
 import { getTransitionMatrix, type Timescale, type Period } from '@/lib/queries/hex'
 import type { UniverseFilterValue } from '@/lib/market-universe'

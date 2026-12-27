@@ -36,7 +36,7 @@ import {
   type ChartIntervalCode,
 } from '@/lib/timeframes'
 import { movingAverageColor } from '@/lib/chart-colors'
-import { STAGE_BORDER_COLORS } from '@/lib/hex-stage'
+import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import {
   aggregateTwentyFourMonthCandles,
   standardizedRisingCloseAngleDeg,
@@ -497,12 +497,12 @@ export function CandlestickChart({
 
     // ローソク足 (日本式: 陽=赤、陰=青)
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor:        '#dc2626',  // 価格上昇 = 赤
-      downColor:      '#2563eb',  // 価格下降 = 青
-      borderUpColor:  '#dc2626',
-      borderDownColor:'#2563eb',
-      wickUpColor:    '#dc2626',
-      wickDownColor:  '#2563eb',
+      upColor:        '#c62828',  // 価格上昇 = 赤（決まり）
+      downColor:      '#1565c0',  // 価格下降 = 青（決まり）
+      borderUpColor:  '#c62828',
+      borderDownColor:'#1565c0',
+      wickUpColor:    '#c62828',
+      wickDownColor:  '#1565c0',
     })
     candleSeries.setData(candles)
     if (resolvedAnalysisDate) {
@@ -1598,11 +1598,9 @@ function TimeframeSummaryStrip({ summary, showAngle }: { summary: TimeframeSumma
   )
 }
 
+// ステージの濃い色（決まり）。前は 1・6 緑、2・5 橙、3・4 青の 3 つにまとめていた
 function stageToneColor(stage: number | null): string {
-  if (stage === 1 || stage === 6) return '#16a34a'
-  if (stage === 2 || stage === 5) return '#d97706'
-  if (stage === 3 || stage === 4) return '#2563eb'
-  return 'var(--text-muted)'
+  return (stage != null && STAGE_BORDER_COLORS[stage]) || 'var(--text-muted)'
 }
 
 function summaryToneColor(tone: TimeframeSummary['tone']): string {
