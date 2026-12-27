@@ -1,0 +1,62 @@
+// 色の決まり（design-rules 12/26）と、globals.css・lib/hex-stage.ts の値がそろっているかを見る。
+// 数字チップと薄い色の上の字は、読める濃さ（コントラスト 4.5 以上）であること。
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK } from '../lib/hex-stage'
+
+const css = fs.readFileSync('app/globals.css', 'utf8')
+const token = (name: string) => {
+  const match = css.match(new RegExp(`--${name}:\\s*(#[0-9a-fA-F]{6})`))
+  assert.ok(match, `globals.css に --${name} がない`)
+  return match[1].toLowerCase()
+}
+
+// 決まりの値（design-3screens の design-rules.md と見本の SC）
+const CHIP: Record<number, [string, string]> = {
+  1: ['#c62828', '#ffffff'], 2: ['#f6d0a8', '#5a3410'], 3: ['#a9c9ee', '#0d2f66'],
+  4: ['#1565c0', '#ffffff'], 5: ['#c9d1db', '#2b3542'], 6: ['#f29a9a', '#5c1010'],
+}
+const STRONG: Record<number, [number, number, number]> = {
+  1: [198, 40, 40], 2: [214, 120, 30], 3: [60, 130, 205], 4: [21, 101, 192], 5: [96, 112, 134], 6: [214, 80, 100],
+}
+const hex = (rgb: number[]) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`
+const rgbOf = (value: string) => [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16))
+const luminance = (value: string) => {
+  const [r, g, b] = rgbOf(value).map((v) => {
+    const c = v / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+assert.equal(token('color-price-up'), '#c62828')
+assert.equal(token('color-price-down'), '#1565c0')
+
+for (const stage of [1, 2, 3, 4, 5, 6]) {
+  const [chipBg, chipText] = CHIP[stage]
+  assert.equal(token(`color-stage-${stage}-bg`), chipBg, `チップの地 ${stage}`)
+  assert.equal(token(`color-stage-${stage}-text`), chipText, `チップの字 ${stage}`)
+  assert.ok(contrast(chipBg, chipText) >= 4.5, `チップ ${stage} の字が薄い`)
+
+  const strong = hex(STRONG[stage])
+  assert.equal(token(`stage-${stage}`), strong, `--stage-${stage}`)
+  // 後ろに透明度の 2 桁を足す所があるので #RRGGBB のまま
+  for (const map of [STAGE_BORDER_COLORS, STAGE_BG_COLORS, STAGE_INK]) assert.match(map[stage], /^#[0-9A-F]{6}$/)
+  assert.equal(STAGE_BORDER_COLORS[stage].toLowerCase(), strong)
+  // 薄い色 = 濃い色を白に 16% 重ねた色
+  assert.equal(STAGE_BG_COLORS[stage].toLowerCase(), hex(STRONG[stage].map((v) => 255 - 0.16 * (255 - v))))
+  // 薄い色の上の字 = 1・4 は濃い色を 0.89 倍、ほかはチップの字
+  assert.equal(STAGE_INK[stage].toLowerCase(), stage === 1 || stage === 4 ? hex(STRONG[stage].map((v) => v * 0.89)) : chipText)
+  assert.ok(contrast(STAGE_BG_COLORS[stage], STAGE_INK[stage]) >= 4.5, `薄い色の上の字 ${stage} が薄い`)
+}
+
+// 画面ごとの色の写しを残さない（lib/hex-stage.ts の 1 か所から読む）
+for (const file of ['components/hex/stage-screener/ResultCells.tsx', 'components/hex/stage-screener/StageMatrixPanel.tsx', 'components/hex/SixStageCircleMock.tsx']) {
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /const STAGE_(INK|FILL)\b/, file)
+}
+
+console.log('stage-colors tests passed')

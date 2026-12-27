@@ -10,7 +10,7 @@
 
 import { X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { STAGE_BORDER_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BORDER_COLORS, STAGE_INK, STAGE_LABELS } from '@/lib/hex-stage'
 import type { HexMapStock } from '../HexMap'
 import s from './screener.module.css'
 
@@ -25,15 +25,6 @@ export const TIMEFRAMES: { key: Timeframe; label: string }[] = [
 ]
 
 const STAGES = [1, 2, 3, 4, 5, 6] as const
-
-const STAGE_INK: Record<number, string> = {
-  1: '#15803d',
-  2: '#a16207',
-  3: '#b91c1c',
-  4: '#be185d',
-  5: '#1d4ed8',
-  6: '#7e22ce',
-}
 
 interface PanelProps {
   data: HexMapStock[]
