@@ -326,29 +326,55 @@ export async function acquireUpdateLock(
   }
 
   if (!claimed) return null
+  // Every claim sets started_at anew, and later than the claim before it (it waits for that lease to run out, or for
+  // a release), so the row keeps this value only while no other run of the job claimed it. When the row is no longer
+  // ours already (a cleanup ran between the two statements), the lock is not held.
+  const startedAt = (await execGet<{ startedAt: number }>(
+    'SELECT started_at AS startedAt FROM update_locks WHERE job_type = ? AND owner = ?',
+    [jobType, owner],
+  ))?.startedAt
+  if (startedAt == null) return null
 
   let heartbeatInFlight: Promise<void> | null = null
-  // Extends the lease. When no row is ours any more (the lease ran out and another job took the lock), it throws
-  // rather than let the job go on beside the one that now holds it.
+  let released = false
+  // Extends the lease. A lease that ran out is set idle with no owner by a cleanup (any job's acquire, a status read).
+  // The job then takes the row back and goes on, as long as no other run of the job claimed it since (even one that
+  // released it or was cleaned up in turn) and no conflicting job runs. Otherwise it throws, rather than let the job
+  // go on beside them.
   const heartbeat = (): Promise<void> => {
+    if (released) return Promise.reject(new Error(`update_lock_lost:${jobType}`))
     if (heartbeatInFlight) return heartbeatInFlight
-    heartbeatInFlight = client.execute({
-      sql: `
-        UPDATE update_locks
-        SET heartbeat_at = unixepoch(),
-            lease_expires_at = unixepoch() + ?
-        WHERE job_type = ?
-          AND owner = ?
-          AND status = 'running'
-      `,
-      args: [leaseSeconds, jobType, owner],
+    heartbeatInFlight = (async () => {
+      const extended = await client.execute({
+        sql: `
+          UPDATE update_locks
+          SET heartbeat_at = unixepoch(),
+              lease_expires_at = unixepoch() + ?
+          WHERE job_type = ?
+            AND owner = ?
+            AND status = 'running'
+        `,
+        args: [leaseSeconds, jobType, owner],
+      })
+      if (Number(extended.rowsAffected ?? 0) >= 1) return
+      const retaken = await client.execute({
+        sql: `
+          UPDATE update_locks
+          SET status = 'running',
+              owner = ?,
+              heartbeat_at = unixepoch(),
+              lease_expires_at = unixepoch() + ?
+          WHERE job_type = ?
+            AND owner IS NULL
+            AND started_at = ?
+            ${activeConflictSql}
+        `,
+        args: [owner, leaseSeconds, jobType, startedAt, ...conflicts],
+      })
+      if (Number(retaken.rowsAffected ?? 0) < 1) throw new Error(`update_lock_lost:${jobType}`)
+    })().finally(() => {
+      heartbeatInFlight = null
     })
-      .then((result) => {
-        if (Number(result.rowsAffected ?? 0) < 1) throw new Error(`update_lock_lost:${jobType}`)
-      })
-      .finally(() => {
-        heartbeatInFlight = null
-      })
     return heartbeatInFlight
   }
 
@@ -357,6 +383,7 @@ export async function acquireUpdateLock(
     owner,
     heartbeat,
     release: async () => {
+      released = true
       if (heartbeatInFlight) {
         await heartbeatInFlight.catch(() => undefined)
       }
