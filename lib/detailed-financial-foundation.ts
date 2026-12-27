@@ -83,6 +83,28 @@ export type DetailedFinancialMetric =
   | 'accounts_payable_trade'
   | 'accounts_payable_for_construction_contracts'
   | 'electronically_recorded_obligations'
+  // Statement totals and lines for the money-flow diagrams (PR-A, version 5): names of their own, so that nothing
+  // computed today picks them up in place of the J-Quants figures.
+  | 'filed_revenue'
+  | 'filed_operating_income'
+  | 'filed_ordinary_income'
+  | 'filed_profit_attributable_to_owners'
+  | 'filed_profit_attributable_to_non_controlling_interests'
+  | 'other_income'
+  | 'other_expenses'
+  | 'equity_method_profit_loss'
+  | 'profit_from_discontinued_operations'
+  | 'operating_cash_flow'
+  | 'investing_cash_flow'
+  | 'financing_cash_flow'
+  | 'fx_effect_on_cash'
+  | 'net_change_in_cash'
+  | 'net_change_in_cash_before_fx'
+  | 'other_changes_in_cash'
+  | 'cash_flow_statement_cash'
+  | 'equity_attributable_to_owners'
+  | 'accumulated_other_comprehensive_income'
+  | 'subscription_rights_to_shares'
 
 export type DetailedFinancialSource = 'jquants_summary' | 'jquants_details' | 'edinet_xbrl' | 'calculated'
 
@@ -91,7 +113,7 @@ export type DetailedFinancialSource = 'jquants_summary' | 'jquants_details' | 'e
  * the backfill records it per document, and DETAIL_FIN_REPROCESS_OLD_VERSIONS=1 parses again only the
  * documents read by another version. Documents stored before versions were recorded count as old.
  */
-export const DETAILED_FINANCIAL_PARSER_VERSION = 'edinet-detailed-financial-v4'
+export const DETAILED_FINANCIAL_PARSER_VERSION = 'edinet-detailed-financial-v5'
 
 export interface DetailedFinancialSourcePolicy {
   metric: DetailedFinancialMetric
@@ -148,6 +170,26 @@ export const MONEY_FLOW_METRICS = [
   'accounts_payable_trade',
   'accounts_payable_for_construction_contracts',
   'electronically_recorded_obligations',
+  'filed_revenue',
+  'filed_operating_income',
+  'filed_ordinary_income',
+  'filed_profit_attributable_to_owners',
+  'filed_profit_attributable_to_non_controlling_interests',
+  'other_income',
+  'other_expenses',
+  'equity_method_profit_loss',
+  'profit_from_discontinued_operations',
+  'operating_cash_flow',
+  'investing_cash_flow',
+  'financing_cash_flow',
+  'fx_effect_on_cash',
+  'net_change_in_cash',
+  'net_change_in_cash_before_fx',
+  'other_changes_in_cash',
+  'cash_flow_statement_cash',
+  'equity_attributable_to_owners',
+  'accumulated_other_comprehensive_income',
+  'subscription_rights_to_shares',
 ] as const satisfies readonly DetailedFinancialMetric[]
 const MONEY_FLOW_METRIC_SET = new Set<DetailedFinancialMetric>(MONEY_FLOW_METRICS)
 const flowPolicy = (metric: DetailedFinancialMetric, note = FLOW_NOTE): DetailedFinancialSourcePolicy => (
@@ -239,6 +281,26 @@ export const DETAILED_FINANCIAL_SOURCE_POLICIES: Readonly<Record<DetailedFinanci
   accounts_payable_trade: flowPolicy('accounts_payable_trade', 'Trade payables line as filed; part of accounts payable, not summed here.'),
   accounts_payable_for_construction_contracts: flowPolicy('accounts_payable_for_construction_contracts', 'Trade payables line as filed (construction); part of accounts payable, not summed here.'),
   electronically_recorded_obligations: flowPolicy('electronically_recorded_obligations', 'Trade payables line as filed; part of accounts payable, not summed here.'),
+  filed_revenue: flowPolicy('filed_revenue', "The statement's top line as filed (net sales, revenue or operating revenue); kept apart from the J-Quants sales figure."),
+  filed_operating_income: flowPolicy('filed_operating_income', 'Operating income as filed; missing when the statement has no such line (IFRS filers may show none).'),
+  filed_ordinary_income: flowPolicy('filed_ordinary_income', 'Japanese GAAP only.'),
+  filed_profit_attributable_to_owners: flowPolicy('filed_profit_attributable_to_owners', 'Profit attributable to owners of the parent as filed; consolidated statements only.'),
+  filed_profit_attributable_to_non_controlling_interests: flowPolicy('filed_profit_attributable_to_non_controlling_interests', 'Consolidated statements only.'),
+  other_income: flowPolicy('other_income', 'IFRS only.'),
+  other_expenses: flowPolicy('other_expenses', 'IFRS only; positive as filed.'),
+  equity_method_profit_loss: flowPolicy('equity_method_profit_loss', 'IFRS statement line only; the Japanese GAAP line sits inside non-operating income and is not read.'),
+  profit_from_discontinued_operations: flowPolicy('profit_from_discontinued_operations', 'IFRS only.'),
+  operating_cash_flow: flowPolicy('operating_cash_flow', 'As filed.'),
+  investing_cash_flow: flowPolicy('investing_cash_flow', 'As filed.'),
+  financing_cash_flow: flowPolicy('financing_cash_flow', 'As filed.'),
+  fx_effect_on_cash: flowPolicy('fx_effect_on_cash', 'As filed.'),
+  net_change_in_cash: flowPolicy('net_change_in_cash', 'Net change after the exchange-rate effect, as filed.'),
+  net_change_in_cash_before_fx: flowPolicy('net_change_in_cash_before_fx', 'IFRS filers that show the net change before the exchange-rate effect; not derived for the others.'),
+  other_changes_in_cash: flowPolicy('other_changes_in_cash', 'Japanese GAAP lines after the net change (consolidation scope, mergers), summed when there are several; company-specific lines are not read.'),
+  cash_flow_statement_cash: flowPolicy('cash_flow_statement_cash', 'Cash and cash equivalents at each date, never cash and deposits: the beginning balance is the value at the day before the period starts.'),
+  equity_attributable_to_owners: flowPolicy('equity_attributable_to_owners', 'IFRS only.'),
+  accumulated_other_comprehensive_income: flowPolicy('accumulated_other_comprehensive_income', 'Japanese GAAP accumulated other comprehensive income, or IFRS other components of equity.'),
+  subscription_rights_to_shares: flowPolicy('subscription_rights_to_shares', 'Japanese GAAP only.'),
 }
 
 export interface DetailedFinancialFact {
@@ -492,6 +554,49 @@ const CONCEPT_RULES: ConceptRule[] = [
   { metric: 'accounts_payable_trade', valueKind: 'instant', concepts: ['AccountsPayableTrade'] },
   { metric: 'accounts_payable_for_construction_contracts', valueKind: 'instant', concepts: ['AccountsPayableForConstructionContractsCNS'] },
   { metric: 'electronically_recorded_obligations', valueKind: 'instant', concepts: ['ElectronicallyRecordedObligationsOperatingCL'] },
+  // Statement totals and lines (version 5). Element names are the ones on the statements of the 149 kept filings;
+  // company-specific names are not read.
+  {
+    metric: 'filed_revenue', valueKind: 'duration', concepts: [
+      'RevenueIFRS',
+      'NetSalesIFRS',
+      'OperatingRevenueELE',
+      'ShippingBusinessRevenueAndOtherOperatingRevenueWAT',
+      'NetSales',
+      // 営業収益 last: the top line only where there is no 売上高. Where both are filed it is 売上高 plus other
+      // operating revenue, on the statement (9869) or only in the segment note (9846).
+      'OperatingRevenue1',
+    ],
+  },
+  { metric: 'filed_operating_income', valueKind: 'duration', concepts: ['OperatingProfitLossIFRS', 'OperatingIncome'] },
+  { metric: 'filed_ordinary_income', valueKind: 'duration', concepts: ['OrdinaryIncome'] },
+  { metric: 'filed_profit_attributable_to_owners', valueKind: 'duration', concepts: ['ProfitLossAttributableToOwnersOfParentIFRS', 'ProfitLossAttributableToOwnersOfParent'] },
+  { metric: 'filed_profit_attributable_to_non_controlling_interests', valueKind: 'duration', concepts: ['ProfitLossAttributableToNonControllingInterestsIFRS', 'ProfitLossAttributableToNonControllingInterests'] },
+  // その他の営業収益・費用 first: a filer that puts them on the statement may file その他の収益・費用 in the note
+  // that breaks them down (4005, 2914, 2501); a filer whose statement says その他の収益・費用 files only those.
+  { metric: 'other_income', valueKind: 'duration', concepts: ['OtherOperatingIncomeIFRS', 'OtherIncomeIFRS'] },
+  { metric: 'other_expenses', valueKind: 'duration', concepts: ['OtherOperatingExpensesIFRS', 'OtherExpensesIFRS'] },
+  { metric: 'equity_method_profit_loss', valueKind: 'duration', concepts: ['ShareOfProfitLossOfInvestmentsAccountedForUsingEquityMethodIFRS'] },
+  { metric: 'profit_from_discontinued_operations', valueKind: 'duration', concepts: ['ProfitLossFromDiscontinuedOperationsIFRS'] },
+  { metric: 'operating_cash_flow', valueKind: 'duration', concepts: ['NetCashProvidedByUsedInOperatingActivitiesIFRS', 'NetCashProvidedByUsedInOperatingActivities'] },
+  { metric: 'investing_cash_flow', valueKind: 'duration', concepts: ['NetCashProvidedByUsedInInvestingActivitiesIFRS', 'NetCashProvidedByUsedInInvestmentActivities'] },
+  { metric: 'financing_cash_flow', valueKind: 'duration', concepts: ['NetCashProvidedByUsedInFinancingActivitiesIFRS', 'NetCashProvidedByUsedInFinancingActivities'] },
+  { metric: 'fx_effect_on_cash', valueKind: 'duration', concepts: ['EffectOfExchangeRateChangesOnCashAndCashEquivalentsIFRS', 'EffectOfExchangeRateChangeOnCashAndCashEquivalents'] },
+  { metric: 'net_change_in_cash', valueKind: 'duration', concepts: ['NetIncreaseDecreaseInCashAndCashEquivalentsIFRS', 'NetIncreaseDecreaseInCashAndCashEquivalents'] },
+  { metric: 'net_change_in_cash_before_fx', valueKind: 'duration', concepts: ['NetIncreaseDecreaseInCashAndCashEquivalentsBeforeEffectOfExchangeRateChangesIFRS'] },
+  {
+    metric: 'other_changes_in_cash', valueKind: 'duration', combine: 'sum', concepts: [
+      'IncreaseInCashAndCashEquivalentsFromNewlyConsolidatedSubsidiaryCCE',
+      'DecreaseInCashAndCashEquivalentsResultingFromExclusionOfSubsidiariesFromConsolidationCCE',
+      'IncreaseDecreaseInCashAndCashEquivalentsResultingFromChangeOfScopeOfConsolidationCCE',
+      'IncreaseInCashAndCashEquivalentsResultingFromMergerCCE',
+      'IncreaseInCashAndCashEquivalentsResultingFromMergerWithUnconsolidatedSubsidiariesCCE',
+    ],
+  },
+  { metric: 'cash_flow_statement_cash', valueKind: 'instant', concepts: ['CashAndCashEquivalentsIFRS', 'CashAndCashEquivalents'] },
+  { metric: 'equity_attributable_to_owners', valueKind: 'instant', concepts: ['EquityAttributableToOwnersOfParentIFRS'] },
+  { metric: 'accumulated_other_comprehensive_income', valueKind: 'instant', concepts: ['OtherComponentsOfEquityIFRS', 'ValuationAndTranslationAdjustments'] },
+  { metric: 'subscription_rights_to_shares', valueKind: 'instant', concepts: ['SubscriptionRightsToShares'] },
 ]
 
 function stableId(parts: Array<string | number | null>): string {
@@ -572,9 +677,12 @@ function rawFact(
     unit: factUnit.unit,
     currency: factUnit.currency,
     consolidationScope: scope(fact.context),
-    // The filing's standard (DEI) covers the consolidated statements; standalone statements are always
-    // Japanese GAAP. Only the money-flow items take that into account, so the existing items stay as they were.
-    accountingStandard: MONEY_FLOW_METRIC_SET.has(rule.metric) && scope(fact.context) === 'standalone' ? 'JGAAP' : standard,
+    // The filing's standard (DEI) covers the consolidated statements. Standalone statements are Japanese GAAP,
+    // except an IFRS set some filers add beside them (4494): there the element's own taxonomy says which. Only the
+    // money-flow items take that into account, so the existing items stay as they were.
+    accountingStandard: MONEY_FLOW_METRIC_SET.has(rule.metric) && scope(fact.context) === 'standalone'
+      ? (/IFRS$/.test(fact.localName) ? 'IFRS' : 'JGAAP')
+      : standard,
     correctionStatus: document.correctionStatus ?? (document.documentType === '130' ? 'corrected' : 'original'),
     source: 'edinet_xbrl',
     sourceConcept: fact.qname,
