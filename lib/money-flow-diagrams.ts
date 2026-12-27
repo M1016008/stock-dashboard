@@ -14,9 +14,12 @@ import {
  * the statement does not have is never taken as 0: it is "not filed", and the equation's rest shows as one
  * "（差し引き）" item. A diagram is not drawn, and the reason is given, when a total it rests on is missing, the
  * balance sheet does not balance, or a rest comes out with a sign the lines it stands for cannot have.
+ * A missing line is 「本表に記載なし」 (not_filed) only when the statement shows nothing like it; when it shows a line
+ * that looks like it, it is 「本表に行はあるが、読めていない」 (unread_line), with those lines (owner decision 2026-12-28).
+ * A filing whose check has not been made gives no period: the read model calls it 未確認 (not_checked).
  */
 
-export type FlowKind = 'filed' | 'sum_of_parts' | 'difference' | 'not_filed'
+export type FlowKind = 'filed' | 'sum_of_parts' | 'difference' | 'not_filed' | 'unread_line'
 
 export interface FlowValue {
   /** As the statement gives it (a cash outflow is below zero); null when the statement has no such line. */
@@ -31,11 +34,14 @@ export interface FlowValue {
   includesOther?: boolean
   /** For a value the parser added up from lines it does not name one by one: how (its derivation). */
   method?: string
+  /** unread_line: the statement's lines that look like this item (elements, or the company's own labels). */
+  lines?: string[]
 }
 
 export const FLOW_ITEMS = {
   // P/L
   sales: { label: '売上高' },
+  operating_revenue: { label: '営業収入' },
   cost_of_sales: { label: '売上原価' },
   gross_profit: { label: '売上総利益', below: '売上総損失' },
   sga: { label: '販管費' },
@@ -116,10 +122,14 @@ export interface FlowPeriod {
   items: FlowItems
   /** Turnover days (期末残高), only where the statement check allows them. */
   days: { receivables: number | null; inventories: number | null; payables: number | null }
+  /** Where the P/L shows 持分法 against 営業利益 (statement check); null when it does not show both. */
+  equityMethodOnStatement: 'above' | 'below' | null
+  /** Balance-sheet asset lines below zero (貸倒引当金 and the like), from the statement check. */
+  deductions: Array<{ line: string; section: 'current' | 'non_current' }>
 }
 
 const SIMPLE: Partial<Record<FlowItemKey, DetailedFinancialMetric>> = {
-  sales: 'filed_revenue', cost_of_sales: 'cost_of_sales', gross_profit: 'gross_profit', sga: 'selling_general_admin_expenses',
+  sales: 'filed_revenue', operating_revenue: 'operating_revenue_other_than_sales', cost_of_sales: 'cost_of_sales', gross_profit: 'gross_profit', sga: 'selling_general_admin_expenses',
   other_income: 'other_income', other_expenses: 'other_expenses', equity_method: 'equity_method_profit_loss',
   operating_income: 'filed_operating_income', non_operating_income: 'non_operating_income', non_operating_expenses: 'non_operating_expenses',
   ordinary_income: 'filed_ordinary_income', extraordinary_income: 'extraordinary_income', extraordinary_loss: 'extraordinary_loss',
@@ -150,6 +160,14 @@ export const MONEY_FLOW_DIAGRAM_METRICS: DetailedFinancialMetric[] = [...new Set
 ])]
 
 const localName = (concept: string) => concept.split(':').at(-1) ?? concept
+
+// Items only one standard's statements have: a line like one on the other's (持分法 within 営業外収益) is not that item.
+const STANDARD_ONLY: Partial<Record<FlowItemKey, 'japan' | 'ifrs'>> = {
+  other_income: 'ifrs', other_expenses: 'ifrs', equity_method: 'ifrs', finance_income: 'ifrs', finance_costs: 'ifrs', discontinued: 'ifrs',
+  goodwill: 'ifrs', owners_equity: 'ifrs', operating_revenue: 'japan', non_operating_income: 'japan', non_operating_expenses: 'japan',
+  ordinary_income: 'japan', extraordinary_income: 'japan', extraordinary_loss: 'japan', investments_other: 'japan', deferred_assets: 'japan',
+  shareholders_equity: 'japan', aoci: 'japan', subscription_rights: 'japan',
+}
 
 /**
  * The items of each period a filing reports (its own year and the year before), from the facts of its scope.
@@ -224,9 +242,21 @@ export function flowPeriods(filing: { documentId: string; publishedAt: string; s
     const yearDays = side('payables')?.flow?.days ?? side('receivables')?.flow?.days ?? null
     const inventoryDays = items.inventories.value != null && costOfSales.value != null && costOfSales.value > 0 && sameStandard && yearDays
       ? (items.inventories.value / costOfSales.value) * yearDays : null
+
+    // 本表に記載なし, or a line the statement shows and that is not read (or not made into the item).
+    const scopeCheck = check.scopes[scope]!
+    const stockCheck = scopeCheck.inventories
+    for (const key of Object.keys(items) as FlowItemKey[]) {
+      if (items[key].value != null || (STANDARD_ONLY[key] && STANDARD_ONLY[key] !== (ifrs ? 'ifrs' : 'japan'))) continue
+      const lines = key !== 'inventories' ? scopeCheck.itemLines[periodEnd]?.[key] ?? []
+        : stockCheck.status === 'unread_line' ? [...stockCheck.unread, ...stockCheck.ownLines.map((line) => line.label)]
+          : stockCheck.status === 'whole_and_parts' ? stockCheck.elements : []
+      if (lines.length > 0) items[key] = { ...items[key], kind: 'unread_line', lines }
+    }
     return {
       periodEnd, documentId, publishedAt, scope, standard: ifrs ? 'ifrs' : 'japan', items,
       days: { receivables: side('receivables')?.days ?? null, inventories: inventoryDays, payables: side('payables')?.days ?? null },
+      equityMethodOnStatement: scopeCheck.equityMethod, deductions: scopeCheck.deductions[periodEnd] ?? [],
     }
   })
 }
@@ -253,33 +283,56 @@ export interface FlowLink {
 export type FlowStatement = 'pl' | 'cf' | 'bs' | 'turnover'
 
 export type FlowDiagram =
-  | { statement: FlowStatement; ok: true; nodes: FlowNode[]; links: FlowLink[]; rests: Array<{ id: string; reason: 'not_filed' | 'other_lines' | 'rounding'; standsFor: FlowItemKey[] }> }
+  | {
+    statement: FlowStatement; ok: true; nodes: FlowNode[]; links: FlowLink[]
+    /**
+     * standsFor: the missing items the rest stands for, and an item left out of the equations (持分法 whose place the
+     * statement does not confirm); unread: those of them the statement shows as a line not read; note: what to say.
+     */
+    rests: Array<{ id: string; reason: 'not_filed' | 'other_lines' | 'rounding'; standsFor: FlowItemKey[]; unread: FlowItemKey[]; note?: string }>
+  }
   | { statement: FlowStatement; ok: false; reason: 'missing_total' | 'not_balanced' | 'impossible_rest' | 'not_checked'; detail: string }
 
 /** One term of an equation: an item, or (merge) a subtotal folded into its neighbours when the statement lacks it. */
 type Term = { key: FlowItemKey; merge?: boolean; sign?: 'cost' | 'gain' }
-/** restSide: where the lines the equation does not name belong (the breakdown's side); right unless said. */
-type Equation = { left: Term[]; right: Term[]; hub?: 'right' | { id: string; label: string }; rest?: string; restSide?: 'left'; bridge?: boolean }
+/** What an asset rest below zero says: the lines that are deducted, or that the statement shows none. */
+function deductionNote(lines: string[]) {
+  const named = lines.map((line) => (/^AllowanceForDoubtfulAccounts/.test(line) ? '貸倒引当金' : /^AllowanceForInvestmentLoss/.test(line) ? '投資損失引当金' : line))
+  return lines.length > 0 ? `資産から引く行（貸倒引当金など）を含むためマイナス: ${[...new Set(named)].join('・')}`
+    : '資産から引く行（貸倒引当金など）を含むためマイナスとみられる（本表に値がマイナスの行は見当たらない）'
+}
+
+/**
+ * restSide: where the lines the equation does not name belong (the breakdown's side); right unless said. also: an item
+ * left out that the rest then holds; assets: the section of assets whose rest may hold lines below zero (貸倒引当金).
+ */
+type Equation = {
+  left: Term[]; right: Term[]; hub?: 'right' | { id: string; label: string }; rest?: string; restSide?: 'left'; bridge?: boolean
+  also?: FlowItemKey[]; assets?: 'current' | 'non_current'
+}
 
 const cost = (key: FlowItemKey): Term => ({ key, sign: 'cost' })
 const gain = (key: FlowItemKey): Term => ({ key, sign: 'gain' })
 const sub = (key: FlowItemKey): Term => ({ key, merge: true })
 
 function plEquations(period: FlowPeriod): Equation[] {
+  const i = period.items
   if (period.standard === 'japan') {
+    // 営業収入 beside 売上高 comes in after 売上総利益 (8217・9846・2747, owner decision 2026-12-28).
+    const revenue = i.operating_revenue.value != null ? [gain('operating_revenue')] : []
     return [
       { left: [{ key: 'sales' }], right: [cost('cost_of_sales'), sub('gross_profit')] },
-      { left: [sub('gross_profit')], right: [cost('sga'), sub('operating_income')] },
+      { left: [sub('gross_profit'), ...revenue], right: [cost('sga'), sub('operating_income')] },
       { left: [sub('operating_income'), gain('non_operating_income')], right: [cost('non_operating_expenses'), sub('ordinary_income')] },
       { left: [sub('ordinary_income'), gain('extraordinary_income')], right: [cost('extraordinary_loss'), sub('profit_before_tax')] },
       { left: [sub('profit_before_tax')], right: [{ key: 'income_tax' }, { key: 'profit' }] },
       { left: [{ key: 'profit' }], right: [{ key: 'owners_profit' }, { key: 'nci_profit' }] },
     ]
   }
-  // 持分法 sits above or below 営業利益 depending on the company (of the 149 filings, 14 of 10 companies above and 27
-  // of 15 below, 2026-12-28): above when that is what makes 営業利益 add up, or what leaves the lines the statement
-  // lacks a rest they can have.
-  const i = period.items
+  // 持分法 sits above or below 営業利益 depending on the company. The side the amounts give (above when that is what
+  // makes 営業利益 add up, or what leaves the lines the statement lacks a rest they can have) must be the side the P/L
+  // shows it on. Otherwise, and without 営業利益, it is not placed and the rest of the side the statement shows it on
+  // holds it; so does a 持分法 line the statement shows and that is not read (owner decision 2026-12-28).
   const known = (key: FlowItemKey) => i[key].value ?? 0
   const lines: FlowItemKey[] = ['gross_profit', 'other_income', 'sga', 'other_expenses', 'operating_income']
   const absent = lines.filter((key) => i[key].value == null)
@@ -293,12 +346,17 @@ function plEquations(period: FlowPeriod): Equation[] {
     if (absent.every((key) => key === 'other_income')) return rest < 0
     return true
   }
-  const above = i.operating_income.value != null && i.gross_profit.value != null && i.equity_method.value != null
-    && possible(restAbove) && (!possible(restBelow) || Math.abs(restAbove) < Math.abs(restBelow))
+  const byAmounts = i.gross_profit.value != null && possible(restAbove) && (!possible(restBelow) || Math.abs(restAbove) < Math.abs(restBelow))
+    ? 'above' : 'below'
+  const shown = period.equityMethodOnStatement
+  const confirmed = i.equity_method.value != null && i.operating_income.value != null && shown === byAmounts
+  const place = (side: 'above' | 'below'): Term[] => (confirmed && shown === side ? [{ key: 'equity_method' }] : [])
+  const unplaced = (i.equity_method.value != null && !confirmed) || i.equity_method.kind === 'unread_line'
+  const holds = (side: 'above' | 'below'): FlowItemKey[] => (unplaced && (shown == null || shown === side) ? ['equity_method'] : [])
   return [
     { left: [{ key: 'sales' }], right: [cost('cost_of_sales'), sub('gross_profit')] },
-    { left: [sub('gross_profit'), gain('other_income'), ...(above ? [{ key: 'equity_method' } as Term] : [])], right: [cost('sga'), cost('other_expenses'), sub('operating_income')] },
-    { left: [sub('operating_income'), gain('finance_income'), ...(above ? [] : [{ key: 'equity_method' } as Term])], right: [cost('finance_costs'), sub('profit_before_tax')] },
+    { left: [sub('gross_profit'), gain('other_income'), ...place('above')], right: [cost('sga'), cost('other_expenses'), sub('operating_income')], also: holds('above') },
+    { left: [sub('operating_income'), gain('finance_income'), ...place('below')], right: [cost('finance_costs'), sub('profit_before_tax')], also: holds('below') },
     { left: [sub('profit_before_tax'), { key: 'discontinued' }], right: [{ key: 'income_tax' }, { key: 'profit' }] },
     { left: [{ key: 'profit' }], right: [{ key: 'owners_profit' }, { key: 'nci_profit' }] },
   ]
@@ -320,10 +378,10 @@ const CF_EQUATIONS: Equation[] = [
 
 function assetEquations(period: FlowPeriod): Equation[] {
   return [
-    { left: [{ key: 'cash' }, { key: 'receivables' }, { key: 'inventories' }], right: [sub('current_assets')], rest: 'その他の流動資産（差し引き）', restSide: 'left' },
+    { left: [{ key: 'cash' }, { key: 'receivables' }, { key: 'inventories' }], right: [sub('current_assets')], rest: 'その他の流動資産（差し引き）', restSide: 'left', assets: 'current' },
     {
       left: [{ key: 'ppe' }, { key: 'intangible' }, ...(period.standard === 'ifrs' ? [{ key: 'goodwill' } as Term] : [{ key: 'investments_other' } as Term])],
-      right: [sub('non_current_assets')], rest: period.standard === 'ifrs' ? 'その他の非流動資産（差し引き）' : 'その他の固定資産（差し引き）', restSide: 'left',
+      right: [sub('non_current_assets')], rest: period.standard === 'ifrs' ? 'その他の非流動資産（差し引き）' : 'その他の固定資産（差し引き）', restSide: 'left', assets: 'non_current',
     },
     { left: [sub('current_assets'), sub('non_current_assets'), { key: 'deferred_assets' }], right: [{ key: 'total_assets' }], restSide: 'left' },
   ]
@@ -383,6 +441,8 @@ function fold(equations: Equation[], period: FlowPeriod): Equation[] {
       upper.right.push(...lower.right)
       upper.rest = upper.rest ?? lower.rest
       upper.restSide = upper.restSide ?? lower.restSide
+      upper.also = [...new Set([...(upper.also ?? []), ...(lower.also ?? [])])]
+      upper.assets = upper.assets ?? lower.assets
       list = list.filter((equation) => equation !== lower)
     }
   }
@@ -454,16 +514,28 @@ function build(statement: FlowStatement, period: FlowPeriod, equations: Equation
       const id = `${statement}_rest_${index}`
       const keys = new Set(absent.map((term) => term.key))
       // 売上原価・販管費を本表に出さない会社は「営業費用（差し引き）」の 1 本 (owner decision 2026-12-27).
-      const costsOnly = keys.size === 2 && keys.has('cost_of_sales') && keys.has('sga')
+      const costsOnly = keys.size === 2 && keys.has('cost_of_sales') && keys.has('sga') && !equation.also?.length
       const label = rounding ? '端数（差し引き）'
         : costsOnly ? '営業費用（差し引き）'
           : equation.rest ?? (absent.length === 1 ? `${labelOf(period, absent[0].key, false)}（差し引き）` : 'その他（差し引き）')
+      const standsFor = [...new Set([...absent.map((term) => term.key), ...(rounding ? [] : equation.also ?? [])])]
       node(id, () => ({
         id, label, flow: 0, opposite: own < 0,
-        value: { value: own, kind: 'difference', concepts: absent.map((term) => term.key), documentId: period.documentId, publishedAt: period.publishedAt },
+        value: { value: own, kind: 'difference', concepts: standsFor, documentId: period.documentId, publishedAt: period.publishedAt },
       }))
       place(id, own, equation.restSide === 'left')
-      rests.push({ id, reason: rounding ? 'rounding' : absent.length > 0 ? 'not_filed' : 'other_lines', standsFor: absent.map((term) => term.key) })
+      // What to say beside the rest: 持分法 not placed; an asset rest below zero holds lines that are deducted.
+      const notes = [
+        ...(standsFor.includes('equity_method') && !absent.some((term) => term.key === 'equity_method')
+          ? [period.items.equity_method.value == null ? '持分法による損益（本表に行はあるが、読めていない）を含む'
+            : `持分法による損益を含む（${period.items.operating_income.value == null ? '営業利益が本表に無く、置き場所を確かめられない'
+              : '本表の並びと金額とで置き場所が食い違う'}ため、推測で分けていない）`] : []),
+        ...(equation.assets && own < 0 ? [deductionNote(period.deductions.filter((item) => item.section === equation.assets).map((item) => item.line))] : []),
+      ]
+      rests.push({
+        id, reason: rounding ? 'rounding' : absent.length > 0 ? 'not_filed' : 'other_lines', standsFor,
+        unread: standsFor.filter((key) => period.items[key].kind === 'unread_line'), ...(notes.length > 0 ? { note: notes.join('。') } : {}),
+      })
     }
 
     if (equation.hub) {
@@ -513,11 +585,14 @@ export const bsDiagram = (period: FlowPeriod) => build('bs', period, bsEquations
 
 /** The assets and the sales beside each other (the mock's 資産の回転): what was held, and what it sold. */
 export function turnoverDiagram(period: FlowPeriod): FlowDiagram & { ratios: Record<'totalAssets' | 'receivables' | 'inventories' | 'ppe', number | null> } {
+  const i = period.items
   const diagram = build('turnover', period, [
     ...assetEquations(period),
-    { left: [{ key: 'sales' }], right: [cost('cost_of_sales'), cost('sga'), { key: 'operating_income' }], rest: 'その他（差し引き）' },
+    {
+      left: [{ key: 'sales' }, ...(i.operating_revenue.value != null ? [{ key: 'operating_revenue' } as Term] : [])],
+      right: [cost('cost_of_sales'), cost('sga'), { key: 'operating_income' }], rest: 'その他（差し引き）',
+    },
   ])
-  const i = period.items
   const ratio = (a: number | null, b: number | null) => (a != null && b != null && b > 0 ? a / b : null)
   return {
     ...diagram,

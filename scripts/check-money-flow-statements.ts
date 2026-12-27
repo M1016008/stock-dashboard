@@ -10,7 +10,7 @@
 // check did not complete (files missing) or was made by another check version or on rows of another parser version.
 import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
 import {
-  checkMoneyFlowStatements, elementsWithValue, MONEY_FLOW_STATEMENT_CHECK_TYPE, MONEY_FLOW_STATEMENT_CHECK_VERSION,
+  checkMoneyFlowStatements, elementEnds, elementsWithValue, MONEY_FLOW_STATEMENT_CHECK_TYPE, MONEY_FLOW_STATEMENT_CHECK_VERSION,
   readCompanyLabels, readStatementLines,
 } from '@/lib/money-flow-statement-check'
 import {
@@ -54,11 +54,13 @@ export async function runMoneyFlowStatementCheck(options: StatementCheckOptions)
       summary.noRows += 1
       continue
     }
+    const numericFacts = new XbrlFactReader(numbers.xml).facts
     const result = checkMoneyFlowStatements({
       facts,
       statements: readStatementLines(pre.content.toString('utf8')),
       labels: readCompanyLabels(lab.content.toString('utf8')),
-      ownElementsWithValue: elementsWithValue(new XbrlFactReader(numbers.xml).facts),
+      ownElementsWithValue: elementsWithValue(numericFacts),
+      ends: elementEnds(numericFacts),
     })
     await saveBackfillCheckpoint({ type: MONEY_FLOW_STATEMENT_CHECK_TYPE, key: document.documentId, status: 'completed', sourceRows: facts.length, persistedRows: 0, details: { ...result, parserVersion: document.parserVersion } })
     summary.checked += 1

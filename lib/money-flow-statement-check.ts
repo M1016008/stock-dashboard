@@ -9,7 +9,7 @@ import { tradeTotal, tradeTurnoverDays, TRADE_PARTS, type TradeLine, type TradeS
  * (`<doc>.pre.xml.gz`, `<doc>.lab.xml.gz`) and stores the result as a checkpoint; pages and APIs read only that,
  * never the kept files. Turnover days are given only for a side whose check matched.
  */
-export const MONEY_FLOW_STATEMENT_CHECK_VERSION = 'money-flow-statement-check-v1'
+export const MONEY_FLOW_STATEMENT_CHECK_VERSION = 'money-flow-statement-check-v2'
 export const MONEY_FLOW_STATEMENT_CHECK_TYPE = 'money_flow_statement_check'
 
 export type StatementKind = 'balance_sheet' | 'income' | 'cash_flows'
@@ -31,15 +31,53 @@ export interface ScopeStatements {
   standard: Record<StatementKind, Set<string>>
   /** The company's own elements on the balance sheet (ids as in the linkbase). */
   companyBalanceSheet: Set<string>
+  /** The company's own elements on the other statements (ids). */
+  company?: Partial<Record<'income' | 'cash_flows', Set<string>>>
+  /** Each statement's lines in the order it shows them: standard local names, own ids. */
+  order?: Partial<Record<StatementKind, string[]>>
 }
 
 const emptyScope = (): ScopeStatements => ({
   standard: { balance_sheet: new Set(), income: new Set(), cash_flows: new Set() },
-  companyBalanceSheet: new Set(),
+  companyBalanceSheet: new Set(), company: { income: new Set(), cash_flows: new Set() }, order: {},
 })
 
 function attribute(tag: string, name: string): string | null {
   return tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] ?? null
+}
+
+/**
+ * The lines of one presentation link in the order shown: depth first, children by their order attribute. A filing
+ * names one concept by two locators (one an arc starts from, one it ends at), so the tree is the concepts'.
+ */
+function shownOrder(body: string): string[] {
+  const conceptOf = new Map<string, string>()
+  for (const loc of body.match(/<link:loc\b[^>]*>/g) ?? []) {
+    const label = attribute(loc, 'xlink:label')
+    const id = (attribute(loc, 'xlink:href') ?? '').split('#')[1]
+    if (label && id) conceptOf.set(label, id)
+  }
+  const children = new Map<string, Array<{ to: string; order: number }>>()
+  const below = new Set<string>()
+  for (const arc of body.match(/<link:presentationArc\b[^>]*>/g) ?? []) {
+    const [from, to] = [conceptOf.get(attribute(arc, 'xlink:from') ?? ''), conceptOf.get(attribute(arc, 'xlink:to') ?? '')]
+    if (!from || !to) continue
+    const list = children.get(from) ?? children.set(from, []).get(from)!
+    list.push({ to, order: Number(attribute(arc, 'order') ?? 0) })
+    below.add(to)
+  }
+  const out: string[] = []
+  const seen = new Set<string>()
+  const visit = (id: string) => {
+    if (seen.has(id)) return
+    seen.add(id)
+    out.push(id.match(STANDARD_ID)?.[1] ?? id)
+    for (const child of [...(children.get(id) ?? [])].sort((a, b) => a.order - b.order)) visit(child.to)
+  }
+  const concepts = [...new Set(conceptOf.values())]
+  for (const id of concepts) if (!below.has(id)) visit(id)
+  for (const id of concepts) visit(id)
+  return out
 }
 
 /** The statements of a presentation linkbase, by scope; a scope without any statement role is left out. */
@@ -58,7 +96,10 @@ export function readStatementLines(preXml: string): Partial<Record<Consolidation
       const standard = id.match(STANDARD_ID)?.[1]
       if (standard) lines.standard[kind].add(standard)
       else if (kind === 'balance_sheet') lines.companyBalanceSheet.add(id)
+      else lines.company![kind]!.add(id)
     }
+    // A statement in two links (a P/L and a statement of comprehensive income) is shown in that order.
+    lines.order![kind] = [...(lines.order![kind] ?? []), ...shownOrder(body)]
   }
   return out
 }
@@ -101,17 +142,87 @@ const OWN_TRADE_LABEL: Record<TradeSide, RegExp> = {
 }
 const WHOLE: Record<TradeSide, DetailedFinancialMetric> = { receivables: 'accounts_receivable', payables: 'accounts_payable' }
 
-// Inventories (owner decision 2026-12-27: totals of the breakdowns too). The balance-sheet lines the parser reads,
-// and what any inventory line looks like: on the 149 balance sheets also 商品, 製品, 貯蔵品, 原材料, 未成工事支出金,
-// 販売用不動産, その他の棚卸資産, which it does not read. A line that looks like one and is not read leaves the
-// total partial; so does an own line labelled as one (製品及び半製品, 商品), but not a provision (商品保証引当金).
+// Inventories (owner decision 2026-12-27: totals of the breakdowns too). The balance-sheet lines the parser reads
+// (version 6 added 商品, 製品, 原材料, 貯蔵品, 未成工事支出金, 販売用不動産, その他の棚卸資産: owner decision
+// 2026-12-28), and what any inventory line looks like. A line that looks like one and is not read leaves the total
+// partial; so does an own line labelled as one (製品及び半製品, 商品), but not a provision (商品保証引当金).
 const INVENTORY_READ: Record<string, DetailedFinancialMetric> = {
   InventoriesCAIFRS: 'inventories', Inventories: 'inventories', MerchandiseAndFinishedGoods: 'merchandise_and_finished_goods',
   WorkInProcess: 'work_in_process', RawMaterialsAndSupplies: 'raw_materials_and_supplies',
+  Merchandise: 'merchandise', FinishedGoods: 'finished_goods', RawMaterials: 'raw_materials', Supplies: 'supplies',
+  CostsOnUncompletedConstructionContractsCNS: 'costs_on_uncompleted_construction_contracts',
+  RawMaterialsAndSuppliesCNS: 'raw_materials_and_supplies_construction', RealEstateForSale: 'real_estate_for_sale',
+  RealEstateForSaleInProcess: 'real_estate_for_sale_in_process', RealEstateForSaleCNS: 'real_estate_for_sale_construction',
+  OtherInventories: 'other_inventories',
 }
 const INVENTORY_WHOLE = new Set(['InventoriesCAIFRS', 'Inventories'])
 const INVENTORY_LIKE = /(Inventor|Merchandise|FinishedGoods|WorkInProcess|RawMaterial|Supplies|CostsOnUncompleted|RealEstateForSale)/
 const OWN_INVENTORY_LABEL = /(棚卸資産|商品|製品|仕掛品|原材料|貯蔵品|未成工事支出金|販売用不動産)/
+
+/**
+ * What a line of each item of the diagrams looks like on its statement, to tell 「本表に記載なし」 from 「本表に行は
+ * あるが、読めていない」 (owner decision 2026-12-28): standard element names; the company's own elements by name or
+ * Japanese label. Made from the lines of the 149 kept filings (on 2026-12-28: 営業費用 as one line in place of 売上原価
+ * and 販管費, その他の無形資産 for 無形資産, an own 持分法 line, 売上債権及び契約資産, …). Only lines with a value count.
+ */
+const ITEM_LINES: Record<string, [StatementKind, RegExp, RegExp]> = {
+  sales: ['income', /^(NetSales|Revenue|OperatingRevenue|Sales)|OperatingRevenue[A-Z]{3}$|BusinessRevenue/, /(売上高|売上収益|営業収益|営業収入)/],
+  cost_of_sales: ['income', /^CostOf|OperatingCost|OperatingExpenses[A-Z]{3}$|BusinessExpenses/, /(売上原価|営業原価|営業費用)/],
+  gross_profit: ['income', /GrossProfit/, /(売上総利益|売上総損失|営業総利益)/],
+  sga: ['income', /^(SellingGeneralAndAdministrative|SellingExpenses|GeneralAndAdministrativeExpenses)|OperatingExpenses[A-Z]{3}$/, /(販売費|一般管理費|営業費用)/],
+  other_income: ['income', /^(OtherOperatingIncome|OtherIncome)/, /^その他の(営業)?収益/],
+  other_expenses: ['income', /^(OtherOperatingExpenses|OtherExpenses)/, /^その他の(営業)?費用/],
+  equity_method: ['income', /^ShareOfProfitLossOfInvestmentsAccountedForUsingEquityMethod|EquityInEarnings|EquityInLosses/, /持分法/],
+  operating_income: ['income', /^(OperatingIncome|OperatingProfit)/, /^営業(利益|損失)/],
+  non_operating_income: ['income', /^NonOperatingIncome|NOI$/, /営業外収益/],
+  non_operating_expenses: ['income', /^NonOperatingExpenses|NOE$/, /営業外費用/],
+  ordinary_income: ['income', /^OrdinaryIncome/, /^経常(利益|損失)/],
+  extraordinary_income: ['income', /^ExtraordinaryIncome|EI$/, /特別利益/],
+  extraordinary_loss: ['income', /^ExtraordinaryLoss|EL$/, /特別損失/],
+  finance_income: ['income', /^(FinanceIncome|FinancialIncome)/, /金融収益/],
+  finance_costs: ['income', /^(FinanceCosts|FinancialExpenses|FinanceExpenses)/, /金融費用/],
+  profit_before_tax: ['income', /BeforeIncomeTaxes|BeforeTax/, /税(金等調整前|引前)/],
+  income_tax: ['income', /^(IncomeTaxes|IncomeTaxExpense)/, /^(法人税|法人所得税)/],
+  discontinued: ['income', /^ProfitLossFromDiscontinuedOperation/, /非継続/],
+  profit: ['income', /^(ProfitLoss|NetIncome)(IFRS)?$/, /^当期(純)?(利益|損失)$/],
+  owners_profit: ['income', /^(ProfitLoss|NetIncome)AttributableToOwnersOfParent/, /^(親会社株主|親会社の所有者)に帰属する当期/],
+  nci_profit: ['income', /^(ProfitLoss|NetIncome)AttributableToNonControllingInterests/, /^非支配(株主|持分)に帰属する当期/],
+  operating_revenue: ['income', /^OperatingRevenue2$/, /^営業収入/],
+  cf_start: ['cash_flows', /BeforeIncomeTaxes|BeforeTax/, /税(金等調整前|引前)/],
+  depreciation: ['cash_flows', /Depreciation/, /減価償却/],
+  change_receivables: ['cash_flows', /(IncreaseDecrease|DecreaseIncrease)In(NotesAndAccountsReceivable|AccountsReceivableTrade|NotesReceivableTrade|TradeReceivables|TradeAndOtherReceivables|ContractAssets|ElectronicallyRecordedMonetaryClaims|.*CompletedConstruction)/,
+    /(売上債権|営業債権|売掛|受取手形|営業未収|完成工事未収|契約資産).*(増減|減少|増加)/],
+  change_inventories: ['cash_flows', /(IncreaseDecrease|DecreaseIncrease)In.*(Inventor|Merchandise|RealEstateForSale|CostsOnUncompleted)/, /(棚卸資産|たな卸資産|在庫|販売用不動産|未成工事).*(増減|減少|増加)/],
+  change_payables: ['cash_flows', /(IncreaseDecrease|DecreaseIncrease)In(NotesAndAccountsPayableTrade|AccountsPayableTrade|NotesPayableTrade|TradePayables|TradeAndOtherPayables|.*PayableForConstruction|ElectronicallyRecordedObligations)/,
+    /(仕入債務|営業債務|買掛|支払手形|工事未払|電子記録債務).*(増減|減少|増加)/],
+  capex: ['cash_flows', /^PurchaseOf(PropertyPlantAndEquipment|IntangibleAssets|NoncurrentAssets|.*FixedAssets)/, /(有形|無形|固定資産|設備).*(取得|支出)/],
+  borrowings: ['cash_flows', /(Borrowings|LoansPayable|Bonds|CommercialPaper)/, /(借入|社債|コマーシャル)/],
+  dividends: ['cash_flows', /^(CashDividendsPaid|DividendsPaid)(?!.*NonControlling)/, /^(?!.*非支配).*配当金の支払/],
+  treasury_purchase: ['cash_flows', /^PurchaseOfTreasury(?!.*Subsidiar)/, /自己株式の取得/],
+  fx: ['cash_flows', /EffectOfExchangeRate/, /(換算差額|為替)/],
+  other_cash_changes: ['cash_flows', /CCE$/, /(連結|合併).*現金及び現金同等物/],
+  cash: ['balance_sheet', /^(CashAndDeposits|CashAndCashEquivalents)/, /^現金及び(預金|現金同等物)/],
+  receivables: ['balance_sheet', /^(NotesAndAccountsReceivable|AccountsReceivableTrade|NotesReceivableTrade|NotesReceivableAccountsReceivable|AccountsReceivableFromCompletedConstruction|ElectronicallyRecordedMonetaryClaims|ContractAssets|TradeReceivables|TradeAndOtherReceivables)/, OWN_TRADE_LABEL.receivables],
+  payables: ['balance_sheet', /^(NotesAndAccountsPayable|AccountsPayableTrade|NotesPayableTrade|NotesPayableAccountsPayable|AccountsPayableForConstruction|ElectronicallyRecordedObligations|TradePayables|TradeAndOtherPayables)/, OWN_TRADE_LABEL.payables],
+  current_assets: ['balance_sheet', /^CurrentAssets/, /^流動資産/],
+  ppe: ['balance_sheet', /PropertyPlantAndEquipment/, /有形固定資産/],
+  intangible: ['balance_sheet', /Intangible/, /無形/],
+  goodwill: ['balance_sheet', /^Goodwill/, /のれん/],
+  investments_other: ['balance_sheet', /^InvestmentsAndOtherAssets/, /投資その他の資産/],
+  non_current_assets: ['balance_sheet', /^(NoncurrentAssets|NonCurrentAssets)/, /^(固定資産|非流動資産)/],
+  deferred_assets: ['balance_sheet', /^DeferredAssets/, /繰延資産/],
+  short_debt: ['balance_sheet', /^(ShortTermLoansPayable|ShortTermBorrowings|CurrentPortionOf|CommercialPaper)|(Bonds|Borrowings|LoansPayable).*(?<!N)CL/, /(短期借入|1年内|一年内|コマーシャル)/],
+  current_liabilities: ['balance_sheet', /^CurrentLiabilities/, /^流動負債/],
+  long_debt: ['balance_sheet', /^(LongTermLoansPayable|LongTermBorrowings|BondsPayable)|(Bonds|Borrowings|LoansPayable).*NCL/, /(長期借入|社債)/],
+  non_current_liabilities: ['balance_sheet', /^(NoncurrentLiabilities|NonCurrentLiabilities)/, /^(固定負債|非流動負債)/],
+  capital_surplus: ['balance_sheet', /^CapitalSurplus/, /資本剰余金/],
+  treasury_stock: ['balance_sheet', /^Treasury(Stock|Shares)/, /自己株式/],
+  aoci: ['balance_sheet', /^(AccumulatedOtherComprehensiveIncome|ValuationAndTranslationAdjustments|OtherComponentsOfEquity)/, /(その他の包括利益累計額|評価・換算差額|その他の資本の構成要素)/],
+  subscription_rights: ['balance_sheet', /^SubscriptionRightsToShares/, /新株予約権/],
+  nci: ['balance_sheet', /^NonControllingInterests/, /^非支配/],
+  owners_equity: ['balance_sheet', /^EquityAttributableToOwnersOfParent/, /親会社の所有者に帰属する持分/],
+  shareholders_equity: ['balance_sheet', /^ShareholdersEquity/, /^株主資本/],
+}
 
 export interface CheckFact {
   metric: DetailedFinancialMetric
@@ -154,6 +265,18 @@ export interface ScopeCheck {
   inventories: InventoryCheck
   /** Values read from an element on none of the scope's statements (a note, a table of key figures). */
   notOnStatement: Array<{ metric: DetailedFinancialMetric; element: string }>
+  /**
+   * By period end: for each item of the diagrams, the statement's lines with a value at that end that look like it
+   * (ITEM_LINES): elements, own labels.
+   */
+  itemLines: Record<string, Record<string, string[]>>
+  /** Where the P/L shows the equity-method line read: above or below the operating income line read; null without both. */
+  equityMethod: 'above' | 'below' | null
+  /**
+   * By period end: standard balance-sheet lines above 総資産 with a value below zero, outside a subtotal of their own
+   * (貸倒引当金 and the like; not 減価償却累計額, which sits in 有形固定資産), and their section (…CA: current).
+   */
+  deductions: Record<string, Array<{ line: string; section: 'current' | 'non_current' }>>
 }
 
 export interface StatementCheckResult {
@@ -165,17 +288,30 @@ const localName = (concept: string) => concept.split(':').at(-1) ?? concept
 // A company's own element id in a linkbase: <prefix>_<EDINET code>_<name> (jpcrp030000-asr_E00109-000_X).
 const ownName = (id: string) => id.replace(/^[^_]+_[^_]+_/, '')
 
-/** Names of the elements with a value other than 0 in a context of each scope with no axis but consolidation. */
-export function elementsWithValue(facts: readonly XbrlFact[]): Record<ConsolidationScope, Set<string>> {
-  const out: Record<ConsolidationScope, Set<string>> = { consolidated: new Set(), standalone: new Set() }
+/** For each element of a scope: the period ends where it has a value other than 0, and those where it is below zero. */
+export type ElementEnds = Record<ConsolidationScope, Map<string, { valued: Set<string>; belowZero: Set<string> }>>
+
+/** The elements with a value other than 0 in a context of each scope with no axis but consolidation, standard and own. */
+export function elementEnds(facts: readonly XbrlFact[]): ElementEnds {
+  const out: ElementEnds = { consolidated: new Map(), standalone: new Map() }
   for (const fact of facts) {
     const context = fact.context
     if (fact.numericValue == null || fact.numericValue === 0 || !context) continue
     if (context.dimensions.some((item) => !/ConsolidatedOrNonConsolidatedAxis$/.test(item.dimension))) continue
-    if (context.consolidation === 'consolidated') out.consolidated.add(fact.localName)
-    else if (context.consolidation === 'non_consolidated') out.standalone.add(fact.localName)
+    const scope = context.consolidation === 'consolidated' ? out.consolidated : context.consolidation === 'non_consolidated' ? out.standalone : null
+    if (!scope) continue
+    const ends = scope.get(fact.localName) ?? scope.set(fact.localName, { valued: new Set(), belowZero: new Set() }).get(fact.localName)!
+    const end = context.period.kind === 'instant' ? context.period.instant : context.period.kind === 'duration' ? context.period.endDate : ''
+    ends.valued.add(end)
+    if (fact.numericValue < 0) ends.belowZero.add(end)
   }
   return out
+}
+
+/** Names of the elements with a value other than 0 in a context of each scope with no axis but consolidation. */
+export function elementsWithValue(facts: readonly XbrlFact[]): Record<ConsolidationScope, Set<string>> {
+  const ends = elementEnds(facts)
+  return { consolidated: new Set(ends.consolidated.keys()), standalone: new Set(ends.standalone.keys()) }
 }
 
 /**
@@ -186,7 +322,10 @@ export function checkMoneyFlowStatements(input: {
   facts: CheckFact[]
   statements: Partial<Record<ConsolidationScope, ScopeStatements>>
   labels: Map<string, string>
+  /** elementsWithValue: standard and own elements. */
   ownElementsWithValue: Record<ConsolidationScope, Set<string>>
+  /** elementEnds of the same facts; without it no line is named for a missing item, nor any deduction. */
+  ends?: ElementEnds
 }): StatementCheckResult {
   const scopes: StatementCheckResult['scopes'] = {}
   for (const scope of ['consolidated', 'standalone'] as const) {
@@ -230,6 +369,39 @@ export function checkMoneyFlowStatements(input: {
             : inventoryElements.some((name) => INVENTORY_WHOLE.has(name)) && inventoryElements.length > 1 ? 'whole_and_parts' : 'matched',
       elements: inventoryElements, unread, ownLines: ownInventory,
     }
+    // Lines that look like each item, at each period end. A standard line is named by its element, an own line by its label.
+    const ends = input.ends?.[scope] ?? new Map<string, { valued: Set<string>; belowZero: Set<string> }>()
+    const allEnds = [...new Set([...ends.values()].flatMap((item) => [...item.valued]))].sort()
+    const own = (kind: StatementKind) => (kind === 'balance_sheet' ? lines.companyBalanceSheet : lines.company?.[kind] ?? new Set<string>())
+    const named = (id: string) => input.labels.get(id) || ownName(id)
+    const nameOf = (id: string, kind: StatementKind) => (own(kind).has(id) ? ownName(id) : id)
+    const itemLines: Record<string, Record<string, string[]>> = {}
+    for (const end of allEnds) {
+      const valued = (id: string, kind: StatementKind) => ends.get(nameOf(id, kind))?.valued.has(end) ?? false
+      for (const [item, [kind, element, label]] of Object.entries(ITEM_LINES)) {
+        const found = [
+          ...[...lines.standard[kind]].filter((name) => valued(name, kind) && element.test(name)),
+          ...[...own(kind)].filter((id) => valued(id, kind) && (element.test(ownName(id)) || label.test(input.labels.get(id) ?? ''))).map(named),
+        ]
+        if (found.length > 0) (itemLines[end] ??= {})[item] = [...new Set(found)].sort()
+      }
+    }
+    // The equity-method line and the operating income line as read, in the order the P/L shows them.
+    const shown = lines.order?.income ?? []
+    const position = (metric: DetailedFinancialMetric) => {
+      const fact = facts.find((item) => item.metric === metric && item.sourceConcept.includes(':'))
+      return fact ? shown.indexOf(localName(fact.sourceConcept)) : -1
+    }
+    const [equityAt, operatingAt] = [position('equity_method_profit_loss'), position('filed_operating_income')]
+    const shownBalance = lines.order?.balance_sheet ?? []
+    const deductions: Record<string, Array<{ line: string; section: 'current' | 'non_current' }>> = {}
+    for (const name of shownBalance.slice(0, Math.max(shownBalance.findIndex((item) => /^Assets(IFRS)?$/.test(item)), 0))) {
+      if (!lines.standard.balance_sheet.has(name) || /^Accumulated/.test(name)) continue
+      for (const end of ends.get(name)?.belowZero ?? []) {
+        const list = deductions[end] ??= []
+        if (!list.some((item) => item.line === name)) list.push({ line: name, section: /CA(IFRS)?$/.test(name) ? 'current' : 'non_current' })
+      }
+    }
     const notOnStatement = new Map<string, { metric: DetailedFinancialMetric; element: string }>()
     for (const fact of facts) {
       // A value the parser adds up has its parts' elements, not one of its own.
@@ -242,6 +414,9 @@ export function checkMoneyFlowStatements(input: {
       trade,
       inventories,
       notOnStatement: [...notOnStatement.values()].sort((a, b) => a.metric.localeCompare(b.metric)),
+      itemLines,
+      equityMethod: equityAt < 0 || operatingAt < 0 ? null : equityAt < operatingAt ? 'above' : 'below',
+      deductions,
     }
   }
   return { version: MONEY_FLOW_STATEMENT_CHECK_VERSION, scopes }

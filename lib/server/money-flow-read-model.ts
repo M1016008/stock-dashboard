@@ -22,7 +22,9 @@ export const MONEY_FLOW_PERIODS = 5
 const TRADE_METRICS: DetailedFinancialMetric[] = [
   'accounts_receivable', ...TRADE_PARTS.receivables, 'accounts_payable', ...TRADE_PARTS.payables,
 ]
-const INVENTORY_METRICS: DetailedFinancialMetric[] = ['inventories', 'merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies']
+const INVENTORY_METRICS: DetailedFinancialMetric[] = ['inventories', 'merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies',
+  'merchandise', 'finished_goods', 'raw_materials', 'supplies', 'costs_on_uncompleted_construction_contracts', 'raw_materials_and_supplies_construction',
+  'real_estate_for_sale', 'real_estate_for_sale_in_process', 'real_estate_for_sale_construction', 'other_inventories']
 export const MONEY_FLOW_READ_METRICS: DetailedFinancialMetric[] = [
   ...new Set([...TRADE_METRICS, ...INVENTORY_METRICS, ...Object.values(TURNOVER_FLOW), ...MONEY_FLOW_DIAGRAM_METRICS]),
 ]

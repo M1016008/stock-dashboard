@@ -1,17 +1,19 @@
 // お金の流れ PR-B, B-1 (owner decision 2026-12-27): whether what the diagrams take from a filing is made of the
 // lines of its statements, read from the kept presentation and label linkbases after the ingestion.
 //
-// fixtures/edinet-money-flow/linkbases/ holds the kept _pre.xml and _lab.xml of three real filings, cut down to the
+// fixtures/edinet-money-flow/linkbases/ holds the kept _pre.xml and _lab.xml of four real filings, cut down to the
 // statement roles and the labels of the company's own elements on them: S100YD7J (7741 HOYA, 2026-03, IFRS, a
-// correction), S100YCWL (1972, 2026-03, standalone statements only) and S100YIXJ (4771, consolidated). The numbers of
-// S100YD7J are its copy in fixtures/edinet-money-flow; the trade lines of the other two are their rows in
-// trade-lines-149.json.gz. statement-lines-149.json.gz holds, for each of the 149 kept filings and the scope of its
+// correction), S100YCWL (1972, 2026-03, standalone statements only), S100YIXJ (4771, consolidated) and, added on
+// 2026-12-28, S100YAUO (4005, 2026-03, IFRS, 持分法 above 営業利益). The numbers of S100YD7J and S100YAUO are their
+// copies in fixtures/edinet-money-flow; the trade lines of 1972 and 4771 are their rows in trade-lines-149.json.gz. statement-lines-149.json.gz holds, for each of the 149 kept filings and the scope of its
 // statements, what readStatementLines and readCompanyLabels give for the balance sheet: the standard trade elements on
 // it, and the company's own elements whose label reads as a trade line, with whether they carry a value in a context
 // of that scope (elementsWithValue on the filing's numbers); and for inventories, the inventory-like lines on it
 // (standard, and own with their labels), the inventory values the parser read, and the balance sheet's own values
 // of those lines at each period end. Both were made on 2026-12-27 by a script outside the
 // repository from the kept copies (the 149 filings of the PR-A trial, downloaded through the EDINET API); no DB.
+// statement-lines-149.json.gz was made again on 2026-12-28 with the parser's version 6 (the inventory values read
+// gained 商品, 製品, 原材料, 貯蔵品, …: 113 values of 35 filings; nothing else in it changed).
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -21,7 +23,7 @@ import { parseEdinetDetailedFinancialFacts, type DetailedFinancialMetric } from 
 import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
 import type { ConsolidationScope } from '@/lib/financial-foundation'
 import {
-  checkMoneyFlowStatements, elementsWithValue, filingInventoryTotals, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION, readCompanyLabels, readStatementLines, tradeCheckAllowsTurnover,
+  checkMoneyFlowStatements, elementEnds, elementsWithValue, filingInventoryTotals, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION, readCompanyLabels, readStatementLines, tradeCheckAllowsTurnover,
   type CheckFact, type ScopeStatements, type TradeCheck,
 } from '@/lib/money-flow-statement-check'
 import type { TradeLine, TradeSide } from '@/lib/money-flow-trade-totals'
@@ -111,6 +113,21 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
   const segment = reader.facts.find((fact) => fact.context?.dimensions.some((item) => /OperatingSegmentsAxis$/.test(item.dimension)))!.context!
   assert.equal(segment.consolidation, 'consolidated')
   assert.equal(elementsWithValue([{ ...line, context: segment }]).consolidated.size, 0)
+
+  // The lines that look like each item of the diagrams, by period end (owner decision 2026-12-28: a missing item with
+  // such a line is 「本表に行はあるが、読めていない」). A line with a value in the year before only (as 3981's 自己株式の
+  // 取得, S100XUQE: 「－」 in 2026-03) is not listed for the year it shows nothing: HOYA's 配当金の支払額 made so.
+  const labels = readCompanyLabels(gunzip('linkbases/S100YD7J.lab.xml.gz'))
+  const linesOf = (numbers: typeof reader.facts) => checkMoneyFlowStatements({
+    facts, statements, labels, ownElementsWithValue: elementsWithValue(numbers), ends: elementEnds(numbers),
+  }).scopes.consolidated!
+  const hoya = linesOf(reader.facts)
+  assert.deepEqual([hoya.itemLines['2026-03-31'].dividends, hoya.itemLines['2025-03-31'].dividends], [['DividendsPaidFinCFIFRS'], ['DividendsPaidFinCFIFRS']])
+  const blankNow = linesOf(reader.facts.filter((fact) => !(fact.localName === 'DividendsPaidFinCFIFRS' && fact.context?.id === 'CurrentYearDuration')))
+  assert.deepEqual([blankNow.itemLines['2026-03-31'].dividends, blankNow.itemLines['2025-03-31'].dividends], [undefined, ['DividendsPaidFinCFIFRS']])
+  // HOYA shows no 営業利益 line: no place for 持分法 (it is read from the segment note besides). Nor without the ends.
+  assert.equal(hoya.equityMethod, null)
+  assert.deepEqual([consolidated.itemLines, consolidated.deductions], [{}, {}])
 }
 
 // 2. S100YIXJ (4771): the whole read is 売掛金 (AccountsReceivableTrade) from a note, while the balance sheet says
@@ -152,12 +169,13 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
   // An own line with no value in the scope does not count.
   const empty = checkMoneyFlowStatements({ facts: tradeFacts(row, ['contract_assets']), statements, labels, ownElementsWithValue: noValues() })
   assert.equal(empty.scopes.standalone!.trade.receivables.status, 'matched')
-  // Its inventory lines: 未成工事支出金 and 材料貯蔵品 (standard, not read) and its own 製品及び半製品.
+  // Its inventory lines: 未成工事支出金 and 材料貯蔵品 (standard, read from the parser's version 6) and its own
+  // 製品及び半製品 (not read).
   const goods = 'jpcrp030000-asr_E00109-000_FinishedGoodsAndSemiFinishedGoodsCA'
   values.standalone.add('FinishedGoodsAndSemiFinishedGoodsCA')
   const inventory = checkMoneyFlowStatements({ facts: tradeFacts(row), statements, labels, ownElementsWithValue: values }).scopes.standalone!.inventories
   assert.deepEqual(inventory, {
-    status: 'unread_line', elements: [], unread: ['CostsOnUncompletedConstructionContractsCNS', 'RawMaterialsAndSuppliesCNS'],
+    status: 'unread_line', elements: ['CostsOnUncompletedConstructionContractsCNS', 'RawMaterialsAndSuppliesCNS'], unread: [],
     ownLines: [{ id: goods, label: '製品及び半製品' }],
   })
 }
@@ -235,10 +253,14 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
       assert.deepEqual(total.lines.map((line) => line.sourceConcept.split(':')[1]).sort(), Object.keys(row.inventoryStatement[total.periodEnd] ?? {}).sort())
     }
   }
-  // 115 of the 149 balance sheets have only lines the parser reads (one whole line, or 商品及び製品・仕掛品・原材料及び
-  // 貯蔵品), and their 230 period totals are the balance sheet's own. 28 have a line it does not read; 6 have none.
-  assert.deepEqual(checks, { matched: 115, unread_line: 28, no_line: 6 })
-  assert.deepEqual(totals, { complete: 230, partial: 28 })
+  // 140 of the 149 balance sheets have only lines the parser reads (one whole line, or its breakdown: 商品及び製品・
+  // 仕掛品・原材料及び貯蔵品, and from its version 6 商品・製品・原材料・貯蔵品・未成工事支出金・販売用不動産・その他の
+  // 棚卸資産 too), and their 280 period totals are the balance sheet's own. Before version 6 it was 115 (230 totals)
+  // and 28 with a line not read. Now 2 have such a line (1972, 7819: their own lines), 1 shows the whole beside parts
+  // (4494: 棚卸資産 with 貯蔵品 and 仕掛品), 6 have none.
+  assert.deepEqual(checks, { matched: 140, unread_line: 2, no_line: 6, whole_and_parts: 1 })
+  assert.deepEqual(totals, { complete: 280, partial: 6 })
+  assert.deepEqual([byStatus.unread_line, byStatus.whole_and_parts], [['1972', '7819'], ['4494']])
   assert.deepEqual(byStatus.no_line, ['186A', '7047', '9163', '4432', '2413', '7198'])
   // 3048 (商品保証引当金) and 5233 (製品補償引当金): a provision is not an inventory line.
   assert.ok(byStatus.matched.includes('3048') && byStatus.matched.includes('5233'))
@@ -266,7 +288,66 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
   assert.equal(filingInventoryTotals(keyenceFacts, 'consolidated', null)[0].reason, 'not_checked')
 }
 
-// 5. The job after the ingestion, on the isolated test database (npm run test:money-flow-statement-check): it reads
+// 5. Where the income statement shows 持分法 against 営業利益 (owner decision 2026-12-28: the place the amounts give is
+// confirmed by the statement's order), and the balance sheet's lines below zero.
+{
+  const reader = new XbrlFactReader(gunzip('S100YAUO.xbrl.gz'))
+  const facts = parseEdinetDetailedFinancialFacts(reader, {
+    ticker: '4005', documentId: 'S100YAUO', publishedAt: '2026-06-22T00:00:00', periodEnd: '2026-03-31', documentType: '120',
+  })
+  const statements = readStatementLines(gunzip('linkbases/S100YAUO.pre.xml.gz'))
+  const labels = readCompanyLabels(gunzip('linkbases/S100YAUO.lab.xml.gz'))
+  const check = (lines: typeof statements, items = facts) => checkMoneyFlowStatements({
+    facts: items, statements: lines, labels, ownElementsWithValue: elementsWithValue(reader.facts), ends: elementEnds(reader.facts),
+  }).scopes.consolidated!
+  // 4005 (IFRS): 持分法による投資損益 just above 営業利益, in the order of the presentation arcs.
+  const order = statements.consolidated!.order!.income!
+  const [equityAt, operatingAt] = ['ShareOfProfitLossOfInvestmentsAccountedForUsingEquityMethodIFRS', 'OperatingProfitLossIFRS'].map((name) => order.indexOf(name))
+  assert.deepEqual([equityAt, operatingAt - equityAt], [11, 1])
+  assert.equal(check(statements).equityMethod, 'above')
+  // The tree is the concepts' (a filing names one concept by two locators: the one an arc starts from, the one it
+  // ends at) and children go by their order attribute, not by where the arcs stand: a link cut down so from 4005's.
+  const loc = (label: string, name: string) => `<link:loc xlink:type="locator" xlink:href="x.xsd#jpigp_cor_${name}" xlink:label="${label}" />`
+  const arc = (from: string, to: string, at: number) => `<link:presentationArc xlink:type="arc" xlink:from="${from}" xlink:to="${to}" order="${at}" />`
+  const cut = `<link:presentationLink xlink:type="extended" xlink:role="http://x/rol_ConsolidatedStatementOfProfitOrLossIFRS">${[
+    loc('Items', 'LineItems'), loc('Operating_2', 'OperatingProfitLossIFRS'), arc('Items', 'Operating_2', 2), loc('Equity_2', 'ShareOfProfitLossIFRS'),
+    arc('Items', 'Equity_2', 1), loc('Heading', 'Heading'), loc('Items_2', 'LineItems'), arc('Heading', 'Items_2', 1),
+  ].join('')}</link:presentationLink>`
+  assert.deepEqual(readStatementLines(cut).consolidated!.order!.income, ['Heading', 'LineItems', 'ShareOfProfitLossIFRS', 'OperatingProfitLossIFRS'])
+  // The same lines with the two swapped (as 2160, 4911 and ten more of the 149 show them): below.
+  const swapped = [...order]
+  ;[swapped[equityAt], swapped[operatingAt]] = [swapped[operatingAt], swapped[equityAt]]
+  assert.equal(check({ consolidated: { ...statements.consolidated!, order: { ...statements.consolidated!.order, income: swapped } } }).equityMethod, 'below')
+  // No 営業利益 read (as 6501, 7011, 7012 under IFRS): no place.
+  assert.equal(check(statements, facts.filter((fact) => fact.metric !== 'filed_operating_income')).equityMethod, null)
+
+  // Lines below zero among the assets, from 6458's balance sheet (S100Y1I3, 2026-03, its values copied): 貸倒引当金 in
+  // both sections; 減価償却累計額 sits in 有形固定資産 and is not one. The non-current assets may come first (9511):
+  // the element says the section.
+  const fact = (localName: string, numericValue: number) => ({
+    ...reader.facts[0], localName, numericValue,
+    context: { ...reader.facts.find((item) => item.context?.id === 'CurrentYearInstant')!.context!, dimensions: [] },
+  })
+  const numbers = [fact('CashAndDeposits', 17_425_000_000), fact('AllowanceForDoubtfulAccountsCA', -1_469_000_000), fact('CurrentAssets', 46_313_000_000),
+    fact('AccumulatedDepreciationBuildingsAndStructures', -12_685_000_000), fact('AllowanceForDoubtfulAccountsIOAByGroup', -18_000_000),
+    fact('NoncurrentAssets', 46_883_000_000), fact('Assets', 93_288_000_000)]
+  const balanceSheet = (names: string[]): typeof statements => ({ consolidated: {
+    standard: { balance_sheet: new Set(names), income: new Set<string>(), cash_flows: new Set<string>() }, companyBalanceSheet: new Set<string>(), order: { balance_sheet: names },
+  } })
+  const deductionsOf = (names: string[]) => checkMoneyFlowStatements({
+    facts, statements: balanceSheet(names), labels: new Map(), ownElementsWithValue: elementsWithValue(numbers), ends: elementEnds(numbers),
+  }).scopes.consolidated!.deductions
+  const end = reader.facts.find((item) => item.context?.id === 'CurrentYearInstant')!.context!
+  const expected = { [end.period.kind === 'instant' ? end.period.instant : '']: [
+    { line: 'AllowanceForDoubtfulAccountsCA', section: 'current' }, { line: 'AllowanceForDoubtfulAccountsIOAByGroup', section: 'non_current' },
+  ] }
+  const names = numbers.map((item) => item.localName)
+  assert.deepEqual(deductionsOf(names), expected)
+  const fixedFirst = [...names.slice(3, 6), ...names.slice(0, 3), 'Assets']
+  assert.deepEqual(Object.values(deductionsOf(fixedFirst))[0].map((item) => item.section), ['non_current', 'current'])
+}
+
+// 6. The job after the ingestion, on the isolated test database (npm run test:money-flow-statement-check): it reads
 // the kept files of each stored document, saves one checkpoint per document, and writes no fact.
 async function job() {
   if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test') throw new Error('run through npm run test:money-flow-statement-check (isolated test database)')

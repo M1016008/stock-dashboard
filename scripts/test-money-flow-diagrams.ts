@@ -2,10 +2,11 @@
 // figures only. No database.
 //
 // fixtures/edinet-money-flow/flow-facts-149.json.gz holds, for each of the 149 kept filings (the PR-A trial,
-// downloaded through the EDINET API) and the scope of its statements, what this branch's parser (v5) reads for the
+// downloaded through the EDINET API) and the scope of its statements, what this branch's parser (v6) reads for the
 // metrics the diagrams and the turnover days use, in the report's own year and the cash at its start; and the parts
-// of checkMoneyFlowStatements's result (from the kept _pre.xml and _lab.xml) the diagrams use. Made on 2026-12-28 by
-// a script outside the repository from the kept copies. The nine trimmed filings of the eight companies
+// of checkMoneyFlowStatements's result (version 2, from the kept _pre.xml and _lab.xml and the filing's numbers) the
+// diagrams use: for that year, the statement's lines that look like each item and its asset lines below zero. Made
+// on 2026-12-28 (again after the parser's version 6) by a script outside the repository from the kept copies. The nine trimmed filings of the eight companies
 // (S100*.xbrl.gz, see README.md) are read in full and checked against their own XBRL values; that each element read
 // is on the statement comes from the check in the fixture (on 2026-12-28 the same was done from their whole _pre.xml
 // outside the repository: 546 values, all on the statements and equal).
@@ -114,18 +115,20 @@ function checkDiagram(diagram: Drawn, where: string) {
   // 7198 (IFRS) shows no 売上収益 line on its income statement.
   assert.deepEqual(notDrawn, ['7198 S100YFMO pl 本表に無い合計: 売上高', '7198 S100YFMO turnover 本表に無い合計: 売上高'])
   assert.deepEqual(rests, {
-    'pl その他（差し引き）': 29, 'pl 営業費用（差し引き）': 2, 'pl 売上原価（差し引き）': 4, 'pl 販管費（差し引き）': 1,
+    'pl その他（差し引き）': 31, 'pl 営業費用（差し引き）': 2, 'pl 売上原価（差し引き）': 4, 'pl 販管費（差し引き）': 1,
     'cf その他の営業CF（差し引き）': 149, 'cf その他の投資CF（差し引き）': 142, 'cf その他の財務CF（差し引き）': 141, 'cf その他の現金の増減（差し引き）': 11,
     'bs その他の流動資産（差し引き）': 148, 'bs その他の固定資産（差し引き）': 1, 'bs その他の非流動資産（差し引き）': 58,
     'bs その他の流動負債（差し引き）': 148, 'bs その他の固定負債（差し引き）': 66, 'bs その他の非流動負債（差し引き）': 37,
     'bs その他の資本の構成要素（差し引き）': 55,
     'turnover その他の流動資産（差し引き）': 148, 'turnover その他の固定資産（差し引き）': 1, 'turnover その他の非流動資産（差し引き）': 57,
-    'turnover その他（差し引き）': 52, 'turnover 営業費用（差し引き）': 3,
+    'turnover その他（差し引き）': 50, 'turnover 営業費用（差し引き）': 3,
   })
 }
 
 // 2. Rests with a sign of their own: costs the statement does not show are above zero; so are the other current
-// assets, except where a 貸倒引当金 line (below zero) is larger than they are: 4935 (S100XVNJ), -248,448,000 yen.
+// assets, except where a 貸倒引当金 line (below zero) is larger than they are: 4935 (S100XVNJ), -12,322,000 yen, and
+// 6458 (S100Y1I3, its 棚卸資産 added up from version 6): -848,000,000 yen (貸倒引当金 -1,469 against その他 619 million).
+// The value is shown as it is, and the rest says why (owner decision 2026-12-28).
 {
   const negative: string[] = []
   for (const item of rows) {
@@ -136,11 +139,13 @@ function checkDiagram(diagram: Drawn, where: string) {
       for (const rest of restsOf(diagram)) {
         if (rest.reason === 'rounding') continue
         if (['営業費用（差し引き）', '売上原価（差し引き）', '販管費（差し引き）'].includes(rest.node.label)) assert.ok(rest.node.value!.value! > 0, item.docID)
-        if (rest.node.label === 'その他の流動資産（差し引き）' && rest.node.value!.value! < 0) negative.push(`${item.ticker} ${rest.node.value!.value}`)
+        if (rest.node.label === 'その他の流動資産（差し引き）' && rest.node.value!.value! < 0) negative.push(`${item.ticker} ${rest.node.value!.value} ${rest.note}`)
       }
     }
   }
-  assert.deepEqual(negative, ['4935 -12322000'])
+  assert.deepEqual(negative.sort(), [
+    '4935 -12322000 資産から引く行（貸倒引当金など）を含むためマイナス: 貸倒引当金', '6458 -848000000 資産から引く行（貸倒引当金など）を含むためマイナス: 貸倒引当金',
+  ])
 }
 
 // 3. Cases by name.
@@ -163,10 +168,14 @@ function checkDiagram(diagram: Drawn, where: string) {
   assert.deepEqual(sumitomo.links.filter((link) => link.to === 'equity_method' || link.from === 'equity_method'),
     [{ from: 'gross_profit', to: 'equity_method', value: 43_271_000_000 }])
   assert.equal(nodeOf(sumitomo, 'equity_method')!.opposite, true)
-  // 6501 (IFRS) shows no 営業利益: the two equations around it are one, and nothing is made up for it.
+  // 6501 (IFRS) shows no 営業利益: the two equations around it are one, and nothing is made up for it. Where 持分法
+  // sits is then not known: it is not placed, and the rest holds it and says so (owner decision 2026-12-28).
   const hitachi = drawn(plDiagram(periodOf(row('S100YGBO'))[0]))
   assert.equal(nodeOf(hitachi, 'operating_income'), undefined)
-  assert.ok(nodeOf(hitachi, 'equity_method') && nodeOf(hitachi, 'profit_before_tax'))
+  assert.ok(!nodeOf(hitachi, 'equity_method') && nodeOf(hitachi, 'profit_before_tax'))
+  const held = restsOf(hitachi).find((rest) => rest.standsFor.includes('equity_method'))!
+  assert.deepEqual([held.node.label, held.reason, held.unread], ['その他（差し引き）', 'other_lines', []])
+  assert.equal(held.note, '持分法による損益を含む（営業利益が本表に無く、置き場所を確かめられないため、推測で分けていない）')
 
   // 6740 has more liabilities than assets: 債務超過 is fed from 総資産's side like a liability's opposite.
   const jdi = drawn(bsDiagram(periodOf(row('S100YH91'))[0]))
@@ -175,10 +184,11 @@ function checkDiagram(diagram: Drawn, where: string) {
   assert.ok(jdi.links.filter((link) => link.balance).length >= 1)
 
   // 7741 (IFRS): 営業債権及びその他の債権 holds more than trade items, so it is marked; its equity-method line is
-  // the company's own element, and what was read for it comes from the segment note: not filed.
+  // the company's own element, and what was read for it comes from the segment note: a line the statement shows and
+  // that is not read (本表に行はあるが、読めていない).
   const [hoya] = periodOf(row('S100YD7J'))
   assert.deepEqual([hoya.items.receivables.kind, hoya.items.receivables.includesOther], ['filed', true])
-  assert.equal(hoya.items.equity_method.kind, 'not_filed')
+  assert.deepEqual([hoya.items.equity_method.kind, hoya.items.equity_method.lines], ['unread_line', ['持分法による投資利益']])
   assert.equal(hoya.items.equity_method.value, null)
   // Its 現金及び現金同等物 on the statement of financial position and in the cash flow statement are two items.
   assert.equal(hoya.items.cash.concepts[0], 'jpigp_cor:CashAndCashEquivalentsIFRS')
@@ -227,7 +237,8 @@ function checkDiagram(diagram: Drawn, where: string) {
       }
     }
   }
-  assert.equal(compared, 545)
+  // 543: 6501's and 7012's 持分法 (2026-12-28) are no longer drawn as items (no 営業利益 to place them by).
+  assert.equal(compared, 543)
 }
 
 // 5. 3表のつながりの照合: differences are shown; the cash row's is the cash flow statement's own rest.
@@ -292,10 +303,11 @@ function checkDiagram(diagram: Drawn, where: string) {
     check: { ...keyence.check, version: 'money-flow-statement-check-v0' as StatementCheckResult['version'] },
   }), [])
   // An IFRS filing whose 現金及び現金同等物 the parser could read only from 現金及び預金 (HOYA's line renamed so):
-  // not the balance sheet's line, so not filed.
+  // not the balance sheet's line, so not taken; the statement's own line is then one not read.
   const hoya = row('S100YD7J')
   const renamed = factsOf(hoya).map((fact) => (fact.metric === 'cash_and_cash_equivalents' ? { ...fact, sourceConcept: 'jppfs_cor:CashAndDeposits' } : fact))
-  assert.deepEqual([periodOf(hoya)[0].items.cash.kind, periodOf(hoya, renamed)[0].items.cash.kind], ['filed', 'not_filed'])
+  assert.deepEqual([periodOf(hoya)[0].items.cash.kind, periodOf(hoya, renamed)[0].items.cash.kind], ['filed', 'unread_line'])
+  assert.deepEqual(periodOf(hoya, renamed)[0].items.cash.lines, ['CashAndCashEquivalentsIFRS'])
   // One line rounded: キーエンス's P/L has one 端数.
   assert.equal(drawn(plDiagram(period)).rests.filter((rest) => rest.reason === 'rounding').length, 1)
 }
@@ -333,6 +345,72 @@ function checkDiagram(diagram: Drawn, where: string) {
   assert.equal(turnover.ratios.receivables, hoya.items.sales.value! / hoya.items.receivables.value!)
   // HOYA shows its expenses by nature (no 売上原価 line): no inventory turnover, and no inventory days.
   assert.deepEqual([hoya.items.cost_of_sales.kind, turnover.ratios.inventories, hoya.days.inventories], ['not_filed', null, null])
+}
+
+// 8. The owner's decisions of 2026-12-28, on the 149.
+{
+  // 「本表に記載なし」 or 「本表に行はあるが、読めていない」: of the items the 149 lack, those whose statement shows a line
+  // like them. Inventories: the 28 filings with a line not read before the parser's version 6 are now 3.
+  const unread: Record<string, string[]> = {}
+  let notFiled = 0
+  for (const item of rows) {
+    const [period] = periodOf(item)
+    for (const [key, value] of Object.entries(period.items)) {
+      if (value.kind === 'unread_line') {
+        assert.ok(value.value === null && value.lines!.length > 0, `${item.docID} ${key}`)
+        ;(unread[key] ??= []).push(item.ticker)
+      }
+      if (value.kind === 'not_filed') notFiled += 1
+    }
+  }
+  assert.equal(Object.values(unread).flat().length, 141)
+  assert.deepEqual(unread.inventories.sort(), ['1972', '4494', '7819'])
+  assert.equal(unread.receivables.length, 40)
+  assert.deepEqual([...new Set(unread.equity_method)], ['7741'])
+  // A line like 持分法 within a Japanese GAAP 営業外収益 is not that item (the diagrams of that standard have none).
+  assert.ok(rows.every((item) => {
+    const [period] = periodOf(item)
+    return period.standard === 'ifrs' || period.items.equity_method.kind === 'not_filed'
+  }))
+  // Every other item lacking is not on its statement (2,214, the other standard's items included: of the items each
+  // standard's diagrams use, 798).
+  assert.equal(notFiled, 2214)
+  // A rest names the items it stands for that the statement shows as a line not read: 9511's 営業費用（差し引き）.
+  const okinawa = restsOf(drawn(plDiagram(periodOf(row('S100YGEA'))[0]))).find((rest) => rest.node.label === '営業費用（差し引き）')!
+  assert.deepEqual(okinawa.unread, ['cost_of_sales', 'sga'])
+
+  // 持分法 (IFRS): placed where the amounts and the statement's order agree; not placed without 営業利益 (6501,
+  // 7012, 7011, 4151; 7741 besides has its line unread) nor where they disagree (1605: the statement shows it above,
+  // the amounts gave below, as 営業利益 adds up on neither side with its 探鉱費 not read).
+  const placed: Record<string, string[]> = {}
+  for (const item of rows) {
+    const [period] = periodOf(item)
+    if (period.standard !== 'ifrs' || period.items.equity_method.value == null && period.items.equity_method.kind !== 'unread_line') continue
+    const pl = plDiagram(period)
+    if (!pl.ok) continue
+    const where = !nodeOf(pl, 'equity_method') ? 'not placed' : period.equityMethodOnStatement ?? 'no order'
+    ;(placed[where] ??= []).push(item.ticker)
+  }
+  assert.deepEqual([placed.above.length, placed.below.length, [...new Set(placed['not placed'])].sort()], [12, 12, ['1605', '4151', '6501', '7011', '7012', '7741']])
+  // Below 営業利益 (6448, S100YECO): it runs into 税引前利益 beside 営業利益, as 4005's above runs from 売上総利益.
+  assert.deepEqual(drawn(plDiagram(periodOf(row('S100YECO'))[0])).links.filter((link) => link.from === 'equity_method' || link.to === 'equity_method'),
+    [{ from: 'equity_method', to: 'profit_before_tax', value: 610_000_000 }])
+  const inpex = periodOf(rows.find((item) => item.ticker === '1605')!)[0]
+  assert.equal(inpex.equityMethodOnStatement, 'above')
+  // Its 持分法 is in the rest of the side the statement shows it on (above 営業利益), with 探鉱費 and the like.
+  assert.deepEqual(restsOf(drawn(plDiagram(inpex))).filter((rest) => rest.standsFor.includes('equity_method')).map((rest) => [rest.id, rest.node.value!.value, rest.note]),
+    [['pl_rest_1', -55_365_000_000, '持分法による損益を含む（本表の並びと金額とで置き場所が食い違うため、推測で分けていない）']])
+
+  // 営業収入 (Japanese GAAP, parser version 6) comes in after 売上総利益: 8217's and 9846's 営業利益 add up with it
+  // (no rest left), 2747's to 1,000 yen. 9869's operating revenue lines are not 営業収入: its rest stays.
+  for (const [docID, rounding] of [['S100Y362', 0], ['S100Y4A4', 0], ['S100Y6GL', 1]] as const) {
+    const pl = drawn(plDiagram(periodOf(row(docID))[0]))
+    assert.ok(nodeOf(pl, 'operating_revenue')!.value!.value! > 0, docID)
+    assert.ok(pl.links.some((link) => link.from === 'operating_revenue'), docID)
+    const near = restsOf(pl).filter((rest) => rest.id === 'pl_rest_1')
+    assert.deepEqual(near.map((rest) => rest.reason), rounding ? ['rounding'] : [], docID)
+  }
+  assert.equal(periodOf(row('S100ZNK3'))[0].items.operating_revenue.value, null)
 }
 
 console.log('money-flow diagrams: ok')
