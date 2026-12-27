@@ -328,6 +328,8 @@ export async function acquireUpdateLock(
   if (!claimed) return null
 
   let heartbeatInFlight: Promise<void> | null = null
+  // Extends the lease. When no row is ours any more (the lease ran out and another job took the lock), it throws
+  // rather than let the job go on beside the one that now holds it.
   const heartbeat = (): Promise<void> => {
     if (heartbeatInFlight) return heartbeatInFlight
     heartbeatInFlight = client.execute({
@@ -341,7 +343,9 @@ export async function acquireUpdateLock(
       `,
       args: [leaseSeconds, jobType, owner],
     })
-      .then(() => undefined)
+      .then((result) => {
+        if (Number(result.rowsAffected ?? 0) < 1) throw new Error(`update_lock_lost:${jobType}`)
+      })
       .finally(() => {
         heartbeatInFlight = null
       })

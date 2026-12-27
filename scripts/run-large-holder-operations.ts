@@ -195,7 +195,9 @@ async function child(script: string, childArgs: string[], lock: UpdateLockHandle
       shadowPhysicalState('child_close')
       if (guardError) reject(guardError)
       else if (code !== 0) reject(new Error(`${script} failed: ${stderr.slice(-1200) || `exit ${code}`}`))
-      else resolve(stdout)
+      // The lock is extended after every child (not while one runs: the parent's connection stays closed), so a
+      // run of children, each shorter than the lease, never outlasts it.
+      else lock.heartbeat().then(() => resolve(stdout), reject)
     })
   })
 }
@@ -316,7 +318,6 @@ async function refreshLocked(lock: UpdateLockHandle, historicalOnly = false) {
     || before.currentPositionHash !== state.currentPositionHash) {
     await child('scripts/audit-large-holder-instruments.ts',
       [`--as-of=${state.marketDate}`, '--operational'], lock)
-    await lock.heartbeat()
   }
   const afterEvidence = sourceState()
   if (afterEvidence.priceEvidenceDate !== state.marketDate)
@@ -434,7 +435,6 @@ async function ingestChangedDays(found: Awaited<ReturnType<typeof discover>>,
     result.review += batch.review
     result.quarantined += batch.quarantined
     result.examined += batch.examined
-    await lock.heartbeat()
   }
   return result
 }
@@ -473,6 +473,7 @@ async function backfillLocked(lock: UpdateLockHandle, from: string, to: string, 
     if (completed.has(chunk)) { results.push({ chunk, status: 'SKIPPED_COMPLETED' }); continue }
     const source = await discover(cursor, end)
     if (dryRun) { results.push({ chunk, status: 'PLANNED', source }); continue }
+    await lock.heartbeat()
     const record = async (status: string) => {
       await mkdir(operationsDir, { recursive: true, mode: 0o700 })
       await appendFile(checkpoint, `${JSON.stringify({ at: new Date().toISOString(), chunk, status })}\n`, { mode: 0o600 })
