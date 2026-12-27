@@ -2,7 +2,8 @@
 // モック準拠: 6 ステージの大きなカード並び (角丸 8px、padding 12/10、Stage N + ステージ名 + 大数字 + サブ)
 
 import { getStageCircle, type Timescale } from '@/lib/queries/hex'
-import { STAGE_BG_COLORS, STAGE_INK, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BG_COLORS, STAGE_INK } from '@/lib/stage-colors'
 import type { UniverseFilterValue } from '@/lib/market-universe'
 
 export async function SixStageCircleMock({

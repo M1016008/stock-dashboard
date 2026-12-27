@@ -349,35 +349,23 @@ export function calculateAngle(curr: number | null, prev: number | null, days: n
   return Math.round(angleRad * (180 / Math.PI))
 }
 
-// ステージの色（決まり design-rules 12/26）。数字チップは globals.css の --color-stage-N-bg / -text。
-// 濃い色: 決まりの「濃淡の帯の濃い色」。線・帯・枠・字に使う。#RRGGBB（後ろに透明度の 2 桁を足す所がある）
-export const STAGE_BORDER_COLORS: Record<number, string> = {
-  1: '#C62828',
-  2: '#D6781E',
-  3: '#3C82CD',
-  4: '#1565C0',
-  5: '#607086',
-  6: '#D65064',
-}
-
-// 薄い色: 濃い色を白に 16% 重ねた色（決まりの濃淡の帯の薄い側）。濃い色の字・枠と組む背景
+// HEX-app スタイル色
 export const STAGE_BG_COLORS: Record<number, string> = {
-  1: '#F6DDDD',
-  2: '#F8E9DB',
-  3: '#E0EBF7',
-  4: '#DAE6F5',
-  5: '#E6E8EC',
-  6: '#F8E3E6',
+  1: '#dcfce7',
+  2: '#fef3c7',
+  3: '#fee2e2',
+  4: '#fce7f3',
+  5: '#dbeafe',
+  6: '#f3e8ff',
 }
 
-// 薄い色の上の小さな字（コントラスト 4.5 以上）。1・4 は濃い色を 0.89 倍に暗くした色、ほかは数字チップの字の色
-export const STAGE_INK: Record<number, string> = {
-  1: '#B02424',
-  2: '#5A3410',
-  3: '#0D2F66',
-  4: '#135AAB',
-  5: '#2B3542',
-  6: '#5C1010',
+export const STAGE_BORDER_COLORS: Record<number, string> = {
+  1: '#22c55e',
+  2: '#f59e0b',
+  3: '#ef4444',
+  4: '#ec4899',
+  5: '#3b82f6',
+  6: '#a855f7',
 }
 
 export const STAGE_LABELS: Record<number, string> = {

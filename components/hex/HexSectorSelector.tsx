@@ -19,7 +19,8 @@ import {
   type HexSelectorDirection,
   type HexSelectorMode,
 } from '@/lib/hex-selector'
-import { STAGE_BORDER_COLORS, type StageLevel } from '@/lib/hex-stage'
+import { type StageLevel } from '@/lib/hex-stage'
+import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import {
   SECTOR_STRUCTURE_AXES,
   type SectorStructureAxisKey,

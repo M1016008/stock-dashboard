@@ -1,8 +1,9 @@
-// 色の決まり（design-rules 12/26）と、globals.css・lib/hex-stage.ts の値がそろっているかを見る。
+// 色の決まり（design-rules 12/26）と、globals.css・lib/stage-colors.ts の値がそろっているかを見る。
 // 数字チップと薄い色の上の字は、読める濃さ（コントラスト 4.5 以上）であること。
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK } from '../lib/hex-stage'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK } from '../lib/stage-colors'
 
 const css = fs.readFileSync('app/globals.css', 'utf8')
 const token = (name: string) => {
@@ -54,7 +55,13 @@ for (const stage of [1, 2, 3, 4, 5, 6]) {
   assert.ok(contrast(STAGE_BG_COLORS[stage], STAGE_INK[stage]) >= 4.5, `薄い色の上の字 ${stage} が薄い`)
 }
 
-// 画面ごとの色の写しを残さない（lib/hex-stage.ts の 1 か所から読む）
+// 画面は色を lib/stage-colors.ts から読む。lib/hex-stage.ts に残る古い色（次の FULL の配置で消す）は読まない
+const importers = execFileSync('git', ['grep', '-l', '-E', "STAGE_(BG_COLORS|BORDER_COLORS|INK)", '--', 'app', 'components'], { encoding: 'utf8' }).trim().split('\n')
+assert.ok(importers.length >= 10)
+for (const file of importers) {
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /import \{[^}]*STAGE_(BG_COLORS|BORDER_COLORS|INK)[^}]*\} from '@\/lib\/hex-stage'/, file)
+}
+// 画面ごとの色の写しを残さない（lib/stage-colors.ts の 1 か所から読む）
 for (const file of ['components/hex/stage-screener/ResultCells.tsx', 'components/hex/stage-screener/StageMatrixPanel.tsx', 'components/hex/SixStageCircleMock.tsx']) {
   assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /const STAGE_(INK|FILL)\b/, file)
 }

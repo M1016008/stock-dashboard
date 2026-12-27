@@ -36,7 +36,7 @@ import {
   type ChartIntervalCode,
 } from '@/lib/timeframes'
 import { movingAverageColor } from '@/lib/chart-colors'
-import { STAGE_BORDER_COLORS } from '@/lib/hex-stage'
+import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import {
   aggregateTwentyFourMonthCandles,
   standardizedRisingCloseAngleDeg,

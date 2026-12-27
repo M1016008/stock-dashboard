@@ -3,7 +3,8 @@
 // 列ラベルは見出し側が担い、行内の .micro ラベルは mobile（見出しが無い幅）でのみ表示される。
 
 import { ArrowDown, ArrowRight, ArrowUp, Minus } from 'lucide-react'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK } from '@/lib/stage-colors'
 import { angleFlow, maAlignment, type Dir, type FlowTone, type MaSource } from './ma-flow'
 import type { SortKey } from './filters'
 import type { HexMapStock } from '../HexMap'

@@ -10,7 +10,8 @@
 
 import { X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { STAGE_BORDER_COLORS, STAGE_INK, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BORDER_COLORS, STAGE_INK } from '@/lib/stage-colors'
 import type { HexMapStock } from '../HexMap'
 import s from './screener.module.css'
 

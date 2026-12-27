@@ -5,7 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, ChevronDown, ChevronRight, ExternalLink, Filter, Hexagon, LoaderCircle, RotateCcw, Search, SlidersHorizontal } from 'lucide-react'
 import { StageTag } from '@/components/ui/StageTag'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
-import { STAGE_BORDER_COLORS, type StageLevel } from '@/lib/hex-stage'
+import { type StageLevel } from '@/lib/hex-stage'
+import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import {
   SECTOR_STRUCTURE_AXES,
   TREND_STRUCTURE_BANDS,
