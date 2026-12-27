@@ -72,6 +72,16 @@ export type DetailedFinancialMetric =
   | 'merchandise_and_finished_goods'
   | 'work_in_process'
   | 'raw_materials_and_supplies'
+  | 'merchandise'
+  | 'finished_goods'
+  | 'raw_materials'
+  | 'supplies'
+  | 'costs_on_uncompleted_construction_contracts'
+  | 'raw_materials_and_supplies_construction'
+  | 'real_estate_for_sale'
+  | 'real_estate_for_sale_in_process'
+  | 'real_estate_for_sale_construction'
+  | 'other_inventories'
   | 'proceeds_from_short_term_borrowings'
   | 'repayments_of_short_term_borrowings'
   | 'purchase_of_noncurrent_assets'
@@ -105,6 +115,7 @@ export type DetailedFinancialMetric =
   | 'equity_attributable_to_owners'
   | 'accumulated_other_comprehensive_income'
   | 'subscription_rights_to_shares'
+  | 'operating_revenue_other_than_sales'
 
 export type DetailedFinancialSource = 'jquants_summary' | 'jquants_details' | 'edinet_xbrl' | 'calculated'
 
@@ -113,7 +124,7 @@ export type DetailedFinancialSource = 'jquants_summary' | 'jquants_details' | 'e
  * the backfill records it per document, and DETAIL_FIN_REPROCESS_OLD_VERSIONS=1 parses again only the
  * documents read by another version. Documents stored before versions were recorded count as old.
  */
-export const DETAILED_FINANCIAL_PARSER_VERSION = 'edinet-detailed-financial-v5'
+export const DETAILED_FINANCIAL_PARSER_VERSION = 'edinet-detailed-financial-v6'
 
 export interface DetailedFinancialSourcePolicy {
   metric: DetailedFinancialMetric
@@ -190,6 +201,17 @@ export const MONEY_FLOW_METRICS = [
   'equity_attributable_to_owners',
   'accumulated_other_comprehensive_income',
   'subscription_rights_to_shares',
+  'merchandise',
+  'finished_goods',
+  'raw_materials',
+  'supplies',
+  'costs_on_uncompleted_construction_contracts',
+  'raw_materials_and_supplies_construction',
+  'real_estate_for_sale',
+  'real_estate_for_sale_in_process',
+  'real_estate_for_sale_construction',
+  'other_inventories',
+  'operating_revenue_other_than_sales',
 ] as const satisfies readonly DetailedFinancialMetric[]
 const MONEY_FLOW_METRIC_SET = new Set<DetailedFinancialMetric>(MONEY_FLOW_METRICS)
 const flowPolicy = (metric: DetailedFinancialMetric, note = FLOW_NOTE): DetailedFinancialSourcePolicy => (
@@ -270,6 +292,16 @@ export const DETAILED_FINANCIAL_SOURCE_POLICIES: Readonly<Record<DetailedFinanci
   merchandise_and_finished_goods: flowPolicy('merchandise_and_finished_goods', 'Japanese GAAP inventory line as filed; part of inventories, not summed here.'),
   work_in_process: flowPolicy('work_in_process', 'Japanese GAAP inventory line as filed; part of inventories, not summed here.'),
   raw_materials_and_supplies: flowPolicy('raw_materials_and_supplies', 'Japanese GAAP inventory line as filed; part of inventories, not summed here.'),
+  merchandise: flowPolicy('merchandise', 'Japanese GAAP inventory line as filed (merchandise); part of inventories, not summed here.'),
+  finished_goods: flowPolicy('finished_goods', 'Japanese GAAP inventory line as filed (finished goods); part of inventories, not summed here.'),
+  raw_materials: flowPolicy('raw_materials', 'Japanese GAAP inventory line as filed (raw materials); part of inventories, not summed here.'),
+  supplies: flowPolicy('supplies', 'Japanese GAAP inventory line as filed (supplies); part of inventories, not summed here.'),
+  costs_on_uncompleted_construction_contracts: flowPolicy('costs_on_uncompleted_construction_contracts', 'Japanese GAAP inventory line as filed (costs on uncompleted construction contracts); part of inventories, not summed here.'),
+  raw_materials_and_supplies_construction: flowPolicy('raw_materials_and_supplies_construction', 'Japanese GAAP inventory line as filed (construction raw materials and supplies); part of inventories, not summed here.'),
+  real_estate_for_sale: flowPolicy('real_estate_for_sale', 'Japanese GAAP inventory line as filed (real estate for sale); part of inventories, not summed here.'),
+  real_estate_for_sale_in_process: flowPolicy('real_estate_for_sale_in_process', 'Japanese GAAP inventory line as filed (real estate for sale in process); part of inventories, not summed here.'),
+  real_estate_for_sale_construction: flowPolicy('real_estate_for_sale_construction', 'Japanese GAAP inventory line as filed (construction real estate for sale); part of inventories, not summed here.'),
+  other_inventories: flowPolicy('other_inventories', 'Japanese GAAP inventory line as filed (other inventories); part of inventories, not summed here.'),
   proceeds_from_short_term_borrowings: flowPolicy('proceeds_from_short_term_borrowings', 'Gross line as filed; the net change is not derived from it.'),
   repayments_of_short_term_borrowings: flowPolicy('repayments_of_short_term_borrowings', 'Gross line as filed, negative; the net change is not derived from it.'),
   purchase_of_noncurrent_assets: flowPolicy('purchase_of_noncurrent_assets', 'Japanese GAAP line for PPE and intangibles together, negative as filed; capex is not derived from it.'),
@@ -282,6 +314,7 @@ export const DETAILED_FINANCIAL_SOURCE_POLICIES: Readonly<Record<DetailedFinanci
   accounts_payable_for_construction_contracts: flowPolicy('accounts_payable_for_construction_contracts', 'Trade payables line as filed (construction); part of accounts payable, not summed here.'),
   electronically_recorded_obligations: flowPolicy('electronically_recorded_obligations', 'Trade payables line as filed; part of accounts payable, not summed here.'),
   filed_revenue: flowPolicy('filed_revenue', "The statement's top line as filed (net sales, revenue or operating revenue); kept apart from the J-Quants sales figure."),
+  operating_revenue_other_than_sales: flowPolicy('operating_revenue_other_than_sales', 'Japanese GAAP 営業収入 shown beside 売上高 as filed (version 6); never added to filed_revenue.'),
   filed_operating_income: flowPolicy('filed_operating_income', 'Operating income as filed; missing when the statement has no such line (IFRS filers may show none).'),
   filed_ordinary_income: flowPolicy('filed_ordinary_income', 'Japanese GAAP only.'),
   filed_profit_attributable_to_owners: flowPolicy('filed_profit_attributable_to_owners', 'Profit attributable to owners of the parent as filed; consolidated statements only.'),
@@ -541,6 +574,18 @@ const CONCEPT_RULES: ConceptRule[] = [
   { metric: 'merchandise_and_finished_goods', valueKind: 'instant', concepts: ['MerchandiseAndFinishedGoods'] },
   { metric: 'work_in_process', valueKind: 'instant', concepts: ['WorkInProcess'] },
   { metric: 'raw_materials_and_supplies', valueKind: 'instant', concepts: ['RawMaterialsAndSupplies'] },
+  // Version 6: the other inventory lines on the balance sheets of the 149 kept filings, each its own part (owner
+  // decision 2026-12-28). The construction (CNS) names are lines of their own, not merged into the ones above.
+  { metric: 'merchandise', valueKind: 'instant', concepts: ['Merchandise'] },
+  { metric: 'finished_goods', valueKind: 'instant', concepts: ['FinishedGoods'] },
+  { metric: 'raw_materials', valueKind: 'instant', concepts: ['RawMaterials'] },
+  { metric: 'supplies', valueKind: 'instant', concepts: ['Supplies'] },
+  { metric: 'costs_on_uncompleted_construction_contracts', valueKind: 'instant', concepts: ['CostsOnUncompletedConstructionContractsCNS'] },
+  { metric: 'raw_materials_and_supplies_construction', valueKind: 'instant', concepts: ['RawMaterialsAndSuppliesCNS'] },
+  { metric: 'real_estate_for_sale', valueKind: 'instant', concepts: ['RealEstateForSale'] },
+  { metric: 'real_estate_for_sale_in_process', valueKind: 'instant', concepts: ['RealEstateForSaleInProcess'] },
+  { metric: 'real_estate_for_sale_construction', valueKind: 'instant', concepts: ['RealEstateForSaleCNS'] },
+  { metric: 'other_inventories', valueKind: 'instant', concepts: ['OtherInventories'] },
   { metric: 'proceeds_from_short_term_borrowings', valueKind: 'duration', concepts: ['ProceedsFromShortTermBorrowingsFinCFIFRS', 'IncreaseInShortTermLoansPayableFinCF'] },
   { metric: 'repayments_of_short_term_borrowings', valueKind: 'duration', concepts: ['RepaymentsOfShortTermBorrowingsFinCFIFRS', 'DecreaseInShortTermLoansPayableFinCF'] },
   { metric: 'purchase_of_noncurrent_assets', valueKind: 'duration', concepts: ['PurchaseOfNoncurrentAssetsInvCF'] },
@@ -568,6 +613,10 @@ const CONCEPT_RULES: ConceptRule[] = [
       'OperatingRevenue1',
     ],
   },
+  // 営業収入 beside 売上高 (8217, 9846, 2747 of the 149): 売上高 ＋ 営業収入 − 売上原価 − 販管費 ＝ 営業利益. Its own item,
+  // never part of filed_revenue; 営業収益 (OperatingRevenue1) and その他の営業収入 (9869's OtherOperatingRevenue1RevOA)
+  // are not read here (version 6).
+  { metric: 'operating_revenue_other_than_sales', valueKind: 'duration', concepts: ['OperatingRevenue2'] },
   { metric: 'filed_operating_income', valueKind: 'duration', concepts: ['OperatingProfitLossIFRS', 'OperatingIncome'] },
   { metric: 'filed_ordinary_income', valueKind: 'duration', concepts: ['OrdinaryIncome'] },
   { metric: 'filed_profit_attributable_to_owners', valueKind: 'duration', concepts: ['ProfitLossAttributableToOwnersOfParentIFRS', 'ProfitLossAttributableToOwnersOfParent'] },

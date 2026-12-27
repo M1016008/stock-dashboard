@@ -298,15 +298,21 @@ async function main() {
 // March 2022, IFRS from March 2023).
 
 const FLOW_METRICS = new Set<string>(MONEY_FLOW_METRICS)
-assert.equal(FLOW_METRICS.size, 65)
+assert.equal(FLOW_METRICS.size, 76)
+const INVENTORY_PARTS_V6_NAMES = ['merchandise', 'finished_goods', 'raw_materials', 'supplies', 'costs_on_uncompleted_construction_contracts',
+  'raw_materials_and_supplies_construction', 'real_estate_for_sale', 'real_estate_for_sale_in_process', 'real_estate_for_sale_construction',
+  'other_inventories']
 const NEGATIVE = ['treasury_stock', 'dividends_paid', 'purchase_of_treasury_stock', 'repayments_of_long_term_borrowings', 'redemption_of_bonds',
   'repayments_of_short_term_borrowings', 'purchase_of_noncurrent_assets']
 const POSITIVE = ['non_operating_expenses', 'extraordinary_loss', 'finance_costs', 'other_expenses',
   'merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies', 'proceeds_from_short_term_borrowings',
   'notes_receivable_trade', 'accounts_receivable_trade', 'contract_assets', 'electronically_recorded_monetary_claims',
-  'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations']
+  'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations',
+  ...INVENTORY_PARTS_V6_NAMES, 'operating_revenue_other_than_sales']
+// The inventory lines of version 6 (owner decision 2026-12-28): the other lines on the 149 kept balance sheets.
+const INVENTORY_PARTS_V6 = INVENTORY_PARTS_V6_NAMES
 // The inventory parts are Japanese GAAP lines: an IFRS company files them only in its standalone statements.
-const INVENTORY_PARTS = ['merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies']
+const INVENTORY_PARTS = ['merchandise_and_finished_goods', 'work_in_process', 'raw_materials_and_supplies', ...INVENTORY_PARTS_V6]
 // Trade receivable and payable lines under Japanese GAAP names (contract assets has an IFRS name too).
 const TRADE_PARTS_JGAAP = ['notes_receivable_trade', 'accounts_receivable_trade', 'electronically_recorded_monetary_claims',
   'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations']
@@ -321,6 +327,9 @@ const V5_METRICS = new Set<string>(['filed_revenue', 'filed_operating_income', '
   'net_change_in_cash', 'net_change_in_cash_before_fx', 'other_changes_in_cash', 'cash_flow_statement_cash',
   'equity_attributable_to_owners', 'accumulated_other_comprehensive_income', 'subscription_rights_to_shares'])
 assert.equal(V5_METRICS.size, 20)
+// The items version 6 added (owner decision 2026-12-28): the money-flow items read before it must read as they did.
+const V6_METRICS = new Set<string>([...INVENTORY_PARTS_V6, 'operating_revenue_other_than_sales'])
+assert.equal(V6_METRICS.size, 11)
 const JGAAP_ONLY = ['cash_and_deposits', 'investments_and_other_assets', 'deferred_assets', 'shareholders_equity',
   'non_operating_income', 'non_operating_expenses', 'extraordinary_income', 'extraordinary_loss']
 
@@ -334,6 +343,8 @@ interface RealFiling {
   existing: [number, string]
   // Count and digest of the money-flow items read before version 5, as c22b544 reads its own copy of the fixture.
   earlierFlow: [number, string]
+  // Count and digest of the money-flow items read before version 6, as c836635 (version 5) reads this fixture.
+  beforeV6: [number, string]
   // Items this filing does not carry (or files empty): they must be missing, never 0.
   absent: string[]
   values: Record<string, number>
@@ -345,8 +356,8 @@ interface RealFiling {
 const REAL: RealFiling[] = [
   {
     docID: 'S100YH2B', ticker: '7201', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
-    existing: [71, '855d914a2baba3bf'], earlierFlow: [115, '03360650c2561beb'],
-    absent: ['dividends_paid', 'finance_income', 'finance_costs', 'proceeds_from_short_term_borrowings', 'repayments_of_short_term_borrowings',
+    existing: [71, '855d914a2baba3bf'], earlierFlow: [115, '03360650c2561beb'], beforeV6: [149, 'fa2ad28fc53cbba9'],
+    absent: [...INVENTORY_PARTS_V6_NAMES, 'operating_revenue_other_than_sales', 'dividends_paid', 'finance_income', 'finance_costs', 'proceeds_from_short_term_borrowings', 'repayments_of_short_term_borrowings',
       ...TRADE_PARTS_JGAAP, 'contract_assets', ...IFRS_ONLY_V5, 'other_changes_in_cash', 'subscription_rights_to_shares'],
     values: { profit_loss: -526_666_000_000, deferred_assets: 9_944_000_000, cash_and_deposits: 1_575_442_000_000, purchase_of_treasury_stock: -1_000_000,
       merchandise_and_finished_goods: 976_935_000_000, work_in_process: 75_449_000_000, raw_materials_and_supplies: 576_860_000_000,
@@ -358,8 +369,8 @@ const REAL: RealFiling[] = [
   },
   {
     docID: 'S100YAHE', ticker: '6861', standard: 'JGAAP', periodEnd: '2026-03-20', documentType: '120',
-    existing: [55, '28fed07ec102f016'], earlierFlow: [92, 'cb3a5189defcca5e'],
-    absent: ['extraordinary_income', 'extraordinary_loss', 'short_term_borrowings_net_change', 'proceeds_from_long_term_borrowings',
+    existing: [55, '28fed07ec102f016'], earlierFlow: [92, 'cb3a5189defcca5e'], beforeV6: [123, 'bd8f68ed8715735e'],
+    absent: [...INVENTORY_PARTS_V6_NAMES.filter((metric) => metric !== 'raw_materials'), 'operating_revenue_other_than_sales', 'extraordinary_income', 'extraordinary_loss', 'short_term_borrowings_net_change', 'proceeds_from_long_term_borrowings',
       'repayments_of_long_term_borrowings', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock', 'deferred_assets',
       'raw_materials_and_supplies', 'purchase_of_noncurrent_assets', 'contract_assets', 'electronically_recorded_monetary_claims',
       'notes_payable_trade', 'accounts_payable_trade', 'accounts_payable_for_construction_contracts', 'electronically_recorded_obligations',
@@ -369,21 +380,24 @@ const REAL: RealFiling[] = [
     // in the same context. The parts are kept as filed: they are the whole's breakdown, not lines to add to it.
     values: { total_assets: 3_670_655_000_000, cash_and_deposits: 596_976_000_000, dividends_paid: -109_136_000_000,
       merchandise_and_finished_goods: 43_992_000_000, work_in_process: 10_671_000_000,
+      // The balance sheet has one line, 棚卸資産 (85,273); a note breaks it down (商品及び製品 43,992, 仕掛品 10,671,
+      // 原材料 30,609). The parts are read as filed; PR-B uses only the balance sheet's lines.
+      raw_materials: 30_609_000_000,
       accounts_receivable: 379_590_000_000, notes_receivable_trade: 68_535_000_000, accounts_receivable_trade: 311_054_000_000,
       filed_revenue: 1_169_289_000_000, filed_operating_income: 595_759_000_000, filed_ordinary_income: 635_756_000_000,
       filed_profit_attributable_to_owners: 445_185_000_000, net_change_in_cash: -445_000_000, cash_flow_statement_cash: 451_269_000_000 },
   },
   {
     docID: 'S100YE9I', ticker: '4063', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
-    existing: [75, '2075816fd01903dd'], earlierFlow: [108, '03ac903a9637fb8f'],
-    absent: ['finance_income', 'finance_costs', 'proceeds_from_bonds', 'redemption_of_bonds', ...IFRS_ONLY_V5, 'other_changes_in_cash'],
+    existing: [75, '2075816fd01903dd'], earlierFlow: [108, '03ac903a9637fb8f'], beforeV6: [145, '8a15c3ba5e5695a6'],
+    absent: [...INVENTORY_PARTS_V6_NAMES, 'operating_revenue_other_than_sales', 'finance_income', 'finance_costs', 'proceeds_from_bonds', 'redemption_of_bonds', ...IFRS_ONLY_V5, 'other_changes_in_cash'],
     values: { treasury_stock: -612_696_000_000, purchase_of_treasury_stock: -500_006_000_000, cash_and_deposits: 1_660_060_000_000,
       filed_revenue: 2_573_969_000_000, filed_operating_income: 635_204_000_000, investing_cash_flow: -544_806_000_000,
       financing_cash_flow: -504_835_000_000, subscription_rights_to_shares: 7_596_000_000 },
   },
   {
     docID: 'S100YAUO', ticker: '4005', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
-    existing: [71, 'cd905b6e51841af6'], earlierFlow: [93, '69b9b447d3f4b596'],
+    existing: [71, 'cd905b6e51841af6'], earlierFlow: [93, '69b9b447d3f4b596'], beforeV6: [132, '036917942520a8b5'],
     // その他の営業収益・費用 are the statement lines; the note that breaks them down files the same values as その他の収益・費用.
     sources: { other_income: 'OtherOperatingIncomeIFRS', other_expenses: 'OtherOperatingExpensesIFRS' },
     absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'proceeds_from_bonds', 'redemption_of_bonds', 'purchase_of_treasury_stock',
@@ -399,7 +413,7 @@ const REAL: RealFiling[] = [
   {
     docID: 'S100YD7J', ticker: '7741', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '130',
     // No operating profit line, and the net change in cash is shown before the exchange-rate effect.
-    existing: [61, '832f1238ce40ebb9'], earlierFlow: [95, 'b65c83c7a99cbcdd'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets',
+    existing: [61, '832f1238ce40ebb9'], earlierFlow: [95, 'b65c83c7a99cbcdd'], beforeV6: [132, '4d429565f9c9e34b'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets',
       ...JGAAP_ONLY_V5, 'filed_operating_income', 'net_change_in_cash', 'profit_from_discontinued_operations'],
     values: { purchase_of_treasury_stock: -171_970_000_000, treasury_stock: -78_759_000_000, total_assets: 1_300_897_000_000,
       filed_revenue: 947_749_000_000, net_change_in_cash_before_fx: 9_601_000_000, fx_effect_on_cash: 30_524_000_000,
@@ -408,7 +422,7 @@ const REAL: RealFiling[] = [
   {
     docID: 'S100YGBO', ticker: '6501', standard: 'IFRS', periodEnd: '2026-03-31', documentType: '120',
     // No operating profit line (its own EBIT line is not read).
-    existing: [69, '1530008d66098b41'], earlierFlow: [82, '9138c2238d3e5f54'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'capital_surplus', 'change_in_trade_receivables',
+    existing: [69, '1530008d66098b41'], earlierFlow: [82, '9138c2238d3e5f54'], beforeV6: [117, '80f0213a73dd0ee8'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'contract_assets', 'capital_surplus', 'change_in_trade_receivables',
       ...JGAAP_ONLY_V5, 'filed_operating_income', 'net_change_in_cash_before_fx'],
     values: { profit_loss: 851_431_000_000, total_assets: 15_041_246_000_000,
       filed_revenue: 10_586_781_000_000, filed_profit_attributable_to_owners: 802_368_000_000, operating_cash_flow: 1_668_061_000_000,
@@ -417,8 +431,8 @@ const REAL: RealFiling[] = [
   {
     // Equity below zero: the negative totals are stored as filed.
     docID: 'S100YH91', ticker: '6740', standard: 'JGAAP', periodEnd: '2026-03-31', documentType: '120',
-    existing: [59, 'a5ceab8f85df16c0'], earlierFlow: [102, 'af037951dddffa1b'],
-    absent: ['deferred_assets', 'finance_income', 'finance_costs', 'proceeds_from_long_term_borrowings', 'repayments_of_long_term_borrowings',
+    existing: [59, 'a5ceab8f85df16c0'], earlierFlow: [102, 'af037951dddffa1b'], beforeV6: [136, '6a0c74001818837d'],
+    absent: [...INVENTORY_PARTS_V6_NAMES, 'operating_revenue_other_than_sales', 'deferred_assets', 'finance_income', 'finance_costs', 'proceeds_from_long_term_borrowings', 'repayments_of_long_term_borrowings',
       'proceeds_from_bonds', 'redemption_of_bonds', 'dividends_paid', 'purchase_of_treasury_stock',
       'filed_profit_attributable_to_non_controlling_interests', ...IFRS_ONLY_V5, 'other_changes_in_cash'],
     values: { filed_revenue: 132_328_000_000, filed_operating_income: -18_692_000_000, filed_ordinary_income: -30_462_000_000,
@@ -429,9 +443,9 @@ const REAL: RealFiling[] = [
   },
   {
     docID: 'S100O7VN', ticker: '7012', standard: 'JGAAP', periodEnd: '2022-03-31', documentType: '120',
-    existing: [75, 'f9a82ccf2a710c52'], earlierFlow: [117, '57e70b6e712ac4ad'],
+    existing: [75, 'f9a82ccf2a710c52'], earlierFlow: [117, '57e70b6e712ac4ad'], beforeV6: [150, '220f3e07e4a8615a'],
     // Its receivables change is filed under the company's own element: missing here, not taken from another line.
-    absent: ['deferred_assets', 'finance_income', 'finance_costs', 'change_in_trade_receivables', 'purchase_of_treasury_stock',
+    absent: [...INVENTORY_PARTS_V6_NAMES, 'operating_revenue_other_than_sales', 'deferred_assets', 'finance_income', 'finance_costs', 'change_in_trade_receivables', 'purchase_of_treasury_stock',
       ...IFRS_ONLY_V5, 'other_changes_in_cash', 'subscription_rights_to_shares'],
     values: { filed_revenue: 1_500_879_000_000, filed_operating_income: 45_805_000_000, filed_profit_attributable_to_owners: 21_801_000_000,
       cash_flow_statement_cash: 108_511_000_000, total_assets: 2_022_748_000_000, cash_and_deposits: 114_469_000_000, proceeds_from_bonds: 10_000_000_000, redemption_of_bonds: -30_000_000_000,
@@ -445,7 +459,7 @@ const REAL: RealFiling[] = [
   {
     docID: 'S100R4RQ', ticker: '7012', standard: 'IFRS', periodEnd: '2023-03-31', documentType: '120',
     // Its business profit line is the company's own element: no operating profit is read.
-    existing: [76, '98b4a15e774b6de8'], earlierFlow: [109, '389cbd926e90d81f'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'purchase_of_treasury_stock',
+    existing: [76, '98b4a15e774b6de8'], earlierFlow: [109, '389cbd926e90d81f'], beforeV6: [148, '88b07405f8acb187'], absent: [...JGAAP_ONLY, ...INVENTORY_PARTS, ...TRADE_PARTS_JGAAP, 'purchase_of_treasury_stock',
       ...JGAAP_ONLY_V5, 'filed_operating_income', 'net_change_in_cash_before_fx', 'profit_from_discontinued_operations'],
     values: { filed_revenue: 1_725_609_000_000, net_change_in_cash: 29_909_000_000, equity_attributable_to_owners: 576_201_000_000,
       accumulated_other_comprehensive_income: 36_852_000_000, accounts_receivable: 470_398_000_000, contract_assets: 159_422_000_000, total_assets: 2_457_725_000_000, change_in_trade_receivables: -59_334_000_000, change_in_trade_payables: 42_213_000_000, finance_costs: 14_297_000_000 },
@@ -464,7 +478,8 @@ function digest(facts: DetailedFinancialFact[], keep: (metric: string) => boolea
   return [lines.length, createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16)]
 }
 const existingDigest = (facts: DetailedFinancialFact[]) => digest(facts, (metric) => !FLOW_METRICS.has(metric))
-const earlierFlowDigest = (facts: DetailedFinancialFact[]) => digest(facts, (metric) => FLOW_METRICS.has(metric) && !V5_METRICS.has(metric), true)
+const earlierFlowDigest = (facts: DetailedFinancialFact[]) => digest(facts, (metric) => FLOW_METRICS.has(metric) && !V5_METRICS.has(metric) && !V6_METRICS.has(metric), true)
+const beforeV6Digest = (facts: DetailedFinancialFact[]) => digest(facts, (metric) => FLOW_METRICS.has(metric) && !V6_METRICS.has(metric), true)
 
 async function checkRealFilings() {
   const summary: Record<string, { facts: number; flowItems: number }> = {}
@@ -497,6 +512,7 @@ async function checkRealFilings() {
       && fact.periodEnd === filing.periodEnd).every((fact) => !replaced.includes(fact)), `${label}: the consolidated cash equivalents must be the filed line`)
     assert.deepEqual(existingDigest(facts), filing.existing, `${label}: the existing items must read as before`)
     assert.deepEqual(earlierFlowDigest(facts), filing.earlierFlow, `${label}: the money-flow items before version 5 must read as before`)
+    assert.deepEqual(beforeV6Digest(facts), filing.beforeV6, `${label}: the money-flow items before version 6 must read as before`)
     for (const [metric, element] of Object.entries(filing.sources ?? {})) {
       const found = facts.find((fact) => fact.metric === metric && fact.consolidationScope === 'consolidated' && fact.periodEnd === filing.periodEnd)
       assert.ok(found?.sourceConcept.endsWith(`:${element}`), `${label}: ${metric} must come from ${element}, not ${found?.sourceConcept}`)
@@ -583,7 +599,8 @@ async function checkRealFilings() {
         continue
       }
       const between = filing.standard === 'IFRS'
-        ? [inYear('other_income')!, -inYear('other_expenses')!, inYear('equity_method_profit_loss')!] : []
+        ? [inYear('other_income')!, -inYear('other_expenses')!, inYear('equity_method_profit_loss')!]
+        : [inYear('operating_revenue_other_than_sales') ?? 0]
       near(`${end} sales - cost - SG&A = operating income`, [inYear('filed_revenue')!, -inYear('cost_of_sales')!,
         -inYear('selling_general_admin_expenses')!, ...between], operatingIncome)
     }
@@ -850,9 +867,25 @@ async function checkBackfillRuns() {
   const old = await checkpointRow('detailed_financial_periods', '6740')
   assert.equal(old?.status, 'partial')
   assert.match(String(old?.details.reason), /DETAIL_FIN_REPROCESS_OLD_VERSIONS/)
+  // The rows an older version stored lack the items version 6 added (version 5 read the rest the same, as the
+  // digests above show). Read again, those items are added, and every earlier row stays, standard included.
+  const stored = async () => (await client.execute({
+    sql: `SELECT metric, period_start, period_end, consolidation_scope, accounting_standard, source_concept, value
+          FROM detailed_financial_facts WHERE document_id = ? ORDER BY 1, 2, 3, 4, 5, 6`,
+    args: ['S100YH91'],
+  })).rows.map((item) => Object.values(item).join('|'))
+  const v6Items = [...V6_METRICS].map(() => '?').join(',')
+  await client.execute({ sql: `DELETE FROM detailed_financial_facts WHERE document_id = ? AND metric IN (${v6Items})`, args: ['S100YH91', ...V6_METRICS] })
+  const olderRows = await stored()
+  assert.ok(olderRows.length > 0 && olderRows.every((line) => !V6_METRICS.has(line.split('|')[0])))
   await backfillRun({ DETAIL_FIN_PERIODS: '5', DETAIL_FIN_TICKERS: '6740', DETAIL_FIN_REPROCESS_OLD_VERSIONS: '1' })
   assert.deepEqual(fake.downloads, ['S100YH91'])
   assert.equal((await checkpointRow('detailed_financial_periods', '6740'))?.status, 'complete')
+  const reread = await stored()
+  assert.deepEqual(reread.filter((line) => !V6_METRICS.has(line.split('|')[0])), olderRows, 'the earlier rows must stay as they were')
+  assert.deepEqual(reread.filter((line) => V6_METRICS.has(line.split('|')[0])).map((line) => line.split('|').slice(0, 5).concat(line.split('|')[6]).join('|')), [
+    'finished_goods||2025-03-31|standalone|JGAAP|2635000000', 'finished_goods||2026-03-31|standalone|JGAAP|1093000000',
+  ], 'the items version 6 added must be stored')
 
   // A re-read that fails keeps the stored rows. Without N periods such a document is reused as before; with N
   // periods it is tried again, and only it.
@@ -1142,6 +1175,44 @@ ${facts}
   for (const metric of ['inventories', 'short_term_borrowings_net_change', 'capex', 'capex_property_plant_equipment', 'capex_intangible_assets']) {
     assert.equal(parts(metric), undefined, `${metric} must not be made from parts`)
   }
+  // Version 6: the other inventory lines of the 149 kept balance sheets, each its own part; the construction names
+  // (CNS) are not merged into the general ones. Values of the filings named (consolidated, latest year end).
+  const inventoryLines: Array<[string, string, number]> = [
+    ['Merchandise', 'merchandise', 11_855_000], // 2656, S100YLWG
+    ['FinishedGoods', 'finished_goods', 334_000_000], // 1848, S100YG4M
+    ['RawMaterials', 'raw_materials', 1_573_000_000], // 6458, S100Y1I3
+    ['Supplies', 'supplies', 323_000], // 3981, S100XUQE
+    ['CostsOnUncompletedConstructionContractsCNS', 'costs_on_uncompleted_construction_contracts', 132_000_000], // 1848, S100YG4M
+    ['RawMaterialsAndSuppliesCNS', 'raw_materials_and_supplies_construction', 280_000_000], // 1848, S100YG4M
+    ['RealEstateForSale', 'real_estate_for_sale', 7_780_611_000], // 1420, S100YGLY
+    ['RealEstateForSaleInProcess', 'real_estate_for_sale_in_process', 22_059_297_000], // 1420, S100YGLY
+    ['RealEstateForSaleCNS', 'real_estate_for_sale_construction', 17_244_000_000], // 1720, S100YFDZ
+    ['OtherInventories', 'other_inventories', 188_960_000], // 1420, S100YGLY
+  ]
+  const lines = read('Japan GAAP', [...inventoryLines.map(([name, , value]) => fact(name, value, 'Instant')),
+    fact('RawMaterialsAndSupplies', 7_000_000, 'Instant'), fact('MerchandiseAndFinishedGoods', 8_000_000, 'Instant')])
+  for (const [name, metric, value] of inventoryLines) assert.equal(lines(metric), value, `${name} as filed`)
+  assert.equal(lines('raw_materials_and_supplies'), 7_000_000, 'the general line keeps its own value beside the construction one')
+  assert.equal(lines('merchandise_and_finished_goods'), 8_000_000, 'the combined line keeps its own value beside its parts')
+  // Without the separate lines, the combined lines are not read into them.
+  const combined = read('Japan GAAP', [fact('MerchandiseAndFinishedGoods', 8_000_000, 'Instant'), fact('RawMaterialsAndSupplies', 7_000_000, 'Instant')])
+  for (const [, metric] of inventoryLines) assert.equal(combined(metric), undefined, `${metric} must not be read from a combined line`)
+  assert.equal(lines('inventories'), undefined, 'no total is made from the parts')
+
+  // 営業収入 beside 売上高 (9846, S100Y4A4, consolidated 2026-02): its own item, never added to 売上高, and
+  // 売上高 ＋ 営業収入 − 売上原価 − 販管費 ＝ 営業利益. 営業収益 (売上高 ＋ 営業収入, filed in its segment note) stays out.
+  const revenue = read('Japan GAAP', [fact('NetSales', 56_016_467_000, 'Duration'), fact('OperatingRevenue2', 3_223_754_000, 'Duration'),
+    fact('OperatingRevenue1', 59_240_222_000, 'Duration'), fact('CostOfSales', 40_249_102_000, 'Duration'),
+    fact('SellingGeneralAndAdministrativeExpenses', 16_806_077_000, 'Duration'), fact('OperatingIncome', 2_185_042_000, 'Duration')])
+  assert.equal(revenue('filed_revenue'), 56_016_467_000)
+  assert.equal(revenue('operating_revenue_other_than_sales'), 3_223_754_000)
+  assert.equal(revenue('filed_revenue')! + revenue('operating_revenue_other_than_sales')! - revenue('cost_of_sales')!
+    - revenue('selling_general_admin_expenses')!, revenue('filed_operating_income'))
+  // 9869 (S100ZNK3) files その他の営業収入 and その他の原価 under other names, and 営業収益 as their total with 売上高:
+  // neither is read as 営業収入, so nothing is counted twice.
+  const kato = read('Japan GAAP', [fact('NetSales', 1_208_582_000_000, 'Duration'), fact('OtherOperatingRevenue1RevOA', 36_419_000_000, 'Duration'),
+    fact('OperatingRevenue1', 1_245_002_000_000, 'Duration')])
+  assert.deepEqual([kato('filed_revenue'), kato('operating_revenue_other_than_sales')], [1_208_582_000_000, undefined])
   const ifrs = read('IFRS', [
     fact('ProceedsFromShortTermBorrowingsFinCFIFRS', 60_000_000, 'Duration'), fact('RepaymentsOfShortTermBorrowingsFinCFIFRS', -45_000_000, 'Duration'),
   ])
@@ -1206,7 +1277,7 @@ ${facts}
     .filter((item) => item.metric === 'filed_operating_income')
     .map((item) => `${item.consolidationScope}:${item.accountingStandard}:${item.value}`).sort()
   assert.deepEqual(standalone, ['standalone:IFRS:561509000', 'standalone:JGAAP:302276000'])
-  return { alone: alone.length, earlierWins: both.length, parts: 8, tradeParts: tradeParts.length + 1, statementTotals: topLines.length + 6 }
+  return { alone: alone.length, earlierWins: both.length, parts: 8 + inventoryLines.length + 1, tradeParts: tradeParts.length + 1, statementTotals: topLines.length + 6, operatingRevenue: 2 }
 }
 
 // --- Scope: REITs and the companies whose names only look like one ------------------------------------------
