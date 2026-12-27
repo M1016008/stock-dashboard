@@ -101,6 +101,18 @@ const OWN_TRADE_LABEL: Record<TradeSide, RegExp> = {
 }
 const WHOLE: Record<TradeSide, DetailedFinancialMetric> = { receivables: 'accounts_receivable', payables: 'accounts_payable' }
 
+// Inventories (owner decision 2026-12-27: totals of the breakdowns too). The balance-sheet lines the parser reads,
+// and what any inventory line looks like: on the 149 balance sheets also 商品, 製品, 貯蔵品, 原材料, 未成工事支出金,
+// 販売用不動産, その他の棚卸資産, which it does not read. A line that looks like one and is not read leaves the
+// total partial; so does an own line labelled as one (製品及び半製品, 商品), but not a provision (商品保証引当金).
+const INVENTORY_READ: Record<string, DetailedFinancialMetric> = {
+  InventoriesCAIFRS: 'inventories', Inventories: 'inventories', MerchandiseAndFinishedGoods: 'merchandise_and_finished_goods',
+  WorkInProcess: 'work_in_process', RawMaterialsAndSupplies: 'raw_materials_and_supplies',
+}
+const INVENTORY_WHOLE = new Set(['InventoriesCAIFRS', 'Inventories'])
+const INVENTORY_LIKE = /(Inventor|Merchandise|FinishedGoods|WorkInProcess|RawMaterial|Supplies|CostsOnUncompleted|RealEstateForSale)/
+const OWN_INVENTORY_LABEL = /(棚卸資産|商品|製品|仕掛品|原材料|貯蔵品|未成工事支出金|販売用不動産)/
+
 export interface CheckFact {
   metric: DetailedFinancialMetric
   value: number
@@ -123,9 +135,23 @@ export interface TradeCheck {
   ownLines: Array<{ id: string; label: string }>
 }
 
+export interface InventoryCheck {
+  /**
+   * matched: every inventory line of the balance sheet is one the parser reads; unread_line: a line that looks like
+   * one is not read (standard or own); whole_and_parts: the whole line and lines of its breakdown are both there;
+   * no_statement: no balance sheet for the scope; no_line: the balance sheet has no inventory line.
+   */
+  status: 'matched' | 'unread_line' | 'whole_and_parts' | 'no_statement' | 'no_line'
+  /** The read lines on the balance sheet (elements). */
+  elements: string[]
+  unread: string[]
+  ownLines: Array<{ id: string; label: string }>
+}
+
 export interface ScopeCheck {
   statements: Record<StatementKind, boolean>
   trade: Record<TradeSide, TradeCheck>
+  inventories: InventoryCheck
   /** Values read from an element on none of the scope's statements (a note, a table of key figures). */
   notOnStatement: Array<{ metric: DetailedFinancialMetric; element: string }>
 }
@@ -192,6 +218,18 @@ export function checkMoneyFlowStatements(input: {
             : ownLines.length > 0 ? 'own_line' : 'matched'
       trade[side] = { status, elements, notOnStatement, ownLines }
     }
+    const balanceSheet = [...lines.standard.balance_sheet].filter((name) => INVENTORY_LIKE.test(name)).sort()
+    const inventoryElements = balanceSheet.filter((name) => name in INVENTORY_READ)
+    const unread = balanceSheet.filter((name) => !(name in INVENTORY_READ))
+    const ownInventory = [...lines.companyBalanceSheet].map((id) => ({ id, label: input.labels.get(id) ?? '' }))
+      .filter(({ id, label }) => input.ownElementsWithValue[scope].has(ownName(id)) && OWN_INVENTORY_LABEL.test(label) && !label.includes('引当金'))
+    const inventories: InventoryCheck = {
+      status: lines.standard.balance_sheet.size === 0 ? 'no_statement'
+        : unread.length > 0 || ownInventory.length > 0 ? 'unread_line'
+          : inventoryElements.length === 0 ? 'no_line'
+            : inventoryElements.some((name) => INVENTORY_WHOLE.has(name)) && inventoryElements.length > 1 ? 'whole_and_parts' : 'matched',
+      elements: inventoryElements, unread, ownLines: ownInventory,
+    }
     const notOnStatement = new Map<string, { metric: DetailedFinancialMetric; element: string }>()
     for (const fact of facts) {
       // A value the parser adds up has its parts' elements, not one of its own.
@@ -202,6 +240,7 @@ export function checkMoneyFlowStatements(input: {
     scopes[scope] = {
       statements: Object.fromEntries(KINDS.map((kind) => [kind, lines.standard[kind].size > 0])) as Record<StatementKind, boolean>,
       trade,
+      inventories,
       notOnStatement: [...notOnStatement.values()].sort((a, b) => a.metric.localeCompare(b.metric)),
     }
   }
@@ -277,4 +316,40 @@ export function filingTradeTurnover(facts: TurnoverFact[], scope: ConsolidationS
     }
   }
   return out
+}
+
+export interface InventoryTotal {
+  periodEnd: string
+  status: 'complete' | 'partial' | 'none'
+  value: number | null
+  /** The balance-sheet lines added up (complete), each with its element. */
+  lines: Array<{ metric: DetailedFinancialMetric; sourceConcept: string; value: number }>
+  /** Read lines of the balance sheet with no value at this period end (left blank in that column). */
+  blank: string[]
+  /** Why partial: the statement check did not match (its status), or there is no check. */
+  reason: InventoryCheck['status'] | 'not_checked' | null
+}
+
+/**
+ * Inventories as a whole for each period of one filing and scope: the balance sheet's inventory lines added up,
+ * only when the check found every one of them read. A line read from a note (the breakdown of 棚卸資産 beside its
+ * whole line) is not on the balance sheet and is not added.
+ */
+export function filingInventoryTotals(facts: CheckFact[], scope: ConsolidationScope, check: StatementCheckResult | null): InventoryTotal[] {
+  const own = facts.filter((fact) => fact.consolidationScope === scope)
+  const inventory = check?.version === MONEY_FLOW_STATEMENT_CHECK_VERSION ? check.scopes[scope]?.inventories ?? null : null
+  const periods = [...new Set(own.map((fact) => fact.periodEnd))].sort().reverse()
+  return periods.flatMap((periodEnd): InventoryTotal[] => {
+    if (!inventory || inventory.status !== 'matched') {
+      if (inventory?.status === 'no_line') return []
+      return [{ periodEnd, status: 'partial', value: null, lines: [], blank: [], reason: inventory?.status ?? 'not_checked' }]
+    }
+    const lines = inventory.elements.flatMap((element) => {
+      const fact = own.find((item) => item.periodEnd === periodEnd && item.metric === INVENTORY_READ[element] && localName(item.sourceConcept) === element)
+      return fact ? [{ metric: fact.metric, sourceConcept: fact.sourceConcept, value: fact.value }] : []
+    })
+    const blank = inventory.elements.filter((element) => !lines.some((line) => localName(line.sourceConcept) === element))
+    if (lines.length === 0) return [{ periodEnd, status: 'none', value: null, lines: [], blank, reason: null }]
+    return [{ periodEnd, status: 'complete', value: lines.reduce((sum, line) => sum + line.value, 0), lines, blank, reason: null }]
+  })
 }

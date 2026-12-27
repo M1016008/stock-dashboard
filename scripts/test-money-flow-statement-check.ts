@@ -8,7 +8,9 @@
 // trade-lines-149.json.gz. statement-lines-149.json.gz holds, for each of the 149 kept filings and the scope of its
 // statements, what readStatementLines and readCompanyLabels give for the balance sheet: the standard trade elements on
 // it, and the company's own elements whose label reads as a trade line, with whether they carry a value in a context
-// of that scope (elementsWithValue on the filing's numbers). Both were made on 2026-12-27 by a script outside the
+// of that scope (elementsWithValue on the filing's numbers); and for inventories, the inventory-like lines on it
+// (standard, and own with their labels), the inventory values the parser read, and the balance sheet's own values
+// of those lines at each period end. Both were made on 2026-12-27 by a script outside the
 // repository from the kept copies (the 149 filings of the PR-A trial, downloaded through the EDINET API); no DB.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -19,7 +21,7 @@ import { parseEdinetDetailedFinancialFacts, type DetailedFinancialMetric } from 
 import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
 import type { ConsolidationScope } from '@/lib/financial-foundation'
 import {
-  checkMoneyFlowStatements, elementsWithValue, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION, readCompanyLabels, readStatementLines, tradeCheckAllowsTurnover,
+  checkMoneyFlowStatements, elementsWithValue, filingInventoryTotals, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION, readCompanyLabels, readStatementLines, tradeCheckAllowsTurnover,
   type CheckFact, type ScopeStatements, type TradeCheck,
 } from '@/lib/money-flow-statement-check'
 import type { TradeLine, TradeSide } from '@/lib/money-flow-trade-totals'
@@ -98,6 +100,7 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
   const none = checkMoneyFlowStatements({ facts, statements: {}, labels: new Map(), ownElementsWithValue: noValues() }).scopes.consolidated!
   assert.deepEqual(none.statements, { balance_sheet: false, income: false, cash_flows: false })
   assert.deepEqual([none.trade.receivables.status, none.trade.payables.status], ['no_statement', 'no_statement'])
+  assert.equal(none.inventories.status, 'no_statement')
   // Elements with a value, by scope: the IFRS line is consolidated only; the same fact at 0, or under a segment, is not.
   const valued = elementsWithValue(reader.facts)
   assert.ok(valued.consolidated.has('TradeAndOtherReceivables2CAIFRS') && !valued.standalone.has('TradeAndOtherReceivables2CAIFRS'))
@@ -149,11 +152,19 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
   // An own line with no value in the scope does not count.
   const empty = checkMoneyFlowStatements({ facts: tradeFacts(row, ['contract_assets']), statements, labels, ownElementsWithValue: noValues() })
   assert.equal(empty.scopes.standalone!.trade.receivables.status, 'matched')
+  // Its inventory lines: 未成工事支出金 and 材料貯蔵品 (standard, not read) and its own 製品及び半製品.
+  const goods = 'jpcrp030000-asr_E00109-000_FinishedGoodsAndSemiFinishedGoodsCA'
+  values.standalone.add('FinishedGoodsAndSemiFinishedGoodsCA')
+  const inventory = checkMoneyFlowStatements({ facts: tradeFacts(row), statements, labels, ownElementsWithValue: values }).scopes.standalone!.inventories
+  assert.deepEqual(inventory, {
+    status: 'unread_line', elements: [], unread: ['CostsOnUncompletedConstructionContractsCNS', 'RawMaterialsAndSuppliesCNS'],
+    ownLines: [{ id: goods, label: '製品及び半製品' }],
+  })
 }
 
 // 4. The 149 kept filings.
 {
-  type LineRow = { docID: string; scope: ConsolidationScope; statements: Record<string, boolean> | null; balanceSheetTrade: string[]
+  type LineRow = { docID: string; ticker: string; scope: ConsolidationScope; statements: Record<string, boolean> | null; balanceSheetTrade: string[]
     ownBalanceSheet: Array<{ id: string; label: string; hasValue: boolean }> }
   const lineRows: LineRow[] = JSON.parse(gunzip('statement-lines-149.json.gz'))
   assert.equal(lineRows.length, 149)
@@ -189,6 +200,70 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
     payables: { matched: 143, not_on_statement: 0, own_line: 0, no_statement: 0, nothing_read: 6 },
   })
   assert.deepEqual(notMatched, [])
+
+  // Inventories: the balance sheet's inventory-like lines (a wider net than the check's, own labels with provisions
+  // too), the values the parser read, and the balance sheet's own values of those lines at each period end.
+  type InventoryRow = LineRow & { balanceSheetInventory: string[]; ownInventory: Array<{ id: string; label: string; hasValue: boolean }>
+    inventoryRead: Array<{ metric: DetailedFinancialMetric; sourceConcept: string; periodEnd: string; value: number }>
+    inventoryStatement: Record<string, Record<string, number>> }
+  const checks: Record<string, number> = {}
+  const totals: Record<string, number> = {}
+  const byStatus: Record<string, string[]> = {}
+  for (const row of lineRows as InventoryRow[]) {
+    const values = noValues()
+    for (const item of row.ownInventory) if (item.hasValue) values[row.scope].add(item.id.replace(/^[^_]+_[^_]+_/, ''))
+    const statements = { [row.scope]: {
+      // 'Assets' stands for the rest of the balance sheet (every one of the 149 has one).
+      standard: { balance_sheet: new Set(['Assets', ...row.balanceSheetInventory]), income: new Set<string>(), cash_flows: new Set<string>() },
+      companyBalanceSheet: new Set(row.ownInventory.map((item) => item.id)),
+    } }
+    const facts: CheckFact[] = row.inventoryRead.map((item) => ({ ...item, consolidationScope: row.scope, derivationMethod: null }))
+    // The trade lines stand for the rest of the filing's facts (the scope is checked only where it has facts).
+    const others = tradeFacts(tradeRows.find((item) => item.docID === row.docID && item.scope === row.scope)!)
+    const labels = new Map(row.ownInventory.map((item) => [item.id, item.label]))
+    const result = checkMoneyFlowStatements({ facts: [...facts, ...others], statements, labels, ownElementsWithValue: values })
+    const inventory = result.scopes[row.scope]?.inventories
+    const status = inventory?.status ?? 'no_facts'
+    checks[status] = (checks[status] ?? 0) + 1
+    ;(byStatus[status] ??= []).push(row.ticker)
+    for (const total of filingInventoryTotals(facts, row.scope, result)) {
+      totals[total.status] = (totals[total.status] ?? 0) + 1
+      if (total.status !== 'complete') continue
+      // A complete total is the balance sheet's inventory lines of that column, every one of them.
+      const statement = Object.values(row.inventoryStatement[total.periodEnd] ?? {}).reduce((sum, value) => sum + value, 0)
+      assert.equal(total.value, statement, `${row.docID} ${total.periodEnd}`)
+      assert.deepEqual(total.lines.map((line) => line.sourceConcept.split(':')[1]).sort(), Object.keys(row.inventoryStatement[total.periodEnd] ?? {}).sort())
+    }
+  }
+  // 115 of the 149 balance sheets have only lines the parser reads (one whole line, or 商品及び製品・仕掛品・原材料及び
+  // 貯蔵品), and their 230 period totals are the balance sheet's own. 28 have a line it does not read; 6 have none.
+  assert.deepEqual(checks, { matched: 115, unread_line: 28, no_line: 6 })
+  assert.deepEqual(totals, { complete: 230, partial: 28 })
+  assert.deepEqual(byStatus.no_line, ['186A', '7047', '9163', '4432', '2413', '7198'])
+  // 3048 (商品保証引当金) and 5233 (製品補償引当金): a provision is not an inventory line.
+  assert.ok(byStatus.matched.includes('3048') && byStatus.matched.includes('5233'))
+  // 1972: its own 製品及び半製品 beside 未成工事支出金 and 材料貯蔵品; 7819: its own 商品 beside 貯蔵品.
+  assert.ok(byStatus.unread_line.includes('1972') && byStatus.unread_line.includes('7819'))
+  // キーエンス (6861) shows 棚卸資産 as one line: its breakdown in a note is not added.
+  const keyence = (lineRows as InventoryRow[]).find((row) => row.docID === 'S100YAHE')!
+  const keyenceFacts: CheckFact[] = keyence.inventoryRead.map((item) => ({ ...item, consolidationScope: keyence.scope, derivationMethod: null }))
+  assert.ok(keyenceFacts.some((fact) => fact.metric === 'merchandise_and_finished_goods'))
+  const keyenceStatements = (extra: string[]) => ({ consolidated: {
+    standard: { balance_sheet: new Set(['Assets', ...keyence.balanceSheetInventory, ...extra]), income: new Set<string>(), cash_flows: new Set<string>() },
+    companyBalanceSheet: new Set<string>(),
+  } })
+  const keyenceCheck = checkMoneyFlowStatements({ facts: keyenceFacts, statements: keyenceStatements([]), labels: new Map(), ownElementsWithValue: noValues() })
+  const latest = filingInventoryTotals(keyenceFacts, 'consolidated', keyenceCheck)[0]
+  assert.deepEqual(latest.lines.map((line) => line.sourceConcept), ['jppfs_cor:Inventories'])
+  // A column with nothing on the line: no total, the line named as blank (not taken as 0).
+  const withoutLatest = keyenceFacts.filter((fact) => !(fact.periodEnd === latest.periodEnd && fact.metric === 'inventories'))
+  assert.deepEqual(filingInventoryTotals(withoutLatest, 'consolidated', keyenceCheck)[0],
+    { periodEnd: latest.periodEnd, status: 'none', value: null, lines: [], blank: ['Inventories'], reason: null })
+  // The whole line beside lines of its breakdown on one balance sheet would count twice: no total.
+  const both = checkMoneyFlowStatements({ facts: keyenceFacts, statements: keyenceStatements(['MerchandiseAndFinishedGoods']), labels: new Map(), ownElementsWithValue: noValues() })
+  assert.equal(both.scopes.consolidated!.inventories.status, 'whole_and_parts')
+  assert.equal(filingInventoryTotals(keyenceFacts, 'consolidated', both)[0].reason, 'whole_and_parts')
+  assert.equal(filingInventoryTotals(keyenceFacts, 'consolidated', null)[0].reason, 'not_checked')
 }
 
 // 5. The job after the ingestion, on the isolated test database (npm run test:money-flow-statement-check): it reads
