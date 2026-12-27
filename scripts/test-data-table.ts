@@ -115,5 +115,7 @@ assert.ok(defined.size >= 33)
 for (const key of viewKeys) assert.ok(defined.has(key), `view column ${key} is defined`)
 const core = views.match(/core: new Set\(\[([\s\S]*?)\]\)/)?.[1] ?? ''
 assert.match(core.replace(/\s+/g, ' '), /'stock', 'marketSegment', 'sectorLarge', 'sector33', 'majorCategory', 'stage', 'price', 'changePercent', 'volume', 'turnover', 'marketCap'/)
+// 銘柄の欄: 広い画面（1600 以上）では幅を広げ、切れた名前は欄の title（コードと全部の名前）で読める
+assert.match(jp, /key: 'stock',[^\n]*width: 'w-\[248px\] min-\[1600px\]:w-\[360px\]',\n\s+title: \(row\) => `\$\{row\.ticker\} \$\{row\.name\}`/)
 
 console.log('data-table tests passed')

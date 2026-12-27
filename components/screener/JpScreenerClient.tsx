@@ -1785,7 +1785,8 @@ function resultColumns(view: TableView, context: {
   })
   const columns: Array<DataColumn<StockRow>> = [
     {
-      key: 'stock', label: 'コード・銘柄名', group: '銘柄', sortKey: 'ticker', width: 'w-[248px]',
+      // 横幅 1600 以上（1680 など）は名前を長く出す。切れた名前は、欄にカーソルを乗せると title で全部出る
+      key: 'stock', label: 'コード・銘柄名', group: '銘柄', sortKey: 'ticker', width: 'w-[248px] min-[1600px]:w-[360px]',
       title: (row) => `${row.ticker} ${row.name}`,
       cell: (row) => <>
         <span className="flex min-w-0 items-center gap-1">
