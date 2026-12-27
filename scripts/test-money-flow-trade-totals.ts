@@ -1,9 +1,11 @@
 // お金の流れ PR-B: trade receivables and payables as a whole (rule A), and the turnover days that need a whole.
 //
 // fixtures/edinet-money-flow/trade-lines-149.json.gz holds, for each of the 149 kept filings (the 97-company trial
-// and the 8 large companies, latest period, read from their kept copies by parser v4 at cc9ebda), the whole line
-// and the parts as stored, and the lines of the balance sheet itself: the standard elements its presentation
-// linkbase (_pre.xml) places on the statement, with their values in the statement's context. No DB.
+// and the 8 large companies, read from their kept copies by parser v4 at c22b544), the whole line and the parts as
+// stored (the element as a QName), and the lines of the balance sheet itself: the standard elements its
+// presentation linkbase (_pre.xml) places on the statement (statementLines), and the company's own elements there
+// whose Japanese label (_lab.xml) reads as a trade receivable or payable (ownLines), with their values in the
+// statement's context. Made by a script outside the repository from the kept copies; no DB.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -12,7 +14,8 @@ import zlib from 'node:zlib'
 import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
 import { tradeTotal, tradeTurnoverDays, type TradeLine, type TradeSide } from '@/lib/money-flow-trade-totals'
 
-type Side = { whole: TradeLine | null; parts: Partial<Record<DetailedFinancialMetric, TradeLine>>; statementLines: Record<string, number> }
+type Side = { whole: TradeLine | null; parts: Partial<Record<DetailedFinancialMetric, TradeLine>>
+  statementLines: Record<string, number>; ownLines: Record<string, number> }
 type Filing = { docID: string; ticker: string; standard: string; receivables: Side; payables: Side }
 
 const filings: Filing[] = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(process.cwd(), 'fixtures/edinet-money-flow/trade-lines-149.json.gz'))).toString('utf8'))
@@ -27,10 +30,14 @@ for (const which of ['receivables', 'payables'] as const) {
     const side = filing[which]
     const total = tradeTotal(which, linesOf(side, which))
     counts[total.status] += 1
-    // A complete total is the sum of the balance sheet's own lines: never a wrong whole.
+    // A complete total is made of exactly the balance sheet's lines: the same lines (no line counted twice, as a
+    // subtotal and its breakdown would be), the same sum, and no company-specific line it could not read.
     if (total.status === 'complete') {
       const statement = Object.values(side.statementLines).reduce((sum, value) => sum + value, 0)
       assert.equal(total.value, statement, `${filing.ticker} ${filing.docID} ${which}: ${total.value} is not the balance sheet's ${statement}`)
+      const used = [total.whole!, ...total.parts].map((line) => line.sourceConcept.split(':').at(-1)).sort()
+      assert.deepEqual(used, Object.keys(side.statementLines).sort(), `${filing.ticker} ${filing.docID} ${which}: lines`)
+      assert.deepEqual(side.ownLines, {}, `${filing.ticker} ${filing.docID} ${which}: a company-specific line`)
     } else {
       assert.equal(total.value, null, `${filing.ticker} ${which}: a partial total gives no whole`)
       assert.equal(tradeTurnoverDays(total, 1_000_000), null, `${filing.ticker} ${which}: no turnover days without a whole`)
@@ -38,7 +45,9 @@ for (const which of ['receivables', 'payables'] as const) {
   }
   summary[which] = counts
 }
-assert.deepEqual(summary, { receivables: { complete: 119, partial: 19, none: 11 }, payables: { complete: 146, partial: 1, none: 2 } })
+// 10 of the receivables partial are IFRS lines with a contract asset beside them: on these balance sheets it is a line of
+// its own, but what an IFRS line holds is the company's to say, so it is not added.
+assert.deepEqual(summary, { receivables: { complete: 109, partial: 29, none: 11 }, payables: { complete: 146, partial: 1, none: 2 } })
 
 // The filings where "the whole line plus the other parts" did not give the balance sheet's total (4 and 1) are
 // partial, each for its own reason.
@@ -75,17 +84,26 @@ const keyence = tradeTotal('receivables', linesOf(of('6861').receivables, 'recei
 assert.equal(keyence.value, of('6861').receivables.whole?.value)
 assert.deepEqual(keyence.parts, [])
 
+// The company-specific lines the rule cannot read: where one is on the balance sheet, the total is not complete.
+assert.deepEqual(Object.keys(of('1972').receivables.ownLines), ['完成工事未収入金及び契約資産', '完成工事未収入金'])
+assert.equal(tradeTotal('receivables', linesOf(of('1972').receivables, 'receivables')).status, 'partial')
+assert.equal(filings.filter((filing) => Object.keys(filing.receivables.ownLines).length > 0).length, 14)
+
+// The elements are stored as QNames; a bare name is read the same way.
+assert.equal(of('6861').receivables.whole?.sourceConcept, 'jppfs_cor:NotesAndAccountsReceivableTrade')
+assert.equal(tradeTotal('payables', { accounts_payable: { value: 9, sourceConcept: 'NotesAndAccountsPayableTrade' } }).value, 9)
+
 // No whole line: partial when there are parts, none when there is nothing.
-assert.equal(tradeTotal('receivables', { notes_receivable_trade: { value: 1, sourceConcept: 'NotesReceivableTrade' } }).reason, 'no_whole_line')
+assert.equal(tradeTotal('receivables', { notes_receivable_trade: { value: 1, sourceConcept: 'jppfs_cor:NotesReceivableTrade' } }).reason, 'no_whole_line')
 assert.equal(tradeTotal('payables', {}).status, 'none')
 // A whole line of an element the table does not know is not taken as the whole.
-assert.equal(tradeTotal('payables', { accounts_payable: { value: 5, sourceConcept: 'SomethingElsePayable' } }).reason, 'unknown_whole_line')
+assert.equal(tradeTotal('payables', { accounts_payable: { value: 5, sourceConcept: 'jppfs_cor:SomethingElsePayable' } }).reason, 'unknown_whole_line')
 
-// Turnover days need a complete whole and a positive flow.
-const complete = tradeTotal('payables', { accounts_payable: { value: 73, sourceConcept: 'NotesAndAccountsPayableTrade' } })
+// Turnover days need a complete whole, a positive flow and a positive year.
+const complete = tradeTotal('payables', { accounts_payable: { value: 73, sourceConcept: 'jppfs_cor:NotesAndAccountsPayableTrade' } })
 assert.equal(tradeTurnoverDays(complete, 365), 73)
-assert.equal(tradeTurnoverDays(complete, 0), null)
-assert.equal(tradeTurnoverDays(complete, null), null)
-assert.equal(tradeTurnoverDays(complete, Number.NaN), null)
+for (const flow of [0, -1, null, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(tradeTurnoverDays(complete, flow), null)
+for (const days of [0, -365, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(tradeTurnoverDays(complete, 365, days), null)
+for (const value of [-1, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(tradeTurnoverDays({ ...complete, value }, 365), null)
 
 console.log(JSON.stringify({ ok: true, ...summary }))

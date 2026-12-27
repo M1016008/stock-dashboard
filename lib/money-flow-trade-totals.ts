@@ -17,6 +17,7 @@ export type TradeSide = 'receivables' | 'payables'
 
 export interface TradeLine {
   value: number
+  /** The element as stored (jppfs_cor:NotesAndAccountsReceivableTrade); a bare name is taken too. */
   sourceConcept: string
 }
 
@@ -39,8 +40,9 @@ export const TRADE_PARTS: Record<TradeSide, readonly DetailedFinancialMetric[]> 
 }
 
 type Coverage = { holds: readonly DetailedFinancialMetric[]; beside: readonly DetailedFinancialMetric[] }
-const IFRS_RECEIVABLES: Coverage = { holds: [], beside: ['contract_assets'] }
-const IFRS_PAYABLES: Coverage = { holds: [], beside: [] }
+// What an IFRS line holds is the company's to say (営業債権及びその他の債権 may hold contract assets), so no part
+// is known to be beside it.
+const IFRS_LINE: Coverage = { holds: [], beside: [] }
 
 /**
  * Per whole-line element: the parts it holds, and the parts that are lines of their own beside it. A part in
@@ -50,11 +52,11 @@ const IFRS_PAYABLES: Coverage = { holds: [], beside: [] }
  * statement (a filer with standalone IFRS and Japanese GAAP statements, S100Y6VZ, 4494).
  */
 const COVERAGE: Record<string, Coverage> = {
-  TradeAndOtherReceivablesCAIFRS: IFRS_RECEIVABLES,
-  TradeAndOtherReceivables2CAIFRS: IFRS_RECEIVABLES,
-  TradeReceivables2AssetsIFRS: IFRS_RECEIVABLES,
-  TradeReceivablesCAIFRS: IFRS_RECEIVABLES,
-  TradeReceivables2CAIFRS: IFRS_RECEIVABLES,
+  TradeAndOtherReceivablesCAIFRS: IFRS_LINE,
+  TradeAndOtherReceivables2CAIFRS: IFRS_LINE,
+  TradeReceivables2AssetsIFRS: IFRS_LINE,
+  TradeReceivablesCAIFRS: IFRS_LINE,
+  TradeReceivables2CAIFRS: IFRS_LINE,
   NotesAndAccountsReceivableTradeAndContractAssets: {
     holds: ['notes_receivable_trade', 'accounts_receivable_trade', 'contract_assets'], beside: ['electronically_recorded_monetary_claims'],
   },
@@ -68,10 +70,10 @@ const COVERAGE: Record<string, Coverage> = {
   NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS: {
     holds: ['notes_receivable_trade', 'accounts_receivable_trade'], beside: [],
   },
-  TradeAndOtherPayablesCLIFRS: IFRS_PAYABLES,
-  TradeAndOtherPayables2CLIFRS: IFRS_PAYABLES,
-  TradePayables3CLIFRS: IFRS_PAYABLES,
-  TradePayablesCLIFRS: IFRS_PAYABLES,
+  TradeAndOtherPayablesCLIFRS: IFRS_LINE,
+  TradeAndOtherPayables2CLIFRS: IFRS_LINE,
+  TradePayables3CLIFRS: IFRS_LINE,
+  TradePayablesCLIFRS: IFRS_LINE,
   NotesAndAccountsPayableTrade: { holds: ['notes_payable_trade', 'accounts_payable_trade'], beside: ['electronically_recorded_obligations'] },
   NotesAndOperatingAccountsPayableTrade: { holds: ['notes_payable_trade', 'accounts_payable_trade'], beside: ['electronically_recorded_obligations'] },
   AccountsPayableTrade: {
@@ -86,8 +88,9 @@ const COVERAGE: Record<string, Coverage> = {
   },
 }
 
+const localName = (concept: string) => concept.split(':').at(-1) ?? concept
 // Elements of the EDINET IFRS taxonomy end in IFRS; the Japanese GAAP ones do not.
-const isIfrs = (concept: string) => concept.endsWith('IFRS')
+const isIfrs = (concept: string) => localName(concept).endsWith('IFRS')
 
 /**
  * The whole of one side, from the lines of one filing's statement (one period, one scope): `lines` holds the
@@ -101,7 +104,7 @@ export function tradeTotal(side: TradeSide, lines: Partial<Record<DetailedFinanc
   })
   const partial = (reason: NonNullable<TradeTotal['reason']>): TradeTotal => ({ side, status: 'partial', value: null, whole, parts, reason })
   if (!whole) return parts.length > 0 ? partial('no_whole_line') : { side, status: 'none', value: null, whole: null, parts: [], reason: null }
-  const coverage = COVERAGE[whole.sourceConcept]
+  const coverage = COVERAGE[localName(whole.sourceConcept)]
   if (!coverage) return partial('unknown_whole_line')
   if (parts.some((part) => isIfrs(part.sourceConcept) !== isIfrs(whole.sourceConcept))) return partial('mixed_standards')
   if (parts.some((part) => !coverage.holds.includes(part.metric) && !coverage.beside.includes(part.metric))) return partial('part_place_unknown')
@@ -114,7 +117,8 @@ export function tradeTotal(side: TradeSide, lines: Partial<Record<DetailedFinanc
  * unless the whole is complete and the flow is positive.
  */
 export function tradeTurnoverDays(total: TradeTotal, yearFlow: number | null, daysInYear = 365): number | null {
-  if (total.status !== 'complete' || total.value == null || total.value < 0) return null
+  if (total.status !== 'complete' || total.value == null || !Number.isFinite(total.value) || total.value < 0) return null
   if (yearFlow == null || !Number.isFinite(yearFlow) || yearFlow <= 0) return null
+  if (!Number.isFinite(daysInYear) || daysInYear <= 0) return null
   return (total.value / yearFlow) * daysInYear
 }
