@@ -511,7 +511,7 @@ async function main() {
   }
   if (command === 'update-daily') {
     const to = validatedDate(args.get('--to') || todayJst(), 'to')
-    const request = dailyUpdateRequest(args)
+    const request = dailyUpdateRequest(process.argv.slice(3))
     const from = validatedDate(request.from ?? await defaultDailyFrom(to), 'from')
     checkDailyUpdateRange(from, to, todayJst(), { givenFrom: request.from != null, catchUp: request.catchUp })
     const result = dryRun ? await dailyLocked(null as never, from, to)

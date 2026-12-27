@@ -425,8 +425,10 @@ async function main() {
             console.log('Daily ML physics walk-forward evaluation skipped (set ML_PHYSICS_DAILY_EVALUATE=1 for weekly/manual evaluation)')
           }
         } catch (err) {
-          // A lock taken by another job stops the update here, not after one more step.
+          // A lock taken by another job stops the update here, not after one more step: also when a step failed
+          // while the lock was being taken (the heartbeat then throws update_lock_lost).
           if (/update_lock_lost:/.test(errorMessage(err))) throw err
+          await lock.heartbeat()
           const mlError = `daily-ml: ${errorMessage(err)}`
           optionalErrors.push(mlError)
           console.error('Daily ML refresh failed; dashboard freshness is already protected:', mlError)
