@@ -345,6 +345,23 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
   assert.deepEqual(deductionsOf(names), expected)
   const fixedFirst = [...names.slice(3, 6), ...names.slice(0, 3), 'Assets']
   assert.deepEqual(Object.values(deductionsOf(fixedFirst))[0].map((item) => item.section), ['non_current', 'current'])
+
+  // A trade side whose parts the table cannot place is decided by the balance sheet's lines (owner decision
+  // 2026-12-28): 7011's 営業債権及びその他の債権 and 契約資産, two lines of its balance sheet (S100YHZG, 2026-03, values copied).
+  const tradeNumbers = [fact('TradeAndOtherReceivablesCAIFRS', 1_108_557_000_000), fact('ContractAssetsCAIFRS', 1_019_196_000_000)]
+  const tradeFacts = tradeNumbers.map((item) => ({
+    metric: (item.localName === 'ContractAssetsCAIFRS' ? 'contract_assets' : 'accounts_receivable') as DetailedFinancialMetric, value: item.numericValue,
+    sourceConcept: `jpigp_cor:${item.localName}`, periodEnd: Object.keys(expected)[0], consolidationScope: 'consolidated' as const, derivationMethod: null,
+  }))
+  const tradeOf = (names: string[], ends = true) => checkMoneyFlowStatements({
+    facts: tradeFacts, statements: balanceSheet(names), labels: new Map(), ownElementsWithValue: elementsWithValue(tradeNumbers),
+    ...(ends ? { ends: elementEnds(tradeNumbers) } : {}),
+  }).scopes.consolidated!.trade.receivables
+  assert.deepEqual(tradeOf(['TradeAndOtherReceivablesCAIFRS', 'ContractAssetsCAIFRS', 'Assets']).elements, ['ContractAssetsCAIFRS', 'TradeAndOtherReceivablesCAIFRS'])
+  assert.equal(tradeOf(['TradeAndOtherReceivablesCAIFRS', 'ContractAssetsCAIFRS', 'Assets']).status, 'matched')
+  // The contract asset in a note only is not added (1720, 1382); without the statement's lines nothing is read.
+  assert.deepEqual(tradeOf(['TradeAndOtherReceivablesCAIFRS', 'Assets']).elements, ['TradeAndOtherReceivablesCAIFRS'])
+  assert.equal(tradeOf(['TradeAndOtherReceivablesCAIFRS', 'ContractAssetsCAIFRS', 'Assets'], false).status, 'nothing_read')
 }
 
 // 6. The job after the ingestion, on the isolated test database (npm run test:money-flow-statement-check): it reads

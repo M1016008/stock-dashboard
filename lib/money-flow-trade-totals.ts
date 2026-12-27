@@ -6,8 +6,9 @@ import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundatio
  * The whole is the one line the parser read (accounts_receivable / accounts_payable), plus the parts PR-A keeps
  * as filed that are lines of their own beside that line. A part the whole line already holds is not added again:
  * the same elements also carry the note that splits a line such as 受取手形及び売掛金. When it cannot be told
- * whether a part is held by the whole line or stands beside it (that depends on the company), or there is no
- * whole line, the total is "partial": no value is given as the whole, and no turnover days.
+ * whether a part is held by the whole line or stands beside it (that depends on the company) and the balance sheet's
+ * lines do not tell (`statementLines`), or there is no whole line, the total is "partial": no value is given as the
+ * whole, and no turnover days.
  *
  * Which parts a whole line holds is known from its element alone. The table below was checked against the
  * balance sheets (presentation linkbase) of the 149 kept filings: no complete total differs from the sum of
@@ -100,8 +101,14 @@ const isIfrs = (concept: string) => localName(concept).endsWith('IFRS')
 /**
  * The whole of one side, from the lines of one filing's statement (one period, one scope): `lines` holds the
  * whole line and the parts by metric, each with the element it was read from.
+ *
+ * statementLines: the side's lines the balance sheet shows with a value at that period's end (elements; the
+ * company's own lines by label). Where the table cannot tell whether a part stands beside the whole line, the
+ * statement does, as for inventories (owner decision 2026-12-28): when every one of those lines is read, the whole
+ * line among them, the total is their sum. A value of a note only is not added; nor is a part the whole line holds
+ * (the whole and its breakdown both shown).
  */
-export function tradeTotal(side: TradeSide, lines: Partial<Record<DetailedFinancialMetric, TradeLine>>): TradeTotal {
+export function tradeTotal(side: TradeSide, lines: Partial<Record<DetailedFinancialMetric, TradeLine>>, statementLines?: readonly string[]): TradeTotal {
   const whole = lines[WHOLE[side]] ?? null
   const parts = TRADE_PARTS[side].flatMap((metric) => {
     const line = lines[metric]
@@ -113,7 +120,17 @@ export function tradeTotal(side: TradeSide, lines: Partial<Record<DetailedFinanc
   const coverage = COVERAGE[localName(whole.sourceConcept)]
   if (!coverage) return partial('unknown_whole_line')
   if (parts.some((part) => isIfrs(part.sourceConcept) !== isIfrs(whole.sourceConcept))) return partial('mixed_standards')
-  if (parts.some((part) => !coverage.holds.includes(part.metric) && !coverage.beside.includes(part.metric))) return partial('part_place_unknown')
+  if (parts.some((part) => !coverage.holds.includes(part.metric) && !coverage.beside.includes(part.metric))) {
+    const shown = new Set(statementLines ?? [])
+    const wholeElement = localName(whole.sourceConcept)
+    const beside = parts.filter((part, index) => shown.has(localName(part.sourceConcept)) && localName(part.sourceConcept) !== wholeElement
+      && parts.findIndex((other) => other.sourceConcept === part.sourceConcept) === index)
+    const read = new Set([wholeElement, ...beside.map((part) => localName(part.sourceConcept))])
+    if (!shown.has(wholeElement) || [...shown].some((line) => !read.has(line)) || beside.some((part) => coverage.holds.includes(part.metric))) {
+      return partial('part_place_unknown')
+    }
+    return { side, status: 'complete', value: whole.value + beside.reduce((sum, part) => sum + part.value, 0), whole, parts: beside, reason: null, includesOther }
+  }
   const added = parts.filter((part) => coverage.beside.includes(part.metric))
   return { side, status: 'complete', value: whole.value + added.reduce((sum, part) => sum + part.value, 0), whole, parts: added, reason: null, includesOther }
 }

@@ -26,12 +26,21 @@ const of0 = (docID: string) => filings.find((filing) => filing.docID === docID)!
 
 const summary: Record<string, Record<string, number>> = {}
 const withOther: Record<string, number> = { receivables: 0, payables: 0 }
+// The balance sheet's lines of a side (owner decision 2026-12-28): where the table cannot tell whether a part stands
+// beside the whole line, they do.
+const shownOf = (side: Side) => [...Object.keys(side.statementLines), ...Object.keys(side.ownLines)]
+const byTable: Record<string, Record<string, number>> = {}
 for (const which of ['receivables', 'payables'] as const) {
   const counts = { complete: 0, partial: 0, none: 0 }
+  const tableCounts = { complete: 0, partial: 0, none: 0 }
   for (const filing of filings) {
     const side = filing[which]
-    const total = tradeTotal(which, linesOf(side, which))
+    const table = tradeTotal(which, linesOf(side, which))
+    const total = tradeTotal(which, linesOf(side, which), shownOf(side))
+    tableCounts[table.status] += 1
     counts[total.status] += 1
+    // A total the table makes is not changed by the statement's lines.
+    if (table.status === 'complete') assert.deepEqual(total, table, `${filing.docID} ${which}`)
     // 「その他を含む」: the IFRS lines …及びその他の債権 (債務) and no other.
     assert.equal(total.includesOther, /^TradeAndOther\w*IFRS$/.test(side.whole?.sourceConcept.split(':').at(-1) ?? ''), `${filing.docID} ${which}`)
     if (total.status === 'complete' && total.includesOther) withOther[which] += 1
@@ -49,14 +58,17 @@ for (const which of ['receivables', 'payables'] as const) {
     }
   }
   summary[which] = counts
+  byTable[which] = tableCounts
 }
-// 10 of the receivables partial are IFRS lines with a contract asset beside them: on these balance sheets it is a line of
-// its own, but what an IFRS line holds is the company's to say, so it is not added.
-// 3 of the payables partial are construction lines ending in 等 (支払手形・工事未払金等) with 電子記録債務 beside them:
-// a line of its own on these balance sheets, but what 等 holds is the company's to say.
-assert.deepEqual(summary, { receivables: { complete: 109, partial: 29, none: 11 }, payables: { complete: 143, partial: 4, none: 2 } })
-// IFRS …及びその他の… lines are complete, with the mark (owner decision 2026-12-27): 34 and 45 of the complete totals.
-assert.deepEqual(withOther, { receivables: 34, payables: 45 })
+// By the table alone, 10 of the receivables partial are IFRS lines with a contract asset beside them (what an IFRS line
+// holds is the company's to say), and 3 of the payables partial are construction lines ending in 等 (支払手形・工事未払金等)
+// with 電子記録債務 beside them. Their balance sheets show those as lines of their own: with the statement's lines,
+// 23 and 3 more are complete (each the sum of the balance sheet's lines, checked above).
+assert.deepEqual(byTable, { receivables: { complete: 109, partial: 29, none: 11 }, payables: { complete: 143, partial: 4, none: 2 } })
+assert.deepEqual(summary, { receivables: { complete: 132, partial: 6, none: 11 }, payables: { complete: 146, partial: 1, none: 2 } })
+// IFRS …及びその他の… lines are complete, with the mark (owner decision 2026-12-27): 34 and 45 of the complete totals,
+// and 9 more of the receivables with their contract assets (186A, 5255, 7011, 7012 ×5, 8056).
+assert.deepEqual(withOther, { receivables: 43, payables: 45 })
 // 日立製作所 (S100YGBO) shows 買入債務 (TradePayables3CLIFRS): complete, without the mark.
 const hitachi = tradeTotal('payables', linesOf(of0('S100YGBO').payables, 'payables'))
 assert.deepEqual([hitachi.status, hitachi.includesOther], ['complete', false])
@@ -90,6 +102,29 @@ assert.equal(tradeTotal('receivables', {
 }).reason, 'part_place_unknown')
 // 4771: the whole read is the note's 売掛金, while the statement shows 売掛金及び契約資産: partial too.
 assert.equal(partialBecause('4771', 'receivables'), 'part_place_unknown')
+
+// With the balance sheet's lines (owner decision 2026-12-28). 1720: its one line 受取手形・完成工事未収入金等; the
+// contract assets and the notes in a note only are not added. 1382: 売掛金 alone. 1848: 電子記録債務 beside the line.
+const shown = (ticker: string, which: TradeSide) => tradeTotal(which, linesOf(of(ticker)[which], which), shownOf(of(ticker)[which]))
+assert.deepEqual([shown('1720', 'receivables').value, shown('1720', 'receivables').parts], [of('1720').receivables.whole!.value, []])
+assert.deepEqual([shown('1382', 'receivables').value, shown('1382', 'receivables').parts], [515_784_000, []])
+assert.deepEqual(shown('1848', 'payables').parts.map((part) => part.metric), ['electronically_recorded_obligations'])
+// Still partial: 4771 (the whole is a note's value), 4494 (two standards), 1972 (a company-specific line).
+for (const [ticker, which] of [['4771', 'receivables'], ['4494', 'receivables'], ['4494', 'payables'], ['1972', 'receivables']] as const) {
+  assert.equal(shown(ticker, which).status, 'partial', `${ticker} ${which}`)
+}
+// A part the whole line holds, shown beside it as well, is the whole and its breakdown: no total. 1848's values, as if
+// its 受取手形 were a line of the balance sheet next to 受取手形・完成工事未収入金等 and a contract asset.
+const construction = {
+  accounts_receivable: { value: 21_719_000_000, sourceConcept: 'jppfs_cor:NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS' },
+  notes_receivable_trade: { value: 769_000_000, sourceConcept: 'jppfs_cor:NotesReceivableTrade' },
+  contract_assets: { value: 17_667_000_000, sourceConcept: 'jppfs_cor:ContractAssets' },
+}
+const constructionLines = ['NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS', 'NotesReceivableTrade', 'ContractAssets']
+assert.equal(tradeTotal('receivables', construction, constructionLines).status, 'partial')
+// A line of the balance sheet not read (an own line, by its label) leaves the side partial.
+assert.equal(tradeTotal('receivables', construction, [constructionLines[0], constructionLines[2], '完成工事未収入金']).status, 'partial')
+assert.equal(tradeTotal('receivables', construction, [constructionLines[0], constructionLines[2]]).value, 21_719_000_000 + 17_667_000_000)
 
 // Parts are added only when they are lines of their own beside the whole line.
 // 1972 (standalone): 買掛金 2,571 + 工事未払金 1,400 + 電子記録債務 3,414 million yen.

@@ -237,8 +237,9 @@ function checkDiagram(diagram: Drawn, where: string) {
       }
     }
   }
-  // 543: 6501's and 7012's 持分法 (2026-12-28) are no longer drawn as items (no 営業利益 to place them by).
-  assert.equal(compared, 543)
+  // 545: 6501's and 7012's 持分法 (2026-12-28) are no longer drawn as items (no 営業利益 to place them by); 7012's
+  // receivables of 2023-03 are, as 営業債権及びその他の債権 plus 契約資産 (the balance sheet's two lines, 2026-12-28).
+  assert.equal(compared, 545)
 }
 
 // 5. 3表のつながりの照合: differences are shown; the cash row's is the cash flow statement's own rest.
@@ -363,9 +364,18 @@ function checkDiagram(diagram: Drawn, where: string) {
       if (value.kind === 'not_filed') notFiled += 1
     }
   }
-  assert.equal(Object.values(unread).flat().length, 141)
+  assert.equal(Object.values(unread).flat().length, 115)
   assert.deepEqual(unread.inventories.sort(), ['1972', '4494', '7819'])
-  assert.equal(unread.receivables.length, 40)
+  // Receivables and payables whose parts the balance sheet's lines place (2026-12-28) are drawn: 17 filings of 9
+  // companies are left (company-specific lines, the note's 売掛金 of 4771 and 276A, two standards in 4494).
+  assert.deepEqual([...new Set(unread.receivables)].sort(), ['1972', '1981', '276A', '3003', '4494', '4771', '6501', '7351', '9110'])
+  assert.equal(unread.receivables.length, 17)
+  assert.equal(unread.payables, undefined)
+  const shiga = periodOf(row('S100YKNS'))[0].items.receivables
+  assert.deepEqual([shiga.kind, shiga.value, shiga.concepts.map((concept) => concept.split(':')[1])],
+    ['sum_of_parts', 32_997_000_000, ['AccountsReceivableTrade', 'NotesReceivableTrade', 'ContractAssets']])
+  const mhi = periodOf(row('S100YHZG'))[0].items.receivables
+  assert.deepEqual([mhi.kind, mhi.value, mhi.includesOther], ['sum_of_parts', 2_127_753_000_000, true])
   assert.deepEqual([...new Set(unread.equity_method)], ['7741'])
   // A line like 持分法 within a Japanese GAAP 営業外収益 is not that item (the diagrams of that standard have none).
   assert.ok(rows.every((item) => {

@@ -333,6 +333,23 @@ export function checkMoneyFlowStatements(input: {
     if (facts.length === 0) continue
     const lines = input.statements[scope] ?? emptyScope()
     const onAny = (concept: string) => KINDS.some((kind) => lines.standard[kind].has(localName(concept)))
+    // Lines that look like each item, at each period end. A standard line is named by its element, an own line by its label.
+    const ends = input.ends?.[scope] ?? new Map<string, { valued: Set<string>; belowZero: Set<string> }>()
+    const allEnds = [...new Set([...ends.values()].flatMap((item) => [...item.valued]))].sort()
+    const own = (kind: StatementKind) => (kind === 'balance_sheet' ? lines.companyBalanceSheet : lines.company?.[kind] ?? new Set<string>())
+    const named = (id: string) => input.labels.get(id) || ownName(id)
+    const nameOf = (id: string, kind: StatementKind) => (own(kind).has(id) ? ownName(id) : id)
+    const itemLines: Record<string, Record<string, string[]>> = {}
+    for (const end of allEnds) {
+      const valued = (id: string, kind: StatementKind) => ends.get(nameOf(id, kind))?.valued.has(end) ?? false
+      for (const [item, [kind, element, label]] of Object.entries(ITEM_LINES)) {
+        const found = [
+          ...[...lines.standard[kind]].filter((name) => valued(name, kind) && element.test(name)),
+          ...[...own(kind)].filter((id) => valued(id, kind) && (element.test(ownName(id)) || label.test(input.labels.get(id) ?? ''))).map(named),
+        ]
+        if (found.length > 0) (itemLines[end] ??= {})[item] = [...new Set(found)].sort()
+      }
+    }
     const trade = {} as Record<TradeSide, TradeCheck>
     for (const side of ['receivables', 'payables'] as const) {
       const used = new Set<string>()
@@ -342,7 +359,7 @@ export function checkMoneyFlowStatements(input: {
         for (const fact of facts) {
           if (fact.periodEnd === periodEnd && metrics.includes(fact.metric)) read[fact.metric] = { value: fact.value, sourceConcept: fact.sourceConcept }
         }
-        const total = tradeTotal(side, read)
+        const total = tradeTotal(side, read, itemLines[periodEnd]?.[side])
         if (total.status !== 'complete' || !total.whole) continue
         for (const line of [total.whole, ...total.parts]) used.add(localName(line.sourceConcept))
       }
@@ -368,23 +385,6 @@ export function checkMoneyFlowStatements(input: {
           : inventoryElements.length === 0 ? 'no_line'
             : inventoryElements.some((name) => INVENTORY_WHOLE.has(name)) && inventoryElements.length > 1 ? 'whole_and_parts' : 'matched',
       elements: inventoryElements, unread, ownLines: ownInventory,
-    }
-    // Lines that look like each item, at each period end. A standard line is named by its element, an own line by its label.
-    const ends = input.ends?.[scope] ?? new Map<string, { valued: Set<string>; belowZero: Set<string> }>()
-    const allEnds = [...new Set([...ends.values()].flatMap((item) => [...item.valued]))].sort()
-    const own = (kind: StatementKind) => (kind === 'balance_sheet' ? lines.companyBalanceSheet : lines.company?.[kind] ?? new Set<string>())
-    const named = (id: string) => input.labels.get(id) || ownName(id)
-    const nameOf = (id: string, kind: StatementKind) => (own(kind).has(id) ? ownName(id) : id)
-    const itemLines: Record<string, Record<string, string[]>> = {}
-    for (const end of allEnds) {
-      const valued = (id: string, kind: StatementKind) => ends.get(nameOf(id, kind))?.valued.has(end) ?? false
-      for (const [item, [kind, element, label]] of Object.entries(ITEM_LINES)) {
-        const found = [
-          ...[...lines.standard[kind]].filter((name) => valued(name, kind) && element.test(name)),
-          ...[...own(kind)].filter((id) => valued(id, kind) && (element.test(ownName(id)) || label.test(input.labels.get(id) ?? ''))).map(named),
-        ]
-        if (found.length > 0) (itemLines[end] ??= {})[item] = [...new Set(found)].sort()
-      }
     }
     // The equity-method line and the operating income line as read, in the order the P/L shows them.
     const shown = lines.order?.income ?? []
@@ -475,7 +475,7 @@ export function filingTradeTurnover(facts: TurnoverFact[], scope: ConsolidationS
           lines[fact.metric] = { value: fact.value, sourceConcept: fact.sourceConcept }
         }
       }
-      const total = tradeTotal(side, lines)
+      const total = tradeTotal(side, lines, check?.version === MONEY_FLOW_STATEMENT_CHECK_VERSION ? check.scopes[scope]?.itemLines[periodEnd]?.[side] : undefined)
       if (total.status === 'none') continue
       const ifrs = total.whole != null && localName(total.whole.sourceConcept).endsWith('IFRS')
       const flowFact = own.find((fact) => fact.periodEnd === periodEnd && fact.metric === TURNOVER_FLOW[side]
