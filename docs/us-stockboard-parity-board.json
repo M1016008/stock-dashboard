@@ -71,7 +71,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "0265854b7be825912daa6c4b08a4e334ed373e33",
+      "git": "4bada99a58cf94456a54be8b4343cd553df5a0b9",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -328,7 +328,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "3c257cf57473b786314d9b176edf5e24916db741",
+      "git": "4bada99a58cf94456a54be8b4343cd553df5a0b9",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1291,7 +1291,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "c6b1364accf9b0550464536226983eeb939c6160",
+      "git": "4bada99a58cf94456a54be8b4343cd553df5a0b9",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1328,7 +1328,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "3e3b9272e7b28c487274bf330d46f867beea5a24",
+      "git": "4bada99a58cf94456a54be8b4343cd553df5a0b9",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1364,7 +1364,7 @@
       "remaining": "Long entry drafts and downside watch are implemented; executable short orders and broker-specific historical borrow evidence are unavailable.",
       "claude": "REVIEWED",
       "codexQa": "PASS",
-      "git": "5607773df8da6454251fa8aedefde06b0f4acbe2",
+      "git": "4bada99a58cf94456a54be8b4343cd553df5a0b9",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "DATA: broker borrow inventory, locate cost, and historical availability are not available.",
       "nextAction": "Connect an approved broker source before presenting executable or historical short orders.",
