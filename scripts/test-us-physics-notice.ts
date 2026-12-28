@@ -15,6 +15,7 @@ const CALLERS: Record<string, string[]> = {
   'app/us/page.tsx': ['signal', 'prediction'],
   'app/us/analysis/ml-lens/page.tsx': ['prediction', 'evaluation'],
   'app/us/trade/workbench/page.tsx': ['prediction'],
+  'app/us/analysis/backtest/page.tsx': ['evaluation'],
   'components/us/stock-detail/UsMlDataStatus.tsx': ['prediction'],
 }
 for (const [file, kinds] of Object.entries(CALLERS)) {
