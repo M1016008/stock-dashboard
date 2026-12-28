@@ -1,7 +1,8 @@
 // 切りの日をまたぐ行を学習から外す直し（2026-12-28 オーナー、計画は report-11）の試験。
 // 1. purgedTrainEnd: 確かめの年の前の、先の本数ぶんの日付で学習が止まること（日付は表とは別に数える）。索引で引くこと。
 // 2. scripts/batch-ml-evaluate.ts を小さな DB で本当に動かす: 学習の終わり・学習の行の数・ID の形、学習が薄い年は書かず、
-//    前の回の同じ ID の行を消し、ほかの行は残すこと。physics の側は scripts/test-physics-evaluate-rows.ts で見る。
+//    前の回の同じ ID の行を回の最後に消し、ほかの行は残すこと。新しい年が薄いときは 1 行も消さずに失敗すること
+//    （オーナー 12/28）。physics の側は scripts/test-physics-evaluate-rows.ts で見る。
 // 表の形は lib/db/migrate.ts の写し（ticker_universe :125、ml_feature_vectors :2417、ml_training_labels :2442、
 // ml_short_labels :2457、ml_model_evaluations :2536）。値は作ったもの。
 import assert from 'node:assert/strict'
@@ -23,6 +24,7 @@ const workDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'walkforward-purge-'
 const DAYS = weekdays('2022-11-01', '2025-01-31')
 const TICKERS = ['1301', '7203', '9984', 'AAPL']
 const HORIZONS = [5, 20]
+const OLD_IDS = ['up', 'down'].flatMap((direction) => [5, 20].map((horizon) => `walkforward_${direction}_h${horizon}_2023:2023-01-01:2024-01-01`))
 
 const reader = (client: Client): ReadRows => async <T>(sql: string, args: Array<string | number>) =>
   (await client.execute({ sql, args })).rows.map((row) => ({ ...row })) as unknown as T[]
@@ -124,30 +126,45 @@ async function buildClassicFixture(file: string): Promise<void> {
   }
   // A row of the fold that will be thin, as an earlier run (before the purge) wrote it, and a row of another evaluation.
   const metrics = '{}'
-  for (const id of ['walkforward_up_h20_2023:2023-01-01:2024-01-01', 'walkforward_down_h20_2023:2023-01-01:2024-01-01', 'objective_enhanced_holdout:keep']) {
+  for (const id of [...OLD_IDS, 'objective_enhanced_holdout:keep']) {
     statements.push({ sql: `INSERT INTO ml_model_evaluations (evaluation_id, model_type, direction, horizon_days, evaluation_date, metrics_json) VALUES (?, 'old', 'up', 20, '2024-01-01', ?)`, args: [id, metrics] })
   }
   await client.batch(statements, 'write')
   client.close()
 }
 
-function runClassic(floorDays: string) {
-  const result = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/batch-ml-evaluate.ts'], {
+function runClassic(floorDays: string, protectedYears: string) {
+  return spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/batch-ml-evaluate.ts'], {
     cwd: root,
     env: { ...process.env, SKIP_SCHEMA_ENSURE: '1', ML_HORIZONS: HORIZONS.join(','), ML_EVAL_START_YEAR: '2023', ML_EVAL_TRAIN_START_DATE: '1900-01-01',
-      ML_EVAL_TRAIN_LIMIT: '100000', ML_EVAL_VALIDATION_LIMIT: '100000', ML_EVAL_EPOCHS: '2', ML_EVAL_MIN_TRAIN_ROWS: '1', ML_EVAL_MIN_TRAIN_DAYS: floorDays },
+      ML_EVAL_TRAIN_LIMIT: '100000', ML_EVAL_VALIDATION_LIMIT: '100000', ML_EVAL_EPOCHS: '2', ML_EVAL_MIN_TRAIN_ROWS: '1', ML_EVAL_MIN_TRAIN_DAYS: floorDays,
+      ML_EVAL_THIN_PROTECTED_YEARS: protectedYears },
     encoding: 'utf8',
     timeout: 120_000,
   })
-  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
-  return result.stdout
+}
+
+async function testClassicNewestYearThin(): Promise<void> {
+  // 400 日の床では h5 の 2023 年（約 39 日、古い年）も 2024 年（約 300 日）も薄い。新しい 2 年（2024・2025）は消してよい年ではないので、
+  // 2024 年で失敗する。先に見つけた 2023 年の前の行も、消さずに残る。
+  await buildClassicFixture(runtimeDatabase)
+  const result = runClassic('400', '2')
+  assert.notEqual(result.status, 0, result.stdout)
+  assert.match(result.stderr, /fold horizon=5, year=2024 is thin, .* within the newest 2 years \(newest 2025\): stopped without removing any row/, result.stderr)
+  const client = createClient({ url: `file:${runtimeDatabase}` })
+  const left = (await client.execute(`SELECT evaluation_id FROM ml_model_evaluations ORDER BY evaluation_id`)).rows.map((row) => String(row.evaluation_id))
+  assert.deepEqual(left, [...OLD_IDS, 'objective_enhanced_holdout:keep'].sort(), 'no row is removed')
+  client.close()
 }
 
 async function testClassicScript(): Promise<void> {
   await buildClassicFixture(runtimeDatabase)
   // 2023 の h20 は学習が 2022-11 から 20 日前までの約 24 日だけ: 30 日の床で薄い年になる。h5 の 2023 は約 39 日。
-  const stdout = runClassic('30')
-  assert.match(stdout, /ml evaluate: 1 thin folds not evaluated: h20\/2023 \(\d+ rows, \d+ days\)/, stdout)
+  // 新しい 2 年（2024・2025）だけを守る: 2023 年は古い年なので、薄ければ前の行を消してよい。
+  const result = runClassic('30', '2')
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
+  const stdout = result.stdout
+  assert.match(stdout, /ml evaluate: 1 thin folds not evaluated, their earlier rows removed: h20\/2023 \(\d+ rows, \d+ days\)/, stdout)
   const client = createClient({ url: `file:${runtimeDatabase}` })
   const labelDates = async (horizon: number) => (await client.execute({ sql: `SELECT DISTINCT date FROM ml_training_labels WHERE horizon_days = ? ORDER BY date`, args: [horizon] })).rows.map((row) => String(row.date))
   const rows = (await client.execute(`SELECT * FROM ml_model_evaluations WHERE model_type = 'logistic_regression_v1_walkforward' ORDER BY evaluation_id`)).rows
@@ -197,7 +214,8 @@ async function testClassicScript(): Promise<void> {
 async function main(): Promise<void> {
   await testBoundary()
   await testClassicScript()
-  console.log('walk-forward purge test OK: boundary (2 label tables, 4 horizons, 5 cuts, index plans), classic script, thin fold')
+  await testClassicNewestYearThin()
+  console.log('walk-forward purge test OK: boundary (2 label tables, 4 horizons, 5 cuts, index plans), classic script, thin fold, thin newest year')
 }
 
 main()

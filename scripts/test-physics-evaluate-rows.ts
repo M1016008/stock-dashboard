@@ -139,24 +139,23 @@ async function testPlansAndChanges(file: string): Promise<void> {
   client.close()
 }
 
-function runPhysicsEvaluate(minTrainDays: string): string {
-  const result = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/batch-ml-physics-evaluate.ts'], {
+function runPhysicsEvaluate(minTrainDays: string, protectedYears = '10') {
+  return spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/batch-ml-physics-evaluate.ts'], {
     cwd: root,
     env: { ...process.env, SKIP_SCHEMA_ENSURE: '1', ML_PHYSICS_FEATURE_SET: FEATURE_SET, ML_PHYSICS_HORIZONS: '5,10', ML_PHYSICS_EVAL_START_YEAR: '2023',
       ML_PHYSICS_EVAL_TRAIN_LIMIT: '400', ML_PHYSICS_EVAL_VALIDATION_LIMIT: '150', ML_PHYSICS_EVAL_EPOCHS: '3',
-      ML_PHYSICS_EVAL_MIN_TRAIN_ROWS: '1', ML_PHYSICS_EVAL_MIN_TRAIN_DAYS: minTrainDays },
+      ML_PHYSICS_EVAL_MIN_TRAIN_ROWS: '1', ML_PHYSICS_EVAL_MIN_TRAIN_DAYS: minTrainDays, ML_PHYSICS_EVAL_THIN_PROTECTED_YEARS: protectedYears },
     encoding: 'utf8',
     timeout: 120_000,
   })
-  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
-  return result.stdout
 }
 
 async function testWholeScript(): Promise<void> {
   // スクリプトを本当に動かして、各 fold の学習と確かめの行の数が、元の問い合わせで選んだ行（長さの合うベクトル）の数と同じこと。
   // 学習は、確かめの年の前の、先の本数ぶんの日付（ラベルの日付で数える）で止まる（scripts/test-walkforward-purge.ts）。
   await buildPhysicsFixture(runtimeDatabase, DAYS)
-  runPhysicsEvaluate('1')
+  const first = runPhysicsEvaluate('1')
+  assert.equal(first.status, 0, `${first.stdout}\n${first.stderr}`)
   const client = createClient({ url: `file:${runtimeDatabase}` })
   const purgedEnd = async (horizon: number, cut: string): Promise<string | null> => {
     const dates = (await client.execute({ sql: `SELECT DISTINCT date FROM ml_short_labels WHERE horizon_days = ? AND date < ? ORDER BY date`, args: [horizon, cut] })).rows
@@ -188,11 +187,18 @@ async function testWholeScript(): Promise<void> {
     assert.equal(metrics.validationSamples, full(validation), `validation h=${horizon} ${row.validation_start_date}`)
     assert.equal(Number(row.sample_count), full(validation))
   }
-  // A floor no fold reaches: every fold is thin, so it is not evaluated and the rows of the run above are removed.
+  // A floor no fold reaches: every fold is thin. Keeping back the newest 2 years (2024-2025), 2023 is old (its rows would
+  // be removed at the end) but 2024 is broken data: the run fails and removes no row, 2023's included. With no year kept
+  // back, no fold is evaluated and the rows of the run above are removed.
   await client.execute(`INSERT INTO ml_model_evaluations (evaluation_id, model_type, direction, horizon_days, evaluation_date, metrics_json) VALUES ('other:keep', 'other', 'up', 5, '2024-01-01', '{}')`)
-  const stdout = runPhysicsEvaluate('100000')
-  const thin = Number(/ml physics evaluate: (\d+) thin folds not evaluated/.exec(stdout)?.[1])
-  assert.ok(thin >= folds, stdout)
+  const guarded = runPhysicsEvaluate('100000', '2')
+  assert.notEqual(guarded.status, 0, guarded.stdout)
+  assert.match(guarded.stderr, /horizon=5, year=2024 is thin, .* within the newest 2 years \(newest 2025\): stopped without removing any row/, guarded.stderr)
+  assert.equal(Number((await client.execute(`SELECT COUNT(*) AS n FROM ml_model_evaluations`)).rows[0].n), evaluations.length + 1, 'no row is removed')
+  const removed = runPhysicsEvaluate('100000', '0')
+  assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`)
+  const thin = Number(/ml physics evaluate: (\d+) thin folds not evaluated, their earlier rows removed/.exec(removed.stdout)?.[1])
+  assert.ok(thin >= folds, removed.stdout)
   const left = (await client.execute(`SELECT evaluation_id FROM ml_model_evaluations`)).rows.map((row) => row.evaluation_id)
   assert.deepEqual(left, ['other:keep'], 'thin folds remove their rows and only theirs')
   client.close()
