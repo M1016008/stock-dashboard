@@ -84,6 +84,37 @@ export async function loadWalkforwardRows(
 }
 
 /**
+ * Where the training rows of a walk-forward fold that validates from `cut` on stop (exclusive), so that no training row
+ * has its answer in the validation period (owner decision 2026-12-28; plan: report-11-purge-plan-and-notice-pr213).
+ * A label looks `horizon` bars ahead (lib/backtest/forward-extrema.ts:155-167), so the rows of the last `horizon` label
+ * dates before `cut` are left out. The calendar is the label dates of the horizon in this database (one market). A ticker
+ * that missed trading days in that stretch still reaches past `cut` from a few rows; those rows stay. Null when there
+ * are fewer than `horizon` label dates before `cut`. Used by both walk-forward evaluators (physics and classic), and kept
+ * in this file so that a change to it is a change to a US rule file (lib/us-derived-generation.ts:27).
+ */
+export async function purgedTrainEnd(
+  read: ReadRows,
+  options: { labels: 'ml_short_labels' | 'ml_training_labels'; horizon: number; cut: string },
+): Promise<string | null> {
+  let end = options.cut
+  for (let step = 0; step < options.horizon; step += 1) {
+    const [row] = await read<{ date: string }>(
+      `SELECT date FROM ${options.labels} WHERE horizon_days = ? AND date < ? ORDER BY date DESC LIMIT 1`,
+      [options.horizon, end],
+    )
+    if (!row) return null
+    end = row.date
+  }
+  return end
+}
+
+/** The rows and dates a fold trains on, and whether that is below the floor (a thin fold is not evaluated). */
+export function trainSpan(rows: Array<{ date: string }>, floor: { rows: number; days: number }): { rows: number; days: number; thin: boolean } {
+  const days = new Set(rows.map((row) => row.date)).size
+  return { rows: rows.length, days, thin: rows.length < floor.rows || days < floor.days }
+}
+
+/**
  * Feature rows of one feature set whose physics status is not cached yet, in (ticker, date) order, limit at a time.
  * The next page starts after the cursor by the row value (ticker, date): both columns are NOT NULL, so this is the same
  * set of rows as `ticker > ? OR (ticker = ? AND date > ?)`, but the index is entered at the cursor instead of being read

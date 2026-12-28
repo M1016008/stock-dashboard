@@ -139,18 +139,29 @@ async function testPlansAndChanges(file: string): Promise<void> {
   client.close()
 }
 
-async function testWholeScript(): Promise<void> {
-  // スクリプトを本当に動かして、各 fold の学習と確かめの行の数が、元の問い合わせで選んだ行（長さの合うベクトル）の数と同じこと。
-  await buildPhysicsFixture(runtimeDatabase, DAYS)
+function runPhysicsEvaluate(minTrainDays: string): string {
   const result = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/batch-ml-physics-evaluate.ts'], {
     cwd: root,
     env: { ...process.env, SKIP_SCHEMA_ENSURE: '1', ML_PHYSICS_FEATURE_SET: FEATURE_SET, ML_PHYSICS_HORIZONS: '5,10', ML_PHYSICS_EVAL_START_YEAR: '2023',
-      ML_PHYSICS_EVAL_TRAIN_LIMIT: '400', ML_PHYSICS_EVAL_VALIDATION_LIMIT: '150', ML_PHYSICS_EVAL_EPOCHS: '3' },
+      ML_PHYSICS_EVAL_TRAIN_LIMIT: '400', ML_PHYSICS_EVAL_VALIDATION_LIMIT: '150', ML_PHYSICS_EVAL_EPOCHS: '3',
+      ML_PHYSICS_EVAL_MIN_TRAIN_ROWS: '1', ML_PHYSICS_EVAL_MIN_TRAIN_DAYS: minTrainDays },
     encoding: 'utf8',
     timeout: 120_000,
   })
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
+  return result.stdout
+}
+
+async function testWholeScript(): Promise<void> {
+  // スクリプトを本当に動かして、各 fold の学習と確かめの行の数が、元の問い合わせで選んだ行（長さの合うベクトル）の数と同じこと。
+  // 学習は、確かめの年の前の、先の本数ぶんの日付（ラベルの日付で数える）で止まる（scripts/test-walkforward-purge.ts）。
+  await buildPhysicsFixture(runtimeDatabase, DAYS)
+  runPhysicsEvaluate('1')
   const client = createClient({ url: `file:${runtimeDatabase}` })
+  const purgedEnd = async (horizon: number, cut: string): Promise<string | null> => {
+    const dates = (await client.execute({ sql: `SELECT DISTINCT date FROM ml_short_labels WHERE horizon_days = ? AND date < ? ORDER BY date`, args: [horizon, cut] })).rows
+    return dates.length >= horizon ? String(dates[dates.length - horizon].date) : null
+  }
   const evaluations = (await client.execute(`SELECT horizon_days, direction, train_end_date, validation_start_date, validation_end_date, sample_count, metrics_json FROM ml_model_evaluations ORDER BY 1, 3, 2`)).rows
   const full = (rows: Array<Record<string, unknown>>) => rows.filter((row) => {
     try { return JSON.parse(String(row.vector_json)).length === ML_PHYSICS_FEATURE_NAMES.length } catch { return false }
@@ -159,7 +170,8 @@ async function testWholeScript(): Promise<void> {
   for (const horizon of [5, 10]) {
     const latest = (await client.execute({ sql: OLD_MAX_LABEL_DATE, args: [horizon] })).rows[0].date as string
     for (let year = 2023; year <= Number(latest.slice(0, 4)); year += 1) {
-      const train = full((await client.execute(oldLoadRowsQuery(FEATURE_SET, horizon, START, `${year}-01-01`, 400))).rows.map((r) => ({ ...r })))
+      const end = await purgedEnd(horizon, `${year}-01-01`)
+      const train = end ? full((await client.execute(oldLoadRowsQuery(FEATURE_SET, horizon, START, end, 400))).rows.map((r) => ({ ...r }))) : 0
       const validation = full((await client.execute(oldLoadRowsQuery(FEATURE_SET, horizon, `${year}-01-01`, `${year + 1}-01-01`, 150))).rows.map((r) => ({ ...r })))
       if (train > 0 && validation > 0) folds += 1
     }
@@ -169,12 +181,20 @@ async function testWholeScript(): Promise<void> {
   for (const row of evaluations) {
     const horizon = Number(row.horizon_days)
     const metrics = JSON.parse(String(row.metrics_json)) as { trainSamples: number; validationSamples: number }
+    assert.equal(row.train_end_date, await purgedEnd(horizon, String(row.validation_start_date)), `train end h=${horizon} ${row.validation_start_date}`)
     const train = (await client.execute(oldLoadRowsQuery(FEATURE_SET, horizon, START, String(row.train_end_date), 400))).rows.map((r) => ({ ...r }))
     const validation = (await client.execute(oldLoadRowsQuery(FEATURE_SET, horizon, String(row.validation_start_date), String(row.validation_end_date), 150))).rows.map((r) => ({ ...r }))
     assert.equal(metrics.trainSamples, full(train), `train h=${horizon} ${row.train_end_date}`)
     assert.equal(metrics.validationSamples, full(validation), `validation h=${horizon} ${row.validation_start_date}`)
     assert.equal(Number(row.sample_count), full(validation))
   }
+  // A floor no fold reaches: every fold is thin, so it is not evaluated and the rows of the run above are removed.
+  await client.execute(`INSERT INTO ml_model_evaluations (evaluation_id, model_type, direction, horizon_days, evaluation_date, metrics_json) VALUES ('other:keep', 'other', 'up', 5, '2024-01-01', '{}')`)
+  const stdout = runPhysicsEvaluate('100000')
+  const thin = Number(/ml physics evaluate: (\d+) thin folds not evaluated/.exec(stdout)?.[1])
+  assert.ok(thin >= folds, stdout)
+  const left = (await client.execute(`SELECT evaluation_id FROM ml_model_evaluations`)).rows.map((row) => row.evaluation_id)
+  assert.deepEqual(left, ['other:keep'], 'thin folds remove their rows and only theirs')
   client.close()
 }
 

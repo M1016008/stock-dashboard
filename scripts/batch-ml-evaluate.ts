@@ -5,6 +5,7 @@
 import { execAll, execBatch, execGet } from '@/lib/db/client'
 import { ML_FEATURE_NAMES, dot, sigmoid } from '@/lib/backtest/ml'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
+import { purgedTrainEnd, trainSpan } from '@/lib/ml/physics-walkforward-rows'
 import { sampleOrderSql } from '@/lib/ml/sample-order'
 
 type LabeledRow = {
@@ -36,6 +37,10 @@ const TRAIN_LIMIT = Number(process.env.ML_EVAL_TRAIN_LIMIT ?? 50000)
 const VALIDATION_LIMIT = Number(process.env.ML_EVAL_VALIDATION_LIMIT ?? 20000)
 const EPOCHS = Number(process.env.ML_EVAL_EPOCHS ?? 50)
 const LR = Number(process.env.ML_EVAL_LR ?? 0.05)
+// A fold that trains on fewer rows or dates than this is not evaluated (thin fold; report-12, proposal A).
+const MIN_TRAIN = { rows: Number(process.env.ML_EVAL_MIN_TRAIN_ROWS ?? 5000), days: Number(process.env.ML_EVAL_MIN_TRAIN_DAYS ?? 60) }
+const DIRECTIONS = ['up', 'down'] as const
+const thinFolds: string[] = []
 
 function parseVector(value: string): number[] {
   try {
@@ -125,16 +130,21 @@ function summarize(rows: ScoredRow[]) {
   }
 }
 
+function modelNameFor(direction: 'up' | 'down', horizon: number, year: number): string {
+  return `walkforward_${direction}_h${horizon}_${year}`
+}
+
 async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql: string; args: Array<string | number | null> }>> {
-  const trainEnd = `${year}-01-01`
   const validationStart = `${year}-01-01`
   const validationEnd = `${year + 1}-01-01`
+  // Training stops `horizon` label dates before the validation year: the rows after that have their answers in it.
+  const trainEnd = await purgedTrainEnd(execAll, { labels: 'ml_training_labels', horizon, cut: validationStart })
   const [trainRows, validationRows] = await Promise.all([
-    loadRows(horizon, START_DATE, trainEnd, TRAIN_LIMIT),
+    trainEnd ? loadRows(horizon, START_DATE, trainEnd, TRAIN_LIMIT) : Promise.resolve([]),
     loadRows(horizon, validationStart, validationEnd, VALIDATION_LIMIT),
   ])
   const parsedTrain = trainRows
-    .map((row) => ({ vector: parseVector(row.vector_json), up: row.up_label ? 1 : 0, down: row.down_label ? 1 : 0 }))
+    .map((row) => ({ date: row.date, vector: parseVector(row.vector_json), up: row.up_label ? 1 : 0, down: row.down_label ? 1 : 0 }))
     .filter((row) => row.vector.length === ML_FEATURE_NAMES.length)
   const parsedValidation = validationRows
     .map((row) => ({
@@ -146,10 +156,24 @@ async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql:
       minReturnPct: row.min_return_pct,
     }))
     .filter((row) => row.vector.length === ML_FEATURE_NAMES.length)
-  if (parsedTrain.length === 0 || parsedValidation.length === 0) return []
+  if (parsedValidation.length === 0) return []
+  const span = trainSpan(parsedTrain, MIN_TRAIN)
+  if (!trainEnd || span.thin) {
+    // Not evaluated, and the rows an earlier run wrote for this fold (trained before the purge) are removed, so that no
+    // year keeps a value of the old training rows. Every one is named in the log and in the last line.
+    thinFolds.push(`h${horizon}/${year} (${span.rows} rows, ${span.days} days)`)
+    console.log(
+      `ml evaluate: thin fold horizon=${horizon}, year=${year}: train rows=${span.rows}, days=${span.days} `
+      + `(floor ${MIN_TRAIN.rows} rows, ${MIN_TRAIN.days} days), not evaluated; its earlier rows are removed`,
+    )
+    return DIRECTIONS.map((direction) => ({
+      sql: `DELETE FROM ml_model_evaluations WHERE evaluation_id = ?`,
+      args: [`${modelNameFor(direction, horizon, year)}:${validationStart}:${validationEnd}`],
+    }))
+  }
 
   const statements: Array<{ sql: string; args: Array<string | number | null> }> = []
-  for (const direction of ['up', 'down'] as const) {
+  for (const direction of DIRECTIONS) {
     const model = train(parsedTrain.map((row) => ({ vector: row.vector, label: direction === 'up' ? row.up : row.down })))
     const scored = parsedValidation
       .map((row) => ({
@@ -161,7 +185,7 @@ async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql:
       }))
       .sort((a, b) => b.score - a.score)
     const summary = summarize(scored)
-    const modelName = `walkforward_${direction}_h${horizon}_${year}`
+    const modelName = modelNameFor(direction, horizon, year)
     statements.push({
       sql: `
         INSERT OR REPLACE INTO ml_model_evaluations
@@ -197,6 +221,8 @@ async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql:
           direction,
           year,
           trainSamples: parsedTrain.length,
+          trainDays: span.days,
+          trainEndRule: 'purge_label_dates',
           validationSamples: parsedValidation.length,
           epochs: EPOCHS,
           lr: LR,
@@ -223,6 +249,7 @@ async function main() {
     }
   }
   if (statements.length > 0) await execBatch(statements)
+  console.log(`ml evaluate: ${thinFolds.length} thin folds not evaluated${thinFolds.length ? `: ${thinFolds.join(', ')}` : ''}`)
   console.log('ml evaluate complete')
 }
 
