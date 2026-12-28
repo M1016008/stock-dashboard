@@ -10,6 +10,7 @@ import {
   type UsTradeWorkbenchCandidate,
 } from '@/lib/queries/us-trade-workbench'
 import { StageCode } from '@/components/ui/StageCode'
+import { UsPhysicsNotice } from '@/components/us/UsPhysicsNotice'
 
 export const metadata: Metadata = {
   title: '米国株 売買候補ワークベンチ — StockBoard',
@@ -278,6 +279,7 @@ export default async function UsTradeWorkbenchPage({
         meta={<span>{data.params.horizonDays}営業日 / {data.coverage.asOfDate ?? '基準日未確認'}</span>}
         rightSlot={<Link href="/us/analysis/backtest" className="btn">US過去検証へ</Link>}
       />
+      <UsPhysicsNotice kind="prediction" />
 
       <dl className="stat-strip" aria-label="US候補の集計">
         <Metric label="完全候補" value={data.summary.total.toLocaleString()} hint={`母数 ${data.coverage.rawCandidateCount.toLocaleString()}`} />
