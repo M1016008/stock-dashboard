@@ -269,6 +269,7 @@
     "test:ml-classic-candidates": "tsx scripts/test-ml-classic-candidates.ts",
     "test:pattern-stats-cutoff": "tsx scripts/test-pattern-stats-discovery-cutoff.ts",
     "test:forward-extrema": "tsx scripts/test-forward-extrema.ts",
+    "test:forward-extrema-chunks": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-forward-extrema-chunks.ts",
     "verify:forward-extrema": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-forward-extrema-coverage.ts",
     "verify:ml-labels": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-ml-label-coverage.ts",
     "start": "next start",
