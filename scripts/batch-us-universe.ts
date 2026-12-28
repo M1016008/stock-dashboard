@@ -129,7 +129,11 @@ async function main() {
         activityCutoff,
       }),
     }).where(eq(marketDataRuns.id, run.id))
-    console.log(`US universe complete: fetched=${allRows.length}, saved=${succeeded}, failed=${failed}`)
+    // After the record above is written: reconciled=true here means the weekly's health check can use this cutoff.
+    console.log(
+      `US universe complete: fetched=${allRows.length}, saved=${succeeded}, failed=${failed}, `
+      + `reconciled=${reconciled}, activityCutoff=${activityCutoff}, run=${run.id}`,
+    )
   } catch (error) {
     await db.update(marketDataRuns).set({
       status: 'failed',

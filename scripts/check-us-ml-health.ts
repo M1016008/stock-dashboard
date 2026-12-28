@@ -13,6 +13,7 @@ import { ML_PRIMARY_HORIZONS } from '@/lib/backtest/ml-horizons'
 import { usInvestableSymbolSql } from '@/lib/us-symbol-quality'
 import {
   US_UNIVERSE_LAST_REFRESH_SQL,
+  usUniverseLastRefreshArgs,
   usSourceUniverseActivitySql,
   usUniverseActivityCutoff,
   usUniverseHealthCutoff,
@@ -192,15 +193,15 @@ async function main() {
     const fromLastRefresh = UNIVERSE_CUTOFF_MODE === 'last-refresh'
     const universeCutoff = usUniverseHealthCutoff({
       fromLastRefresh,
-      refresh: fromLastRefresh ? await sourceGet(US_UNIVERSE_LAST_REFRESH_SQL) : null,
+      refresh: fromLastRefresh
+        ? await sourceGet(US_UNIVERSE_LAST_REFRESH_SQL, usUniverseLastRefreshArgs(checkedAt))
+        : null,
       reference: checkedAt,
     })
-    if (fromLastRefresh) {
-      console.log(
-        `us ml health: universe activity cutoff ${universeCutoff.cutoff} (${universeCutoff.source}; `
-        + `wall clock ${universeCutoff.wallClockCutoff}, last sync ${universeCutoff.refreshStartedAt ?? '-'})`,
-      )
-    }
+    console.log(
+      `us ml health: universe activity cutoff ${universeCutoff.cutoff} from ${universeCutoff.reason}; `
+      + `wall clock ${universeCutoff.wallClockCutoff}`,
+    )
     const sourceUniverseActivity = await sourceGet<{
       activeCount: number
       staleActiveCount: number
