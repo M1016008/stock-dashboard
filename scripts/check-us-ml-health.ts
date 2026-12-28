@@ -11,7 +11,12 @@ import path from 'path'
 import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { ML_PRIMARY_HORIZONS } from '@/lib/backtest/ml-horizons'
 import { usInvestableSymbolSql } from '@/lib/us-symbol-quality'
-import { usUniverseActivityCutoff } from '@/lib/us-universe-activity'
+import {
+  US_UNIVERSE_LAST_REFRESH_SQL,
+  usSourceUniverseActivitySql,
+  usUniverseActivityCutoff,
+  usUniverseHealthCutoff,
+} from '@/lib/us-universe-activity'
 
 const stockboardDbPath = process.env.STOCKBOARD_DB_PATH?.trim()
 const stockboardDbLooksUs = stockboardDbPath != null && /stockboard-us\.db$/i.test(stockboardDbPath)
@@ -25,6 +30,11 @@ const dbPath = path.resolve(
 const WRITE_HEALTH = process.env.US_ML_HEALTH_WRITE === '1'
 const PROFILE_QUERIES = process.env.US_ML_HEALTH_PROFILE === '1'
 const MIN_HISTORY_DAYS = Math.max(1, Number(process.env.US_ML_HEALTH_MIN_HISTORY_DAYS ?? 220))
+// last-refresh: the weekly only (scripts/run-weekly-optimization.ts). The US daily leaves it unset (lib/us-universe-activity.ts).
+const UNIVERSE_CUTOFF_MODE = process.env.US_ML_HEALTH_UNIVERSE_CUTOFF?.trim() || 'wall-clock'
+if (UNIVERSE_CUTOFF_MODE !== 'wall-clock' && UNIVERSE_CUTOFF_MODE !== 'last-refresh') {
+  throw new Error(`US_ML_HEALTH_UNIVERSE_CUTOFF must be wall-clock or last-refresh: ${UNIVERSE_CUTOFF_MODE}`)
+}
 
 type Args = readonly InValue[]
 
@@ -147,7 +157,8 @@ async function main() {
   const latestSnapshotDate = await maxDate('daily_snapshots')
   const snapshotLatestCount = await countRows('daily_snapshots', 'date', latestSnapshotDate)
   const checks: HealthRow[] = []
-  const activityCutoff = usUniverseActivityCutoff()
+  const checkedAt = new Date()
+  const activityCutoff = usUniverseActivityCutoff(checkedAt)
   const analyticsUniverseQuality = await get<{
     activeCount: number
     nonInvestableActiveCount: number
@@ -178,42 +189,45 @@ async function main() {
   })
 
   if (sourceClient) {
+    const fromLastRefresh = UNIVERSE_CUTOFF_MODE === 'last-refresh'
+    const universeCutoff = usUniverseHealthCutoff({
+      fromLastRefresh,
+      refresh: fromLastRefresh ? await sourceGet(US_UNIVERSE_LAST_REFRESH_SQL) : null,
+      reference: checkedAt,
+    })
+    if (fromLastRefresh) {
+      console.log(
+        `us ml health: universe activity cutoff ${universeCutoff.cutoff} (${universeCutoff.source}; `
+        + `wall clock ${universeCutoff.wallClockCutoff}, last sync ${universeCutoff.refreshStartedAt ?? '-'})`,
+      )
+    }
     const sourceUniverseActivity = await sourceGet<{
       activeCount: number
       staleActiveCount: number
       nonInvestableActiveCount: number
       violatingActiveCount: number
     }>(
-      `
-        SELECT
-          COUNT(*) AS activeCount,
-          SUM(CASE WHEN u.end_date IS NULL OR u.end_date < ? THEN 1 ELSE 0 END) AS staleActiveCount,
-          SUM(CASE WHEN NOT ${usInvestableSymbolSql('u.ticker')} THEN 1 ELSE 0 END) AS nonInvestableActiveCount,
-          SUM(
-            CASE
-              WHEN u.end_date IS NULL
-                OR u.end_date < ?
-                OR NOT ${usInvestableSymbolSql('u.ticker')}
-              THEN 1 ELSE 0
-            END
-          ) AS violatingActiveCount
-        FROM market_universe u
-        WHERE u.market = 'US'
-          AND u.active = 1
-      `,
-      [activityCutoff, activityCutoff],
+      usSourceUniverseActivitySql(),
+      [universeCutoff.cutoff, universeCutoff.cutoff],
     )
     const violatingActiveCount = Number(sourceUniverseActivity?.violatingActiveCount ?? 0)
     checks.push({
       key: 'us_source_universe_activity',
-      expectedDate: activityCutoff,
-      actualDate: activityCutoff,
+      expectedDate: universeCutoff.cutoff,
+      actualDate: universeCutoff.cutoff,
       expectedCount: 0,
       actualCount: violatingActiveCount,
       payload: {
         qualityOk: violatingActiveCount === 0,
         universeScope: 'current_active',
-        activityCutoff,
+        activityCutoff: universeCutoff.cutoff,
+        ...(fromLastRefresh
+          ? {
+              activityCutoffSource: universeCutoff.source,
+              wallClockCutoff: universeCutoff.wallClockCutoff,
+              universeSyncStartedAt: universeCutoff.refreshStartedAt,
+            }
+          : {}),
         activeCount: Number(sourceUniverseActivity?.activeCount ?? 0),
         staleActiveCount: Number(sourceUniverseActivity?.staleActiveCount ?? 0),
         nonInvestableActiveCount: Number(sourceUniverseActivity?.nonInvestableActiveCount ?? 0),

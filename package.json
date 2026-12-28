@@ -86,6 +86,7 @@
     "test:market-dates": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-market-dates.ts",
     "test:weekly-ohlcv-chunks": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-weekly-ohlcv-chunks.ts",
     "test:signal-return-tmpdir": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-signal-return-tmpdir.ts",
+    "test:us-universe-health-cutoff": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-us-universe-health-cutoff.ts",
     "test:saved-triggers": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-saved-trigger-definitions.ts",
     "test:saved-trigger-api": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-saved-trigger-api.ts",
     "test:saved-trigger-search-equivalence": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-saved-trigger-search-equivalence.ts",
