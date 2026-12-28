@@ -632,8 +632,9 @@ async function runFullHistory(
   })
   await runNpm('batch:ml-physics-evaluate', env, {
     ML_PHYSICS_HORIZONS: horizons,
-    ML_PHYSICS_EVAL_TRAIN_START_DATE:
-      env.US_ML_PHYSICS_EVAL_TRAIN_START_DATE ?? physicsEvalWindow.trainStartDate,
+    // Both paths train the walk-forward models from the full-history start: evaluation_id leaves the start out, so the
+    // short path's recent start would overwrite the full path's rows of the same years with values of another condition.
+    ML_PHYSICS_EVAL_TRAIN_START_DATE: env.US_ML_PHYSICS_EVAL_TRAIN_START_DATE ?? startDate,
     ML_PHYSICS_EVAL_START_YEAR:
       env.US_ML_PHYSICS_EVAL_START_YEAR ?? physicsEvalWindow.startYear,
     ML_PHYSICS_EVAL_END_YEAR:
