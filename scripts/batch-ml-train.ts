@@ -24,6 +24,7 @@ import {
   type TrainedModel,
 } from '@/lib/ml/online-logistic'
 import { planRowCache, RunRowCache, SKIP, type CachedRow, type CachePlace } from '@/lib/ml/train-row-cache'
+import { sampleOrderSql } from '@/lib/ml/sample-order'
 
 type TrainRow = {
   date: string
@@ -185,7 +186,7 @@ async function loadYearlyRows(horizon: number, trainEndDate: string): Promise<Tr
       WHERE ${labelSql.horizonColumn} = ?
         AND f.date >= ?
         AND f.date <= ?
-      ORDER BY ((CAST(f.ticker AS INTEGER) * 1009 + CAST(strftime('%j', f.date) AS INTEGER) * 917) % 1000003), f.date, f.ticker
+      ${sampleOrderSql('f.ticker', 'f.date')}
       ${limitSql}
       `,
       args,

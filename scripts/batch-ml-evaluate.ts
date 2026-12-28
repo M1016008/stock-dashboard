@@ -5,6 +5,7 @@
 import { execAll, execBatch, execGet } from '@/lib/db/client'
 import { ML_FEATURE_NAMES, dot, sigmoid } from '@/lib/backtest/ml'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
+import { sampleOrderSql } from '@/lib/ml/sample-order'
 
 type LabeledRow = {
   date: string
@@ -94,7 +95,7 @@ async function loadRows(horizon: number, from: string, to: string, limit: number
     WHERE l.horizon_days = ?
       AND f.date >= ?
       AND f.date < ?
-    ORDER BY ((CAST(f.ticker AS INTEGER) * 1009 + CAST(strftime('%j', f.date) AS INTEGER) * 917) % 1000003), f.date, f.ticker
+    ${sampleOrderSql('f.ticker', 'f.date')}
     LIMIT ?
     `,
     [horizon, from, to, limit],

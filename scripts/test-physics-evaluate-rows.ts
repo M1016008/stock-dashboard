@@ -9,6 +9,7 @@ import path from 'node:path'
 import { createClient, type Client } from '@libsql/client'
 import { ML_PHYSICS_FEATURE_NAMES } from '@/lib/backtest/ml-physics'
 import { latestLabelDateQuery, loadWalkforwardRows, type ReadRows, type RowsQuery } from '@/lib/ml/physics-walkforward-rows'
+import { sampleKeySql, sampleOrderSql } from '@/lib/ml/sample-order'
 import { buildPhysicsFixture, FIXTURE_FEATURE_SET as FEATURE_SET, FIXTURE_OTHER_SET, weekdays } from './lib/physics-walkforward-fixture'
 
 if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
@@ -20,15 +21,17 @@ const workDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'physics-evaluate-ro
 const DAYS = weekdays('2022-12-15', '2025-01-15') // 2024-12-31 は 366 日目
 const START = '1900-01-01'
 
-// aad6b3a の scripts/batch-ml-physics-evaluate.ts:83-111（maxLabelYear と loadRows）
-function oldLoadRowsQuery(featureSet: string, horizon: number, from: string, to: string, limit: number): RowsQuery {
+// aad6b3a の scripts/batch-ml-physics-evaluate.ts:83-111（maxLabelYear と loadRows）。並べ方の鍵だけは lib/ml/sample-order.ts
+// （12/28 の直しで英字の銘柄の鍵が変わった。数字の銘柄は元と同じ、scripts/test-sample-order.ts）。
+// activeOnly = false は scripts/batch-ml-physics-train.ts の年ごとの学習の行（使っていない銘柄・一覧にない銘柄も読む）。
+function oldLoadRowsQuery(featureSet: string, horizon: number, from: string, to: string, limit: number, activeOnly = true): RowsQuery {
   return {
     sql: `SELECT f.date, f.vector_json, l.up_label, l.down_label, l.wait_label, l.return_pct, l.max_return_pct, l.min_return_pct
       FROM ml_feature_vectors_v2 f
       INNER JOIN ml_short_labels l ON l.ticker = f.ticker AND l.date = f.date
-      INNER JOIN ticker_universe u ON u.ticker = f.ticker AND u.active = 1
+      ${activeOnly ? 'INNER JOIN ticker_universe u ON u.ticker = f.ticker AND u.active = 1' : ''}
       WHERE f.feature_set = ? AND l.horizon_days = ? AND f.date >= ? AND f.date < ?
-      ORDER BY ((CAST(f.ticker AS INTEGER) * 1009 + CAST(strftime('%j', f.date) AS INTEGER) * 917) % 1000003), f.date, f.ticker
+      ${sampleOrderSql('f.ticker', 'f.date')}
       LIMIT ?`,
     args: [featureSet, horizon, from, to, limit],
   }
@@ -61,8 +64,18 @@ async function testRows(client: Client): Promise<number> {
     }
   }
   assert.ok(rowsCompared > 50_000, `rows compared ${rowsCompared}`)
-  // The order has ties on its first value (tickers that cast to 0, 7203 and 7203.T) and the fixture has the awkward rows.
-  const ties = await client.execute(`SELECT COUNT(*) AS n FROM (SELECT ((CAST(ticker AS INTEGER) * 1009 + CAST(strftime('%j', date) AS INTEGER) * 917) % 1000003) AS v, date
+  for (const [from, to] of [['2024-01-01', '2025-01-01'], [START, '2026-01-01']]) {
+    for (const limit of [5000, 37, -1]) {
+      const before = (await client.execute(oldLoadRowsQuery(FEATURE_SET, 5, from, to, limit, false))).rows.map((row) => ({ ...row }))
+      const after = await loadWalkforwardRows(read, { featureSet: FEATURE_SET, horizon: 5, from, to, limit, chunk: 7, activeOnly: false })
+      assert.deepStrictEqual(after, before, `activeOnly=false ${from}..${to} limit=${limit}`)
+      cases += 1
+    }
+  }
+  const everyTicker = await loadWalkforwardRows(read, { featureSet: FEATURE_SET, horizon: 5, from: START, to: '2026-01-01', limit: -1, activeOnly: false })
+  assert.ok(everyTicker.length > (await loadWalkforwardRows(read, { featureSet: FEATURE_SET, horizon: 5, from: START, to: '2026-01-01', limit: -1 })).length, 'activeOnly=false also reads inactive and unlisted tickers')
+  // The order has ties on its first value (7203 and 7203.T; BRK-B and BRK.B differ) and the fixture has the awkward rows.
+  const ties = await client.execute(`SELECT COUNT(*) AS n FROM (SELECT ${sampleKeySql('ticker', 'date')} AS v, date
     FROM ml_feature_vectors_v2 WHERE feature_set = ? GROUP BY v, date HAVING COUNT(*) > 1)`, [FEATURE_SET])
   assert.ok(Number(ties.rows[0].n) > 100, 'ties on the order value within one date')
   const all = await loadWalkforwardRows(read, { featureSet: FEATURE_SET, horizon: 5, from: START, to: '2026-01-01', limit: 100_000 })

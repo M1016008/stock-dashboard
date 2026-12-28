@@ -601,8 +601,6 @@ async function runFullHistory(
       ML_PHYSICS_TRAIN_LIMIT: env.US_ML_PHYSICS_TRAIN_LIMIT ?? (baseline ? '0' : '240000'),
       ML_PHYSICS_TRAIN_PER_YEAR_LIMIT: env.US_ML_PHYSICS_TRAIN_PER_YEAR_LIMIT ?? '5000',
       ML_PHYSICS_TRAIN_EPOCHS: env.US_ML_PHYSICS_TRAIN_EPOCHS ?? (baseline ? '8' : '6'),
-      ML_PHYSICS_TRAIN_FAST_YEARLY_MODULO:
-        env.US_ML_PHYSICS_TRAIN_FAST_YEARLY_MODULO ?? (baseline ? '2' : '10'),
     })
   }
   if (env.US_ML_SKIP_PHYSICS_CANDIDATES === '1') {

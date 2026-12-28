@@ -2,6 +2,8 @@
 // queries live here, where tests can run them against a small database (週次を速くする直し 3-2・3-1, owner decision
 // 2026-12-28; design: weekly-speed-design-20261228.md §5).
 
+import { sampleOrderSql } from '@/lib/ml/sample-order'
+
 export type RowsQuery = { sql: string; args: Array<string | number> }
 export type ReadRows = <T>(sql: string, args: Array<string | number>) => Promise<T[]>
 
@@ -18,8 +20,10 @@ export type WalkforwardLabeledRow = {
 
 /**
  * The rows of one walk-forward fold of scripts/batch-ml-physics-evaluate.ts: the same rows, in the same order, as the
- * single query it used before (labels of `horizon` joined to the feature rows of active tickers in [from, to), ordered by a
- * fixed hash of ticker and day of year, then date and ticker; (ticker, date) is unique here, so the order is total).
+ * single query it used before (labels of `horizon` joined to the feature rows of active tickers in [from, to), ordered by the
+ * sample key of lib/ml/sample-order.ts, then date and ticker; (ticker, date) is unique here, so the order is total). With
+ * `activeOnly: false` it reads every ticker (the yearly sample of scripts/batch-ml-physics-train.ts); a negative `limit`
+ * reads every row.
  * That query carried every candidate's vector_json through the sort, so each fold read the table for every row before
  * `to` (5-day horizon, 2025: 9.5 minutes). Now step 1 chooses the keys from the indexes, and step 2 reads vector_json and
  * the labels of the chosen keys only, `chunk` keys at a time, and puts them back in step-1 order. A chosen key that is
@@ -27,19 +31,19 @@ export type WalkforwardLabeledRow = {
  */
 export async function loadWalkforwardRows(
   read: ReadRows,
-  options: { featureSet: string; horizon: number; from: string; to: string; limit: number; chunk?: number },
+  options: { featureSet: string; horizon: number; from: string; to: string; limit: number; chunk?: number; activeOnly?: boolean },
 ): Promise<WalkforwardLabeledRow[]> {
   const keys = await read<{ ticker: string; date: string }>(
     `
     SELECT f.ticker, f.date
     FROM ml_feature_vectors_v2 f INDEXED BY ml_feature_vectors_v2_feature_ticker_date_idx
     INNER JOIN ml_short_labels l ON l.ticker = f.ticker AND l.date = f.date
-    INNER JOIN ticker_universe u ON u.ticker = f.ticker AND u.active = 1
+    ${options.activeOnly === false ? '' : 'INNER JOIN ticker_universe u ON u.ticker = f.ticker AND u.active = 1'}
     WHERE f.feature_set = ?
       AND l.horizon_days = ?
       AND f.date >= ?
       AND f.date < ?
-    ORDER BY ((CAST(f.ticker AS INTEGER) * 1009 + CAST(strftime('%j', f.date) AS INTEGER) * 917) % 1000003), f.date, f.ticker
+    ${sampleOrderSql('f.ticker', 'f.date')}
     LIMIT ?
     `,
     [options.featureSet, options.horizon, options.from, options.to, options.limit],
