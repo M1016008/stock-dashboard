@@ -48,8 +48,9 @@
       (`ROLLBACK us-features-models` や `STOP` の行の有無)
     - US モデルの鮮度: `~/Library/Logs/StockBoard/data-freshness-guard.log` の `usModelAge=…h`
   - 成功の判定 (すべて満たすこと):
-    1. state の run 全体が `status: "completed"` で、6 つの step (jp-features-models、us-features-models、
+    1. state の run 全体が `status: "completed"` で、7 つの step (jp-features-models、us-inputs-precheck、us-features-models、
        jp-analog-index、us-analog-index、dashboard-cache、database-maintenance) がすべて `completed`。
+       us-inputs-precheck は数秒の読み取りだけの確かめで、落ちると米国株の段に入らずに止まる（`US weekly input precheck failed`）。
     2. その run の開始以降に追記されたログに、`ROLLBACK us-features-models` と `STOP` の行がない。
        `.err` にも、その run の開始以降の新しいエラーがない (ログは過去の分も残っているため、範囲を限定して確認する)。
     3. その後の data-freshness-guard で `usModelAge` が 8 日 (192 時間) 以下

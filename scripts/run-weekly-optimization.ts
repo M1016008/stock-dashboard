@@ -244,6 +244,18 @@ function steps(): Step[] {
       ],
     },
     {
+      // Seconds, reads only, right before the US step: when it would fail its final universe gate (batch:us-ml-health)
+      // at the end of the run, stop now rather than after hours of work (lib/us-weekly-precheck.ts). The JP step before it
+      // stays completed and is resumed on a restart. No model changes, no rollback.
+      id: 'us-inputs-precheck',
+      label: 'US weekly input precheck',
+      npmScript: 'batch:us-weekly-precheck',
+      env: {
+        ...baseEnv,
+        STOCKBOARD_SOURCE_DB_PATH: jpDbPath,
+      },
+    },
+    {
       id: 'us-features-models',
       label: 'US feature/model governance',
       npmScript: 'batch:us-ml-weekly-efficient',
