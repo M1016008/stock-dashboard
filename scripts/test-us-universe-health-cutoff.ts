@@ -8,11 +8,17 @@
 // 4. 週次の途中に日次が一覧を取り直したら、その新しい切りの日を使う。取り直しの最中（始めて 60 分以内の running）は、その前の回を使う。
 // 5. 記録を探す SQL と数える SQL を、一時の小さな DB で本当に動かす。どの切りの日を使ったかと、そのわけを 1 行で言う。
 // 6. 週次の US の段だけが last-refresh を渡し、日次の道には無い。下の段は env をそのまま渡す。取り直しが記録とログを書く。
+// 7. 取り直しの道具（scripts/batch-us-universe.ts）を一時の DB で本当に動かす（Tiingo の一覧は作った zip、通信はしない）。
+//    「US universe complete: … reconciled=true, activityCutoff=…」の行は、market_data_runs の成功の記録を書けた後にだけ出る。
+//    記録を書けなかったときは、行が出ず、記録は failed になり、週次の確かめは時計の切りの日を使う。
+// 8. 60 分（取り直しの最中とみなす長さ）は、日次の取り直しの打ち切り（US_UNIVERSE_TIMEOUT_MINUTES、既定 30 分）より長い。
 // 表の形は lib/db/migrate.ts の写し（market_universe :200 は使う列と NOT NULL の列、market_data_runs :372・索引 :386）。
 // 記録の payload の形は scripts/batch-us-universe.ts の始めの insert と終わりの更新の写し。銘柄・日付・値は作ったもの。
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { createClient } from '@libsql/client'
 import {
   US_UNIVERSE_LAST_REFRESH_SQL,
@@ -279,6 +285,14 @@ async function main(): Promise<void> {
     assert.equal(failedResync.violating, 2, `${status}: fails as before`)
   }
 
+  // 7. 取り直しの道具を一時の DB で動かす。
+  await syncToolWritesTheLineOnlyAfterTheRecord()
+
+  // 8. 60 分と、日次の打ち切りの既定。
+  const timeoutDefault = read('scripts/update-us-latest.ts').match(/US_UNIVERSE_TIMEOUT_MINUTES \?\? '(\d+)'/)
+  assert.ok(timeoutDefault, 'the US daily limits the universe sync')
+  assert.ok(Number(timeoutDefault[1]) < US_UNIVERSE_REFRESH_RUNNING_GRACE_MINUTES, 'a sync killed by the daily is old enough to count as stopped')
+
   // 6. コードの道。
   const weeklyRunner = read('scripts/run-weekly-optimization.ts')
   const usStepStart = weeklyRunner.indexOf("id: 'us-features-models'")
@@ -314,6 +328,120 @@ async function main(): Promise<void> {
   client.close()
   fs.rmSync(databasePath, { force: true })
   console.log('us universe health cutoff: ok')
+}
+
+/** Runs scripts/batch-us-universe.ts against a temp DB with a made-up Tiingo list (a stored zip, no network). */
+async function syncToolWritesTheLineOnlyAfterTheRecord(): Promise<void> {
+  // The tool opens the DB through lib/db/client, which accepts only the DB the isolated runtime pins (lib/runtime/isolation.ts).
+  const syncDbPath = path.resolve(process.env.STOCKBOARD_DB_PATH!)
+  const workDir = path.join(path.dirname(syncDbPath), 'us-universe-sync')
+  fs.rmSync(workDir, { recursive: true, force: true })
+  fs.mkdirSync(workDir, { recursive: true })
+  const zipPath = path.join(workDir, 'supported_tickers.zip')
+  const fetchLog = path.join(workDir, 'fetch.log')
+  const stubPath = path.join(workDir, 'tiingo-list-stub.mjs')
+  // The columns of Tiingo's supported_tickers.csv that lib/tiingo.ts reads. AAA trades today, OLD stopped in 2000.
+  const today = new Date().toISOString().slice(0, 10)
+  const csv = [
+    'ticker,exchange,assetType,priceCurrency,startDate,endDate',
+    `AAA,NYSE,Stock,USD,2000-01-03,${today}`,
+    'OLD,NASDAQ,Stock,USD,1999-01-04,2000-01-03',
+  ].join('\n') + '\n'
+  fs.writeFileSync(zipPath, storedZip('supported_tickers.csv', Buffer.from(csv)))
+  fs.writeFileSync(stubPath, `import fs from 'node:fs'
+globalThis.fetch = async (input) => {
+  const url = String(typeof input === 'object' && input && 'url' in input ? input.url : input)
+  if (url !== 'https://apimedia.tiingo.com/docs/tiingo/daily/supported_tickers.zip') throw new Error('test: no network: ' + url)
+  fs.appendFileSync(${JSON.stringify(fetchLog)}, url + '\\n')
+  return new Response(fs.readFileSync(${JSON.stringify(zipPath)}), { status: 200 })
+}
+`)
+  const runSync = () => spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/batch-us-universe.ts'], {
+    cwd: root,
+    env: {
+      ...process.env,
+      NODE_OPTIONS: [process.env.NODE_OPTIONS, `--import=${pathToFileURL(stubPath).href}`].filter(Boolean).join(' '),
+    },
+    encoding: 'utf8',
+    timeout: 180_000,
+  })
+  const syncDb = createClient({ url: `file:${syncDbPath}` })
+  const latestSync = async () => (await syncDb.execute({
+    sql: US_UNIVERSE_LAST_REFRESH_SQL,
+    args: usUniverseLastRefreshArgs(new Date()),
+  })).rows[0]
+  try {
+    // 記録を書けたとき: 行が出て、行の値と記録の値が同じで、週次の確かめはその切りの日を使う。
+    const cutoffsNow = [usUniverseActivityCutoff(new Date())]
+    const ok = runSync()
+    cutoffsNow.push(usUniverseActivityCutoff(new Date()))
+    assert.equal(ok.status, 0, `${ok.stdout}\n${ok.stderr}`)
+    assert.equal(fs.readFileSync(fetchLog, 'utf8').trim().split('\n').length, 1, 'the made-up list was used')
+    const line = ok.stdout.match(/US universe complete: fetched=2, saved=2, failed=0, reconciled=true, activityCutoff=(\d{4}-\d{2}-\d{2}), run=(\d+)/)
+    assert.ok(line, ok.stdout)
+    assert.ok(cutoffsNow.includes(line[1]), `the cutoff of the run: ${line[1]}`)
+    assert.ok(ok.stdout.indexOf('US universe activity reconciled:') < ok.stdout.indexOf('US universe complete:'))
+    const recorded = (await syncDb.execute({
+      sql: "SELECT status, json_extract(payload_json, '$.reconciled') AS reconciled, json_extract(payload_json, '$.activityCutoff') AS activityCutoff FROM market_data_runs WHERE id = ?",
+      args: [Number(line[2])],
+    })).rows[0]
+    assert.deepEqual([recorded.status, Number(recorded.reconciled), recorded.activityCutoff], ['success', 1, line[1]])
+    const active = (await syncDb.execute("SELECT ticker, active FROM market_universe WHERE market = 'US' ORDER BY ticker")).rows
+    assert.deepEqual(active.map((row) => [row.ticker, Number(row.active)]), [['AAA', 1], ['OLD', 0]])
+    const used = await latestSync()
+    const weekly = usUniverseHealthCutoff({
+      fromLastRefresh: true,
+      refresh: { status: used.status, startedAtSeconds: used.startedAtSeconds, reconciled: used.reconciled, activityCutoff: used.activityCutoff },
+      reference: new Date(),
+    })
+    assert.deepEqual([weekly.source, weekly.cutoff], ['last-refresh', line[1]])
+
+    // 記録を書けなかったとき（成功の記録への更新を DB が拒む）: 一覧は書き直しても、行は出ず、記録は failed。
+    await syncDb.execute(`CREATE TRIGGER test_refuse_success_record BEFORE UPDATE OF status ON market_data_runs
+      WHEN NEW.status = 'success' BEGIN SELECT RAISE(ABORT, 'test: the record write failed'); END`)
+    const refused = runSync()
+    assert.equal(refused.status, 1, `${refused.stdout}\n${refused.stderr}`)
+    assert.match(refused.stdout, /US universe activity reconciled:/, 'the list was rewritten')
+    assert.doesNotMatch(refused.stdout, /US universe complete:/, 'no line without the record')
+    assert.match(refused.stderr, /test: the record write failed/)
+    const failedRun = await latestSync()
+    assert.equal(failedRun.status, 'failed')
+    const afterRefusal = usUniverseHealthCutoff({
+      fromLastRefresh: true,
+      refresh: { status: failedRun.status, startedAtSeconds: failedRun.startedAtSeconds, reconciled: failedRun.reconciled, activityCutoff: failedRun.activityCutoff },
+      reference: new Date(),
+    })
+    assert.equal(afterRefusal.source, 'wall-clock-refresh-not-finished')
+  } finally {
+    syncDb.close()
+  }
+  fs.rmSync(workDir, { recursive: true, force: true })
+}
+
+/** A zip with one stored (uncompressed) entry, as lib/tiingo.ts extractCsvFromZip reads it. It does not check the CRC. */
+function storedZip(name: string, data: Buffer): Buffer {
+  const fileName = Buffer.from(name)
+  const local = Buffer.alloc(30)
+  local.writeUInt32LE(0x04034b50, 0)
+  local.writeUInt16LE(20, 4)
+  local.writeUInt32LE(data.length, 18)
+  local.writeUInt32LE(data.length, 22)
+  local.writeUInt16LE(fileName.length, 26)
+  const central = Buffer.alloc(46)
+  central.writeUInt32LE(0x02014b50, 0)
+  central.writeUInt16LE(20, 4)
+  central.writeUInt16LE(20, 6)
+  central.writeUInt32LE(data.length, 20)
+  central.writeUInt32LE(data.length, 24)
+  central.writeUInt16LE(fileName.length, 28)
+  const centralOffset = local.length + fileName.length + data.length
+  const end = Buffer.alloc(22)
+  end.writeUInt32LE(0x06054b50, 0)
+  end.writeUInt16LE(1, 8)
+  end.writeUInt16LE(1, 10)
+  end.writeUInt32LE(central.length + fileName.length, 12)
+  end.writeUInt32LE(centralOffset, 16)
+  return Buffer.concat([local, fileName, data, central, fileName, end])
 }
 
 main().catch((error) => {
