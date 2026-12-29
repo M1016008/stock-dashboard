@@ -94,8 +94,9 @@ export function parseConsolidatedBusiness(text: string | null | undefined): Cons
   let overseasLabel: ConsolidatedBusiness['overseasLabel'] = null
   const overseasAt = body.search(/【(?:海外|輸出)】/)
   if (overseasAt >= 0) {
-    // 数の後ろに読めない字が続くときは、切り捨てずに文のまま出す（決算期の〈〉だけは外してよい）
-    const match = body.slice(overseasAt).match(/^【(海外|輸出)】\s*(\d+(?:\.\d+)?)\s*(?:[<〈《][^>〉》]*[>〉》])?\s*$/)
+    // 数の後ろに読めない字が続くときは、切り捨てずに文のまま出す。外してよいのは決算期の〈26・3〉の形だけ
+    // （〈北米30〉のような注記は消さない。Codex 12/30 2 周目）
+    const match = body.slice(overseasAt).match(/^【(海外|輸出)】\s*(\d+(?:\.\d+)?)\s*(?:[<〈《]\s*\d{2}\s*[・.]\s*\d{1,2}\s*[>〉》])?\s*$/)
     if (!match) return null
     overseasLabel = match[1] as '海外' | '輸出'
     overseas = Number(match[2])
