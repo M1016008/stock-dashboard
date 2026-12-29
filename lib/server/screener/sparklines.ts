@@ -30,29 +30,35 @@ export type ScreenerSparklines = {
   date: string
   // 線の始まりの日（20 営業日前）。その日までの日が 21 本に満たないときは null（20日騰落と同じく出さない）
   startDate: string | null
-  // 銘柄ごとの終値（古い順）。株価の無い銘柄は入れない
+  // 銘柄ごとの終値（古い順）。株価の無い銘柄と、その日の終値が無い（0 円を含む）銘柄は入れない
   series: Record<string, number[]>
 }
 
 export async function loadScreenerSparklines(date: string, tickers: string[]): Promise<ScreenerSparklines> {
-  const start = await execGet<{ date: string | null }>(
-    `SELECT CASE WHEN COUNT(*) = ${SPARKLINE_POINTS} THEN MIN(date) END AS date
+  const start = await execGet<{ date: string | null; end_date: string | null }>(
+    `SELECT CASE WHEN COUNT(*) = ${SPARKLINE_POINTS} THEN MIN(date) END AS date, MAX(date) AS end_date
      FROM (SELECT DISTINCT date FROM ohlcv_daily WHERE date <= ? ORDER BY date DESC LIMIT ${SPARKLINE_POINTS})`,
     [date],
   )
   const startDate = start?.date ?? null
-  if (!startDate) return { date, startDate, series: {} }
-  const rows = await execAll<{ ticker: string; close: number | null }>(
-    `SELECT ticker, close FROM ohlcv_daily
+  const endDate = start?.end_date ?? null
+  if (!startDate || !endDate) return { date, startDate, series: {} }
+  const rows = await execAll<{ ticker: string; date: string; close: number | null }>(
+    `SELECT ticker, date, close FROM ohlcv_daily
      WHERE ticker IN (${tickers.map(() => '?').join(', ')}) AND date >= ? AND date <= ?
      ORDER BY ticker, date`,
     [...tickers, startDate, date],
   )
-  const series: Record<string, number[]> = {}
+  const lines: Record<string, { last: string; closes: number[] }> = {}
   for (const row of rows) {
     const close = Number(row.close)
     if (!Number.isFinite(close) || close <= 0) continue
-    ;(series[row.ticker] ??= []).push(close)
+    const line = (lines[row.ticker] ??= { last: row.date, closes: [] })
+    line.last = row.date
+    line.closes.push(close)
   }
+  // 終わりの日（その日）に正の終値が無い銘柄は線も出さない（20日騰落も「—」。線だけ前の日で終わらせない）
+  const series: Record<string, number[]> = {}
+  for (const [ticker, line] of Object.entries(lines)) if (line.last === endDate) series[ticker] = line.closes
   return { date, startDate, series }
 }
