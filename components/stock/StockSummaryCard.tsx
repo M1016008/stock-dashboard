@@ -8,9 +8,10 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { MarketBadge } from '@/components/ui/MarketBadge'
 import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import {
+  formatLargeJp,
   formatPrice,
   formatSignedPercent,
-  formatYenCompact,
+  formatSignedPrice,
   businessKindOf,
   parseConsolidatedBusiness,
   sessionReturn,
@@ -125,7 +126,7 @@ export function StockSummaryCard({
               {marketSegment}
             </span>
           )}
-          <WatchlistButton ticker={ticker} size="md" />
+          <WatchlistButton ticker={ticker} size="md" withLabel />
         </div>
         <ClassificationPath
           sector17={sector17}
@@ -145,7 +146,7 @@ export function StockSummaryCard({
                 <span className="num text-[30px] font-semibold leading-[1.1] text-[var(--color-text-primary)]" data-price>{formatPrice(quote.price)}</span>
                 <span className="text-[13px] text-[var(--color-text-secondary)]">円</span>
                 <span className={`num text-[15px] font-semibold ${toneClass(quote.change)}`} data-percent>
-                  {quote.change > 0 ? '+' : ''}{formatPrice(quote.change)}（{formatSignedPercent(quote.changePercent)}）
+                  {formatSignedPrice(quote.change)}（{formatSignedPercent(quote.changePercent)}）
                 </span>
               </div>
             </>
@@ -159,11 +160,11 @@ export function StockSummaryCard({
           <SummaryValue label="始値" value={formatPrice(priceRow?.open)} reason={quote && !priceRow ? missingRowReason(history, historyFailed) : null} />
           <SummaryValue label="高値" value={formatPrice(priceRow?.high)} reason={quote && !priceRow ? missingRowReason(history, historyFailed) : null} />
           <SummaryValue label="安値" value={formatPrice(priceRow?.low)} reason={quote && !priceRow ? missingRowReason(history, historyFailed) : null} />
-          <SummaryValue label="出来高" value={quote ? quote.volume.toLocaleString('ja-JP') : '—'} />
-          <SummaryValue label="売買代金" note="終値×出来高" value={formatYenCompact(turnover)} />
+          <SummaryValue label="出来高" value={quote ? formatLargeJp(quote.volume) : '—'} />
+          <SummaryValue label="売買代金" note="終値×出来高" value={formatLargeJp(turnover)} />
           <SummaryValue
             label="時価総額"
-            value={analysisDate ? '—' : formatYenCompact(quote?.marketCap)}
+            value={analysisDate ? '—' : formatLargeJp(quote?.marketCap)}
             reason={analysisDate ? '過去の日の株数が無いため出していません' : quote && quote.marketCap == null ? '株数がありません' : null}
           />
         </dl>
@@ -218,11 +219,11 @@ function SummaryValue({
       </dt>
       <dd
         className={`num m-0 whitespace-nowrap ${strong ? 'text-[15px] font-semibold' : 'text-[13px] text-[var(--color-text-primary)]'} ${tone ?? ''}`}
-        title={value === '—' && reason ? reason : undefined}
       >
         {value}
-        {value === '—' && reason && <span className="sr-only">（{reason}）</span>}
       </dd>
+      {/* 「—」の理由は画面に出す（決まり 2.4。hover だけだと携帯で読めない。⑤の読み 12/30） */}
+      {value === '—' && reason && <dd className="m-0 max-w-[11em] text-[11px] leading-snug text-[var(--color-text-tertiary)]">{reason}</dd>}
     </div>
   )
 }
@@ -357,7 +358,7 @@ function ShikihoRow({
                 <span key={`${segment.name}-${index}`} className="inline-flex items-center gap-1">
                   <span aria-hidden="true" className="h-2.5 w-2.5 rounded-[2px]" style={{ background: SEGMENT_COLORS[index % SEGMENT_COLORS.length] }} />
                   {segment.name} {segment.share}%
-                  {segment.margin != null && <span className="text-[var(--color-text-tertiary)]">（利益率 {segment.margin}%）</span>}
+                  {segment.margin != null && <span className="text-[var(--color-text-tertiary)]">（利益率 {segment.margin < 0 ? '−' : ''}{Math.abs(segment.margin)}%）</span>}
                 </span>
               ))}
               {parsed.overseas != null && <span className="text-[var(--color-text-tertiary)]">{parsed.overseasLabel === '輸出' ? '輸出' : '海外売上'} {parsed.overseas}%</span>}

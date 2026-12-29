@@ -24,7 +24,7 @@ import { CandlestickChart } from '@/components/charts/CandlestickChart'
 import { PerformanceCard } from '@/components/stock/PerformanceCard'
 import { EarningsCard } from '@/components/stock/EarningsCard'
 import { StockSummaryCard } from '@/components/stock/StockSummaryCard'
-import { formatPrice as formatSummaryPrice, formatSignedPercent, toneClass as summaryTone } from '@/lib/stock-summary'
+import { formatPrice as formatSummaryPrice, formatSignedPercent, formatSignedPrice, toneClass as summaryTone } from '@/lib/stock-summary'
 import { Notice } from '@/components/ui/EmptyState'
 import { StageTimeline, type StageTimelineSnapshot } from '@/components/stock/StageTimeline'
 import { SmaDynamicsSection } from '@/components/stock/sma-dynamics/SmaDynamicsSection'
@@ -483,7 +483,7 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
                 <>
                   <span className="num text-[13px] font-semibold text-[var(--color-text-primary)]">{formatSummaryPrice(displayedQuote.price)}円</span>
                   <span className={`num text-[12px] font-semibold ${summaryTone(displayedQuote.change)}`}>
-                    {displayedQuote.change > 0 ? '+' : ''}{formatSummaryPrice(displayedQuote.change)}（{formatSignedPercent(displayedQuote.changePercent)}）
+                    {formatSignedPrice(displayedQuote.change)}（{formatSignedPercent(displayedQuote.changePercent)}）
                   </span>
                 </>
               )}

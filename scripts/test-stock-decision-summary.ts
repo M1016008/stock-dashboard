@@ -641,7 +641,7 @@ assert.match(summaryCardSource, /RETURN_DAYS = \[5, 20, 60\] as const/)
 assert.match(summaryCardSource, /sessionReturn\(history\.rows, history\.marketSessions, anchorDate, days\)/)
 assert.match(summaryCardSource, /period: '6mo', meta: '1', calendar: '1'/)
 assert.match(summaryCardSource, /if \(analysisDate\) params\.set\('asOfDate', analysisDate\)/, '過去の日はその日までの値で数える')
-assert.match(summaryCardSource, /analysisDate \? '—' : formatYenCompact\(quote\?\.marketCap\)/, '過去の日の時価総額は今の株数で作らない')
+assert.match(summaryCardSource, /analysisDate \? '—' : formatLargeJp\(quote\?\.marketCap\)/, '過去の日の時価総額は今の株数で作らない')
 assert.match(summaryCardSource, /特色・連結事業は現在情報のため、過去の日では表示していません/)
 assert.match(summaryCardSource, /出典：会社四季報/)
 assert.match(summaryCardSource, /parseConsolidatedBusiness\(business\)/)
@@ -650,7 +650,14 @@ assert.match(summaryCardSource, /\{parsed\?\.kind \?\? businessKindOf\(business\
 assert.match(summaryCardSource, /\{parsed\.overseasLabel === '輸出' \? '輸出' : '海外売上'\} \{parsed\.overseas\}%/)
 assert.match(summaryCardSource, /max-sm:line-clamp-2/, '携帯の特色は 2 行で切り、押すと全部（計画書 11 章）')
 assert.match(summaryCardSource, /min-h-\[44px\] self-start[^"]*sm:hidden/)
-assert.match(summaryCardSource, /\{value === '—' && reason && <span className="sr-only">/, '値が無いときは「—」と理由')
+assert.match(summaryCardSource, /\{value === '—' && reason && <dd className="m-0 max-w-\[11em\] text-\[11px\][^"]*">\{reason\}<\/dd>\}/, '値が無いときは「—」と理由を画面に（決まり 2.4）')
+assert.doesNotMatch(summaryCardSource, /title=\{value === '—' && reason/, '理由を hover だけにしない')
+// 監視に追加は字と枠つき、携帯は 44px（見本・決まり 3.1。⑤の読み 12/30）。ほかの画面の星だけの形は変えない
+assert.match(summaryCardSource, /<WatchlistButton ticker=\{ticker\} size="md" withLabel \/>/)
+const watchlistButtonSource = readFileSync('components/ui/WatchlistButton.tsx', 'utf8')
+assert.match(watchlistButtonSource, /withLabel = false/)
+assert.match(watchlistButtonSource, /withLabel \? 'min-h-11 [^']*sm:min-h-8' : undefined/)
+assert.match(watchlistButtonSource, /\{withLabel && <span aria-hidden="true">\{active \? '監視中' : '監視に追加'\}<\/span>\}/)
 const shikihoOverview = stockDetailSource.slice(
   stockDetailSource.indexOf('function ShikihoOverviewSection'),
   stockDetailSource.indexOf('function ShikihoArticle'),
