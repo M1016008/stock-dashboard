@@ -75,7 +75,8 @@ export function checkPracticeRoot(givenRoot: string, env: NodeJS.ProcessEnv = pr
   if (!givenRoot.trim()) throw new Error('no practice root given')
   const root = fs.realpathSync(givenRoot)
   // Codex 12/30 (#219, round 2): a test scope is believed only with the whole isolated test runtime, and only for a root inside
-  // its temporary root; anything else gets the development rules (the OWC development area), even with the scope set.
+  // its temporary root (stockboard-test-*). A test scope that is not believed is refused, not taken as development: unset it
+  // to practise (the development rules, the OWC development area, apply without it).
   let testRoot = false
   if (env.STOCKBOARD_RUNTIME_SCOPE === 'test') {
     const isolationRoot = assertIsolatedRuntimeEnvironment(env) === 'test' ? fs.realpathSync(env.STOCKBOARD_ISOLATION_ROOT ?? '') : ''
@@ -91,9 +92,22 @@ export function checkPracticeRoot(givenRoot: string, env: NodeJS.ProcessEnv = pr
   if (!markerStat.isFile() || markerStat.nlink > 1 || markerStat.size > 4_096) {
     throw new Error(`${markerFile} is not a small regular file of its own: not read`)
   }
-  const markerHandle = fs.openSync(markerFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  // Opened without waiting (a pipe put in its place after the check does not block) and checked again on the open file: the
+  // same file as checked, still small and of its own; read up to the limit only (Codex 12/30, #219 fix check).
+  const markerHandle = fs.openSync(markerFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
   let markerText: string
-  try { markerText = fs.readFileSync(markerHandle, 'utf8') } finally { fs.closeSync(markerHandle) }
+  try {
+    const opened = fs.fstatSync(markerHandle)
+    if (!opened.isFile() || opened.nlink > 1 || opened.dev !== markerStat.dev || opened.ino !== markerStat.ino) {
+      throw new Error(`${markerFile} changed while it was checked: not read`)
+    }
+    const buffer = Buffer.alloc(4_097)
+    const length = fs.readSync(markerHandle, buffer, 0, buffer.length, 0)
+    if (length > 4_096) throw new Error(`${markerFile} grew past 4 KiB while it was read: not used`)
+    markerText = buffer.subarray(0, length).toString('utf8')
+  } finally {
+    fs.closeSync(markerHandle)
+  }
   const marker = JSON.parse(markerText) as { root?: unknown }
   if (marker.root !== root) throw new Error(`${PRACTICE_ROOT_MARKER} names ${String(marker.root)}, not ${root} (a copied mark is refused)`)
   if (!testRoot) {
