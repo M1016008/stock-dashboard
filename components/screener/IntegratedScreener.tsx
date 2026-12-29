@@ -398,7 +398,10 @@ export function IntegratedScreener() {
         if (!result.ok) throw new Error(payload.message ?? '統合スクリーナーの取得に失敗しました。')
         setResponse(payload)
       }).catch((cause) => {
-        if ((cause as Error).name !== 'AbortError') setError(cause instanceof Error ? cause.message : String(cause))
+        if ((cause as Error).name === 'AbortError') return
+        // 前の検索の行を、選んだ条件・基準日の結果に見せない（通信の失敗も同じ）
+        setResponse(null)
+        setError(cause instanceof Error ? cause.message : String(cause))
       }).finally(() => setLoading(false))
     }, 180)
     return () => { window.clearTimeout(timer); controller.abort() }
@@ -823,7 +826,7 @@ export function IntegratedScreener() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-2">
           <div className="flex items-baseline gap-2" aria-live="polite">
             <h2 id="integrated-screener-results" className="text-[13px] font-bold text-[var(--color-text-primary)]">検索結果</h2>
-            <span className="text-[22px] font-bold leading-none tabular-nums text-[var(--color-text-primary)]">{loading ? '—' : (response?.total ?? 0).toLocaleString('ja-JP')}</span>
+            <span className="text-[22px] font-bold leading-none tabular-nums text-[var(--color-text-primary)]">{loading || !response ? '—' : response.total.toLocaleString('ja-JP')}</span>
             <span className="text-[11px] text-[var(--color-text-muted)]">銘柄 / 母数 {response?.universe.toLocaleString('ja-JP') ?? '—'}</span>
             {loading && response && <LoaderCircle size={13} className="animate-spin text-[var(--color-text-tertiary)]" aria-label="更新中" />}
           </div>

@@ -13,8 +13,13 @@ import {
 import { getUsDisplayName } from '@/lib/us-symbol-aliases'
 import { usInvestableSymbolSql } from '@/lib/us-symbol-quality'
 import {
+  US_MONTHLY_MA_GENERATION_RUN_SQL,
+  US_MONTHLY_MA_LIST_IDENTITY_SQL,
   attestUsMonthlyMaGeneration,
+  usMonthlyMaSourceKey,
+  withSnapshotMaxComputedAt,
   type UsMonthlyMaGenerationRun,
+  type UsMonthlyMaSourceIdentity,
 } from '@/lib/server/us-monthly-ma-generation'
 import {
   US_MONTHLY_MA_DEFINITION_VERSION,
@@ -49,39 +54,17 @@ globalForUsMonthlyMa.usMonthlyMaSourceCache = sourceCache
 
 async function readSourceIdentity(): Promise<{
   latestDate: string | null
-  priceMaxImportedAt: number | null
+  sourceKey: string
   sourceRun: UsMonthlyMaGenerationRun | undefined
 }> {
-  const [latest, sourceRun] = await Promise.all([
-    execGet<{ date: string | null; priceMaxImportedAt: number | null }>(
-      `WITH latest AS (
-         SELECT MAX(s.date) AS date
-         FROM market_daily_snapshots s
-         WHERE s.market = 'US'
-           AND EXISTS (
-             SELECT 1 FROM market_ohlcv_daily calendar
-             WHERE calendar.market = 'US' AND calendar.ticker = 'SPY' AND calendar.date = s.date
-           )
-       )
-       SELECT latest.date,
-         (SELECT MAX(prices.imported_at)
-          FROM market_ohlcv_daily prices
-          WHERE prices.market = 'US' AND prices.date <= latest.date) AS priceMaxImportedAt
-       FROM latest`,
-    ),
-    execGet<UsMonthlyMaGenerationRun>(
-      `SELECT id, status, payload_json AS payloadJson,
-         total_tickers AS totalTickers, succeeded, failed, finished_at AS finishedAt,
-         (SELECT MAX(computed_at) FROM market_daily_snapshots WHERE market = 'US') AS snapshotMaxComputedAt
-       FROM market_data_runs
-       WHERE market = 'US' AND job_type = 'snapshot_compute' AND status = 'success'
-       ORDER BY id DESC LIMIT 1`,
-    ),
+  const [identity, run] = await Promise.all([
+    execGet<UsMonthlyMaSourceIdentity>(US_MONTHLY_MA_LIST_IDENTITY_SQL, [US_MONTHLY_MA_LIST_HISTORY_SESSIONS]),
+    execGet<Omit<UsMonthlyMaGenerationRun, 'snapshotMaxComputedAt'>>(US_MONTHLY_MA_GENERATION_RUN_SQL),
   ])
   return {
-    latestDate: latest?.date ?? null,
-    priceMaxImportedAt: latest?.priceMaxImportedAt ?? null,
-    sourceRun,
+    latestDate: identity?.latestDate ?? null,
+    sourceKey: identity ? usMonthlyMaSourceKey(identity) : '',
+    sourceRun: withSnapshotMaxComputedAt(run, identity),
   }
 }
 
@@ -269,7 +252,7 @@ export async function usMonthlyMaMonitorResponse(request: NextRequest) {
      AND anchor_snapshot.date = ma15_boundary_dates.anchorDate
     ORDER BY base.ticker, base.date`
 
-    const sourceCacheKey = `${sourceIdentity.latestDate}:${sourceIdentity.priceMaxImportedAt ?? 'null'}:${generation.generation}`
+    const sourceCacheKey = `${sourceIdentity.sourceKey}:${generation.generation}`
     let sourceBundle = sourceCache.get(sourceCacheKey)
     if (!sourceBundle) {
       sourceBundle = (async (): Promise<MonthlyMaSourceBundle> => {
@@ -290,8 +273,7 @@ export async function usMonthlyMaMonitorResponse(request: NextRequest) {
         const completedIdentity = await readSourceIdentity()
         const completedGeneration = attestUsMonthlyMaGeneration(completedIdentity.sourceRun)
         if (
-          completedIdentity.latestDate !== sourceIdentity.latestDate
-          || completedIdentity.priceMaxImportedAt !== sourceIdentity.priceMaxImportedAt
+          completedIdentity.sourceKey !== sourceIdentity.sourceKey
           || !completedGeneration.ok
           || completedGeneration.generation !== generation.generation
         ) {
@@ -316,8 +298,7 @@ export async function usMonthlyMaMonitorResponse(request: NextRequest) {
     const responseIdentity = await readSourceIdentity()
     const responseGeneration = attestUsMonthlyMaGeneration(responseIdentity.sourceRun)
     if (
-      responseIdentity.latestDate !== sourceIdentity.latestDate
-      || responseIdentity.priceMaxImportedAt !== sourceIdentity.priceMaxImportedAt
+      responseIdentity.sourceKey !== sourceIdentity.sourceKey
       || !responseGeneration.ok
       || responseGeneration.generation !== generation.generation
     ) {

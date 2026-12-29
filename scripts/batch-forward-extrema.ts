@@ -310,19 +310,21 @@ async function loadBarsBatch(tickers: string[]): Promise<Map<string, Bar[]>> {
   let rows: Array<Bar & { ticker: string }>
   if (RECENT_DAYS > 0 && !END_DATE) {
     const loadBars = recentForwardExtremaLoadBars(RECENT_DAYS, HORIZONS)
+    // Each ticker's latest loadBars bars ((ticker, date) is the primary key), read
+    // from the newest bar backwards instead of numbering the ticker's whole history.
+    const uniqueTickers = [...new Set(tickers)]
     rows = await execAll<Bar & { ticker: string }>(
-      `
-        SELECT ticker, date, high, low, close
-        FROM (
-          SELECT ticker, date, high, low, close,
-                 ROW_NUMBER() OVER (PARTITION BY ticker ORDER BY date DESC) AS recent_rank
+      `${uniqueTickers.map(() => `
+        SELECT * FROM (
+          SELECT ticker, date, high, low, close
           FROM ohlcv_daily
-          WHERE ticker IN (${placeholders})
-        )
-        WHERE recent_rank <= ?
+          WHERE ticker = ?
+          ORDER BY date DESC
+          LIMIT ?
+        )`).join(' UNION ALL ')}
         ORDER BY ticker, date
       `,
-      [...tickers, loadBars],
+      uniqueTickers.flatMap((ticker) => [ticker, loadBars]),
     )
   } else {
     rows = await execAll<Bar & { ticker: string }>(
@@ -560,12 +562,30 @@ async function refreshCoverageDates(
       args: selected,
     },
     {
+      // The distinct (horizon_days, date) pairs of forward_extrema, found by jumping
+      // from one date to the next in fext_horizon_date_idx instead of reading every
+      // ticker's entry for every date.
       sql: `
+        WITH RECURSIVE
+          horizon(horizon_days) AS (VALUES ${selected.map(() => '(?)').join(', ')}),
+          pair(horizon_days, date) AS (
+            SELECT horizon_days, (
+              SELECT MIN(f.date) FROM forward_extrema f INDEXED BY fext_horizon_date_idx
+              WHERE f.horizon_days = horizon.horizon_days
+            )
+            FROM horizon
+            UNION ALL
+            SELECT horizon_days, (
+              SELECT MIN(f.date) FROM forward_extrema f INDEXED BY fext_horizon_date_idx
+              WHERE f.horizon_days = pair.horizon_days AND f.date > pair.date
+            )
+            FROM pair
+            WHERE pair.date IS NOT NULL
+          )
         INSERT INTO forward_extrema_date_coverage (horizon_days, date, updated_at)
         SELECT horizon_days, date, unixepoch()
-        FROM forward_extrema INDEXED BY fext_horizon_date_idx
-        WHERE horizon_days IN (${placeholders})
-        GROUP BY horizon_days, date
+        FROM pair
+        WHERE date IS NOT NULL
       `,
       args: selected,
     },

@@ -276,9 +276,11 @@ async function main() {
       UPDATE_CHILD_TIMEOUT_MINUTES: process.env.UPDATE_VALUATION_SERVING_TIMEOUT_MINUTES ?? '30',
     }, heartbeat)
     await lock.heartbeat()
+    // Builds the latest date only when its inputs changed since the stored build
+    // (INTEGRATED_SCREENER_FORCE=1 still rebuilds it every time).
     await runRequired('scripts/backfill-integrated-screener.ts', {
       UPDATE_CHILD_TIMEOUT_MINUTES: process.env.UPDATE_INTEGRATED_SCREENER_TIMEOUT_MINUTES ?? '10',
-      INTEGRATED_SCREENER_FORCE: '1',
+      INTEGRATED_SCREENER_LATEST: '1',
     }, heartbeat)
     await lock.heartbeat()
     // Keep serving ML in lockstep with the newly published JP price date. The

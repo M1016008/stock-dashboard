@@ -3,6 +3,7 @@
 // 1〜2週間のチャート形状判断向けに、SMAの速度・加速度・距離変化を特徴量化する。
 
 import { execAll, execBatch, execRun } from '@/lib/db/client'
+import { ohlcvHistoryAtLeastSql } from '@/lib/db/ohlcv-history-sql'
 import { loadPhysicsSectorDates, physicsSectorNames, type PhysicsSectorNames } from '@/lib/ml/physics-sector-context'
 import {
   ML_PHYSICS_FEATURE_SET,
@@ -504,9 +505,15 @@ async function tickers(): Promise<string[]> {
     if (!date) return []
     const where: string[] = [
       `d.date = ?`,
-      `f.ticker IS NULL`,
+      `NOT EXISTS (
+        SELECT 1
+        FROM ml_feature_vectors_v2 f
+        WHERE f.ticker = d.ticker
+          AND f.date = d.date
+          AND f.feature_set = ?
+      )`,
     ]
-    const args: Array<string | number> = [ML_PHYSICS_FEATURE_SET, date]
+    const args: Array<string | number> = [date, ML_PHYSICS_FEATURE_SET]
     if (TICKER_START) {
       where.push(`d.ticker >= ?`)
       args.push(TICKER_START)
@@ -521,18 +528,13 @@ async function tickers(): Promise<string[]> {
         WHERE u.ticker = d.ticker AND COALESCE(u.active, 1) = 1
       )`)
     }
-    args.push(MIN_HISTORY_DAYS)
+    where.push(ohlcvHistoryAtLeastSql('d.ticker', MIN_HISTORY_DAYS))
     const limitSql = TICKER_LIMIT > 0 ? ` LIMIT ${TICKER_LIMIT}` : ''
     const rows = await execAll<{ ticker: string }>(
       `
       SELECT d.ticker
       FROM daily_snapshots d
-      LEFT JOIN ml_feature_vectors_v2 f
-        ON f.ticker = d.ticker
-       AND f.date = d.date
-       AND f.feature_set = ?
       WHERE ${where.join(' AND ')}
-        AND (SELECT COUNT(*) FROM ohlcv_daily h WHERE h.ticker = d.ticker) >= ?
       ORDER BY d.ticker${limitSql}
       `,
       args,

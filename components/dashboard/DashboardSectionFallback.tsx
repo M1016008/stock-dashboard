@@ -13,6 +13,7 @@ import {
 
 export const DASHBOARD_SECTION_META = {
   momentum: { label: '市場マップ', description: '勢いの4レーンと17業種のPMS分布', height: 760 },
+  'stage-distribution': { label: '6ステージの分布', description: '日本株全体の6ステージの割合と前日・先週との違い', height: 420 },
   signals: { label: '売買候補', description: 'シナリオを集約した買う/売る候補', height: 900 },
   'trade-overview': { label: 'シナリオ進捗', description: '保存した売買シナリオの到達・撤退', height: 420 },
   events: { label: '決算・材料', description: '決算予定と発表後、株探の材料ニュース', height: 560 },
@@ -175,6 +176,19 @@ function SectionBody({ section }: { section: DashboardSectionId }) {
                 </div>
               ))}
             </div>
+          </div>
+        </div>
+      )
+    case 'stage-distribution':
+      return (
+        <div className="grid min-w-0 gap-4">
+          <SkeletonBlock className="h-3 w-2/5" />
+          <SkeletonBlock className="h-7 w-56" />
+          <div className="flex flex-col gap-5 md:flex-row">
+            <div className="min-w-0 flex-1">
+              <RowLines rows={6} rowClassName="grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center gap-x-4 py-2" />
+            </div>
+            <SkeletonBlock className="mx-auto h-[112px] w-[112px] rounded-full" />
           </div>
         </div>
       )
