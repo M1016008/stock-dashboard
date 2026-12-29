@@ -139,6 +139,25 @@ import { DatabaseSync } from 'node:sqlite'
     assert.deepEqual(acceptEndedEmpties(2, target, { run: run19(2), rows: [jatt, syy] }, log19, c19(2))?.tickers.map((t) => t.ticker), ['JATT', 'SYY'])
     assert.equal(acceptEndedEmpties(2, target, { run: run19(2), rows: [jatt, syy] }, log19, c19(2), 0), null)
   }
+  // 本物の記録 (scratchpad/p3c/empty9/result.txt、12/29 22:03 の読み。回 1635・対象 2026-12-28・全件 11533・成功 11430・行 11466・その日の行が無い 94)。
+  // 空 9 件はどれも end 12-25 (休場日)・最後 12-24 で、最終日まで足りない取引日は 0。1 件ずつは通り、9 件は数の上限で止まる。
+  {
+    const target = '2026-12-28'; const log29 = { targets: 11533, activeInvestable: 11533, slaTargetDate: target, succeeded: 11430, rows: 11466 }
+    const run29 = (n: number) => ({ id: 1635, status: 'partial', startedAt: 1798507810, finishedAt: 1798511354, totalTickers: 11533, succeeded: 11430, failed: 0, rowsInserted: 11466,
+      payloadJson: JSON.stringify({ limit: null, tickers: null, slaTargetDate: target, pendingEmpty: n, pendingTargetMissing: 94, temporaryNotFound: 0, deferred: 0, promotionGuardTriggered: false }) })
+    const c29 = (n: number) => ({ status: 'partial', failed: 0, pendingEmpty: n, pendingTargetMissing: 94, temporaryNotFound: 0, deferred: 0, promotionGuardTriggered: 'false', latest: target })
+    const nine = ['AYTU', 'CPAC', 'GLCR', 'IBTG', 'IRDM', 'MCTA', 'MKTX', 'PULM', 'RVMDW'].map((ticker) => ({ ticker, status: 'PENDING', statusReason: 'EMPTY_RESPONSE',
+      lastObservedTargetDate: target, lastSuccessDataDate: '2026-12-24', endDate: '2026-12-25', heldLastDate: '2026-12-24' }))
+    const at29 = (rows: typeof nine) => acceptEndedEmpties(rows.length, target, { run: run29(rows.length), rows }, log29, c29(rows.length))
+    assert.equal(usTradingDaysAfter('2026-12-24', '2026-12-25'), 0, '12/25 is a US holiday')
+    assert.deepEqual(at29(nine.slice(0, 1))?.tickers.map((t) => t.ticker), ['AYTU'])
+    assert.deepEqual(at29(nine.slice(0, US_EMPTY_ENDED_MAX))?.tickers.map((t) => t.ticker), ['AYTU', 'CPAC', 'GLCR'])
+    assert.equal(at29(nine), null, '9 empties exceed the count cap')
+    assert.equal(at29(nine.slice(0, US_EMPTY_ENDED_MAX + 1)), null)
+    // 最終日が休場日でも、数えるのは取引日: 12-23 まで (足りないのは 12-24 の 1 日) は通り、12-22 まで (12-23・12-24 の 2 日) は止まる。
+    assert.equal(at29([{ ...nine[0], heldLastDate: '2026-12-23' }])?.tickers.length, 1)
+    assert.equal(at29([{ ...nine[0], heldLastDate: '2026-12-22' }]), null)
+  }
   for (const endDate of ['2026-11-27', '2026-11-28', null, '2026/11/26']) stop(withEmpty(1), ev([{ ...ibo, endDate }]))
   stop(withEmpty(1), ev([{ ...ibo, lastObservedTargetDate: '2026-11-26' }])); stop(withEmpty(1), ev([{ ...ibo, status: 'PERMANENTLY_UNAVAILABLE' }]))
   stop(withEmpty(1), ev([{ ...ibo, statusReason: 'TARGET_DATE_MISSING' }])); stop(withEmpty(2), ev([ibo, ibo]))
