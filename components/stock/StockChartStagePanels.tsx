@@ -61,6 +61,9 @@ export function useStockFirstScreenData(code: string, analysisDate: string | nul
     if (!ready) return
     const controller = new AbortController()
     const { signal } = controller
+    // 前の失敗の印は読み直す前に消す（A で失敗 → B → A に戻ったとき、読み直しの間と成功の後に「読めませんでした」を残さない）
+    setHistoryFailedKey(null)
+    setStage((current) => (current?.value.status === 'error' ? null : current))
     // チャート（1年まで）と、上のカードの四本値・5/20/60日騰落を 1 回で。過去の日はその日まで。
     // 2 年分を読むのは、1年の表示でも左端から 75日線を引くため（1 年分だと左の約 3.5 か月に線が無い）
     const historyParams = new URLSearchParams({ period: '2y', meta: '1', calendar: '1' })
