@@ -119,4 +119,16 @@ assert.match(core.replace(/\s+/g, ' '), /'stock', 'marketSegment', 'sectorLarge'
 // 銘柄の欄: 広い画面（1600 以上）では幅を広げ、切れた名前は欄の title（コードと全部の名前）で読める
 assert.match(jp, /key: 'stock',[^\n]*width: 'w-\[248px\] min-\[1600px\]:w-\[360px\]',\n\s+title: \(row\) => `\$\{row\.ticker\} \$\{row\.name\}`/)
 
+// 1 つの見出しで 2 つの並べ替え（コード・銘柄名。前の表は見出しが 2 つで、どちらでも並べ替えられた。Codex #200 R1）
+const twoKeys: Array<DataColumn<Row>> = [{ key: 'stock', label: 'コード・銘柄名', sortKeys: [{ key: 'ticker', label: 'コード' }, { key: 'name', label: '銘柄名' }], cell: (row) => row.code }]
+const pair = render({ columns: twoKeys, onSort: () => {}, sort: { key: 'name', dir: 'asc' } })
+assert.equal(pair.match(/<button/g)?.length, 2)
+assert.match(pair, /<th scope="col" aria-sort="ascending"/)
+assert.match(pair, />コード<\/button><span aria-hidden="true">・<\/span><button type="button" class="[^"]*text-\[var\(--color-brand-800\)\]">銘柄名<span aria-hidden="true"> ▲<\/span><\/button>/)
+assert.doesNotMatch(render({ columns: twoKeys, onSort: () => {}, sort: { key: 'value', dir: 'desc' } }), /aria-sort|▼|▲/)
+assert.doesNotMatch(render({ columns: twoKeys }), /<button/, 'onSort が無ければボタンにしない')
+assert.match(jp, /key: 'stock', label: 'コード・銘柄名', group: '銘柄', sortKeys: \[\{ key: 'ticker', label: 'コード' \}, \{ key: 'name', label: '銘柄名' \}\]/)
+// 見出しで選べる売買代金は、並べ替えの選ぶ欄にも有る（選ぶ欄と見出しの今の並べ替えがそろう）
+assert.match(jp, /\{ key: 'turnover', label: '売買代金（終値×出来高）', descLabel: '多い順', ascLabel: '少ない順' \},/)
+
 console.log('data-table tests passed')
