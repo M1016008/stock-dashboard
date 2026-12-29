@@ -3,6 +3,7 @@
 // 2026-12-28; design: weekly-speed-design-20261228.md §5).
 
 import { sampleOrderSql } from '@/lib/ml/sample-order'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 
 export type RowsQuery = { sql: string; args: Array<string | number> }
 export type ReadRows = <T>(sql: string, args: Array<string | number>) => Promise<T[]>
@@ -93,6 +94,52 @@ export async function loadWalkforwardRows(
     throw new Error(`walk-forward rows: ${keys[missing].ticker}@${keys[missing].date} was chosen but not found when read (did the data change?)`)
   }
   return rows as WalkforwardLabeledRow[]
+}
+
+/**
+ * Where the training rows of a walk-forward fold that validates from `cut` on stop (exclusive), so that no training row
+ * has its answer in the validation period (owner decision 2026-12-28; plan: report-11-purge-plan-and-notice-pr213).
+ * A label looks `horizon` bars ahead (lib/backtest/forward-extrema.ts:155-167), so the rows of the last `horizon` label
+ * dates before `cut` are left out. The calendar is the label dates of the horizon in this database (one market). A ticker
+ * that missed trading days in that stretch still reaches past `cut` from a few rows; those rows stay. Null when there
+ * are fewer than `horizon` label dates before `cut`. Used by both walk-forward evaluators (physics and classic), and kept
+ * in this file so that a change to it is a change to a US rule file (lib/us-derived-generation.ts:27).
+ */
+export async function purgedTrainEnd(
+  read: ReadRows,
+  options: { labels: 'ml_short_labels' | 'ml_training_labels'; horizon: number; cut: string },
+): Promise<string | null> {
+  let end = options.cut
+  for (let step = 0; step < options.horizon; step += 1) {
+    const [row] = await read<{ date: string }>(
+      `SELECT date FROM ${options.labels} WHERE horizon_days = ? AND date < ? ORDER BY date DESC LIMIT 1`,
+      [options.horizon, end],
+    )
+    if (!row) return null
+    end = row.date
+  }
+  return end
+}
+
+/** The rows and dates a fold trains on, and whether that is below the floor (a thin fold is not evaluated). */
+/**
+ * #214 Codex 4: the floors of a fold and the newest years where a thin fold stops the run (owner 2026-12-28) are fixed.
+ * Only an isolated runtime (the tests) may set them, and only to a whole number: a typo would turn the guard off (NaN).
+ */
+export function walkforwardGuardSetting(name: string, fixed: number, env: Record<string, string | undefined> = process.env): number {
+  const raw = env[name]?.trim()
+  if (raw === undefined || raw === '') return fixed
+  const value = Number(raw)
+  if (!env.STOCKBOARD_RUNTIME_SCOPE || !Number.isInteger(value) || value < 0) {
+    throw new Error(`${name}=${raw}: fixed at ${fixed}; only the isolated test runtime may set it, to a whole number of 0 or more`)
+  }
+  assertIsolatedRuntimeEnvironment(env as NodeJS.ProcessEnv)
+  return value
+}
+
+export function trainSpan(rows: Array<{ date: string }>, floor: { rows: number; days: number }): { rows: number; days: number; thin: boolean } {
+  const days = new Set(rows.map((row) => row.date)).size
+  return { rows: rows.length, days, thin: rows.length < floor.rows || days < floor.days }
 }
 
 /**
