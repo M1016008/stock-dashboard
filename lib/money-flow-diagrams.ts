@@ -1,7 +1,7 @@
 import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
 import type { ConsolidationScope } from '@/lib/financial-foundation'
 import {
-  filingInventoryTotals, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION,
+  durationStarts, filingInventoryTotals, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION,
   type StatementCheckResult, type TurnoverFact,
 } from '@/lib/money-flow-statement-check'
 
@@ -177,26 +177,40 @@ const STANDARD_ONLY: Partial<Record<FlowItemKey, 'japan' | 'ifrs'>> = {
 }
 
 /**
- * The items of each period a filing reports (its own year and the year before), from the facts of its scope.
- * Values read from an element on none of the scope's statements (a note) are not filed. Without a statement
- * check of the current version nothing is told apart, so no period is given.
+ * What the diagrams and the read model's totals read of a filing's scope: the facts on its statements (by a check of
+ * the current version; null without one), its standard told by the elements of 総資産, and whether it carries both
+ * standards at one period end (4494 files its standalone statements in Japanese GAAP and in IFRS). Then only the
+ * elements of IFRS are read, so no item comes from the other; a value the parser added up (no element) cannot tell its
+ * standard and is left out; and the trade and inventory totals, made from all of the scope's lines, both standards
+ * together, are not given. All of it whatever the order of the lines.
  */
-export function flowPeriods(filing: { documentId: string; publishedAt: string; scope: ConsolidationScope; facts: TurnoverFact[]; check: StatementCheckResult | null }): FlowPeriod[] {
-  const { documentId, publishedAt, scope, check } = filing
-  if (check?.version !== MONEY_FLOW_STATEMENT_CHECK_VERSION || !check.scopes[scope]) return []
+export function filingScope(filing: { scope: ConsolidationScope; facts: TurnoverFact[]; check: StatementCheckResult | null }) {
+  const { scope, check } = filing
+  if (check?.version !== MONEY_FLOW_STATEMENT_CHECK_VERSION || !check.scopes[scope]) return null
   const offStatement = new Set(check.scopes[scope]!.notOnStatement.map((item) => `${item.metric}|${item.element}`))
   const onStatement = filing.facts.filter((fact) => fact.consolidationScope === scope && !offStatement.has(`${fact.metric}|${localName(fact.sourceConcept)}`))
   const isIfrs = (fact: TurnoverFact) => localName(fact.sourceConcept).endsWith('IFRS')
   const assets = onStatement.filter((fact) => fact.metric === 'total_assets')
   const ifrs = assets.some(isIfrs)
-  // One scope can carry both standards at one period end (4494 files its standalone statements in Japanese GAAP and
-  // in IFRS): then only the elements of the standard taken are read, so no item comes from the other; a value the
-  // parser added up (no element) cannot tell its standard and is left out. The trade and inventory totals are made from
-  // all of the scope's lines, both standards together: there are none then, whatever the order of the lines.
   const twoStandards = ifrs && assets.some((fact) => !isIfrs(fact) && assets.some((other) => isIfrs(other) && other.periodEnd === fact.periodEnd))
-  const own = twoStandards ? onStatement.filter((fact) => fact.sourceConcept.includes(':') && isIfrs(fact)) : onStatement
+  return { ifrs, twoStandards, own: twoStandards ? onStatement.filter((fact) => fact.sourceConcept.includes(':') && isIfrs(fact)) : onStatement }
+}
+
+/**
+ * The items of each period a filing reports (its own year and the year before), from the facts of its scope.
+ * Values read from an element on none of the scope's statements (a note) are not filed. Without a statement
+ * check of the current version nothing is told apart, so no period is given.
+ */
+export function flowPeriods(filing: { documentId: string; publishedAt: string; scope: ConsolidationScope; facts: TurnoverFact[]; check: StatementCheckResult | null }): FlowPeriod[] {
+  const { documentId, publishedAt, scope } = filing
+  const read = filingScope(filing)
+  if (!read) return []
+  const check = filing.check!
+  const { ifrs, twoStandards, own } = read
   const trade: ReturnType<typeof filingTradeTurnover> = twoStandards ? [] : filingTradeTurnover(filing.facts, scope, check)
   const inventory: ReturnType<typeof filingInventoryTotals> = twoStandards ? [] : filingInventoryTotals(filing.facts, scope, check)
+  // A duration is taken by its period's start and end (one start for the end, one row of the metric), else not at all.
+  const starts = durationStarts(own)
   const durationEnds = [...new Set(own.filter((fact) => fact.periodStart).map((fact) => fact.periodEnd))].sort().reverse()
   const instantEnds = [...new Set(own.map((fact) => fact.periodEnd))].sort()
   const none = (concepts: string[] = []): FlowValue => ({ value: null, kind: 'not_filed', concepts, documentId, publishedAt })
@@ -204,7 +218,10 @@ export function flowPeriods(filing: { documentId: string; publishedAt: string; s
   const of = (value: number, kind: FlowKind, concepts: string[], extra: Partial<FlowValue> = {}): FlowValue => ({ value: value + 0, kind, concepts, documentId, publishedAt, ...extra })
 
   return durationEnds.slice(0, 2).map((periodEnd): FlowPeriod => {
-    const at = (metric: DetailedFinancialMetric, end = periodEnd) => own.find((fact) => fact.metric === metric && fact.periodEnd === end)
+    const at = (metric: DetailedFinancialMetric, end = periodEnd) => {
+      const found = own.filter((fact) => fact.metric === metric && fact.periodEnd === end && (fact.periodStart == null || fact.periodStart === starts.get(end)))
+      return found.length === 1 ? found[0] : undefined
+    }
     const read = (metric: DetailedFinancialMetric, end = periodEnd): FlowValue => {
       const fact = at(metric, end)
       if (!fact) return none()

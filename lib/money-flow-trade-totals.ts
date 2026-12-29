@@ -30,8 +30,10 @@ export interface TradeTotal {
   whole: TradeLine | null
   /** The parts added to the whole line (complete), or the parts there are (partial). */
   parts: Array<TradeLine & { metric: DetailedFinancialMetric }>
-  /** Why the total is partial. */
-  reason: 'no_whole_line' | 'unknown_whole_line' | 'part_place_unknown' | 'mixed_standards' | null
+  /**
+   * Why the total is partial. unread_line: with the balance sheet's lines given, one of the side's lines is not read.
+   */
+  reason: 'no_whole_line' | 'unknown_whole_line' | 'part_place_unknown' | 'mixed_standards' | 'unread_line' | null
   /**
    * The whole line also holds receivables or payables that are not trade ones: IFRS 営業債権及びその他の債権,
    * 営業債務及びその他の債務 (owner decision 2026-12-27: complete, shown with the mark 「その他を含む」, also when
@@ -95,6 +97,9 @@ const COVERAGE: Record<string, Coverage> = {
 }
 
 const localName = (concept: string) => concept.split(':').at(-1) ?? concept
+// Lines of a side's look-alikes that are not trade ones: 設備関係 (ElectronicallyRecordedObligationsFacilitiesCL, 3896 and
+// 6666) and non-current (TradeAndOtherReceivablesNCAIFRS, 5482).
+const NOT_TRADE = /Facilities|NC[AL](IFRS)?$/
 // Elements of the EDINET IFRS taxonomy end in IFRS; the Japanese GAAP ones do not.
 const isIfrs = (concept: string) => localName(concept).endsWith('IFRS')
 
@@ -106,7 +111,8 @@ const isIfrs = (concept: string) => localName(concept).endsWith('IFRS')
  * company's own lines by label). Where the table cannot tell whether a part stands beside the whole line, the
  * statement does, as for inventories (owner decision 2026-12-28): when every one of those lines is read, the whole
  * line among them, the total is their sum. A value of a note only is not added; nor is a part the whole line holds
- * (the whole and its breakdown both shown).
+ * (the whole and its breakdown both shown). Where the table tells, a line of the side the statement shows (when its
+ * lines are given) and the parser does not read leaves the total partial too.
  */
 export function tradeTotal(side: TradeSide, lines: Partial<Record<DetailedFinancialMetric, TradeLine>>, statementLines?: readonly string[]): TradeTotal {
   const whole = lines[WHOLE[side]] ?? null
@@ -132,6 +138,12 @@ export function tradeTotal(side: TradeSide, lines: Partial<Record<DetailedFinanc
     return { side, status: 'complete', value: whole.value + beside.reduce((sum, part) => sum + part.value, 0), whole, parts: beside, reason: null, includesOther }
   }
   const added = parts.filter((part) => coverage.beside.includes(part.metric))
+  if (statementLines) {
+    const shown = new Set(statementLines.filter((line) => !NOT_TRADE.test(line)))
+    const read = new Set([localName(whole.sourceConcept), ...added.map((part) => localName(part.sourceConcept))])
+    // That the lines read are the statement's is the check's (TradeCheck): here no other line of the side may be there.
+    if ([...shown].some((line) => !read.has(line))) return partial('unread_line')
+  }
   return { side, status: 'complete', value: whole.value + added.reduce((sum, part) => sum + part.value, 0), whole, parts: added, reason: null, includesOther }
 }
 

@@ -23,7 +23,7 @@ import { parseEdinetDetailedFinancialFacts, type DetailedFinancialMetric } from 
 import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
 import type { ConsolidationScope } from '@/lib/financial-foundation'
 import {
-  checkMoneyFlowStatements, elementEnds, elementsWithValue, filingInventoryTotals, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION, readCompanyLabels, readStatementLines, tradeCheckAllowsTurnover,
+  checkMoneyFlowStatements, elementEnds, elementsWithValue, filingInventoryTotals, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION, readCompanyLabels, readStatementLines, sumParts, tradeCheckAllowsTurnover, withSumParts,
   type CheckFact, type ScopeStatements, type TradeCheck,
 } from '@/lib/money-flow-statement-check'
 import type { TradeLine, TradeSide } from '@/lib/money-flow-trade-totals'
@@ -52,7 +52,8 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
     ticker: '7741', documentId: 'S100YD7J', publishedAt: '2026-06-17T00:00:00', periodEnd: '2026-03-31', documentType: '130',
   })
   const statements = readStatementLines(gunzip('linkbases/S100YD7J.pre.xml.gz'))
-  const result = checkMoneyFlowStatements({ facts, statements, labels: readCompanyLabels(gunzip('linkbases/S100YD7J.lab.xml.gz')), ownElementsWithValue: noValues() })
+  // A value the parser added up is checked by its parts (as the job does: withSumParts on the filing's numbers).
+  const result = checkMoneyFlowStatements({ facts: withSumParts(facts, reader.facts), statements, labels: readCompanyLabels(gunzip('linkbases/S100YD7J.lab.xml.gz')), ownElementsWithValue: noValues() })
   assert.equal(result.version, MONEY_FLOW_STATEMENT_CHECK_VERSION)
   const consolidated = result.scopes.consolidated!
   assert.deepEqual(consolidated.statements, { balance_sheet: true, income: true, cash_flows: true })
@@ -69,6 +70,38 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
   const noted = { ...capexParts[0], sourceConcept: 'jpigp_cor:CapitalExpendituresNoteIFRS' }
   assert.deepEqual(checkMoneyFlowStatements({ facts: [...facts, noted], statements, labels: new Map(), ownElementsWithValue: noValues() })
     .scopes.consolidated!.notOnStatement.filter((item) => item.metric === noted.metric), [{ metric: noted.metric, element: 'CapitalExpendituresNoteIFRS' }])
+  // A value the parser added up names no element of its own (Codex PRB-r5 2): its parts are found from its inputs,
+  // among the rows stored and the filing's facts. 日産自動車 (S100YH2B): 短期借入金 + 1年内返済予定の長期借入金.
+  const nissan = new XbrlFactReader(gunzip('S100YH2B.xbrl.gz'))
+  const nissanFacts = parseEdinetDetailedFinancialFacts(nissan, {
+    ticker: '7201', documentId: 'S100YH2B', publishedAt: '2026-06-24T00:00:00', periodEnd: '2026-03-31', documentType: '120',
+  })
+  const debt = withSumParts(nissanFacts, nissan.facts)
+    .find((fact) => fact.metric === 'short_term_debt' && fact.consolidationScope === 'consolidated' && fact.periodEnd === '2026-03-31')!
+  assert.deepEqual([debt.sourceConcept, debt.parts], ['short_term_debt', ['jppfs_cor:ShortTermLoansPayable', 'jppfs_cor:CurrentPortionOfLongTermLoansPayable']])
+  // Its parts among the rows of another value (有利子負債 adds up 短期借入金 and others), and none found without the filing.
+  const nissanDebt = withSumParts(nissanFacts, nissan.facts)
+    .find((fact) => fact.metric === 'interest_bearing_debt' && fact.consolidationScope === 'consolidated' && fact.periodEnd === '2026-03-31')!
+  assert.deepEqual(nissanDebt.parts?.slice(0, 2), debt.parts)
+  assert.equal(sumParts(debt, nissanFacts, []), null)
+  // On a balance sheet with both lines it is a statement's value; with one of them on none of the statements (a note),
+  // or with its parts not known, it is not (named by its metric), and the diagrams leave it out. Before the fix a value
+  // added up was never looked at.
+  const debtOff = (lines: string[], parts: string[] | null | undefined) => checkMoneyFlowStatements({
+    facts: [{ ...debt, parts }], labels: new Map(), ownElementsWithValue: noValues(),
+    statements: { consolidated: { standard: { balance_sheet: new Set(lines), income: new Set(), cash_flows: new Set() }, companyBalanceSheet: new Set() } },
+  }).scopes.consolidated!.notOnStatement
+  const both = ['ShortTermLoansPayable', 'CurrentPortionOfLongTermLoansPayable']
+  assert.deepEqual(debtOff(both, debt.parts), [])
+  for (const [lines, parts] of [[both.slice(0, 1), debt.parts], [both, null], [both, undefined]] as const) {
+    assert.deepEqual(debtOff([...lines], parts === undefined ? undefined : parts === null ? null : [...parts]), [{ metric: 'short_term_debt', element: 'short_term_debt' }])
+  }
+  // A line of the side the balance sheet shows and the parser does not read (Codex PRB-r5 3): HOYA's receivables with a
+  // 契約資産 line beside 営業債権及びその他の債権 (made up) are partial, so no days; before the fix they were complete.
+  const withContractAssets = { ...result, scopes: { ...result.scopes, consolidated: { ...consolidated, itemLines: {
+    '2026-03-31': { receivables: ['TradeAndOtherReceivables2CAIFRS', 'ContractAssetsCAIFRS'] } } } } }
+  const unreadLine = filingTradeTurnover(facts, 'consolidated', withContractAssets).find((item) => item.periodEnd === '2026-03-31' && item.side === 'receivables')!
+  assert.deepEqual([unreadLine.total.status, unreadLine.total.reason, unreadLine.days, unreadLine.reason], ['partial', 'unread_line', null, 'total_not_complete'])
   assert.ok(statements.consolidated!.standard.income.has('OtherIncomeIFRS'))
   assert.ok(!statements.consolidated!.standard.income.has('ShareOfProfitLossOfInvestmentsAccountedForUsingEquityMethodIFRS'))
   assert.equal(tradeCheckAllowsTurnover(result, 'consolidated', 'receivables'), true)
@@ -101,10 +134,18 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
   const mixed = filingTradeTurnover([{ ...japaneseSales, consolidationScope: 'consolidated' }, ...facts], 'consolidated', result)[0]
   assert.equal(mixed.flow?.sourceConcept, 'jpigp_cor:RevenueIFRS')
   // A year of another length is used as filed (a nine-month period: 274 days).
-  const shortYear = facts.map((fact) => fact.metric === 'filed_revenue' && fact.periodEnd === '2026-03-31' && fact.consolidationScope === 'consolidated'
+  const shortYear = facts.map((fact) => fact.periodStart != null && fact.periodEnd === '2026-03-31' && fact.consolidationScope === 'consolidated'
     ? { ...fact, periodStart: '2025-07-01' } : fact)
   const short = filingTradeTurnover(shortYear, 'consolidated', result)[0]
   assert.deepEqual([short.flow?.days, short.days], [274, (209_613_000_000 / 947_749_000_000) * 274])
+  // Sales of the nine months beside those of the year, at one end (Codex PRB-r5 4): which is the year is not told, so
+  // no flow and no days, in either order of the rows. Before the fix the first row was taken.
+  const nineMonths = { ...facts.find((fact) => fact.metric === 'filed_revenue' && fact.periodEnd === '2026-03-31' && fact.consolidationScope === 'consolidated')!,
+    periodStart: '2025-07-01', value: 700_000_000_000 }
+  for (const rows of [[nineMonths, ...facts], [...facts, nineMonths]]) {
+    const both = filingTradeTurnover(rows, 'consolidated', result)[0]
+    assert.deepEqual([both.periodEnd, both.side, both.flow, both.days, both.reason], ['2026-03-31', 'receivables', null, null, 'no_flow'])
+  }
   // Laid out under none of the statement roles: nothing of it counts as checked.
   const none = checkMoneyFlowStatements({ facts, statements: {}, labels: new Map(), ownElementsWithValue: noValues() }).scopes.consolidated!
   assert.deepEqual(none.statements, { balance_sheet: false, income: false, cash_flows: false })
@@ -407,42 +448,119 @@ async function job() {
     })).rows[0]
     return row ? { status: String(row.status), details: JSON.parse(String(row.details_json)) } : null
   }
+  // Where it runs is checked before the database is opened (Codex PRB-r5 5): the kept files' folder (absolute, there,
+  // with files in it) and the database file, which it never makes (lib/db/client would make ./data/stockboard.db).
   await assert.rejects(runMoneyFlowStatementCheck({ archiveDir: '' }), /DETAIL_FIN_ARCHIVE_DIR is required/)
+  await assert.rejects(runMoneyFlowStatementCheck({ archiveDir: 'kept' }), /must be an absolute path/)
+  await assert.rejects(runMoneyFlowStatementCheck({ archiveDir: path.join(archiveDir, 'none') }), /is not a folder/)
+  const emptyDir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'statement-check-empty-'))
+  await assert.rejects(runMoneyFlowStatementCheck({ archiveDir: emptyDir }), /has no files/)
+  const noDatabase = path.join(emptyDir, 'stockboard.db')
+  await assert.rejects(runMoneyFlowStatementCheck({ archiveDir, dbPath: noDatabase }), /does not exist/)
+  assert.equal(fs.existsSync(noDatabase), false)
+  fs.rmSync(emptyDir, { recursive: true, force: true })
+  assert.equal(await saved('S100YD7J'), null)
+  const summaryOf = (counts: Partial<Awaited<ReturnType<typeof runMoneyFlowStatementCheck>>>) => ({
+    documents: 2, checked: 0, skipped: 0, missingFiles: 0, noRows: 0, failed: 0, kept: 0, ...counts,
+  })
+  // The ingestion of a document's rows as its checkpoint gives it (parser version, time, rows).
+  const ingestion = async (documentId: string) => {
+    const row = (await client.execute({
+      sql: `SELECT json_extract(details_json, '$.parserVersion') AS version, updated_at, persisted_rows FROM financial_foundation_backfill_checkpoints
+        WHERE checkpoint_type = 'detailed_financial' AND checkpoint_key = ?`,
+      args: [documentId],
+    })).rows[0]
+    return { parserVersion: row.version == null ? null : String(row.version), updatedAt: Number(row.updated_at), rows: Number(row.persisted_rows) }
+  }
 
   // A limit stops the run after that many documents (they are taken in id order: S100MISS first).
-  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir, limit: 1 }), { documents: 2, checked: 0, skipped: 0, missingFiles: 1, noRows: 0 })
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir, limit: 1 }), summaryOf({ missingFiles: 1 }))
   assert.equal(await saved('S100YD7J'), null)
-  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), { documents: 2, checked: 1, skipped: 0, missingFiles: 1, noRows: 0 })
+  // The next limited run gets past it: a document whose files were missing comes after the others (Codex PRB-r5 8).
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir, limit: 1 }), summaryOf({ checked: 1 }))
   const checked = await saved('S100YD7J')
   assert.equal(checked?.status, 'completed')
   assert.equal(checked?.details.version, MONEY_FLOW_STATEMENT_CHECK_VERSION)
   assert.equal(checked?.details.parserVersion, DETAILED_FINANCIAL_PARSER_VERSION)
+  assert.deepEqual(checked?.details.ingestion, await ingestion('S100YD7J'))
   assert.equal(checked?.details.scopes.consolidated.trade.receivables.status, 'matched')
   assert.equal(tradeCheckAllowsTurnover(checked?.details, 'consolidated', 'payables'), true)
+  // Checked once; a document whose files were missing is looked at again, and found once they are kept.
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), summaryOf({ skipped: 1, missingFiles: 1 }))
   assert.deepEqual(await saved('S100MISS'), {
-    status: 'missing_files', details: { version: MONEY_FLOW_STATEMENT_CHECK_VERSION, parserVersion: DETAILED_FINANCIAL_PARSER_VERSION, missing: { pre: 'absent', lab: 'absent', numbers: null } },
+    status: 'missing_files',
+    details: { version: MONEY_FLOW_STATEMENT_CHECK_VERSION, parserVersion: DETAILED_FINANCIAL_PARSER_VERSION, ingestion: await ingestion('S100MISS'), missing: { pre: 'absent', lab: 'absent', numbers: null } },
   })
   assert.equal(await factRows(), before)
-
-  // Checked once; a document whose files were missing is looked at again, and found once they are kept.
-  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), { documents: 2, checked: 0, skipped: 1, missingFiles: 1, noRows: 0 })
   for (const kind of ['pre', 'lab'] as const) {
     writeLinkbaseArchive(archiveDir, 'S100MISS', kind, Buffer.from(gunzip(`linkbases/S100YD7J.${kind}.xml.gz`), 'utf8'))
   }
-  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), { documents: 2, checked: 1, skipped: 1, missingFiles: 0, noRows: 0 })
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), summaryOf({ checked: 1, skipped: 1 }))
   assert.equal((await saved('S100MISS'))?.status, 'completed')
   // Rows stored by another parser version are checked again; so is everything when asked.
-  await client.execute({
-    sql: `UPDATE financial_foundation_backfill_checkpoints SET details_json = ? WHERE checkpoint_type = 'detailed_financial' AND checkpoint_key = 'S100YD7J'`,
-    args: [JSON.stringify({ parserVersion: 'edinet-detailed-financial-v4' })],
+  const setParserVersion = (documentId: string, version: string) => client.execute({
+    sql: `UPDATE financial_foundation_backfill_checkpoints SET details_json = json_set(details_json, '$.parserVersion', ?) WHERE checkpoint_type = 'detailed_financial' AND checkpoint_key = ?`,
+    args: [version, documentId],
   })
-  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), { documents: 2, checked: 1, skipped: 1, missingFiles: 0, noRows: 0 })
+  await setParserVersion('S100YD7J', 'edinet-detailed-financial-v4')
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), summaryOf({ checked: 1, skipped: 1 }))
   assert.equal((await saved('S100YD7J'))?.details.parserVersion, 'edinet-detailed-financial-v4')
-  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir, recheck: true }), { documents: 2, checked: 2, skipped: 0, missingFiles: 0, noRows: 0 })
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir, recheck: true }), summaryOf({ checked: 2 }))
+  // The same parser version reading the document again replaces its rows (a later time): checked again (Codex PRB-r5 1).
+  // The time is moved back a minute, on the ingestion and on the check made after it, as if both were made then.
+  const moveBack = async (documentId: string) => {
+    await client.execute({ sql: `UPDATE financial_foundation_backfill_checkpoints SET updated_at = updated_at - 60 WHERE checkpoint_type = 'detailed_financial' AND checkpoint_key = ?`, args: [documentId] })
+    await client.execute({
+      sql: `UPDATE financial_foundation_backfill_checkpoints SET details_json = json_set(details_json, '$.ingestion.updatedAt', json_extract(details_json, '$.ingestion.updatedAt') - 60)
+        WHERE checkpoint_type = ? AND checkpoint_key = ?`,
+      args: [MONEY_FLOW_STATEMENT_CHECK_TYPE, documentId],
+    })
+  }
+  await setParserVersion('S100YD7J', DETAILED_FINANCIAL_PARSER_VERSION)
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), summaryOf({ checked: 1, skipped: 1 }))
+  await moveBack('S100YD7J')
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), summaryOf({ skipped: 2 }))
+  await storeDetailedFinancialDocument({ documentId: 'S100YD7J', facts: parsed, checkpoint: { status: 'completed', sourceRows: reader.facts.length, persistedRows: parsed.length, details: {} } })
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), summaryOf({ checked: 1, skipped: 1 }))
+  assert.deepEqual((await saved('S100YD7J'))?.details.ingestion, await ingestion('S100YD7J'))
+
+  // Asked to check again with the files missing: a completed check of the same rows is kept (Codex PRB-r5 6).
+  const keptBefore = await saved('S100YD7J')
+  const otherDir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'statement-check-other-'))
+  writeNumericXbrlArchive(otherDir, 'S100MISS', buildNumericXbrlArchive(reader, 'S100MISS'))
+  for (const kind of ['pre', 'lab'] as const) writeLinkbaseArchive(otherDir, 'S100MISS', kind, Buffer.from(gunzip(`linkbases/S100YD7J.${kind}.xml.gz`), 'utf8'))
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir: otherDir, recheck: true }), summaryOf({ checked: 1, kept: 1 }))
+  assert.deepEqual(await saved('S100YD7J'), keptBefore)
+  fs.rmSync(otherDir, { recursive: true, force: true })
+
+  // A document whose kept file cannot be read is recorded as failed, with the error, and the run goes on (Codex
+  // PRB-r5 8); it is looked at again in the next run, after the others.
+  const unreadable = path.join(archiveDir, 'S100MISS.pre.xml.gz')
+  assert.ok(fs.existsSync(unreadable))
+  await setParserVersion('S100MISS', 'edinet-detailed-financial-v4')
+  await setParserVersion('S100YD7J', 'edinet-detailed-financial-v4')
+  fs.chmodSync(unreadable, 0o000)
+  try {
+    assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), summaryOf({ checked: 1, failed: 1 }))
+  } finally {
+    fs.chmodSync(unreadable, 0o644)
+  }
+  const failed = (await client.execute({
+    sql: `SELECT status, error_message FROM financial_foundation_backfill_checkpoints WHERE checkpoint_type = ? AND checkpoint_key = 'S100MISS'`,
+    args: [MONEY_FLOW_STATEMENT_CHECK_TYPE],
+  })).rows[0]
+  assert.equal(failed.status, 'failed')
+  assert.match(String(failed.error_message), /EACCES|permission/i)
+  assert.equal((await saved('S100YD7J'))?.status, 'completed')
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), summaryOf({ checked: 1, skipped: 1 }))
+  assert.equal((await saved('S100MISS'))?.status, 'completed')
+  await setParserVersion('S100YD7J', DETAILED_FINANCIAL_PARSER_VERSION)
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), summaryOf({ checked: 1, skipped: 1 }))
+
   // A document read with no rows (no_data, nothing kept) is recorded as such.
   await client.execute(`DELETE FROM detailed_financial_facts WHERE disclosure_id = 'S100MISS'`)
   await client.execute(`UPDATE financial_foundation_backfill_checkpoints SET status = 'no_data', details_json = '{}' WHERE checkpoint_type = 'detailed_financial' AND checkpoint_key = 'S100MISS'`)
-  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), { documents: 2, checked: 0, skipped: 1, missingFiles: 0, noRows: 1 })
+  assert.deepEqual(await runMoneyFlowStatementCheck({ archiveDir }), summaryOf({ skipped: 1, noRows: 1 }))
   assert.equal((await saved('S100MISS'))?.status, 'no_rows')
   // Only the checkpoints of the check were written by it.
   const types = (await client.execute(`SELECT checkpoint_type, COUNT(*) AS count FROM financial_foundation_backfill_checkpoints GROUP BY checkpoint_type ORDER BY checkpoint_type`)).rows
@@ -547,6 +665,50 @@ async function job() {
   assert.deepEqual(excluded.candidates, { rivals: [], sameCategory: [] })
   assert.equal((await getMoneyFlowReadModel('9999', null)).coverage, 'no_data')
   assert.equal(await snapshot(), unchanged)
+  // A check made on rows the ingestion has replaced since counts as none (Codex PRB-r5 1): rows of another parser
+  // version, or the same version reading the document again (a later time: moved back a minute as above).
+  const useCheck = async () => {
+    const period = (await getMoneyFlowReadModel('7741', null)).periods[0]
+    return [period.check, period.trade.receivables.current?.days != null, period.flow.current != null]
+  }
+  assert.deepEqual(await useCheck(), ['completed', true, true])
+  await setParserVersion('S100YD7J', 'edinet-detailed-financial-v5')
+  assert.deepEqual(await useCheck(), ['not_checked', false, false])
+  await setParserVersion('S100YD7J', DETAILED_FINANCIAL_PARSER_VERSION)
+  assert.deepEqual(await useCheck(), ['completed', true, true])
+  await moveBack('S100YD7J')
+  assert.deepEqual(await useCheck(), ['completed', true, true])
+  await storeDetailedFinancialDocument({ documentId: 'S100YD7J', facts: parsed, checkpoint: { status: 'completed', sourceRows: reader.facts.length, persistedRows: parsed.length, details: {} } })
+  assert.deepEqual(await useCheck(), ['not_checked', false, false])
+  // Checked again on the rows as they are now, it is used again.
+  const recheckDir = fs.mkdtempSync(path.join(process.env.TMPDIR ?? '/tmp', 'statement-check-again-'))
+  writeNumericXbrlArchive(recheckDir, 'S100YD7J', buildNumericXbrlArchive(reader, 'S100YD7J'))
+  for (const kind of ['pre', 'lab'] as const) writeLinkbaseArchive(recheckDir, 'S100YD7J', kind, Buffer.from(gunzip(`linkbases/S100YD7J.${kind}.xml.gz`), 'utf8'))
+  assert.equal((await runMoneyFlowStatementCheck({ archiveDir: recheckDir })).checked, 1)
+  fs.rmSync(recheckDir, { recursive: true, force: true })
+  assert.deepEqual(await useCheck(), ['completed', true, true])
+
+  // 4494 files its standalone statements in both standards (S100Y6VZ, its rows and check as in flow-facts-149.json.gz):
+  // the answer is the same whatever the order of its rows, with no trade or inventory totals and the standard of the
+  // figures read (IFRS) (Codex PRB-r5 7). Before the fix the totals and the standard came from whichever row was first.
+  const { moneyFlowPeriod } = await import('@/lib/server/money-flow-read-model')
+  type FlowRow = { docID: string; scope: ConsolidationScope; facts: Array<[DetailedFinancialMetric, number, string, string | null, string, string | null]>; check: Record<string, unknown> }
+  const twoRow = (JSON.parse(gunzip('flow-facts-149.json.gz')) as Array<FlowRow & { ticker: string }>).find((item) => item.ticker === '4494')!
+  const twoFacts = twoRow.facts.map(([metric, value, sourceConcept, periodStart, periodEnd, derivationMethod]) => ({
+    metric, value, sourceConcept, periodStart, periodEnd, derivationMethod, publishedAt: '2026-05-28T00:00:00', consolidationScope: twoRow.scope,
+    accountingStandard: sourceConcept.endsWith('IFRS') ? 'IFRS' : 'JGAAP', correctionStatus: 'original', documentId: twoRow.docID,
+  }))
+  const twoIngestion = { parserVersion: DETAILED_FINANCIAL_PARSER_VERSION, updatedAt: 1, rows: twoFacts.length }
+  const twoPeriod = (rows: typeof twoFacts) => moneyFlowPeriod(
+    { id: twoRow.docID, periodEnd: '2026-02-28', publishedAt: '2026-05-28T00:00:00', corrected: false, facts: rows },
+    { status: 'completed', details: { ...twoRow.check, ingestion: twoIngestion } }, twoIngestion,
+  )
+  const asStored = twoPeriod(twoFacts)
+  assert.deepEqual(twoPeriod([...twoFacts].reverse()), asStored)
+  assert.deepEqual([asStored.check, asStored.accountingStandard, asStored.flow.current?.standard], ['completed', 'IFRS', 'ifrs'])
+  assert.deepEqual([asStored.trade.receivables, asStored.trade.payables, asStored.inventories],
+    [{ current: null, prior: null }, { current: null, prior: null }, { current: null, prior: null }])
+
   // A check of another version counts as none.
   await client.execute({
     sql: `UPDATE financial_foundation_backfill_checkpoints SET details_json = json_set(details_json, '$.version', 'money-flow-statement-check-v0')

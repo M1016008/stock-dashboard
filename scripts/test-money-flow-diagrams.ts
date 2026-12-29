@@ -564,6 +564,17 @@ function checkDiagram(diagram: Drawn, where: string) {
   assert.notEqual(periodOf(capexRow)[0].items.capex.value, null)
   // Before the fix it was that sum, with no element (kind sum_of_parts, concepts []).
   assert.ok(offPeriod.items.capex.value == null || offPeriod.items.capex.concepts.length > 0, JSON.stringify(offPeriod.items.capex))
+
+  // A value the parser added up whose parts the check did not find on the statements (named by its metric, Codex
+  // PRB-r5 2) is left out: 日産 (S100YH2B)'s 借入金など（流動）, 短期借入金 + 1年内返済予定の長期借入金.
+  const nissanRow = row('S100YH2B')
+  assert.ok(nissanRow.facts.some(([metric, , concept]) => metric === 'short_term_debt' && concept === 'short_term_debt'))
+  assert.equal(periodOf(nissanRow)[0].items.short_debt.kind, 'sum_of_parts')
+  const nissanScope = nissanRow.check.scopes[nissanRow.scope]!
+  const unconfirmed = { ...nissanRow.check, scopes: { ...nissanRow.check.scopes, [nissanRow.scope]: { ...nissanScope,
+    notOnStatement: [...nissanScope.notOnStatement, { metric: 'short_term_debt' as const, element: 'short_term_debt' }] } } }
+  const leftOut = flowPeriods({ documentId: nissanRow.docID, publishedAt: '2026-06-30T00:00:00', scope: nissanRow.scope, facts: factsOf(nissanRow), check: unconfirmed })[0]
+  assert.equal(leftOut.items.short_debt.value, null)
 }
 
 console.log('money-flow diagrams: ok')

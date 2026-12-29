@@ -652,6 +652,11 @@ function stableId(parts: Array<string | number | null>): string {
   return createHash('sha256').update(parts.join('|')).digest('hex')
 }
 
+/** The id the parser gives a value read from one element of a filing (a sum's inputFactIds name its elements so). */
+export function detailedFactIdOf(documentId: string, metric: DetailedFinancialMetric, qname: string, contextRef: string): string {
+  return `detail:${stableId([documentId, metric, qname, contextRef])}`
+}
+
 function accountingStandard(reader: XbrlFactReader): AccountingStandard {
   const raw = reader.latestFact(/^(?:AccountingStandardsDEI|AccountingStandardDEI)$/)?.textValue.toUpperCase() ?? ''
   if (raw.includes('IFRS')) return 'IFRS'
@@ -712,7 +717,7 @@ function rawFact(
   const factUnit = unit(fact)
   if (!factPeriod || !factUnit || fact.numericValue == null) return null
   const value = rule.absoluteValue ? Math.abs(fact.numericValue) : fact.numericValue
-  const factId = `detail:${stableId([document.documentId, rule.metric, fact.qname, fact.contextRef])}`
+  const factId = detailedFactIdOf(document.documentId, rule.metric, fact.qname, fact.contextRef)
   return {
     factId,
     eventId: `edinet:${document.documentId}`,
