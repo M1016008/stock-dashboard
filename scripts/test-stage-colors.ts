@@ -80,4 +80,21 @@ for (const [file, close, numbers] of [['components/sectors/SectorStructureBoard.
   assert.equal(tiles[0].match(/text-\[var\(--color-text-(primary|secondary)\)\]/g)?.length, numbers, file)
 }
 
+// 薄い色の地の上の字は STAGE_INK（Codex #201 R1。濃い色の字は 4.5 に届かない段がある）
+for (const file of ['components/hex/TransitionMatrixMock.tsx', 'components/hex/HexStageMapView.tsx']) {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.doesNotMatch(source, /background: STAGE_BG_COLORS\[(stage|s)\],\n(\s+[a-zA-Z]+: [^\n]+,\n)*?\s+color: STAGE_BORDER_COLORS\[/, `${file}: 薄い色の地に濃い色の字`)
+}
+assert.doesNotMatch(fs.readFileSync('components/hex/TransitionMatrixMock.tsx', 'utf8'), /opacity-80">\{STAGE_LABELS/, '見出しの名前に透明度をかけない（1・4 は 4.5 を割る）')
+// 上昇・下落の線・帯・字は決まりの色（Codex #201 R1。古い #dc2626・#2563eb・#d90000・#005bac の rgba や変数が残っていた）
+const scenario = fs.readFileSync('components/stock/ScenarioProjectionChart.tsx', 'utf8')
+assert.match(scenario, /color: `rgba\(198, 40, 40, \$\{opacity\}\)`/)
+assert.match(scenario, /color: `rgba\(21, 101, 192, \$\{opacity\}\)`/)
+assert.doesNotMatch(scenario, /rgba\((220, 38, 38|37, 99, 235), (\$\{opacity\}|0\.7)\)/, 'シナリオの線と寄与の帯')
+for (const file of ['components/stock/HistoricalAnalysisModeBar.tsx', 'components/ai/HistoricalPatternSearchPanel.tsx', 'components/hex/HexStageMapView.tsx']) {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.match(source, /--color-price-up\)[^\n]*--color-price-down\)/, file)
+  assert.doesNotMatch(source, /(>= 0|=== 'up') \? '[^']*--color-market-red/, `${file}: 騰落の色に古い変数`)
+}
+
 console.log('stage-colors tests passed')
