@@ -3,7 +3,7 @@
 // 並べ替えは画面の側。この部品は見出しのボタンから onSort を呼び、sort を渡されたら今の列に ▼▲ を付けるだけ。
 // 見出しを止めるには maxHeight（その高さの箱の中で縦にも横にも動かす）、銘柄の列を止めるには stickyFirst。
 
-import type { CSSProperties, ReactNode } from 'react'
+import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '@/lib/util/cn'
 
 export interface DataColumn<Row> {
@@ -18,6 +18,8 @@ export interface DataColumn<Row> {
   group?: string
   /** 有れば見出しを並べ替えのボタンにする */
   sortKey?: string
+  /** 1 つの見出しで 2 つ以上の並べ替え（例: コード・銘柄名）。sortKey の代わりに使い、名前ごとのボタンを「・」でつなぐ */
+  sortKeys?: ReadonlyArray<{ key: string; label: string }>
   className?: string | ((row: Row) => string)
   title?: (row: Row) => string | undefined
   cell: (row: Row) => ReactNode
@@ -119,7 +121,7 @@ export function DataTable<Row>({
           <tr className={compact ? 'h-[34px]' : 'border-b border-[var(--color-border-default)]'}>
             {rank && <th scope="col" className="whitespace-nowrap px-1.5 py-2 text-right">順位</th>}
             {columns.map((column, index) => {
-              const active = sort && column.sortKey && sort.key === column.sortKey ? sort.dir : null
+              const active = sort && (column.sortKeys ? column.sortKeys.some((item) => item.key === sort.key) : column.sortKey && sort.key === column.sortKey) ? sort.dir : null
               return (
                 <th
                   key={column.key}
@@ -128,7 +130,18 @@ export function DataTable<Row>({
                   className={cn('whitespace-nowrap px-2', compact ? 'py-0' : 'py-2', alignClass(column), column.wideOnly && WIDE_ONLY, gridLines(pinned(index)), headCell(pinned(index), headTop))}
                   style={compact ? COMPACT_HEAD : undefined}
                 >
-                  {column.sortKey && onSort ? (
+                  {column.sortKeys && onSort ? (
+                    <span className={cn('inline-flex whitespace-nowrap', alignClass(column))}>
+                      {column.sortKeys.map((item, keyIndex) => (
+                        <Fragment key={item.key}>
+                          {keyIndex > 0 && <span aria-hidden>・</span>}
+                          <button type="button" onClick={() => onSort(item.key)} className={cn('whitespace-nowrap font-inherit hover:text-[var(--color-brand-800)]', sort?.key === item.key && 'text-[var(--color-brand-800)]')}>
+                            {item.label}{sort?.key === item.key && <span aria-hidden>{sort.dir === 'desc' ? ' ▼' : ' ▲'}</span>}
+                          </button>
+                        </Fragment>
+                      ))}
+                    </span>
+                  ) : column.sortKey && onSort ? (
                     <button type="button" onClick={() => onSort(column.sortKey!)} className={cn('w-full whitespace-nowrap font-inherit hover:text-[var(--color-brand-800)]', alignClass(column), active && 'text-[var(--color-brand-800)]')}>
                       {column.label}{active && <span aria-hidden>{active === 'desc' ? ' ▼' : ' ▲'}</span>}
                     </button>

@@ -367,6 +367,7 @@ const SORT_OPTIONS: Array<{ key: SortKey; label: string; descLabel?: string; asc
   { key: 'volume', label: '出来高', descLabel: '多い順', ascLabel: '少ない順' },
   { key: 'avgVolume10d', label: '10日平均出来高', descLabel: '多い順', ascLabel: '少ない順' },
   { key: 'avgVolume30d', label: '30日平均出来高', descLabel: '多い順', ascLabel: '少ない順' },
+  { key: 'turnover', label: '売買代金（終値×出来高）', descLabel: '多い順', ascLabel: '少ない順' },
   { key: 'changePercent', label: '日次騰落率', descLabel: '上昇順', ascLabel: '下落順' },
   { key: 'changePercentWeek', label: '週次騰落率', descLabel: '上昇順', ascLabel: '下落順' },
   { key: 'changePercentMonth', label: '月次騰落率', descLabel: '上昇順', ascLabel: '下落順' },
@@ -1868,7 +1869,7 @@ function resultColumns(view: TableView, context: {
   const columns: Array<DataColumn<StockRow>> = [
     {
       // 横幅 1600 以上（1680 など）は名前を長く出す。切れた名前は、欄にカーソルを乗せると title で全部出る
-      key: 'stock', label: 'コード・銘柄名', group: '銘柄', sortKey: 'ticker', width: 'w-[248px] min-[1600px]:w-[360px]',
+      key: 'stock', label: 'コード・銘柄名', group: '銘柄', sortKeys: [{ key: 'ticker', label: 'コード' }, { key: 'name', label: '銘柄名' }], width: 'w-[248px] min-[1600px]:w-[360px]',
       title: (row) => `${row.ticker} ${row.name}`,
       cell: (row) => <>
         <span className="flex min-w-0 items-center gap-1">
