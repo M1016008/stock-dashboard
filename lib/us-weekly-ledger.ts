@@ -68,23 +68,29 @@ async function ledgerGeneration(dbPath: string): Promise<string> {
 
 /**
  * #221 5 and r2 2: the ledger is kept only in the foundation's .building (lib/us-weekly-paths.ts: `<analytics>.<basis>.building`),
- * by its real name; in an isolated runtime also the analytics file it pins, when that file is really inside the root and is no
- * link or second name (nor its -wal/-shm). Never a production file.
+ * by its real name; in an isolated runtime also the analytics file it pins. In an isolated runtime every ledger file, the
+ * .building too (r2 check 3), must be really inside the root and no link or second name (nor its -wal/-shm). Never a production file.
  */
 function assertLedgerFile(dbPath: string): void {
   const real = fs.realpathSync(dbPath)
   const suffix = `.${US_ADJUSTED_PRICE_BASIS}.building`
-  if (path.basename(real).endsWith(suffix)) return
+  const building = path.basename(real).endsWith(suffix)
+  const refused = new Error(`US ML step ledger: ${dbPath} is not named as the foundation's .building (...${suffix}); refused`)
+  if (!process.env.STOCKBOARD_RUNTIME_SCOPE) {
+    if (building) return
+    throw refused
+  }
+  assertIsolatedRuntimeEnvironment()
   const isolationRoot = process.env.STOCKBOARD_ISOLATION_ROOT?.trim()
   const pinnedPath = process.env.US_ANALYTICS_DB_PATH?.trim()
-  const pinned = Boolean(process.env.STOCKBOARD_RUNTIME_SCOPE) && assertIsolatedRuntimeEnvironment() !== undefined
-    && Boolean(isolationRoot) && Boolean(pinnedPath) && fs.existsSync(pinnedPath!) && real === fs.realpathSync(pinnedPath!)
-    && real.startsWith(fs.realpathSync(isolationRoot!) + path.sep)
-    && [dbPath, pinnedPath!, real, `${real}-wal`, `${real}-shm`].every((file) => {
-      const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-      return !stat || (!stat.isSymbolicLink() && stat.nlink <= 1)
-    })
-  if (!pinned) throw new Error(`US ML step ledger: ${dbPath} is not named as the foundation's .building (...${suffix}); refused`)
+  const pinned = Boolean(pinnedPath) && fs.existsSync(pinnedPath!) && real === fs.realpathSync(pinnedPath!)
+  const inside = Boolean(isolationRoot) && real.startsWith(fs.realpathSync(isolationRoot!) + path.sep)
+  const noLink = [dbPath, real, `${real}-wal`, `${real}-shm`, ...(pinned ? [pinnedPath!] : [])].every((file) => {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+    return !stat || (!stat.isSymbolicLink() && stat.nlink <= 1)
+  })
+  if ((building || pinned) && inside && noLink) return
+  throw refused
 }
 
 async function withClient<T>(dbPath: string, use: (client: Client) => Promise<T>): Promise<T> {
@@ -189,16 +195,28 @@ export class StepLedger {
 
 /**
  * #221 r2 3: the foundation rewrote, or is about to rewrite, the prices in this .building in place: every step's record goes
- * (the baselines found at the first start stay), and a new prices generation makes every signature new.
+ * (the baselines found at the first start stay), and a new prices generation makes every signature new. r2 check 2: 'copying'
+ * before the copy and 'copied' after it, so that a start again after a stop inside the copy copies again (ledgerPricesCopying).
  */
-export async function markLedgerPricesRewritten(dbPath: string): Promise<void> {
+export async function markLedgerPricesRewritten(dbPath: string, state: 'copying' | 'copied'): Promise<void> {
   assertLedgerFile(dbPath)
   await withClient(dbPath, async (client) => {
     await client.execute(LEDGER_TABLE_SQL)
     await client.batch([
       { sql: `DELETE FROM ${LEDGER_TABLE} WHERE step <> ?`, args: [BASELINE] },
-      { sql: `INSERT INTO ${LEDGER_TABLE} (step, part, signature) VALUES (?, '', ?)`, args: [PRICES, randomUUID()] },
+      { sql: `INSERT INTO ${LEDGER_TABLE} (step, part, signature) VALUES (?, '', ?)`, args: [PRICES, `${state}:${randomUUID()}`] },
     ], 'write')
+  })
+}
+
+/** #221 r2 check 2: the copy into this .building started and did not finish (the prices' latest date may be there already). */
+export async function ledgerPricesCopying(dbPath: string): Promise<boolean> {
+  assertLedgerFile(dbPath)
+  return withClient(dbPath, async (client) => {
+    const table = await client.execute({ sql: `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, args: [LEDGER_TABLE] })
+    if (table.rows.length === 0) return false
+    const row = await client.execute({ sql: `SELECT signature FROM ${LEDGER_TABLE} WHERE step = ? AND part = ''`, args: [PRICES] })
+    return String(row.rows[0]?.signature ?? '').startsWith('copying:')
   })
 }
 

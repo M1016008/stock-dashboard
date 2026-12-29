@@ -12,7 +12,7 @@ import { createClient } from '@libsql/client'
 
 import { ensureSchema } from '@/lib/db/migrate'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
-import { clearLedgerEnd, foundationBaselines, LEDGER_TABLE, ledgerIncomplete, markLedgerPricesRewritten, StepLedger } from '@/lib/us-weekly-ledger'
+import { clearLedgerEnd, foundationBaselines, LEDGER_TABLE, ledgerIncomplete, ledgerPricesCopying, markLedgerPricesRewritten, StepLedger } from '@/lib/us-weekly-ledger'
 import { assertIsolatedTestDatabase, assertIsolatedTestFile } from './lib/isolated-test-guard'
 
 // The job works on the analytics file the isolated runtime pins (lib/runtime/isolation.ts; another path is refused there).
@@ -290,9 +290,9 @@ async function testOnlyBuilding(): Promise<void> {
  */
 async function testPricesRewritten(): Promise<void> {
   const settled = { ...LEDGER, FAKE_TRAIN_SETTING: '2', US_ML_FEATURE_TICKER_CHUNK_SIZE: '2' }
-  job(settled)
+  // The signatures of a run that ran the steps (r2 check 4: not of a run that skipped them all).
+  const before = job(settled).given
   assert.deepEqual(job(settled).ran, ['batch:ml-pipeline-state'], 'all done')
-  const before = job({ ...settled, FAKE_FAIL_AT: 'never' }).given
   // A past price changes in place and the last date stays: the ledger alone cannot see it (why the foundation marks it).
   const client = createClient({ url: `file:${db}` })
   await client.execute(`UPDATE ohlcv_daily SET close = 2 WHERE ticker = 'AAPL' AND date = '2026-12-22'`)
@@ -302,11 +302,16 @@ async function testPricesRewritten(): Promise<void> {
   let found = 0
   const first = await foundationBaselines(db, async () => { found += 1; return { extrema: false, derived: false, physicsLabel: true } })
   assert.deepEqual(first, { extrema: false, derived: false, physicsLabel: true, kept: false })
-  await markLedgerPricesRewritten(db)
-  assert.match(String(await ledgerIncomplete(db, D)), /prices:/, 'the end must name the new prices generation')
+  // r2 check 2: a stop between the two marks leaves 'copying', and the foundation copies again.
+  await markLedgerPricesRewritten(db, 'copying')
+  assert.equal(await ledgerPricesCopying(db), true)
+  await markLedgerPricesRewritten(db, 'copied')
+  assert.equal(await ledgerPricesCopying(db), false)
+  assert.match(String(await ledgerIncomplete(db, D)), /prices:copied:/, 'the end must name the new prices generation')
   const run = job(settled)
   assert.deepEqual(run.ran, RUN_ORDER.filter((step) => step !== 'batch:ml-features@MSFT'), 'r2 3: every step runs after the mark')
   const train = (given: typeof before) => given.find((row) => row.step === 'batch:ml-train')?.signature
+  assert.ok(train(before) && train(run.given), 'r2 check 4: both runs ran the training step')
   assert.notEqual(train(run.given), train(before), 'r2 3: a new signature (the checkpoints keyed by it are not used)')
   assert.equal(await ledgerIncomplete(db, D), null)
   // r2 1: a start again of the same file keeps what the first start found, though rows now look like a full baseline.
@@ -320,9 +325,11 @@ async function testPricesRewritten(): Promise<void> {
   // The foundation: the mark before and after the copy, and the baselines through foundationBaselines.
   const foundation = fs.readFileSync(path.join(root, 'scripts', 'ensure-us-adjusted-foundation.ts'), 'utf8')
   const copy = foundation.indexOf("await runNpm('batch:us-analytics-db'")
-  assert.ok(foundation.lastIndexOf('await markLedgerPricesRewritten(adjustedShadowDbPath)', copy) > foundation.indexOf("await onStage('analytics_copy')"), 'r2 3: marked before the copy')
-  assert.ok(foundation.indexOf('await markLedgerPricesRewritten(adjustedShadowDbPath)', copy) > copy
-    && foundation.indexOf('await markLedgerPricesRewritten(adjustedShadowDbPath)', copy) < foundation.indexOf("await onStage('validation')"), 'r2 3: marked after the copy')
+  assert.ok(foundation.lastIndexOf("await markLedgerPricesRewritten(adjustedShadowDbPath, 'copying')", copy) > foundation.indexOf("await onStage('analytics_copy')"), 'r2 3: marked before the copy')
+  assert.ok(foundation.indexOf("await markLedgerPricesRewritten(adjustedShadowDbPath, 'copied')", copy) > copy
+    && foundation.indexOf("await markLedgerPricesRewritten(adjustedShadowDbPath, 'copied')", copy) < foundation.indexOf("await onStage('validation')"), 'r2 3: marked after the copy')
+  const resumable = foundation.slice(foundation.indexOf('async function resumableAdjustedShadowExists'), foundation.indexOf('async function seedAdjustedAnalyticsShadow'))
+  assert.match(resumable, /&& !\(await ledgerPricesCopying\(adjustedShadowDbPath\)\)/, 'r2 check 2: a copy that did not finish is not resumed past')
   assert.match(foundation, /await foundationBaselines\(adjustedShadowDbPath, async \(\) => \{\n\s+const \[extrema, derived, physicsLabel\] = await Promise\.all\(\[\n\s+adjustedForwardExtremaBaselineExists/,
     'r2 1: the baselines come through foundationBaselines')
 }
@@ -332,6 +339,7 @@ async function testPinnedLink(): Promise<void> {
   const other = path.join(dbFolder, 'stockboard-us-other.db')
   await buildDb(other)
   const saved = `${db}.saved`
+  const otherBuilding = path.join(dbFolder, `stockboard-us-other.db.${US_ADJUSTED_PRICE_BASIS}.building`)
   for (const suffix of ['-wal', '-shm']) fs.rmSync(db + suffix, { force: true })
   fs.renameSync(db, saved)
   try {
@@ -341,6 +349,15 @@ async function testPinnedLink(): Promise<void> {
     fs.linkSync(other, db)
     await assert.rejects(StepLedger.open(db, work), /is not named as the foundation's \.building/, 'r2 2: the pinned path as a second name')
     fs.rmSync(db)
+    // r2 check 3: a link to a file named as a .building, and a .building whose -wal is a link, are refused too.
+    fs.copyFileSync(other, otherBuilding)
+    fs.symlinkSync(otherBuilding, db)
+    await assert.rejects(StepLedger.open(db, work), /is not named as the foundation's \.building/, 'r2 check 3: the pinned path as a link to a .building')
+    fs.rmSync(db)
+    fs.symlinkSync(other, `${otherBuilding}-wal`)
+    await assert.rejects(StepLedger.open(otherBuilding, work), /is not named as the foundation's \.building/, 'r2 check 3: a .building whose -wal is a link')
+    fs.rmSync(`${otherBuilding}-wal`)
+    await StepLedger.open(otherBuilding, work)
     const check = createClient({ url: `file:${other}` })
     assert.deepEqual((await check.execute(`SELECT name FROM sqlite_master WHERE name = '${LEDGER_TABLE}'`)).rows, [], 'no table was made')
     check.close()
@@ -348,6 +365,7 @@ async function testPinnedLink(): Promise<void> {
     fs.rmSync(db, { force: true })
     fs.renameSync(saved, db)
     for (const suffix of ['', '-wal', '-shm']) fs.rmSync(other + suffix, { force: true })
+    for (const suffix of ['', '-wal', '-shm']) fs.rmSync(otherBuilding + suffix, { force: true })
   }
   await StepLedger.open(db, work)
 }
@@ -364,7 +382,7 @@ async function main(): Promise<void> {
   await testPinnedLink()
   fs.rmSync(work, { recursive: true, force: true })
   console.log('ok: us-weekly-ledger (found-issues 14; ledger: resume, Codex 1 later steps and years, code and settings, a new file, '
-    + 'Codex 4; #221: 1 inner checkpoints, 2 an old end, 3 TICKERS, 5 the .building only; r2: 1 first-start baselines, 2 the pinned link, 3 prices rewritten)')
+    + 'Codex 4; #221: 1 inner checkpoints, 2 an old end, 3 TICKERS, 5 the .building only; r2: 1 first-start baselines, 2 the pinned link, 3 prices rewritten; r2 check: 2 a stopped copy, 3 links to a .building, 4 real signatures)')
 }
 
 main().catch((error) => {

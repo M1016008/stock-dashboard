@@ -17,7 +17,7 @@ import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { fullGenerationMetadata, incrementalProblems, readGenerationMeta, usDerivedRules } from '@/lib/us-derived-generation'
 import { usFoundationPaths } from '@/lib/us-weekly-paths'
-import { clearLedgerEnd, foundationBaselines, ledgerIncomplete, markLedgerPricesRewritten } from '@/lib/us-weekly-ledger'
+import { clearLedgerEnd, foundationBaselines, ledgerIncomplete, ledgerPricesCopying, markLedgerPricesRewritten } from '@/lib/us-weekly-ledger'
 import { and, eq } from 'drizzle-orm'
 
 const {
@@ -414,9 +414,12 @@ async function resumableAdjustedShadowExists(): Promise<boolean> {
       `SELECT MAX(date) AS date FROM market_ohlcv_daily WHERE market = 'US'`,
     ),
   ])
+  // #221 r2 check 2: a stop inside the copy can leave the latest date written (its latest sync comes first) and the basis of
+  // the seed: the copy must run again.
   return basis === US_ADJUSTED_PRICE_BASIS
     && shadowDate != null
     && shadowDate === source?.date
+    && !(await ledgerPricesCopying(adjustedShadowDbPath))
 }
 
 async function seedAdjustedAnalyticsShadow(): Promise<boolean> {
@@ -633,13 +636,13 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     await onStage('analytics_copy')
     // #221 r2 3: the copy rewrites the prices in this file in place; no step's record or checkpoint of before may pass after it
     // (before: a stop inside the copy; after: the copy itself).
-    if (fs.existsSync(adjustedShadowDbPath)) await markLedgerPricesRewritten(adjustedShadowDbPath)
+    if (fs.existsSync(adjustedShadowDbPath)) await markLedgerPricesRewritten(adjustedShadowDbPath, 'copying')
     await runNpm('batch:us-analytics-db', {
       US_ANALYTICS_DB_PATH: adjustedShadowDbPath,
       US_ANALYTICS_REBUILD_PRICE_BASIS: '1',
       US_ANALYTICS_NATIVE_CHUNK: process.env.US_FOUNDATION_ANALYTICS_CHUNK ?? '100',
     })
-    await markLedgerPricesRewritten(adjustedShadowDbPath)
+    await markLedgerPricesRewritten(adjustedShadowDbPath, 'copied')
   }
   await onStage('validation')
   await runNpm('batch:us-analytics-validate', {
