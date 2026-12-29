@@ -459,6 +459,8 @@
     "batch:us-adjusted-foundation": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/ensure-us-adjusted-foundation.ts",
     "test:us-automation-foundation": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-us-automation-foundation.ts",
     "test:analog-index-reopen": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-analog-index-reopen.ts",
+    "practice:us-weekly-tail": "tsx scripts/run-isolated-runtime.ts development --root \"${PRACTICE_ROOT:?PRACTICE_ROOT is required}\" -- tsx scripts/practice-us-weekly-tail.ts",
+    "test:us-weekly-practice": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-us-weekly-practice.ts",
     "test:us-derived-generation": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-us-derived-generation.ts",
     "test:us-daily-coverage-sla": "tsx scripts/test-us-daily-coverage-sla.ts",
     "test:us-ml-data-quality": "tsx scripts/test-us-ml-data-quality.ts",
