@@ -168,8 +168,8 @@ function confidenceLabel(score: number): string {
 
 function scenarioTone(direction: ProjectionDirection, rank: number) {
   const opacity = rank <= 3 ? 1 : rank <= 5 ? 0.74 : 0.55
-  if (direction === 'up') return { color: `rgba(220, 38, 38, ${opacity})`, bg: 'rgba(220, 38, 38, 0.06)', border: 'rgba(220, 38, 38, 0.24)' }
-  if (direction === 'down') return { color: `rgba(37, 99, 235, ${opacity})`, bg: 'rgba(37, 99, 235, 0.06)', border: 'rgba(37, 99, 235, 0.24)' }
+  if (direction === 'up') return { color: `rgba(198, 40, 40, ${opacity})`, bg: 'rgba(220, 38, 38, 0.06)', border: 'rgba(220, 38, 38, 0.24)' }
+  if (direction === 'down') return { color: `rgba(21, 101, 192, ${opacity})`, bg: 'rgba(37, 99, 235, 0.06)', border: 'rgba(37, 99, 235, 0.24)' }
   return { color: `rgba(107, 114, 128, ${opacity})`, bg: 'rgba(245, 158, 11, 0.08)', border: 'rgba(245, 158, 11, 0.26)' }
 }
 
@@ -742,7 +742,7 @@ function ScoreRow({ part }: { part: ScenarioScoreBreakdown }) {
     <div className="grid h-6 grid-cols-[minmax(0,1fr)_minmax(56px,.8fr)_56px] items-center gap-2" title={part.detail}>
       <span className="truncate text-[10px] font-bold text-[var(--text-secondary)]">{part.label}</span>
       <span className="block h-2 bg-[var(--bg-elevated)]" aria-hidden="true">
-        <span className="block h-full" style={{ width: `${ratio * 100}%`, background: positive ? 'rgba(220, 38, 38, 0.7)' : 'rgba(37, 99, 235, 0.7)' }} />
+        <span className="block h-full" style={{ width: `${ratio * 100}%`, background: positive ? 'rgba(198, 40, 40, 0.7)' : 'rgba(21, 101, 192, 0.7)' }} />
       </span>
       <strong className="text-right font-mono text-[10px] font-black" style={{ color: positive ? 'var(--price-up)' : 'var(--price-down)' }}>
         {fmtContribution(part.value)}<span className="font-semibold text-[var(--text-muted)]">/{part.max}</span>
