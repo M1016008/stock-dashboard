@@ -184,7 +184,10 @@ export function currentJstWeek(now = new Date()): string {
   return date.toISOString().slice(0, 10)
 }
 
-/** Why a frozen date may not be used against the wall clock's date (null: it may): a US trading date, 0 to 7 days before it. */
+/**
+ * Why a frozen date may not be used (null: it may): it must be a US trading date 0 to 7 days before `clock`, the latest US
+ * trading date by the wall clock (expectedLatestUsTradingDate). The week is checked by freezeUsExpectedDate, not here.
+ */
 function frozenProblem(date: string, clock: string): string | null {
   if (!isUsMarketTradingDate(date)) return `${date} is not a US trading date`
   const days = (Date.parse(`${clock}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000
@@ -193,7 +196,8 @@ function frozenProblem(date: string, clock: string): string | null {
 
 /**
  * report-15 5-1 and Codex 5: the date the weekly's US validates compare with. Frozen at the week's first start; a start again
- * in the same JST week keeps it whatever its run key, while it is within 7 days of the wall clock. Otherwise the clock's.
+ * in the same JST week keeps it whatever its run key, while it is within 7 days of the latest US trading date by the wall clock.
+ * Otherwise that date.
  */
 export function freezeUsExpectedDate(previous: FrozenUsDate | undefined, now = new Date()): FrozenUsDate & { line: string } {
   const clock = expectedLatestUsTradingDate(now)
@@ -221,7 +225,8 @@ export function usExpectedDate(dbPath: string, env: NodeJS.ProcessEnv = process.
   }
   assertUsTradingDate(date)
   if (source === WEEKLY_FROZEN_SOURCE) {
-    // 13-3 4: only the date the weekly wrote in its state at the week's first start, within 7 days of the wall clock.
+    // 13-3 4: only the date the weekly wrote in its state at the week's first start, within 7 days of the latest US trading date
+    // by the wall clock.
     let frozen: FrozenUsDate | undefined
     try { frozen = (JSON.parse(fs.readFileSync(weeklyStatePath(), 'utf8')) as { usExpectedDate?: FrozenUsDate }).usExpectedDate } catch { frozen = undefined }
     const problem = frozen?.date !== date ? `the weekly's state holds ${frozen?.date ?? 'no frozen date'}` : frozenProblem(date, clock)

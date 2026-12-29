@@ -19,6 +19,7 @@ import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { expectedLatestUsTradingDate, getNextUsTradingDate, getPreviousUsTradingDate } from '@/lib/server/us-data-freshness'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { currentJstWeek, PRACTICE_ROOT_MARKER, weeklyStatePath } from '@/lib/us-weekly-practice'
+import { assertIsolatedTestFile } from './lib/isolated-test-guard'
 
 // It deletes and rewrites the database at US_ANALYTICS_DB_PATH and a folder beside it: only inside the temporary root of the
 // isolated test runtime, compared by real paths (a link inside the root cannot lead out).
@@ -31,6 +32,11 @@ if (assertIsolatedRuntimeEnvironment() !== 'test' || !path.basename(isolationRoo
 fs.mkdirSync(path.dirname(pinned), { recursive: true })
 if (!fs.realpathSync(path.dirname(pinned)).startsWith(fs.realpathSync(isolationRoot) + path.sep)) {
   throw new Error(`test:us-weekly-practice refuses ${pinned}: outside the isolated test root`)
+}
+// #221 9: a child run that only writes the weekly's state (testStateGuard gives it a HOME outside the root). Before the folder below.
+if (process.env.PRACTICE_TEST_ONLY_WRITE_STATE === '1') {
+  writeState({ probe: true })
+  process.exit(0)
 }
 const root = process.cwd()
 const folder = path.join(path.dirname(pinned), 'us-weekly-practice')
@@ -342,10 +348,28 @@ function testNoProductionUse(): void {
   assert.match(commands['practice:us-weekly-tail'], /^tsx scripts\/check-practice-root\.ts "\$\{PRACTICE_ROOT:\?[^"]*\}" && tsx scripts\/run-isolated-runtime\.ts development --root "\$PRACTICE_ROOT" -- /)
 }
 
-const writeState = (state: object | null) => {
-  fs.mkdirSync(path.dirname(weeklyStatePath()), { recursive: true })
-  if (state) fs.writeFileSync(weeklyStatePath(), JSON.stringify(state))
-  else fs.rmSync(weeklyStatePath(), { force: true })
+/** The weekly's state under HOME (the weekly child writes there too): only inside the isolated root (#221 9). */
+function writeState(state: object | null): void {
+  const file = assertIsolatedTestFile(weeklyStatePath(), 'test:us-weekly-practice')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  assertIsolatedTestFile(file, 'test:us-weekly-practice')
+  if (state) fs.writeFileSync(file, JSON.stringify(state))
+  else fs.rmSync(file, { force: true })
+}
+
+/** #221 9: with HOME outside the isolated root, the state is refused before anything is made there (a folder of the test's own). */
+function testStateGuard(): void {
+  const outside = fs.mkdtempSync(path.join(path.dirname(fs.realpathSync(isolationRoot)), 'stockboard-outside-'))
+  try {
+    const result = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/test-us-weekly-practice.ts'], {
+      cwd: root, env: { ...process.env, HOME: outside, PRACTICE_TEST_ONLY_WRITE_STATE: '1' }, encoding: 'utf8', timeout: 60_000 })
+    const out = `${result.stdout}\n${result.stderr}`
+    assert.equal(result.status, 1, `#221 9: a HOME outside the isolated root is refused\n${out}`)
+    assert.match(out, /refuses .*weekly-optimization-state\.json: outside the isolated test root/)
+    assert.deepEqual(fs.readdirSync(outside), [], 'nothing was made outside')
+  } finally {
+    fs.rmSync(outside, { recursive: true, force: true })
+  }
 }
 const daysBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10)
 
@@ -427,6 +451,7 @@ async function main(): Promise<void> {
   testNoProductionUse()
   await testValidate(base)
   await testEntry(base)
+  testStateGuard()
   await testWeeklyFrozenValidate()
   testWeeklyFreezes()
   fs.rmSync(folder, { recursive: true, force: true })
