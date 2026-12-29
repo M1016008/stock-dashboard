@@ -6,9 +6,10 @@
 // a leap day, broken and short vectors, broken and very large feature_json.
 import fs from 'node:fs'
 import path from 'node:path'
-import { createClient, type InValue } from '@libsql/client'
+import type { InValue } from '@libsql/client'
 import { ML_PHYSICS_FEATURE_NAMES } from '@/lib/backtest/ml-physics'
 import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
+import { openGuardedWritableTargetClient } from '@/lib/storage/guarded-libsql-client'
 
 export const FIXTURE_FEATURE_SET = 'ma_physics_v4'
 export const FIXTURE_OTHER_SET = 'ma_physics_v3'
@@ -65,7 +66,8 @@ export async function buildPhysicsFixture(file: string, days: string[]): Promise
   if (parent !== root && !parent.startsWith(root + path.sep)) throw refuse()
   const target = path.join(parent, path.basename(file))
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(target + suffix, { force: true })
-  const client = createClient({ url: `file:${target}` })
+  // Through the guarded opener (scripts/test-storage-writer-inventory.ts: no raw local client outside the tests).
+  const client = openGuardedWritableTargetClient(target, 'physics-walkforward-fixture')
   const statements: Array<string | { sql: string; args: InValue[] }> = [
     `CREATE TABLE ticker_universe (ticker TEXT PRIMARY KEY, name TEXT, active INTEGER NOT NULL DEFAULT 1, added_at INTEGER NOT NULL DEFAULT (unixepoch()))`,
     `CREATE TABLE ml_feature_vectors_v2 (ticker TEXT NOT NULL, date TEXT NOT NULL, feature_set TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, stage_code TEXT,
