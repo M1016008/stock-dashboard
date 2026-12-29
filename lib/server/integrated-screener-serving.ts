@@ -918,7 +918,7 @@ function servingFrom(
     sql: `(
       SELECT s.*, ${cur ? 'cur.close' : 'NULL'} AS ohlcv_close, ${cur ? 'cur.volume' : 'NULL'} AS ohlcv_volume,
         ${past ? 'CASE WHEN d1.close > 0 THEN 100.0 * (cur.close - d1.close) / d1.close END' : 'NULL'} AS change_1d,
-        ${past ? 'CASE WHEN d20.close > 0 THEN 100.0 * (cur.close - d20.close) / d20.close END' : 'NULL'} AS return_20d,
+        ${past ? 'CASE WHEN d20.close > 0 AND cur.close > 0 THEN 100.0 * (cur.close - d20.close) / d20.close END' : 'NULL'} AS return_20d,
         ${cur ? 'cur.close * cur.volume' : 'NULL'} AS turnover${probability ? `, ${joined ? `p.${probability.column} / 10.0` : 'NULL'} AS prob_sort` : ''}
       FROM stock_screening_serving s
       ${cur ? 'LEFT JOIN ohlcv_daily cur ON cur.ticker = s.ticker AND cur.date = s.snapshot_date' : ''}
