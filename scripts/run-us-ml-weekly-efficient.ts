@@ -253,7 +253,7 @@ async function shortPathDate(auditedBaselineExists: boolean): Promise<string | n
       })
       console.log(`US weekly path check: ${verification.note}`)
       console.log(decision.short
-        ? `US weekly path: the short path is possible for ${verification.priceDate}${enabled ? '; taking it' : ' (US_WEEKLY_SHORT_PATH is off: taking the full path)'}`
+        ? `US weekly path: the short path is possible for ${verification.priceDate}${enabled ? '; taking it' : ' (US_WEEKLY_SHORT_PATH is off: not taking it)'}`
         : `US weekly path: full; the short path is not possible: ${decision.reasons.join('; ')}`)
       return enabled && decision.short ? verification.priceDate : null
     } finally {
