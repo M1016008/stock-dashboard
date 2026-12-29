@@ -38,7 +38,7 @@ const seconds = (iso: string) => Math.floor(Date.parse(iso) / 1000)
 assert.equal(US_WEEKLY_PRECHECK_HORIZON_HOURS, 72)
 
 // The tool opens the source DB the isolated runtime pins (lib/runtime/isolation.ts), so the test writes its tables there.
-const databasePath = path.resolve(process.env.STOCKBOARD_SOURCE_DB_PATH)
+const databasePath = path.resolve(pinned)
 fs.rmSync(databasePath, { force: true })
 const client = createClient({ url: `file:${databasePath}` })
 
