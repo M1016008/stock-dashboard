@@ -25,6 +25,7 @@ import type { PhysicsStatus } from '@/lib/ml/physics-analysis'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
 import { RankingStockCell } from '@/components/ui/RankingStockCell'
 import { Sparkline } from '@/components/ui/Sparkline'
+import { MlProbabilityNote, probabilityColumn, type MlProbabilityDay, type ProbKey } from '@/components/screener/MlProbability'
 import { changeToneClass, formatChangePct, formatLargeJp, formatPrice, NO_VALUE, sortRowsNullsLast } from '@/lib/table-format'
 import { parseTwoYearLineFilter, parseTwoYearLinePatternFilter, type TwoYearLineFilter, type TwoYearLinePatternFilter } from '@/lib/two-year-line-registry'
 import {
@@ -35,19 +36,6 @@ import {
 
 type Market = 'JP'
 type TableView = 'compact' | 'core' | 'all'
-
-// /api/screener の mlProbability（lib/server/screener/ml-probability.ts の ScreenerProbabilityDay と同じ形）
-type MlProbabilityDay = {
-  date: string
-  status: 'complete' | 'partial' | 'none' | 'no_table' | 'error'
-  models: Array<{ horizonDays: number; upModel: string | null; downModel: string | null; trainedAt: string | null }>
-  resolvedDays: number
-}
-type ProbKey = 'probUp10' | 'probDown10' | 'probUp20' | 'probDown20'
-// 見出しの下にいつも出す文（12/28 オーナーの指示の文のまま）。条件は ML_PROBABILITY_LABELS.classic（10・20 日とも +10%・−5%）。
-// 条件が変わったら scripts/test-screener-ml-probability.ts が止める
-const ML_PROBABILITY_MEANING = '上昇＝+10% に一度でも届く確率、下落＝−5% に一度でも届く確率。条件が違うので、2つの大きさは比べられない'
-const ML_PROBABILITY_GROUP = 'ML予測（参考・精度検証中）'
 
 const TABLE_VIEW_KEY = 'stockboard_jp_screener_columns_v1'
 
@@ -1825,23 +1813,8 @@ function resultColumns(view: TableView, context: {
   probability: MlProbabilityDay | null
 }): Array<DataColumn<StockRow>> {
   const { referenceDate, tradingDates, copiedTicker, onCopyTv, sparkline, probability } = context
-  // 確率の見出しにカーソルを乗せた時: モデルの名前と学習日・結果が出た日の数（学習に使ったデータの正解率は出さない）
-  const probabilityTitle = (horizon: 10 | 20) => {
-    const model = probability?.models.find((item) => item.horizonDays === horizon)
-    return [
-      ML_PROBABILITY_MEANING,
-      probability?.status === 'error'
-        ? '確率を読めませんでした'
-        : model ? `モデル: 上昇 ${model.upModel ?? '—'}・下落 ${model.downModel ?? '—'}（学習日 ${model.trainedAt ?? '不明'}）` : 'この日のモデルの記録はありません',
-      `精度検証中（結果が出た日 ${probability?.resolvedDays ?? 0} 日）`,
-      '学習に使ったデータの正解率は出しません',
-    ].join('\n')
-  }
-  const prob = (key: ProbKey, label: string, horizon: 10 | 20, color: string, divider = false): DataColumn<StockRow> => ({
-    key, label: <span title={probabilityTitle(horizon)}>{label}</span>, group: ML_PROBABILITY_GROUP, sortKey: key, width: 'w-[108px]',
-    className: divider ? 'border-l border-[#cfd7e2]' : undefined,
-    cell: (row) => <ProbabilityCell value={row[key] ?? null} color={color} />,
-  })
+  // 確率 4 列の見せ方は統合スクリーナーの表と同じ（components/screener/MlProbability.tsx）
+  const prob = (key: ProbKey, label: string, horizon: 10 | 20, color: string, divider = false) => probabilityColumn<StockRow>(probability, key, label, horizon, color, divider)
   const OTHER = 'そのほか'
   const pct = (key: PctKey, label: string, group: string): DataColumn<StockRow> => ({
     key, label, group, sortKey: key, align: 'right', width: 'w-[80px]',
@@ -2321,32 +2294,6 @@ function shortTermFilterChipStyle(label: ShortTermCheckLabel, active: boolean): 
     border: `1px solid ${active ? tone.color : tone.border}`,
     fontWeight: 700,
   }
-}
-
-// 確率の欄（見本の案D）: 52px の薄い溝に棒（50% で満ちる）と、整数の %。値が無ければ「—」
-function ProbabilityCell({ value, color }: { value: number | null; color: string }) {
-  if (value == null || !Number.isFinite(value)) return <span className="block text-right">{NO_VALUE}</span>
-  return (
-    <span className="flex items-center justify-end gap-[6px]">
-      <span className="block h-[6px] w-[52px] overflow-hidden rounded-[3px] bg-[#edf0f4]" aria-hidden="true">
-        <span className="block h-[6px] rounded-[3px]" style={{ width: `${Math.min(52, Math.round(value / 50 * 52))}px`, background: color }} />
-      </span>
-      <span className="inline-block w-[32px] text-right font-mono">{Math.round(value)}%</span>
-    </span>
-  )
-}
-
-// 確率の意味は、カーソルを乗せなくても読めるように表の上にいつも出す（12/28 オーナー）
-function MlProbabilityNote({ probability }: { probability: MlProbabilityDay | null }) {
-  return (
-    <p className="border-b border-[var(--color-border-subtle)] px-3 py-1.5 text-[11px] leading-[1.6] text-[var(--color-text-secondary)]">
-      <span className="font-semibold">{ML_PROBABILITY_GROUP}</span>　{ML_PROBABILITY_MEANING}。
-      {probability?.status === 'partial' && <span className="ml-1 text-[var(--color-text-primary)]">この日は一部の銘柄がそろう前に計算した値です（精度の確かめには使いません）。</span>}
-      {probability?.status === 'none' && <span className="ml-1">この日の確率の記録はありません（記録を始める前の日か、モデルが無かった日）。</span>}
-      {probability?.status === 'no_table' && <span className="ml-1">確率の記録はまだありません（記録の表が作られる前です）。</span>}
-      {probability?.status === 'error' && <span className="ml-1 text-[var(--color-text-primary)]">確率を読めませんでした（一覧はそのまま出しています）。</span>}
-    </p>
-  )
 }
 
 function ShortTermCheckBadge({ row }: { row: StockRow }) {
