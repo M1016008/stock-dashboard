@@ -17,7 +17,7 @@ import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { fullGenerationMetadata, incrementalProblems, readGenerationMeta, usDerivedRules } from '@/lib/us-derived-generation'
 import { usFoundationPaths } from '@/lib/us-weekly-paths'
-import { ledgerIncomplete } from '@/lib/us-weekly-ledger'
+import { clearLedgerEnd, ledgerIncomplete } from '@/lib/us-weekly-ledger'
 import { and, eq } from 'drizzle-orm'
 
 const {
@@ -671,6 +671,7 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
       console.log('US adjusted foundation: full-history physics labels are missing; building the one-time baseline')
     }
     await onStage('features_models')
+    await clearLedgerEnd(adjustedShadowDbPath)
     await runNpm('batch:us-ml-full-history', {
       US_ANALYTICS_DB_PATH: adjustedShadowDbPath,
       US_ML_FULL_START_DATE: '1900-01-01',

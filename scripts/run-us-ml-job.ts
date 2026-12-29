@@ -826,7 +826,11 @@ async function main(): Promise<void> {
   if (!fs.existsSync(usAnalyticsDbPath)) {
     throw new Error(`US analytics DB not found: ${usAnalyticsDbPath}`)
   }
-  if (!acquireUsMlProcessLock(mode)) return
+  if (!acquireUsMlProcessLock(mode)) {
+    // #221 2(b): the foundation starts the job with the step ledger and waits for its work; a job that did nothing is a failure.
+    if (process.env.US_ML_STEP_LEDGER === '1') throw new Error(`US ML ${mode}: another US ML job is active; with the step ledger this run did nothing and fails`)
+    return
+  }
 
   try {
     const configuredStockboardDbPath = process.env.STOCKBOARD_DB_PATH?.trim()

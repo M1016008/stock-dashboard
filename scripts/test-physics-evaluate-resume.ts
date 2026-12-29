@@ -2,13 +2,14 @@
 //
 // report-15 部品 5（physics-evaluate の年ごとの済み）と found-issues 15。npm run -s test:physics-evaluate-resume（隔離した試験の実行）。
 // scripts/batch-ml-physics-evaluate.ts を本当に動かす。小さな DB は scripts/lib/physics-walkforward-fixture.ts（表の形は
-// lib/db/migrate.ts の写し、値は作ったもの）。帳面の表は lib/us-weekly-ledger.ts の StepLedger.open が作る（本物の作り方）。
+// lib/db/migrate.ts の写し、値は作ったもの）。帳面の表は lib/us-weekly-ledger.ts の LEDGER_TABLE_SQL で作る（StepLedger.open と同じ文。open は
+// .building の名前の file か、隔離が決めた米国株の file だけを受けるので、ここの file には使えない）。
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { createClient } from '@libsql/client'
 
-import { LEDGER_TABLE, StepLedger } from '@/lib/us-weekly-ledger'
+import { LEDGER_TABLE, LEDGER_TABLE_SQL } from '@/lib/us-weekly-ledger'
 import { assertIsolatedTestDatabase } from './lib/isolated-test-guard'
 import { buildPhysicsFixture, FIXTURE_FEATURE_SET, weekdays } from './lib/physics-walkforward-fixture'
 
@@ -59,8 +60,7 @@ async function testResume(): Promise<void> {
   evaluate()
   const straight = await evaluations()
   await buildPhysicsFixture(db, DAYS)
-  await query(`CREATE TABLE ohlcv_daily (ticker TEXT, date TEXT)`)
-  await StepLedger.open(db, root)
+  await query(LEDGER_TABLE_SQL)
   const step = { US_ML_LEDGER_STEP: 'batch:ml-physics-evaluate 000000000000', US_ML_LEDGER_SIGNATURE: 's1' }
   // A run that stops after 2023 (the end year is not in the record: the test gives the record itself).
   evaluate({ ...step, ML_PHYSICS_EVAL_END_YEAR: '2023' })

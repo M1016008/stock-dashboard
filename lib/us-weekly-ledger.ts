@@ -18,7 +18,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Client } from '@libsql/client'
 
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
+import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { IMPORT, importedFile, US_DERIVED_NOT_RULES } from '@/lib/us-derived-generation'
 
 export const LEDGER_TABLE = 'us_ml_step_ledger'
@@ -29,6 +31,13 @@ const STEP_ENV = 'US_ML_LEDGER_STEP'
 const SIGNATURE_ENV = 'US_ML_LEDGER_SIGNATURE'
 type Settings = Record<string, string | undefined>
 const SECRET = /(?:KEY|TOKEN|SECRET|PASSWORD)$/
+/** #221 3: names read as env.NAME, env?.NAME or env['NAME'] count without a _ (TICKERS); these change with the machine or shell. */
+const ENV_READ = /\benv(?:\?\.|\.)([A-Z][A-Z0-9_]*)\b|\benv(?:\?\.)?\[\s*['"]([A-Z][A-Z0-9_]*)['"]\s*\]/g
+const MACHINE = new Set(['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'UID', 'USER', 'LOGNAME', 'PWD', 'OLDPWD', 'SHELL', 'TERM', 'LANG'])
+
+/** The table (in the file StepLedger.open accepts; the physics-evaluate test makes it in its own file with this). */
+export const LEDGER_TABLE_SQL = `CREATE TABLE IF NOT EXISTS ${LEDGER_TABLE} (step TEXT NOT NULL, part TEXT NOT NULL DEFAULT '',
+  signature TEXT NOT NULL, seconds REAL, finished_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY (step, part))`
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 
@@ -61,6 +70,7 @@ export function stepCode(root: string, script: string): { fingerprint: string; s
     found[item] = text == null ? 'missing' : sha(text)
     if (text == null) continue
     for (const match of text.matchAll(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)) settings.add(match[0])
+    for (const match of text.matchAll(ENV_READ)) if (!MACHINE.has(match[1] ?? match[2])) settings.add(match[1] ?? match[2])
     for (const match of text.matchAll(/['"` ](batch:[\w:-]+)/g)) pending.push(`npm:${match[1]}`)
     if (npm) for (const match of text.matchAll(/scripts\/[\w./-]+\.ts/g)) pending.push(match[0])
     else for (const match of text.matchAll(IMPORT)) {
@@ -84,9 +94,16 @@ export class StepLedger {
   private constructor(readonly dbPath: string, readonly root: string, readonly generation: string, readonly priceDate: string) {}
 
   static async open(dbPath: string, root: string): Promise<StepLedger> {
+    // #221 5: only the foundation's .building (lib/us-weekly-paths.ts: `<analytics>.<basis>.building`), by its real name; in an
+    // isolated runtime also the analytics file it pins inside its root (lib/runtime/isolation.ts). Never a production file.
+    const real = fs.realpathSync(dbPath)
+    const suffix = `.${US_ADJUSTED_PRICE_BASIS}.building`
+    const pinned = process.env.STOCKBOARD_RUNTIME_SCOPE && assertIsolatedRuntimeEnvironment() && real === fs.realpathSync(process.env.US_ANALYTICS_DB_PATH!)
+    if (!path.basename(real).endsWith(suffix) && !pinned) {
+      throw new Error(`US ML step ledger: ${dbPath} is not named as the foundation's .building (....${US_ADJUSTED_PRICE_BASIS}.building); refused`)
+    }
     const priceDate = await withClient(dbPath, async (client) => {
-      await client.execute(`CREATE TABLE IF NOT EXISTS ${LEDGER_TABLE} (step TEXT NOT NULL, part TEXT NOT NULL DEFAULT '',
-        signature TEXT NOT NULL, seconds REAL, finished_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY (step, part))`)
+      await client.execute(LEDGER_TABLE_SQL)
       return String((await client.execute('SELECT MAX(date) AS date FROM ohlcv_daily')).rows[0]?.date ?? '')
     })
     const ledger = new StepLedger(dbPath, root, dbGeneration(dbPath), priceDate)
@@ -136,6 +153,14 @@ export class StepLedger {
       sql: `INSERT OR REPLACE INTO ${LEDGER_TABLE} (step, part, signature) VALUES (?, '', ?)`,
       args: [COMPLETE, JSON.stringify({ generation: this.generation, priceDate: this.priceDate })] }))
   }
+}
+
+/** #221 2(a): the foundation removes the end before it starts the job, so the end of a run before never passes for this one. */
+export async function clearLedgerEnd(dbPath: string): Promise<void> {
+  await withClient(dbPath, async (client) => {
+    const table = await client.execute({ sql: `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, args: [LEDGER_TABLE] })
+    if (table.rows.length > 0) await client.execute({ sql: `DELETE FROM ${LEDGER_TABLE} WHERE step = ? AND part = ''`, args: [COMPLETE] })
+  })
 }
 
 /** Why the ledger does not show a finished run in this file for this price date (null: it does). */

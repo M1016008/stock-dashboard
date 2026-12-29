@@ -11,10 +11,14 @@ import path from 'node:path'
 import { createClient } from '@libsql/client'
 
 import { ensureSchema } from '@/lib/db/migrate'
-import { LEDGER_TABLE, ledgerIncomplete } from '@/lib/us-weekly-ledger'
-import { assertIsolatedTestDatabase } from './lib/isolated-test-guard'
+import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
+import { clearLedgerEnd, LEDGER_TABLE, ledgerIncomplete, StepLedger } from '@/lib/us-weekly-ledger'
+import { assertIsolatedTestDatabase, assertIsolatedTestFile } from './lib/isolated-test-guard'
 
+// The job works on the analytics file the isolated runtime pins (lib/runtime/isolation.ts; another path is refused there).
 const { db, folder: dbFolder } = assertIsolatedTestDatabase(process.env.US_ANALYTICS_DB_PATH, 'test:us-weekly-ledger')
+// The job writes its lock under HOME, and the test holds it there: only inside the isolated root (#221 9).
+const lock = assertIsolatedTestFile(path.join(process.env.HOME ?? '', 'Library', 'Application Support', 'StockBoard', 'us-ml-job.lock'), 'test:us-weekly-ledger')
 const root = process.cwd()
 const work = path.join(dbFolder, 'us-weekly-ledger')
 fs.rmSync(work, { recursive: true, force: true })
@@ -36,22 +40,27 @@ const RUN_ORDER = STEPS.flatMap((step) => step === 'batch:ml-features' || step =
 function fakeProject(commands: Record<string, string> = {}): void {
   fs.writeFileSync(path.join(work, 'step.mjs'), `import fs from 'node:fs'
 const range = process.env.ML_TICKER_START ?? process.env.ML_PHYSICS_TICKER_START
+  ?? (process.env.PMS_RAW_ONLY ? 'raw' + process.env.PMS_TICKER_OFFSET : process.env.PMS_NORMALIZE_ONLY ? 'normalize' : undefined)
 const step = process.argv[2] + (range ? '@' + range : '')
 fs.appendFileSync(process.env.FAKE_STEP_LOG, JSON.stringify({ step, key: process.env.US_ML_LEDGER_STEP ?? null, signature: process.env.US_ML_LEDGER_SIGNATURE ?? null }) + '\\n')
 if (process.env.FAKE_FAIL_AT === step) process.exit(3)
 `)
   // run-us-ml-job.ts reads the two feature scripts for its chunk checkpoint; ml-train's command names its file (followed).
-  for (const file of ['batch-ml-features.ts', 'batch-ml-physics-features.ts', 'batch-ml-train.ts']) {
-    if (!fs.existsSync(path.join(work, 'scripts', file))) fs.writeFileSync(path.join(work, 'scripts', file), `// fake ${file}, reads FAKE_TRAIN_SETTING and FAKE_API_KEY\n`)
+  // PMS reads its child's file for its checkpoint (scripts/run-us-physical-momentum-full.ts).
+  for (const file of ['batch-ml-features.ts', 'batch-ml-physics-features.ts', 'batch-ml-train.ts', 'batch-physical-momentum.ts']) {
+    if (!fs.existsSync(path.join(work, 'scripts', file))) {
+      fs.writeFileSync(path.join(work, 'scripts', file), `// fake ${file}, reads FAKE_TRAIN_SETTING, FAKE_API_KEY, process.env.TICKERS and process.env.HOME\n`)
+    }
   }
   const scripts = Object.fromEntries(STEPS.map((step) => [step, `node step.mjs ${step}`]))
+  scripts['batch:physical-momentum'] = 'node step.mjs batch:physical-momentum'
   scripts['batch:ml-train'] = 'node step.mjs batch:ml-train scripts/batch-ml-train.ts'
   fs.writeFileSync(path.join(work, 'package.json'), JSON.stringify({ name: 'fake-us-ml', private: true, scripts: { ...scripts, ...commands } }, null, 2))
 }
 
-async function buildDb(): Promise<void> {
-  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(db + suffix, { force: true })
-  const client = createClient({ url: `file:${db}` })
+async function buildDb(file = db): Promise<void> {
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(file + suffix, { force: true })
+  const client = createClient({ url: `file:${file}` })
   await ensureSchema(client)
   const statements = []
   for (const ticker of ['AAPL', 'MSFT']) {
@@ -89,7 +98,7 @@ function job(env: Record<string, string> = {}): { status: number | null; out: st
 function testChunkCheckpointGeneration(): void {
   let run = job({ FAKE_FAIL_AT: 'batch:ml-features@MSFT' })
   assert.equal(run.status, 1, run.out)
-  assert.deepEqual(run.ran.slice(-2), ['batch:ml-features@AAPL', 'batch:ml-features@MSFT'])
+  assert.deepEqual(run.ran.slice(-2), ['batch:ml-features@AAPL', 'batch:ml-features@MSFT'], run.out)
   // The same file: the checkpoint still skips the chunk that finished (as before).
   run = job({ FAKE_FAIL_AT: 'batch:ml-labels' })
   assert.equal(run.status, 1, run.out)
@@ -143,6 +152,11 @@ async function testLedger(): Promise<void> {
   assert.deepEqual(job({ ...LEDGER, FAKE_TRAIN_SETTING: '2' }).ran, from('batch:ml-train'))
   assert.deepEqual(job({ ...LEDGER, FAKE_TRAIN_SETTING: '2' }).ran, ['batch:ml-pipeline-state'])
   assert.deepEqual(job({ ...LEDGER, FAKE_TRAIN_SETTING: '2', FAKE_API_KEY: 'k' }).ran, ['batch:ml-pipeline-state'], 'a key is not in the signature')
+  // #221 3: a setting read as env.NAME counts though its name has no _ (TICKERS); HOME and PATH do not.
+  for (const [given, why] of [[{ TICKERS: 'AAPL' }, 'added'], [{ TICKERS: 'MSFT' }, 'changed'], [{}, 'removed']] as const) {
+    assert.deepEqual(job({ ...LEDGER, FAKE_TRAIN_SETTING: '2', ...given }).ran, from('batch:ml-train'), `TICKERS ${why}`)
+  }
+  assert.deepEqual(job({ ...LEDGER, FAKE_TRAIN_SETTING: '2', HOME: path.join(process.env.HOME!, '.') }).ran, ['batch:ml-pipeline-state'])
   assert.deepEqual(job({ ...LEDGER, FAKE_TRAIN_SETTING: '2', US_ML_FEATURE_TICKER_CHUNK_SIZE: '2' }).ran.slice(0, 2),
     ['batch:ml-features@AAPL', 'batch:ml-labels'], 'other chunks are other steps')
 
@@ -166,19 +180,108 @@ async function testLedger(): Promise<void> {
   // A new file at the same path (a .building made again): the end is not this file's, and every step runs.
   recreateDb()
   assert.match(String(await ledgerIncomplete(db, D)), /expected \{"generation":"ino:/)
-  // Codex 4: another US ML job is active: the run exits 0 and does nothing; the foundation refuses by the ledger.
-  const lock = path.join(process.env.HOME!, 'Library', 'Application Support', 'StockBoard', 'us-ml-job.lock')
-  fs.mkdirSync(path.dirname(lock), { recursive: true })
-  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, mode: 'full' }))
-  run = job(settled)
-  assert.equal(run.status, 0, run.out)
-  assert.deepEqual(run.ran, [])
-  assert.match(run.out, /US ML full skipped: another US ML job is active/)
-  assert.notEqual(await ledgerIncomplete(db, D), null)
-  fs.rmSync(lock)
   run = job(settled)
   assert.deepEqual(run.ran, RUN_ORDER.filter((step) => step !== 'batch:ml-features@MSFT'))
   assert.equal(await ledgerIncomplete(db, D), null)
+
+  // Codex 4 and #221 2: the end of the run before is still in the file, and another US ML job holds the lock.
+  fs.mkdirSync(path.dirname(lock), { recursive: true })
+  assertIsolatedTestFile(lock, 'test:us-weekly-ledger')
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, mode: 'full' }))
+  run = job({ FAKE_TRAIN_SETTING: '2' })
+  assert.equal(run.status, 0, `without the ledger the job skips and exits 0, as before\n${run.out}`)
+  assert.match(run.out, /US ML full skipped: another US ML job is active/)
+  run = job(settled)
+  assert.equal(run.status, 1, `#221 2(b): with the ledger a job that could not start is a failure\n${run.out}`)
+  assert.match(run.out, /another US ML job is active; with the step ledger this run did nothing and fails/)
+  assert.deepEqual(run.ran, [])
+  // #221 2(a): the foundation removes the end before it starts the job, so an end left by the run before never passes.
+  await clearLedgerEnd(db)
+  assert.match(String(await ledgerIncomplete(db, D)), /the ledger's end is missing/)
+  fs.rmSync(lock)
+  const foundation = fs.readFileSync(path.join(root, 'scripts', 'ensure-us-adjusted-foundation.ts'), 'utf8')
+  const [clear, start, check] = ['await clearLedgerEnd(adjustedShadowDbPath)', "await runNpm('batch:us-ml-full-history'", 'await ledgerIncomplete(adjustedShadowDbPath, priceDate)']
+    .map((text) => foundation.indexOf(text))
+  assert.ok(clear > 0 && clear < start && start < check, `#221 2(a): the foundation removes the end before the job and checks it after (${clear}, ${start}, ${check})`)
+  assert.equal(foundation.slice(clear, start).match(/await /g)?.length, 1, 'nothing else between the two')
+}
+
+/** #221 1: the checkpoints the steps keep outside the database (PMS, forward-extrema) follow the ledger's decision. */
+async function testInnerCheckpoints(): Promise<void> {
+  await buildDb()
+  const pms = (env: Record<string, string>) => {
+    fs.writeFileSync(log, '')
+    const result = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'),
+      ['--tsconfig', path.join(root, 'tsconfig.json'), path.join(root, 'scripts', 'run-us-physical-momentum-full.ts'), 'full'], {
+        cwd: work, encoding: 'utf8', timeout: 120_000,
+        env: { ...process.env, STOCKBOARD_MEMORY_GUARD: '0', US_PMS_TICKER_CHUNK: '1', US_PMS_STEP_MAX_ATTEMPTS: '1',
+          US_PMS_CHECKPOINT_PATH: path.join(work, 'pms-checkpoint.json'), FAKE_STEP_LOG: log, ...env } })
+    const ran = fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line).step as string)
+    return { status: result.status, out: `${result.stdout}\n${result.stderr}`, ran }
+  }
+  const all = ['batch:physical-momentum@raw0', 'batch:physical-momentum@raw1', 'batch:physical-momentum@normalize']
+  let run = pms({ US_ML_LEDGER_SIGNATURE: 's1', FAKE_FAIL_AT: 'batch:physical-momentum@raw1' })
+  assert.equal(run.status, 1, run.out)
+  assert.deepEqual(run.ran, all.slice(0, 2))
+  assert.deepEqual(pms({ US_ML_LEDGER_SIGNATURE: 's1' }).ran, all.slice(1), 'PMS: the same signature goes on where it stopped')
+  run = pms({ US_ML_LEDGER_SIGNATURE: 's2' })
+  assert.deepEqual(run.ran, all, `#221 1: PMS with another signature (the ledger runs it again) uses none of the checkpoint\n${run.out}`)
+  assert.deepEqual(pms({}).ran, all, 'without the ledger: its own key, as before')
+  assert.deepEqual(pms({}).ran, [], 'without the ledger: done is done, as before')
+
+  // forward-extrema reads the file the isolated runtime pins as STOCKBOARD_DB_PATH (another one is refused there).
+  const { db: pinned } = assertIsolatedTestDatabase(process.env.STOCKBOARD_DB_PATH, 'test:us-weekly-ledger')
+  await buildDb(pinned)
+  const client = createClient({ url: `file:${pinned}` })
+  const stopAtMsft = `CREATE TRIGGER stop_at_msft BEFORE INSERT ON forward_extrema WHEN NEW.ticker = 'MSFT' BEGIN SELECT RAISE(ABORT, 'test stop'); END`
+  await client.execute(stopAtMsft)
+  client.close()
+  const extrema = async (env: Record<string, string>, stop: boolean) => {
+    const db2 = createClient({ url: `file:${pinned}` })
+    await db2.execute('DROP TRIGGER IF EXISTS stop_at_msft')
+    if (stop) await db2.execute(stopAtMsft)
+    db2.close()
+    const result = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/batch-forward-extrema.ts'], {
+      cwd: root, encoding: 'utf8', timeout: 120_000,
+      env: { ...process.env, USE_LOCAL_DB: '1', SKIP_SCHEMA_ENSURE: '1', STOCKBOARD_MEMORY_GUARD: '0', FORWARD_EXTREMA_RESUME: '1',
+        FORWARD_EXTREMA_HORIZONS: '1', FORWARD_EXTREMA_WRITE_BATCH_TICKERS: '1', FORWARD_EXTREMA_PROGRESS_EVERY: '1',
+        FORWARD_EXTREMA_WRITE_MODEL_LABELS: '0', STOCKBOARD_CHECKPOINT_DIR: path.join(work, 'extrema-checkpoints'), ...env } })
+    return { status: result.status, out: `${result.stdout}\n${result.stderr}` }
+  }
+  let out = await extrema({ US_ML_LEDGER_SIGNATURE: 's1' }, true)
+  assert.equal(out.status, 1, out.out)
+  out = await extrema({ US_ML_LEDGER_SIGNATURE: 's1' }, false)
+  assert.equal(out.status, 0, out.out)
+  assert.match(out.out, /forward_extrema resumed at 1\/2/, 'forward-extrema: the same signature goes on where it stopped')
+  assert.equal((await extrema({ US_ML_LEDGER_SIGNATURE: 's1' }, true)).status, 1)
+  out = await extrema({ US_ML_LEDGER_SIGNATURE: 's2' }, false)
+  assert.equal(out.status, 0, out.out)
+  assert.doesNotMatch(out.out, /forward_extrema resumed/, `#221 1: forward-extrema with another signature starts from the first ticker\n${out.out}`)
+}
+
+/**
+ * #221 5: the ledger is kept only in a file named as the foundation's .building (lib/us-weekly-paths.ts), or, in an isolated
+ * runtime, in the analytics file it pins inside its root (the job above). Never in another file: a production one.
+ * The job cannot be given another file here (the isolated runtime refuses it), so StepLedger.open is called as the job calls it.
+ */
+async function testOnlyBuilding(): Promise<void> {
+  const plain = path.join(dbFolder, 'stockboard-us-plain.db')
+  await buildDb(plain)
+  await assert.rejects(StepLedger.open(plain, work), new RegExp(`is not named as the foundation's \\.building \\(\\.\\.\\.\\.${US_ADJUSTED_PRICE_BASIS}\\.building\\)`),
+    '#221 5: the ledger refuses a file not named as the .building')
+  const client = createClient({ url: `file:${plain}` })
+  assert.deepEqual((await client.execute(`SELECT name FROM sqlite_master WHERE name = '${LEDGER_TABLE}'`)).rows, [], 'no table was made')
+  client.close()
+  const building = path.join(dbFolder, `stockboard-us.db.${US_ADJUSTED_PRICE_BASIS}.building`)
+  await buildDb(building)
+  await StepLedger.open(building, work)
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(building + suffix, { force: true })
+  // A link named as the .building that points at another file is refused too.
+  const link = path.join(dbFolder, `stockboard-us-link.db.${US_ADJUSTED_PRICE_BASIS}.building`)
+  fs.symlinkSync(plain, link)
+  await assert.rejects(StepLedger.open(link, work), /is not named as the foundation's \.building/)
+  fs.rmSync(link)
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(plain + suffix, { force: true })
 }
 
 async function main(): Promise<void> {
@@ -187,8 +290,11 @@ async function main(): Promise<void> {
   testChunkCheckpointGeneration()
   fakeProject()
   await testLedger()
+  await testInnerCheckpoints()
+  await testOnlyBuilding()
   fs.rmSync(work, { recursive: true, force: true })
-  console.log('ok: us-weekly-ledger (found-issues 14; ledger: resume, Codex 1 later steps and years, code and settings, a new file, Codex 4)')
+  console.log('ok: us-weekly-ledger (found-issues 14; ledger: resume, Codex 1 later steps and years, code and settings, a new file, '
+    + 'Codex 4; #221: 1 inner checkpoints, 2 an old end, 3 TICKERS, 5 the .building only)')
 }
 
 main().catch((error) => {

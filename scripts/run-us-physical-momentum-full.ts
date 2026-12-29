@@ -169,6 +169,9 @@ function checkpointInputKey(dbFile: string, profile: DbProfile): string {
       tickers: profile.tickers,
       dates: profile.dates,
       implementation: implementationFingerprint(),
+      // #221 1: run by the US full history's step ledger (lib/us-weekly-ledger.ts), the checkpoint is its record's: another
+      // signature (the ledger runs the step again) uses none of it. Without the ledger the key is as before.
+      ...(process.env.US_ML_LEDGER_SIGNATURE ? { ledger: process.env.US_ML_LEDGER_SIGNATURE } : {}),
     }))
     .digest('hex')
 }
