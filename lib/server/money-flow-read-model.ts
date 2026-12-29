@@ -214,9 +214,11 @@ export function moneyFlowPeriod(
 ): MoneyFlowPeriod {
   const own = document.facts
   const scope: ConsolidationScope = own.some((fact) => fact.consolidationScope === 'consolidated') ? 'consolidated' : 'standalone'
-  const check = saved?.status === 'completed' && saved.details.version === MONEY_FLOW_STATEMENT_CHECK_VERSION
+  // A saved record of another check version or of rows the ingestion has replaced is no record of these rows, whatever its
+  // status (Codex PRB-r6 5: an old missing_files or failed was shown as the new rows' status).
+  const savedIsCurrent = saved != null && saved.details.version === MONEY_FLOW_STATEMENT_CHECK_VERSION
     && sameIngestion(saved.details.ingestion as DocumentIngestion | undefined, ingestion)
-    ? saved.details as unknown as StatementCheckResult : null
+  const check = savedIsCurrent && saved.status === 'completed' ? saved.details as unknown as StatementCheckResult : null
   // Both standards at one period end (4494): no trade or inventory totals here either, as in the diagrams.
   const twoStandards = filingScope({ scope, facts: own, check })?.twoStandards ?? false
   const turnover = twoStandards ? [] : filingTradeTurnover(own, scope, check)
@@ -237,7 +239,7 @@ export function moneyFlowPeriod(
       : revenue?.accountingStandard ?? own.find((fact) => fact.consolidationScope === scope)?.accountingStandard ?? '',
     standardChanged: false,
     scopeChanged: false,
-    check: !saved ? 'not_checked' : saved.status === 'completed' && !check ? 'not_checked' : saved.status,
+    check: savedIsCurrent ? saved.status : 'not_checked',
     trade: {
       receivables: { current: pick(turnover.filter((item) => item.side === 'receivables'), document.periodEnd), prior: pick(turnover.filter((item) => item.side === 'receivables'), priorEnd) },
       payables: { current: pick(turnover.filter((item) => item.side === 'payables'), document.periodEnd), prior: pick(turnover.filter((item) => item.side === 'payables'), priorEnd) },

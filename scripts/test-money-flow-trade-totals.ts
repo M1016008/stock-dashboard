@@ -109,6 +109,13 @@ assert.equal(tradeTotal('receivables', ifrsLine, ['TradeAndOtherReceivablesCAIFR
 assert.equal(tradeTotal('payables', { accounts_payable: { value: 5, sourceConcept: 'jppfs_cor:NotesAndAccountsPayableTrade' } },
   ['NotesAndAccountsPayableTrade', 'ElectronicallyRecordedObligationsFacilitiesCL']).value, 5)
 assert.equal(tradeTotal('payables', { accounts_payable: { value: 3, sourceConcept: 'jppfs_cor:NotesAndOperatingAccountsPayableTrade' } }, []).value, 3)
+// Where the table cannot place a part, the look-alikes are left out as well (Codex PRB-r6 4; made up: 受取手形・完成工事未収入金等
+// and 売掛金 both on the statement, beside a non-current line).
+assert.deepEqual([tradeTotal('receivables', {
+  accounts_receivable: { value: 10, sourceConcept: 'jppfs_cor:NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS' },
+  accounts_receivable_trade: { value: 3, sourceConcept: 'jppfs_cor:AccountsReceivableTrade' },
+}, ['NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS', 'AccountsReceivableTrade', 'LongTermAccountsReceivableNCA'])]
+  .map((total) => [total.status, total.value]), [['complete', 13]])
 
 // 売掛金 next to 受取手形・完成工事未収入金等 may be in it or a line of its own (no such filing among the 149).
 assert.equal(tradeTotal('receivables', {

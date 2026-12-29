@@ -127,7 +127,8 @@ export function tradeTotal(side: TradeSide, lines: Partial<Record<DetailedFinanc
   if (!coverage) return partial('unknown_whole_line')
   if (parts.some((part) => isIfrs(part.sourceConcept) !== isIfrs(whole.sourceConcept))) return partial('mixed_standards')
   if (parts.some((part) => !coverage.holds.includes(part.metric) && !coverage.beside.includes(part.metric))) {
-    const shown = new Set(statementLines ?? [])
+    // The look-alikes are not lines of the side here either (Codex PRB-r6 4).
+    const shown = new Set((statementLines ?? []).filter((line) => !NOT_TRADE.test(line)))
     const wholeElement = localName(whole.sourceConcept)
     const beside = parts.filter((part, index) => shown.has(localName(part.sourceConcept)) && localName(part.sourceConcept) !== wholeElement
       && parts.findIndex((other) => other.sourceConcept === part.sourceConcept) === index)

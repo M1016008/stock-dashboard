@@ -720,6 +720,17 @@ async function job() {
     { status: 'completed', details: { ...twoRow.check, ingestion: twoIngestion } }, twoIngestion,
   )
   const asStored = twoPeriod(twoFacts)
+  // Any saved status of another ingestion or check version is not_checked (Codex PRB-r6 5).
+  for (const status of ['missing_files', 'failed', 'no_rows', 'completed']) {
+    const stale = moneyFlowPeriod({ id: twoRow.docID, periodEnd: '2026-02-28', publishedAt: '2026-05-28T00:00:00', corrected: false, facts: twoFacts },
+      { status, details: { ...twoRow.check, ingestion: { ...twoIngestion, rows: -1 } } }, twoIngestion)
+    assert.equal(stale.check, 'not_checked', status)
+    const otherVersion = moneyFlowPeriod({ id: twoRow.docID, periodEnd: '2026-02-28', publishedAt: '2026-05-28T00:00:00', corrected: false, facts: twoFacts },
+      { status, details: { ...twoRow.check, version: -1, ingestion: twoIngestion } }, twoIngestion)
+    assert.equal(otherVersion.check, 'not_checked', `${status}, another check version`)
+  }
+  assert.equal(moneyFlowPeriod({ id: twoRow.docID, periodEnd: '2026-02-28', publishedAt: '2026-05-28T00:00:00', corrected: false, facts: twoFacts },
+    { status: 'missing_files', details: { ...twoRow.check, ingestion: twoIngestion } }, twoIngestion).check, 'missing_files', 'a current record keeps its status')
   assert.deepEqual(twoPeriod([...twoFacts].reverse()), asStored)
   assert.deepEqual([asStored.check, asStored.accountingStandard, asStored.flow.current?.standard], ['completed', 'IFRS', 'ifrs'])
   assert.deepEqual([asStored.trade.receivables, asStored.trade.payables, asStored.inventories],
