@@ -886,12 +886,14 @@ export async function buildScreeningServingDate(requestedAsOf?: string | null, f
 
 type PriceDates = { d1: string | null; d20: string | null }
 
-// 前の営業日と 20 営業日前の日。/api/screener の pd.d1（その日より前の最後の日）・pd.d20（その日以前で 21 番目に新しい日）と
-// 同じ決め方で、1 回の読み込みにつき 1 度だけ求める
+// 前の営業日と 20 営業日前の日。/api/screener の pd.d1（その日より前の最後の日）・pd.d20_full（その日以前で 21 番目に新しい日。
+// 日が 21 本に満たないときは NULL）と同じ決め方で、1 回の読み込みにつき 1 度だけ求める。
+// 「LIMIT 1 OFFSET 20」の値 1 つの副問い合わせは、SQLite 3.45 が日付の索引で一番古い日を返したので使わない（T4）
 async function readPriceDates(snapshotDate: string): Promise<PriceDates> {
   const row = await execGet<{ d1: string | null; d20: string | null }>(`
     SELECT (SELECT MAX(date) FROM ohlcv_daily WHERE date < ?) AS d1,
-      (SELECT date FROM (SELECT DISTINCT date FROM ohlcv_daily WHERE date <= ? ORDER BY date DESC LIMIT 21) ORDER BY date ASC LIMIT 1) AS d20
+      (SELECT CASE WHEN COUNT(*) = 21 THEN MIN(date) END
+        FROM (SELECT DISTINCT date FROM ohlcv_daily WHERE date <= ? ORDER BY date DESC LIMIT 21)) AS d20
   `, [snapshotDate, snapshotDate])
   return { d1: asString(row?.d1), d20: asString(row?.d20) }
 }
