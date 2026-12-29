@@ -13,7 +13,7 @@
 //   (its npm line loads it), and keys, tokens, secrets and passwords are left out (they do not change what a step computes).
 // - '(complete)' is written at the end: the foundation trusts the run by it, not by exit 0 (Codex 4: a run that finds another
 //   US ML job active exits 0 without doing anything).
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Client } from '@libsql/client'
@@ -26,6 +26,10 @@ import { IMPORT, importedFile, US_DERIVED_NOT_RULES } from '@/lib/us-derived-gen
 export const LEDGER_TABLE = 'us_ml_step_ledger'
 const VERSION = 1
 const COMPLETE = '(complete)'
+/** #221 r2 3: the prices' generation the foundation writes each time it rewrites the prices in place. */
+const PRICES = '(prices)'
+/** #221 r2 1: the baselines found at the file's first start. */
+const BASELINE = '(baseline)'
 /** Given to each step's process: its record's key and signature (physics-evaluate writes its years with them). */
 const STEP_ENV = 'US_ML_LEDGER_STEP'
 const SIGNATURE_ENV = 'US_ML_LEDGER_SIGNATURE'
@@ -47,6 +51,40 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex')
  */
 export function dbGeneration(dbPath: string): string {
   return `ino:${fs.statSync(dbPath, { bigint: true }).ino}`
+}
+
+/**
+ * #221 r2 3: the file's generation and the prices' generation in it. The foundation rewrites the prices of a .building in place
+ * (analytics_copy: same inode, maybe the same last date); then every signature, and the checkpoints keyed by it, is new.
+ */
+async function ledgerGeneration(dbPath: string): Promise<string> {
+  const token = await withClient(dbPath, async (client) => {
+    const table = await client.execute({ sql: `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, args: [LEDGER_TABLE] })
+    return table.rows.length === 0 ? undefined
+      : (await client.execute({ sql: `SELECT signature FROM ${LEDGER_TABLE} WHERE step = ? AND part = ''`, args: [PRICES] })).rows[0]?.signature
+  })
+  return token == null ? dbGeneration(dbPath) : `${dbGeneration(dbPath)}/prices:${String(token)}`
+}
+
+/**
+ * #221 5 and r2 2: the ledger is kept only in the foundation's .building (lib/us-weekly-paths.ts: `<analytics>.<basis>.building`),
+ * by its real name; in an isolated runtime also the analytics file it pins, when that file is really inside the root and is no
+ * link or second name (nor its -wal/-shm). Never a production file.
+ */
+function assertLedgerFile(dbPath: string): void {
+  const real = fs.realpathSync(dbPath)
+  const suffix = `.${US_ADJUSTED_PRICE_BASIS}.building`
+  if (path.basename(real).endsWith(suffix)) return
+  const isolationRoot = process.env.STOCKBOARD_ISOLATION_ROOT?.trim()
+  const pinnedPath = process.env.US_ANALYTICS_DB_PATH?.trim()
+  const pinned = Boolean(process.env.STOCKBOARD_RUNTIME_SCOPE) && assertIsolatedRuntimeEnvironment() !== undefined
+    && Boolean(isolationRoot) && Boolean(pinnedPath) && fs.existsSync(pinnedPath!) && real === fs.realpathSync(pinnedPath!)
+    && real.startsWith(fs.realpathSync(isolationRoot!) + path.sep)
+    && [dbPath, pinnedPath!, real, `${real}-wal`, `${real}-shm`].every((file) => {
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+      return !stat || (!stat.isSymbolicLink() && stat.nlink <= 1)
+    })
+  if (!pinned) throw new Error(`US ML step ledger: ${dbPath} is not named as the foundation's .building (...${suffix}); refused`)
 }
 
 async function withClient<T>(dbPath: string, use: (client: Client) => Promise<T>): Promise<T> {
@@ -94,19 +132,12 @@ export class StepLedger {
   private constructor(readonly dbPath: string, readonly root: string, readonly generation: string, readonly priceDate: string) {}
 
   static async open(dbPath: string, root: string): Promise<StepLedger> {
-    // #221 5: only the foundation's .building (lib/us-weekly-paths.ts: `<analytics>.<basis>.building`), by its real name; in an
-    // isolated runtime also the analytics file it pins inside its root (lib/runtime/isolation.ts). Never a production file.
-    const real = fs.realpathSync(dbPath)
-    const suffix = `.${US_ADJUSTED_PRICE_BASIS}.building`
-    const pinned = process.env.STOCKBOARD_RUNTIME_SCOPE && assertIsolatedRuntimeEnvironment() && real === fs.realpathSync(process.env.US_ANALYTICS_DB_PATH!)
-    if (!path.basename(real).endsWith(suffix) && !pinned) {
-      throw new Error(`US ML step ledger: ${dbPath} is not named as the foundation's .building (....${US_ADJUSTED_PRICE_BASIS}.building); refused`)
-    }
+    assertLedgerFile(dbPath)
     const priceDate = await withClient(dbPath, async (client) => {
       await client.execute(LEDGER_TABLE_SQL)
       return String((await client.execute('SELECT MAX(date) AS date FROM ohlcv_daily')).rows[0]?.date ?? '')
     })
-    const ledger = new StepLedger(dbPath, root, dbGeneration(dbPath), priceDate)
+    const ledger = new StepLedger(dbPath, root, await ledgerGeneration(dbPath), priceDate)
     console.log(`US ML step ledger: ${dbPath} (${ledger.generation}, prices to ${priceDate || 'none'})`)
     return ledger
   }
@@ -137,8 +168,9 @@ export class StepLedger {
       }
       this.ran = true
       await withClient(this.dbPath, (client) => client.execute({
-        sql: `DELETE FROM ${LEDGER_TABLE} WHERE step NOT IN (SELECT value FROM json_each(?)) AND NOT (step = ? AND part <> '')`,
-        args: [JSON.stringify(this.seen), key] }))
+        sql: `DELETE FROM ${LEDGER_TABLE} WHERE step NOT IN (SELECT value FROM json_each(?)) AND NOT (step = ? AND part <> '')
+          AND step NOT IN (?, ?)`,
+        args: [JSON.stringify(this.seen), key, PRICES, BASELINE] }))
       console.log(`US ML ledger: RUN ${script}${chunk(given)} (${written ? 'signature changed' : 'not done'}) and every step after it`)
     }
     const started = Date.now()
@@ -153,6 +185,43 @@ export class StepLedger {
       sql: `INSERT OR REPLACE INTO ${LEDGER_TABLE} (step, part, signature) VALUES (?, '', ?)`,
       args: [COMPLETE, JSON.stringify({ generation: this.generation, priceDate: this.priceDate })] }))
   }
+}
+
+/**
+ * #221 r2 3: the foundation rewrote, or is about to rewrite, the prices in this .building in place: every step's record goes
+ * (the baselines found at the first start stay), and a new prices generation makes every signature new.
+ */
+export async function markLedgerPricesRewritten(dbPath: string): Promise<void> {
+  assertLedgerFile(dbPath)
+  await withClient(dbPath, async (client) => {
+    await client.execute(LEDGER_TABLE_SQL)
+    await client.batch([
+      { sql: `DELETE FROM ${LEDGER_TABLE} WHERE step <> ?`, args: [BASELINE] },
+      { sql: `INSERT INTO ${LEDGER_TABLE} (step, part, signature) VALUES (?, '', ?)`, args: [PRICES, randomUUID()] },
+    ], 'write')
+  })
+}
+
+export type FoundationBaselines = { extrema: boolean; derived: boolean; physicsLabel: boolean }
+
+/**
+ * #221 r2 1: the baselines a .building had at its first start decide how much the job computes, for every start again of the
+ * same file (its inode): rows a stopped run wrote halfway must not count as a full baseline. A new file finds them again.
+ */
+export async function foundationBaselines(dbPath: string, find: () => Promise<FoundationBaselines>): Promise<FoundationBaselines & { kept: boolean }> {
+  assertLedgerFile(dbPath)
+  const generation = dbGeneration(dbPath)
+  const written = await withClient(dbPath, async (client) => {
+    await client.execute(LEDGER_TABLE_SQL)
+    return (await client.execute({ sql: `SELECT signature FROM ${LEDGER_TABLE} WHERE step = ? AND part = ''`, args: [BASELINE] })).rows[0]?.signature
+  })
+  let kept: Partial<FoundationBaselines & { generation: string }> | null = null
+  try { kept = JSON.parse(String(written ?? 'null')) } catch { kept = null }
+  if (kept?.generation === generation) return { extrema: kept.extrema === true, derived: kept.derived === true, physicsLabel: kept.physicsLabel === true, kept: true }
+  const found = await find()
+  await withClient(dbPath, (client) => client.execute({
+    sql: `INSERT OR REPLACE INTO ${LEDGER_TABLE} (step, part, signature) VALUES (?, '', ?)`, args: [BASELINE, JSON.stringify({ generation, ...found })] }))
+  return { ...found, kept: false }
 }
 
 /** #221 2(a): the foundation removes the end before it starts the job, so the end of a run before never passes for this one. */
@@ -170,7 +239,7 @@ export async function ledgerIncomplete(dbPath: string, priceDate: string): Promi
     return table.rows.length === 0 ? undefined
       : (await client.execute({ sql: `SELECT signature FROM ${LEDGER_TABLE} WHERE step = ? AND part = ''`, args: [COMPLETE] })).rows[0]?.signature
   })
-  const expected = JSON.stringify({ generation: dbGeneration(dbPath), priceDate })
+  const expected = JSON.stringify({ generation: await ledgerGeneration(dbPath), priceDate })
   return written === expected ? null : `the ledger's end is ${written == null ? 'missing' : String(written)}, expected ${expected}`
 }
 

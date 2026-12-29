@@ -17,7 +17,7 @@ import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { fullGenerationMetadata, incrementalProblems, readGenerationMeta, usDerivedRules } from '@/lib/us-derived-generation'
 import { usFoundationPaths } from '@/lib/us-weekly-paths'
-import { clearLedgerEnd, ledgerIncomplete } from '@/lib/us-weekly-ledger'
+import { clearLedgerEnd, foundationBaselines, ledgerIncomplete, markLedgerPricesRewritten } from '@/lib/us-weekly-ledger'
 import { and, eq } from 'drizzle-orm'
 
 const {
@@ -631,11 +631,15 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     console.log(`US adjusted foundation: resuming validated shadow generation ${adjustedShadowDbPath}`)
   } else {
     await onStage('analytics_copy')
+    // #221 r2 3: the copy rewrites the prices in this file in place; no step's record or checkpoint of before may pass after it
+    // (before: a stop inside the copy; after: the copy itself).
+    if (fs.existsSync(adjustedShadowDbPath)) await markLedgerPricesRewritten(adjustedShadowDbPath)
     await runNpm('batch:us-analytics-db', {
       US_ANALYTICS_DB_PATH: adjustedShadowDbPath,
       US_ANALYTICS_REBUILD_PRICE_BASIS: '1',
       US_ANALYTICS_NATIVE_CHUNK: process.env.US_FOUNDATION_ANALYTICS_CHUNK ?? '100',
     })
+    await markLedgerPricesRewritten(adjustedShadowDbPath)
   }
   await onStage('validation')
   await runNpm('batch:us-analytics-validate', {
@@ -649,11 +653,17 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     analyticsMetadataValue(adjustedShadowDbPath, 'derived_price_date'),
   ])
   if (derivedBasis !== US_ADJUSTED_PRICE_BASIS || derivedPriceDate !== priceDate) {
-    const [extremaBaselineExists, derivedBaselineExists, physicsLabelBaselineExists] = await Promise.all([
-      adjustedForwardExtremaBaselineExists(adjustedShadowDbPath),
-      reusableAdjustedDerivedBaselineExists(adjustedShadowDbPath),
-      reusablePhysicsLabelBaselineExists(adjustedShadowDbPath),
-    ])
+    // #221 r2 1: as found at this file's first start; a start again keeps them (a stopped run's rows are no baseline).
+    const baselines = await foundationBaselines(adjustedShadowDbPath, async () => {
+      const [extrema, derived, physicsLabel] = await Promise.all([
+        adjustedForwardExtremaBaselineExists(adjustedShadowDbPath),
+        reusableAdjustedDerivedBaselineExists(adjustedShadowDbPath),
+        reusablePhysicsLabelBaselineExists(adjustedShadowDbPath),
+      ])
+      return { extrema, derived, physicsLabel }
+    })
+    const { extrema: extremaBaselineExists, derived: derivedBaselineExists, physicsLabel: physicsLabelBaselineExists } = baselines
+    if (baselines.kept) console.log('US adjusted foundation: keeping the baselines found at this file\'s first start (a start again)')
     const extremaRecalcDays = extremaBaselineExists
       ? (process.env.US_FOUNDATION_EXTREMA_RECALC_DAYS ?? '201')
       : '0'
