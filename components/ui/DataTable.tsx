@@ -2,6 +2,7 @@
 // 一覧の表の共通の部品（design-rules の「表」、見本の案D）。列の定義（見出し・幅・並べ替えのキー・中身）を渡して使う。
 // 並べ替えは画面の側。この部品は見出しのボタンから onSort を呼び、sort を渡されたら今の列に ▼▲ を付けるだけ。
 // 見出しを止めるには maxHeight（その高さの箱の中で縦にも横にも動かす）、銘柄の列を止めるには stickyFirst。
+// 行の下に 1 行を開く（例: 統合スクリーナーの「理由」）には expandedRow。開いた行は色を変え、1 行おきの色は開いた行を数えない。
 
 import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '@/lib/util/cn'
@@ -52,6 +53,10 @@ interface DataTableProps<Row> {
   /** 有ればスマホ（sm 未満）では表の代わりにこのカードを並べる */
   card?: (row: Row) => ReactNode
   rowClassName?: string | ((row: Row) => string)
+  /** 有れば、null 以外を返した行の下に、全部の列をまたぐ 1 行を開く */
+  expandedRow?: (row: Row) => ReactNode | null
+  /** 開いた 1 行の <tr> の class（例: スマホでは隠す） */
+  expandedRowClassName?: string
 }
 
 const WIDE_ONLY = 'hidden min-[1360px]:table-cell'
@@ -78,6 +83,7 @@ export function columnGroups<Row>(columns: ReadonlyArray<DataColumn<Row>>): Arra
 
 export function DataTable<Row>({
   caption, rows, rowKey, rank, columns, minWidth, onSort, sort, maxHeight, stickyFirst = false, density = 'normal', card, rowClassName,
+  expandedRow, expandedRowClassName,
 }: DataTableProps<Row>) {
   const compact = density === 'compact'
   const stickyHead = Boolean(maxHeight)
@@ -152,11 +158,17 @@ export function DataTable<Row>({
           </tr>
         </thead>
         <tbody className={compact ? undefined : 'divide-y divide-[var(--color-border-subtle)]'}>
-          {rows.map((row) => (
+          {rows.map((row, rowIndex) => {
+            const expanded = expandedRow?.(row) ?? null
+            // 開く行を使う表では、1 行おきの色を順番で付ける（間に入る開いた行で色がずれないように）。開いた行は brand-50
+            const background = !expandedRow
+              ? (compact ? 'bg-[var(--color-surface-base)] even:bg-[var(--color-surface-subtle)]' : null)
+              : expanded != null ? 'bg-[var(--color-brand-50)]'
+              : compact && rowIndex % 2 === 1 ? 'bg-[var(--color-surface-subtle)]' : compact ? 'bg-[var(--color-surface-base)]' : null
+            return <Fragment key={rowKey(row)}>
             <tr
-              key={rowKey(row)}
               className={cn(
-                compact ? 'h-[30px] bg-[var(--color-surface-base)] even:bg-[var(--color-surface-subtle)] hover:bg-[var(--color-surface-muted)]' : 'hover:bg-[var(--color-surface-subtle)]',
+                compact ? cn('h-[30px]', background, 'hover:bg-[var(--color-surface-muted)]') : cn(background, 'hover:bg-[var(--color-surface-subtle)]'),
                 typeof rowClassName === 'function' ? rowClassName(row) : rowClassName,
               )}
             >
@@ -180,7 +192,13 @@ export function DataTable<Row>({
                 </td>
               ))}
             </tr>
-          ))}
+            {expanded != null && (
+              <tr className={expandedRowClassName}>
+                <td colSpan={columns.length + (rank ? 1 : 0)} className="border-b border-[var(--color-brand-200)] p-0">{expanded}</td>
+              </tr>
+            )}
+            </Fragment>
+          })}
         </tbody>
       </table>
     </div>

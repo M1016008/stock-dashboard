@@ -130,4 +130,46 @@ assert.match(jp, /key: 'stock', label: 'コード・銘柄名', group: '銘柄',
 // 見出しで選べる売買代金は、並べ替えの選ぶ欄にも有る（選ぶ欄と見出しの今の並べ替えがそろう）
 assert.match(jp, /\{ key: 'turnover', label: '売買代金（終値×出来高）', descLabel: '多い順', ascLabel: '少ない順' \},/)
 
+// 行の下に 1 行を開く（統合スクリーナーの「理由」。T3a）。開いた行は brand-50、1 行おきの色は開いた行を数えない
+const three: Row[] = [...rows, { rank: 3, code: 'C', value: 1 }]
+const opened = renderToStaticMarkup(createElement(DataTable<Row>, {
+  caption: '開く表', rows: three, rowKey: (row) => row.code, columns: columns.slice(0, 2), density: 'compact',
+  expandedRow: (row) => (row.code === 'A' ? createElement('div', null, '理由 A') : null), expandedRowClassName: 'max-[640px]:hidden',
+}))
+assert.equal(opened.match(/<tr /g)?.length, 5, '見出し 1・本文 3・開いた 1')
+assert.match(opened, /<tr class="h-\[30px\] bg-\[var\(--color-brand-50\)\] hover:[^"]*"><td[^>]*>A<\/td>[\s\S]*?<\/tr><tr class="max-\[640px\]:hidden"><td colSpan="2" class="border-b border-\[var\(--color-brand-200\)\] p-0"><div>理由 A<\/div><\/td><\/tr><tr class="h-\[30px\] bg-\[var\(--color-surface-subtle\)\] hover:/, '開いた行のすぐ下に、全部の列をまたぐ 1 行')
+assert.match(opened, /<tr class="h-\[30px\] bg-\[var\(--color-surface-base\)\] hover:[^"]*"><td[^>]*>C<\/td>/, '3 行目は開いた行を数えずに base')
+assert.doesNotMatch(opened, /even:bg-/, '開く表では :even を使わない（間の行で色がずれる）')
+const openedRank = renderToStaticMarkup(createElement(DataTable<Row>, {
+  caption: '順位つき', rows, rowKey: (row) => row.code, rank: (row) => row.rank, columns: columns.slice(0, 2), expandedRow: () => 'x',
+}))
+assert.equal(openedRank.match(/colSpan="3"/g)?.length, 2, '順位の列も数えてまたぐ')
+assert.equal(renderToStaticMarkup(createElement(DataTable<Row>, { caption: '閉じた', rows, rowKey: (row) => row.code, columns, expandedRow: () => null })).match(/<tr /g)?.length, 3, 'null の行は開かない')
+
+// 統合スクリーナーの結果も、この部品で出す（自前の <table> は消した。T3a）
+const integrated = readFileSync('components/screener/IntegratedScreener.tsx', 'utf8')
+assert.equal(integrated.match(/<DataTable\b/g)?.length, 1)
+assert.doesNotMatch(integrated, /<table|<thead|<tbody/)
+assert.match(integrated, /maxHeight="max-h-\[72vh\]"\s+stickyFirst\s+density="compact"/, '見出しと銘柄の列を止める（12/28 オーナー Q2: 止めるのは銘柄の列だけ）')
+assert.match(integrated, /sort=\{\{ key: state\.sort, dir: state\.direction \}\}/, '並べ替えはサーバー（今の state のまま）')
+assert.match(integrated, /expandedRow=\{\(row\) => \{\n\s+const reasonKey = reasonKeyFor\(row\.ticker\)\n\s+return openReasonKey === reasonKey\n\s+\? <ReasonPanel /, '理由は行の下に開く（前と同じ）')
+assert.match(integrated, /expandedRowClassName="max-\[640px\]:hidden"/, 'スマホでは下からの面で出す（前と同じ）')
+// 列の順は見本の案D（先に今の API で出せる列、その後ろに選んだ指標）
+const resultList = integrated.slice(integrated.indexOf('const resultColumns'), integrated.indexOf('...visibleColumns.map('))
+const order = [...resultList.matchAll(/(?:\bkey: |\btext\()'([A-Za-z0-9]+)'/g)].map((match) => match[1])
+assert.deepEqual(order, ['stock', 'marketSegment', 'sector17', 'sector33', 'majorCategory', 'stage', 'price', 'marketCap'])
+assert.match(integrated, /key: 'stock', label: 'コード・銘柄名', group: '銘柄', width: 'w-\[248px\] min-\[1600px\]:w-\[360px\]'/)
+// 先に出す列は、選んだ指標の列と列の選び方に重ねない（保存した列の値は state にそのまま残す）
+assert.match(integrated, /const FIXED_COLUMN_METRICS: ReadonlySet<ScreeningMetricKey> = new Set\(\['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'marketCap'\]\)/)
+assert.match(integrated, /const visibleColumns = state\.columns\.filter\(\(column\) => SCREENING_METRIC_MAP\.has\(column\) && !FIXED_COLUMN_METRICS\.has\(column\)\)/)
+assert.match(integrated, /\.includes\(metric\.category\) && !FIXED_COLUMN_METRICS\.has\(metric\.key\)\)\.map\(/)
+// 先に出す列の並べ替えのキーは、どれもサーバーが並べ替えられる指標
+const serving = readFileSync('lib/server/integrated-screener-serving.ts', 'utf8')
+for (const key of ['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'marketCap']) {
+  assert.match(integrated, new RegExp(`sortKey: '${key}'|text\\('${key}'`), `${key} の列は並べ替えられる`)
+  assert.match(serving, new RegExp(`\\b${key}: '[a-z0-9_]+'`), `${key} はサーバーの COLUMN_BY_METRIC に有る`)
+}
+// 株価は今と同じく並べ替えなし（終値に替えるのは T3b）
+assert.match(integrated, /\{ key: 'price', label: '株価', group: '値動き', align: 'right', width: 'w-\[84px\]', className: 'font-mono', cell: /)
+
 console.log('data-table tests passed')
