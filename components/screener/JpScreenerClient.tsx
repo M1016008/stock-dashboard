@@ -1,4 +1,5 @@
-// app/screener/page.tsx
+// components/screener/JpScreenerClient.tsx
+// 日本株の「条件で絞る」（統合スクリーナー｜従来テクニカル）。/explore（area=jp）が出す。前は /screener の画面だった
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
@@ -15,6 +16,9 @@ import { SavedViewManager } from '@/components/ui/SavedViewManager'
 import { IntegratedScreener } from '@/components/screener/IntegratedScreener'
 import { TwoYearLineFilterControl, TwoYearLineResultBadge } from '@/components/screener/TwoYearLineFilter'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { ExploreNav } from '@/components/explore/ExploreNav'
+import { ChoiceChips, Chip, FilterSection, NumberFilter, StageAxesFilter } from '@/components/explore/ScreenerFilterParts'
+import { hasAnyStage, STAGE_AXES, type StageAxisKey } from '@/lib/explore/screener-fields'
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { replaceCurrentUrlFilters } from '@/lib/client/url-filter-state'
 import { getUniverseFilterMeta, parseUniverseFilter, UNIVERSE_FILTER_PARAM } from '@/lib/market-universe'
@@ -28,7 +32,6 @@ import {
 } from '@/lib/earnings-time'
 
 type Market = 'JP'
-type AxisKey = 'daily_a' | 'daily_b' | 'weekly_a' | 'weekly_b' | 'monthly_a' | 'monthly_b'
 type TableView = 'compact' | 'core' | 'all'
 
 const TABLE_VIEW_KEY = 'stockboard_jp_screener_columns_v1'
@@ -100,15 +103,6 @@ type PhysicalStatusOption = {
   confidence: number | null
   evaluatedCount: number
 }
-
-const AXES: { key: AxisKey; label: string; color: string }[] = [
-  { key: 'daily_a',   label: '日足A', color: '#ef4444' },
-  { key: 'daily_b',   label: '日足B', color: '#f59e0b' },
-  { key: 'weekly_a',  label: '週足A', color: '#22c55e' },
-  { key: 'weekly_b',  label: '週足B', color: '#3b82f6' },
-  { key: 'monthly_a', label: '月足A', color: '#a855f7' },
-  { key: 'monthly_b', label: '月足B', color: '#ec4899' },
-]
 
 interface StockRow {
   ticker: string
@@ -244,7 +238,7 @@ interface SortState {
 }
 
 interface JpScreenerView {
-  stages: Partial<Record<AxisKey, number[]>>
+  stages: Partial<Record<StageAxisKey, number[]>>
   selectedDate: string | null
   selectedMarketSegment: string
   selectedSectorLarge: string
@@ -408,9 +402,9 @@ function parseStageSelection(value: string | null): number[] {
   )).sort((a, b) => a - b)
 }
 
-function initialStageFilters(searchParams: ReturnType<typeof useSearchParams>): Partial<Record<AxisKey, number[]>> {
-  const next: Partial<Record<AxisKey, number[]>> = {}
-  for (const axis of AXES) {
+function initialStageFilters(searchParams: ReturnType<typeof useSearchParams>): Partial<Record<StageAxisKey, number[]>> {
+  const next: Partial<Record<StageAxisKey, number[]>> = {}
+  for (const axis of STAGE_AXES) {
     const stages = parseStageSelection(searchParams.get(axis.key))
     if (stages.length > 0) next[axis.key] = stages
   }
@@ -450,7 +444,7 @@ function LegacyScreenerPage() {
   const activeUniverse = parseUniverseFilter(searchParams.get(UNIVERSE_FILTER_PARAM))
   const activeUniverseMeta = getUniverseFilterMeta(activeUniverse)
   const requestedLimit = parseUrlLimit(searchParams.get('limit'))
-  const [stages, setStages] = useState<Partial<Record<AxisKey, number[]>>>(() => initialStageFilters(searchParams))
+  const [stages, setStages] = useState<Partial<Record<StageAxisKey, number[]>>>(() => initialStageFilters(searchParams))
   const [results, setResults] = useState<StockRow[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -512,11 +506,10 @@ function LegacyScreenerPage() {
     [availableDates],
   )
 
-  const hasAnyStage = Object.values(stages).some((v) => v && v.length > 0)
 
   useEffect(() => {
     const stageParams = Object.fromEntries(
-      AXES.map((axis) => [axis.key, stages[axis.key]?.slice().sort((a, b) => a - b).join(',') ?? null]),
+      STAGE_AXES.map((axis) => [axis.key, stages[axis.key]?.slice().sort((a, b) => a - b).join(',') ?? null]),
     )
     replaceCurrentUrlFilters({
       ...stageParams,
@@ -643,7 +636,7 @@ function LegacyScreenerPage() {
 
   const filterText = useMemo(() => {
     const parts: string[] = []
-    for (const ax of AXES) {
+    for (const ax of STAGE_AXES) {
       const sel = stages[ax.key]
       if (sel && sel.length > 0) {
         parts.push(`${ax.label} ∈ {${[...sel].sort().join(',')}}`)
@@ -870,7 +863,7 @@ function LegacyScreenerPage() {
     if (accelerationPositive) chips.push({ key: 'accelerationPositive', label: '加速度', value: 'プラス', tone: 'red' })
     if (forcePositive) chips.push({ key: 'forcePositive', label: '力', value: 'プラス', tone: 'red' })
     if (stage23Candidate) chips.push({ key: 'stage23Candidate', label: 'ステージ', value: '2→3候補', tone: 'green' })
-    for (const axis of AXES) {
+    for (const axis of STAGE_AXES) {
       const selected = stages[axis.key]
       if (selected && selected.length > 0) {
         chips.push({ key: axis.key, label: axis.label, value: selected.join(','), tone: 'neutral' })
@@ -1026,14 +1019,14 @@ function LegacyScreenerPage() {
     setTwoYearAngleMin('')
     setTwoYearAngleMax('')
     setSort({ key: 'marketCap', dir: 'desc' })
-    router.replace('/screener')
+    router.replace('/explore')
   }
 
   function removeUrlParams(...keys: string[]) {
     const params = new URLSearchParams(searchParams.toString())
     for (const key of keys) params.delete(key)
     const qs = params.toString()
-    router.replace(`/screener${qs ? `?${qs}` : ''}`)
+    router.replace(`/explore${qs ? `?${qs}` : ''}`)
   }
 
   function clearFilterChip(key: string) {
@@ -1140,10 +1133,10 @@ function LegacyScreenerPage() {
         removeUrlParams('twoYearLine', 'twoYearPattern', 'twoYearAngleMin', 'twoYearAngleMax')
         break
       default:
-        if (AXES.some((axis) => axis.key === key)) {
+        if (STAGE_AXES.some((axis) => axis.key === key)) {
           setStages((prev) => {
             const next = { ...prev }
-            delete next[key as AxisKey]
+            delete next[key as StageAxisKey]
             return next
           })
           removeUrlParams(key)
@@ -1253,31 +1246,17 @@ function LegacyScreenerPage() {
       </div>
       {filtersExpanded && (
       <div className="flex flex-col gap-3">
-      {/* 市場区分で絞り込み */}
-      <Section step={1} label="市場区分で絞り込み（任意）">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          <button
-            type="button"
-            onClick={() => setSelectedMarketSegment('')}
-            style={mcChipStyle(selectedMarketSegment === '')}
-          >
-            全て（{results.length.toLocaleString('ja-JP')}）
-          </button>
-          {marketSegmentOptions.map(([segment, count]) => (
-            <button
-              key={segment}
-              type="button"
-              onClick={() => setSelectedMarketSegment((current) => current === segment ? '' : segment)}
-              style={mcChipStyle(selectedMarketSegment === segment)}
-            >
-              {segment}（{count.toLocaleString('ja-JP')}）
-            </button>
-          ))}
-        </div>
-      </Section>
+      <FilterSection area="jp" field="segment">
+        <ChoiceChips
+          value={selectedMarketSegment}
+          empty=""
+          allLabel={`全て（${results.length.toLocaleString('ja-JP')}）`}
+          options={marketSegmentOptions.map(([segment, count]) => ({ value: segment, label: `${segment}（${count.toLocaleString('ja-JP')}）` }))}
+          onChange={setSelectedMarketSegment}
+        />
+      </FilterSection>
 
-      {/* 業種で絞り込み */}
-      <Section step={2} label="業種で絞り込み（任意）">
+      <FilterSection area="jp" field="sector">
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: 'var(--text-muted)' }}>
             17業種
@@ -1320,12 +1299,7 @@ function LegacyScreenerPage() {
           </label>
 
           {(selectedSectorLarge || selectedSector33) && (
-            <button
-              onClick={() => { setSelectedSectorLarge(''); setSelectedSector33('') }}
-              style={mcChipStyle(false)}
-            >
-              × クリア
-            </button>
+            <Chip active={false} onClick={() => { setSelectedSectorLarge(''); setSelectedSector33('') }}>× クリア</Chip>
           )}
         </div>
 
@@ -1368,255 +1342,131 @@ function LegacyScreenerPage() {
           </label>
 
           {(selectedMajorCategory || selectedSubIndustry) && (
-            <button
-              onClick={() => { setSelectedMajorCategory(''); setSelectedSubIndustry('') }}
-              style={mcChipStyle(false)}
-            >
-              × クリア
-            </button>
+            <Chip active={false} onClick={() => { setSelectedMajorCategory(''); setSelectedSubIndustry('') }}>× クリア</Chip>
           )}
         </div>
-      </Section>
+      </FilterSection>
 
-      {/* 貸借/信用で絞り込み */}
-      <Section step={3} label="貸借/信用で絞り込み（任意）">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          <button
-            onClick={() => setSelectedMarginType('')}
-            style={mcChipStyle(selectedMarginType === '')}
-          >
-            全て（{results.length.toLocaleString('ja-JP')}）
-          </button>
-          {marginOptions.map(([type, count]) => (
-            <button
-              key={type}
-              onClick={() => setSelectedMarginType((current) => current === type ? '' : type)}
-              style={mcChipStyle(selectedMarginType === type)}
-            >
-              {type}（{count.toLocaleString('ja-JP')}）
-            </button>
-          ))}
-        </div>
-      </Section>
+      <FilterSection area="jp" field="margin">
+        <ChoiceChips
+          value={selectedMarginType}
+          empty=""
+          allLabel={`全て（${results.length.toLocaleString('ja-JP')}）`}
+          options={marginOptions.map(([type, count]) => ({ value: type, label: `${type}（${count.toLocaleString('ja-JP')}）` }))}
+          onChange={setSelectedMarginType}
+        />
+      </FilterSection>
 
-      {/* 出来高で絞り込み */}
-      <Section step={4} label="出来高下限で絞り込み（任意）">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={() => setSelectedVolumeMin(null)}
-            style={mcChipStyle(selectedVolumeMin == null)}
-          >
-            全て（{results.length.toLocaleString('ja-JP')}）
-          </button>
-          {VOLUME_MIN_OPTIONS.map((option) => {
-            const count = volumeMinCounts.find(([value]) => value === option.value)?.[1] ?? 0
-            return (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => setSelectedVolumeMin((current) => current === option.value ? null : option.value)}
-                style={mcChipStyle(selectedVolumeMin === option.value)}
-                title={`当日出来高が${option.label}の銘柄だけを表示します`}
-              >
-                {option.label}（{count.toLocaleString('ja-JP')}）
-              </button>
-            )
-          })}
+      <FilterSection area="jp" field="volume">
+        <ChoiceChips
+          value={selectedVolumeMin}
+          empty={null}
+          allLabel={`全て（${results.length.toLocaleString('ja-JP')}）`}
+          options={VOLUME_MIN_OPTIONS.map((option) => ({
+            value: option.value,
+            label: `${option.label}（${(volumeMinCounts.find(([value]) => value === option.value)?.[1] ?? 0).toLocaleString('ja-JP')}）`,
+            title: `当日出来高が${option.label}の銘柄だけを表示します`,
+          }))}
+          onChange={setSelectedVolumeMin}
+        >
           {selectedVolumeMin != null && (
-            <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-              選択中: {selectedVolumeMin.toLocaleString('ja-JP')}株以上
-            </span>
+            <span className="text-[11px] text-[var(--color-text-tertiary)]">選択中: {selectedVolumeMin.toLocaleString('ja-JP')}株以上</span>
           )}
-        </div>
-      </Section>
+        </ChoiceChips>
+      </FilterSection>
 
-      {/* 次回決算までで絞り込み */}
-      <Section step={5} label="次回決算までで絞り込み・並び替え（任意）">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={() => setSelectedEarningsWindowWeeks(null)}
-            style={mcChipStyle(selectedEarningsWindowWeeks == null)}
-          >
-            全て
-          </button>
-          {EARNINGS_WINDOW_OPTIONS.map((option) => (
-            <button
-              key={option.weeks}
-              type="button"
-              onClick={() => setSelectedEarningsWindowWeeks((current) => current === option.weeks ? null : option.weeks)}
-              style={mcChipStyle(selectedEarningsWindowWeeks === option.weeks)}
-              title={`次回決算まで${option.businessDays}営業日以内の銘柄だけを表示`}
+      <FilterSection area="jp" field="earnings">
+        <ChoiceChips
+          value={selectedEarningsWindowWeeks}
+          empty={null}
+          allLabel="全て"
+          options={EARNINGS_WINDOW_OPTIONS.map((option) => ({ value: option.weeks, label: option.label, title: `次回決算まで${option.businessDays}営業日以内の銘柄だけを表示` }))}
+          onChange={setSelectedEarningsWindowWeeks}
+        >
+          <Chip active={sort?.key === 'earningsNextBusinessDays' && sort.dir === 'asc'} onClick={() => setSort({ key: 'earningsNextBusinessDays', dir: 'asc' })} title="次回決算までの残営業日が少ない順に並べます">近い順に並べる</Chip>
+          <Chip active={sort?.key === 'earningsNextBusinessDays' && sort.dir === 'desc'} onClick={() => setSort({ key: 'earningsNextBusinessDays', dir: 'desc' })} title="次回決算までの残営業日が多い順に並べます">遠い順に並べる</Chip>
+        </ChoiceChips>
+        <div className="mt-2">
+          <ChoiceChips
+            label="発表時間帯"
+            value={selectedEarningsTimeBucket}
+            empty=""
+            allLabel="全て"
+            options={EARNINGS_TIME_BUCKET_OPTIONS.map((bucket) => ({ value: bucket, label: earningsTimeBucketLabel(bucket) }))}
+            onChange={setSelectedEarningsTimeBucket}
+          />
+        </div>
+      </FilterSection>
+
+      <FilterSection area="jp" field="ma200">
+        <ChoiceChips
+          value={selectedMa200Direction}
+          empty=""
+          allLabel="全て"
+          options={MA200_DIRECTION_OPTIONS.map((option) => ({ value: option.key, label: option.label, title: option.description }))}
+          onChange={setSelectedMa200Direction}
+        >
+          <Chip active={sort?.key === 'sma200Angle' && sort.dir === 'desc'} onClick={() => setSort({ key: 'sma200Angle', dir: 'desc' })} title="200日線の角度が強く上向きの順に並べます">上向きが強い順</Chip>
+          <Chip active={sort?.key === 'sma200Angle' && sort.dir === 'asc'} onClick={() => setSort({ key: 'sma200Angle', dir: 'asc' })} title="200日線の角度が強く下向きの順に並べます">下向きが強い順</Chip>
+          <Chip active={sort?.key === 'physicalStatusConfidence' && sort.dir === 'desc'} onClick={() => setSort({ key: 'physicalStatusConfidence', dir: 'desc' })} title="物理状態の過去検証 confidence が高い順に並べます">確度が高い順</Chip>
+        </ChoiceChips>
+      </FilterSection>
+
+      <FilterSection area="jp" field="marketCap">
+        <div className="flex flex-wrap gap-1.5">
+          {MCAP_BINS.map((bin, idx) => (
+            <Chip
+              key={bin.label}
+              active={selectedMcapBins.has(idx)}
+              onClick={() => setSelectedMcapBins((prev) => {
+                const next = new Set(prev)
+                if (next.has(idx)) next.delete(idx)
+                else next.add(idx)
+                return next
+              })}
             >
-              {option.label}
-            </button>
+              {bin.label}
+            </Chip>
           ))}
-          <button
-            type="button"
-            onClick={() => setSort({ key: 'earningsNextBusinessDays', dir: 'asc' })}
-            style={mcChipStyle(sort?.key === 'earningsNextBusinessDays' && sort.dir === 'asc')}
-            title="次回決算までの残営業日が少ない順に並べます"
-          >
-            近い順に並べる
-          </button>
-          <button
-            type="button"
-            onClick={() => setSort({ key: 'earningsNextBusinessDays', dir: 'desc' })}
-            style={mcChipStyle(sort?.key === 'earningsNextBusinessDays' && sort.dir === 'desc')}
-            title="次回決算までの残営業日が多い順に並べます"
-          >
-            遠い順に並べる
-          </button>
+          {selectedMcapBins.size > 0 && <Chip active={false} onClick={() => setSelectedMcapBins(new Set())}>× クリア</Chip>}
         </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', marginTop: '10px' }}>
-          <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-muted)', marginRight: '2px' }}>
-            発表時間帯
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelectedEarningsTimeBucket('')}
-            style={mcChipStyle(selectedEarningsTimeBucket === '')}
-          >
-            全て
-          </button>
-          {EARNINGS_TIME_BUCKET_OPTIONS.map((bucket) => (
-            <button
-              key={bucket}
-              type="button"
-              onClick={() => setSelectedEarningsTimeBucket((current) => current === bucket ? '' : bucket)}
-              style={mcChipStyle(selectedEarningsTimeBucket === bucket)}
-            >
-              {earningsTimeBucketLabel(bucket)}
-            </button>
-          ))}
-        </div>
-      </Section>
+      </FilterSection>
 
-      {/* 200日移動平均線で絞り込み */}
-      <Section step={6} label="200日移動平均線で絞り込み・並び替え（任意）">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
-          <button
-            type="button"
-            onClick={() => setSelectedMa200Direction('')}
-            style={mcChipStyle(selectedMa200Direction === '')}
-          >
-            全て
-          </button>
-          {MA200_DIRECTION_OPTIONS.map((option) => (
-            <button
-              key={option.key}
-              type="button"
-              onClick={() => setSelectedMa200Direction((current) => current === option.key ? '' : option.key)}
-              style={mcChipStyle(selectedMa200Direction === option.key)}
-              title={option.description}
-            >
-              {option.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => setSort({ key: 'sma200Angle', dir: 'desc' })}
-            style={mcChipStyle(sort?.key === 'sma200Angle' && sort.dir === 'desc')}
-            title="200日線の角度が強く上向きの順に並べます"
-          >
-            上向きが強い順
-          </button>
-          <button
-            type="button"
-            onClick={() => setSort({ key: 'sma200Angle', dir: 'asc' })}
-            style={mcChipStyle(sort?.key === 'sma200Angle' && sort.dir === 'asc')}
-            title="200日線の角度が強く下向きの順に並べます"
-          >
-            下向きが強い順
-          </button>
-          <button
-            type="button"
-            onClick={() => setSort({ key: 'physicalStatusConfidence', dir: 'desc' })}
-            style={mcChipStyle(sort?.key === 'physicalStatusConfidence' && sort.dir === 'desc')}
-            title="物理状態の過去検証 confidence が高い順に並べます"
-          >
-            確度が高い順
-          </button>
-        </div>
-      </Section>
+      <FilterSection area="jp" field="shortTerm">
+        <ChoiceChips
+          value={selectedShortTermCheck}
+          empty=""
+          allLabel={`全て（${results.length.toLocaleString('ja-JP')}）`}
+          options={shortTermOptions.map(([label, count]) => ({
+            value: label,
+            label: `${label}（${count.toLocaleString('ja-JP')}）`,
+            style: shortTermFilterChipStyle(label, selectedShortTermCheck === label),
+          }))}
+          onChange={setSelectedShortTermCheck}
+        />
+      </FilterSection>
 
-      {/* 時価総額で絞り込み */}
-      <Section step={7} label="時価総額で絞り込み（任意 / 複数選択可）">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          {MCAP_BINS.map((bin, idx) => {
-            const active = selectedMcapBins.has(idx)
-            return (
-              <button
-                key={bin.label}
-                onClick={() => setSelectedMcapBins((prev) => {
-                  const next = new Set(prev)
-                  if (next.has(idx)) next.delete(idx)
-                  else next.add(idx)
-                  return next
-                })}
-                style={mcChipStyle(active)}
-              >
-                {bin.label}
-              </button>
-            )
-          })}
-          {selectedMcapBins.size > 0 && (
-            <button onClick={() => setSelectedMcapBins(new Set())} style={mcChipStyle(false)}>
-              × クリア
-            </button>
-          )}
-        </div>
-      </Section>
-
-      <Section step={8} label="短期チェックで絞り込み（任意）">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-          <button
-            onClick={() => setSelectedShortTermCheck('')}
-            style={mcChipStyle(selectedShortTermCheck === '')}
-          >
-            全て（{results.length.toLocaleString('ja-JP')}）
-          </button>
-          {shortTermOptions.map(([label, count]) => (
-            <button
-              key={label}
-              onClick={() => setSelectedShortTermCheck((current) => current === label ? '' : label)}
-              style={shortTermFilterChipStyle(label, selectedShortTermCheck === label)}
-            >
-              {label}（{count.toLocaleString('ja-JP')}）
-            </button>
-          ))}
-        </div>
-      </Section>
-
-      {/* Physical Momentumで絞り込み */}
-      <Section step={9} label="Physical Momentumで絞り込み（任意）">
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '8px', alignItems: 'end' }}>
-          <MomentumNumberInput label="PMS >=" value={pmsMin} onChange={setPmsMin} placeholder="例: 1.0" />
-          <MomentumNumberInput label="PFS >=" value={pfsMin} onChange={setPfsMin} placeholder="例: 0.8" />
-          <MomentumNumberInput label="PES >=" value={pesMin} onChange={setPesMin} placeholder="例: 0.8" />
-          <label style={momentumSelectLabelStyle}>
+      <FilterSection area="jp" field="physical">
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <NumberFilter label="PMS >=" value={pmsMin} onChange={setPmsMin} placeholder="例: 1.0" />
+          <NumberFilter label="PFS >=" value={pfsMin} onChange={setPfsMin} placeholder="例: 0.8" />
+          <NumberFilter label="PES >=" value={pesMin} onChange={setPesMin} placeholder="例: 0.8" />
+          <label className="flex items-center gap-2 text-[11px] font-bold text-[var(--color-text-secondary)]">
             PMS方向
-            <select value={pmsTrend} onChange={(event) => setPmsTrend(event.target.value)} style={mcSelectStyle}>
+            <select value={pmsTrend} onChange={(event) => setPmsTrend(event.target.value)} className="h-8 min-w-0 flex-1 px-2 text-[12px]">
               <option value="">全て</option>
               <option value="rising">上昇中</option>
               <option value="falling">低下中</option>
             </select>
           </label>
         </div>
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px', alignItems: 'center' }}>
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700, marginRight: '2px' }}>
-            物理状態
-          </span>
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700, marginLeft: '6px' }}>
-            検証期間
-          </span>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          <span className="mr-0.5 text-[11px] font-bold text-[var(--color-text-secondary)]">物理状態 検証期間</span>
           {PHYSICAL_STATUS_HORIZONS.map((horizon) => (
-            <button
+            <Chip
               key={horizon}
-              type="button"
+              active={selectedPhysicalStatusHorizon === horizon}
               onClick={() => setSelectedPhysicalStatusHorizon(horizon)}
-              style={mcChipStyle(selectedPhysicalStatusHorizon === horizon)}
               title={
                 horizon === 5
                   ? '超短期の初動・急失速を見ます'
@@ -1628,48 +1478,36 @@ function LegacyScreenerPage() {
               }
             >
               {horizon}営業日
-            </button>
+            </Chip>
           ))}
         </div>
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px', alignItems: 'center' }}>
-          <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 700, marginRight: '2px' }}>
-            ラベル
-          </span>
-          <button
-            type="button"
-            onClick={() => setSelectedPhysicalStatus('')}
-            style={mcChipStyle(selectedPhysicalStatus === '')}
-          >
-            全て（{results.length.toLocaleString('ja-JP')}）
-          </button>
-          {physicalStatusOptions.map((option) => (
-            <button
-              key={option.label}
-              type="button"
-              onClick={() => setSelectedPhysicalStatus((current) => current === option.label ? '' : option.label)}
-              style={physicalStatusFilterChipStyle(option.label, selectedPhysicalStatus === option.label)}
-              title={`${option.label}: 過去ML検証ベースの平均確度 ${formatPhysicalConfidence(option.confidence)} / 対象 ${option.count.toLocaleString('ja-JP')}件 / 検証済み ${option.evaluatedCount.toLocaleString('ja-JP')}件`}
-            >
-              {option.label} 確度{formatPhysicalConfidence(option.confidence)}
-              <span style={{ opacity: 0.7, marginLeft: 4, fontFamily: 'var(--font-mono)' }}>
-                {' / '}n={option.count.toLocaleString('ja-JP')}
-              </span>
-            </button>
-          ))}
+        <div className="mt-2">
+          <ChoiceChips
+            label="ラベル"
+            value={selectedPhysicalStatus}
+            empty=""
+            allLabel={`全て（${results.length.toLocaleString('ja-JP')}）`}
+            options={physicalStatusOptions.map((option) => ({
+              value: option.label,
+              title: `${option.label}: 過去ML検証ベースの平均確度 ${formatPhysicalConfidence(option.confidence)} / 対象 ${option.count.toLocaleString('ja-JP')}件 / 検証済み ${option.evaluatedCount.toLocaleString('ja-JP')}件`,
+              style: physicalStatusFilterChipStyle(option.label, selectedPhysicalStatus === option.label),
+              label: (
+                <>
+                  {option.label} 確度{formatPhysicalConfidence(option.confidence)}
+                  <span className="ml-1 font-mono opacity-70">{' / '}n={option.count.toLocaleString('ja-JP')}</span>
+                </>
+              ),
+            }))}
+            onChange={setSelectedPhysicalStatus}
+          />
         </div>
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '8px' }}>
-          <button type="button" onClick={() => setAccelerationPositive((v) => !v)} style={mcChipStyle(accelerationPositive)}>
-            Acceleration &gt; 0
-          </button>
-          <button type="button" onClick={() => setForcePositive((v) => !v)} style={mcChipStyle(forcePositive)}>
-            Force &gt; 0
-          </button>
-          <button type="button" onClick={() => setStage23Candidate((v) => !v)} style={mcChipStyle(stage23Candidate)}>
-            Stage2→3候補
-          </button>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Chip active={accelerationPositive} onClick={() => setAccelerationPositive((v) => !v)}>Acceleration &gt; 0</Chip>
+          <Chip active={forcePositive} onClick={() => setForcePositive((v) => !v)}>Force &gt; 0</Chip>
+          <Chip active={stage23Candidate} onClick={() => setStage23Candidate((v) => !v)}>Stage2→3候補</Chip>
           {(pmsMin || pfsMin || pesMin || accelerationPositive || forcePositive || stage23Candidate || pmsTrend || selectedPhysicalStatus) && (
-            <button
-              type="button"
+            <Chip
+              active={false}
               onClick={() => {
                 setPmsMin('')
                 setPfsMin('')
@@ -1680,15 +1518,14 @@ function LegacyScreenerPage() {
                 setPmsTrend('')
                 setSelectedPhysicalStatus('')
               }}
-              style={mcChipStyle(false)}
             >
               × クリア
-            </button>
+            </Chip>
           )}
         </div>
-      </Section>
+      </FilterSection>
 
-      <Section step={10} label="24か月足ラインで絞り込み（任意）">
+      <FilterSection area="jp" field="twoYearLine">
         <TwoYearLineFilterControl
           value={selectedTwoYearLine}
           onChange={(value) => {
@@ -1702,68 +1539,17 @@ function LegacyScreenerPage() {
           onAngleMinChange={setTwoYearAngleMin}
           onAngleMaxChange={setTwoYearAngleMax}
         />
-      </Section>
+      </FilterSection>
 
-      {/* HEXステージ（任意の絞り込み） */}
-      <Section step={11} label="HEXステージで絞り込み（任意 / 複数系統 AND）">
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '8px' }}>
-          <button
-            onClick={() => setStages({})}
-            disabled={!hasAnyStage}
-            style={{
-              padding: '4px 10px',
-              fontSize: '11px',
-              background: 'var(--bg-surface)',
-              border: '1px solid var(--border-base)',
-              borderRadius: 'var(--radius-sm)',
-              cursor: hasAnyStage ? 'pointer' : 'not-allowed',
-              opacity: hasAnyStage ? 1 : 0.5,
-              color: 'var(--text-secondary)',
-            }}
-          >
-            × 全てクリア
-          </button>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 172px), 1fr))', gap: '6px' }}>
-          {AXES.map((ax) => (
-            <AxisCard
-              key={ax.key}
-              axis={ax}
-              selected={stages[ax.key] ?? []}
-              onToggle={(stage) => setStages((prev) => {
-                const next = { ...prev }
-                const cur = next[ax.key] ?? []
-                const after = cur.includes(stage)
-                  ? cur.filter((s) => s !== stage)
-                  : [...cur, stage]
-                if (after.length === 0) delete next[ax.key]
-                else next[ax.key] = after
-                return next
-              })}
-              onClear={() => setStages((prev) => {
-                const next = { ...prev }
-                delete next[ax.key]
-                return next
-              })}
-            />
-          ))}
-        </div>
-
-        {hasAnyStage && (
-          <div style={{
-            marginTop: '12px',
-            padding: '8px 12px',
-            background: 'var(--color-brand-50)',
-            border: '1px solid var(--accent-dim)',
-            borderRadius: 'var(--radius-sm)',
-            fontSize: '11px',
-            color: 'var(--text-secondary)',
-          }}>
-            🔍 フィルタ条件: <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>{filterText}</span>
-          </div>
-        )}
-      </Section>
+      <FilterSection area="jp" field="stage">
+        <StageAxesFilter value={stages} onChange={setStages}>
+          {hasAnyStage(stages) && (
+            <div className="mt-2 border border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-2 text-[11px] text-[var(--color-text-secondary)]">
+              🔍 フィルタ条件: <span className="font-mono text-[var(--color-text-primary)]">{filterText}</span>
+            </div>
+          )}
+        </StageAxesFilter>
+      </FilterSection>
       </div>
       )}
 
@@ -2409,7 +2195,6 @@ function shortTermTone(label: ShortTermCheckLabel) {
 function shortTermFilterChipStyle(label: ShortTermCheckLabel, active: boolean): React.CSSProperties {
   const tone = shortTermTone(label)
   return {
-    ...mcChipStyle(false),
     background: active ? tone.color : tone.background,
     color: active ? '#fff' : tone.color,
     border: `1px solid ${active ? tone.color : tone.border}`,
@@ -2496,7 +2281,6 @@ function physicalStatusTone(label: PhysicsStatus) {
 function physicalStatusFilterChipStyle(label: PhysicsStatus, active: boolean): React.CSSProperties {
   const tone = physicalStatusTone(label)
   return {
-    ...mcChipStyle(false),
     background: active ? tone.color : tone.background,
     color: active ? '#fff' : tone.color,
     border: `1px solid ${active ? tone.color : tone.border}`,
@@ -2913,130 +2697,6 @@ function SortableTh({
   )
 }
 
-function AxisCard({
-  axis,
-  selected,
-  disabled,
-  onToggle,
-  onClear,
-}: {
-  axis: { key: AxisKey; label: string; color: string }
-  selected: number[]
-  disabled?: boolean
-  onToggle: (stage: number) => void
-  onClear: () => void
-}) {
-  return (
-    <div className="card" style={{ padding: '6px 8px', opacity: disabled ? 0.5 : 1, display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', minWidth: '58px' }}>
-        <span style={{
-          width: '8px',
-          height: '8px',
-          borderRadius: '50%',
-          background: axis.color,
-          flexShrink: 0,
-        }} />
-        <span style={{ fontSize: '12px', fontWeight: 600, whiteSpace: 'nowrap' }}>{axis.label}</span>
-      </div>
-
-      <div style={{ display: 'flex', gap: '3px', flex: 1, minWidth: 0 }}>
-        {[1, 2, 3, 4, 5, 6].map((s) => {
-          const active = selected.includes(s)
-          return (
-            <button
-              key={s}
-              disabled={disabled}
-              onClick={() => onToggle(s)}
-              style={{
-                flex: 1,
-                padding: '4px 0',
-                fontSize: '12px',
-                fontWeight: 700,
-                fontFamily: 'var(--font-mono)',
-                background: active ? axis.color : 'var(--bg-elevated)',
-                color: active ? '#fff' : 'var(--text-secondary)',
-                border: `1px solid ${active ? axis.color : 'var(--border-base)'}`,
-                borderRadius: 'var(--radius-sm)',
-                cursor: disabled ? 'not-allowed' : 'pointer',
-              }}
-            >
-              {s}
-            </button>
-          )
-        })}
-      </div>
-
-      {selected.length > 0 && (
-        <button
-          onClick={onClear}
-          disabled={disabled}
-          style={{
-            padding: '2px 6px',
-            fontSize: '10px',
-            background: 'transparent',
-            border: '1px solid var(--border-base)',
-            borderRadius: 'var(--radius-sm)',
-            cursor: disabled ? 'not-allowed' : 'pointer',
-            color: 'var(--text-muted)',
-          }}
-          title="この系統の選択をクリア"
-        >
-          ×
-        </button>
-      )}
-    </div>
-  )
-}
-
-function Section({ step, label, disabled, children }: { step: number; label: string; disabled?: boolean; children: React.ReactNode }) {
-  return (
-    <div style={{ opacity: disabled ? 0.5 : 1 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-        <span style={{
-          width: '20px',
-          height: '20px',
-          borderRadius: '50%',
-          background: 'var(--accent-primary)',
-          color: '#fff',
-          fontSize: '11px',
-          fontWeight: 700,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}>{step}</span>
-        <span style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)' }}>{label}</span>
-      </div>
-      <div style={{ paddingLeft: '28px' }}>{children}</div>
-    </div>
-  )
-}
-
-function MomentumNumberInput({
-  label,
-  value,
-  onChange,
-  placeholder,
-}: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  placeholder: string
-}) {
-  return (
-    <label style={momentumSelectLabelStyle}>
-      {label}
-      <input
-        type="number"
-        step="0.1"
-        value={value}
-        placeholder={placeholder}
-        onChange={(event) => onChange(event.target.value)}
-        style={momentumInputStyle}
-      />
-    </label>
-  )
-}
-
 function filterChipToneStyle(tone: ActiveFilterChip['tone'] = 'neutral'): React.CSSProperties {
   switch (tone) {
     case 'red':
@@ -3096,22 +2756,6 @@ const mcSelectStyle: React.CSSProperties = {
   minWidth: '180px',
 }
 
-const momentumSelectLabelStyle: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: '4px',
-  fontSize: '11px',
-  color: 'var(--text-muted)',
-  fontWeight: 600,
-}
-
-const momentumInputStyle: React.CSSProperties = {
-  ...mcSelectStyle,
-  minWidth: 0,
-  width: '100%',
-  cursor: 'text',
-}
-
 const mcChipStyle = (active: boolean): React.CSSProperties => ({
   padding: '6px 12px',
   fontSize: '11px',
@@ -3150,7 +2794,7 @@ const thR: React.CSSProperties = { ...th, textAlign: 'right' }
 const td: React.CSSProperties = { padding: '8px 12px', fontSize: '12px', color: 'var(--text-primary)', whiteSpace: 'nowrap' }
 const tdR: React.CSSProperties = { ...td, textAlign: 'right', fontFamily: 'var(--font-mono)' }
 
-export default function ScreenerPage() {
+export function JpScreenerClient() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const mode = searchParams.get('mode') === 'legacy' ? 'legacy' : 'integrated'
@@ -3158,7 +2802,7 @@ export default function ScreenerPage() {
     const params = new URLSearchParams(searchParams.toString())
     if (next === 'legacy') params.set('mode', 'legacy')
     else params.delete('mode')
-    router.replace(`/screener${params.size > 0 ? `?${params.toString()}` : ''}`, { scroll: false })
+    router.replace(`/explore${params.size > 0 ? `?${params.toString()}` : ''}`, { scroll: false })
   }
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
@@ -3169,6 +2813,7 @@ export default function ScreenerPage() {
           ? '業績・バリュエーション・株主還元・市場構造・テクニカルを、同じ基準日で横断して絞り込みます。'
           : '最新スナップショットを、6ステージ・移動平均・物理指標などテクニカル条件で絞り込みます（複数の軸はAND）。'}
       >
+        <ExploreNav tab="screen" area="jp" />
         <ViewTabs
           label="スクリーナーの種類"
           current={mode}

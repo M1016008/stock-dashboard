@@ -31,6 +31,9 @@ const nextConfig: NextConfig = {
       { source: '/commodities/screener', destination: '/explore?area=commodity', permanent: false },
       { source: '/stage-screener', destination: '/explore?view=matrix', permanent: false },
       { source: '/us/stage-screener', destination: '/explore?area=us&view=matrix', permanent: false },
+      { source: '/screener', destination: '/explore', permanent: false },
+      { source: '/ma25m-monitor', destination: '/explore/ma', permanent: false },
+      { source: '/us/ma25m-monitor', destination: '/explore/ma?area=us', permanent: false },
       // AI 銘柄リサーチは消した（12/20）。自然文で探すのは「条件で絞る」（日本は統合スクリーナーの自然文）へ
       { source: '/ai/research', has: [{ type: 'query', key: 'market', value: 'US' }], destination: '/explore?area=us', permanent: false },
       { source: '/ai/research', destination: '/explore', permanent: false },

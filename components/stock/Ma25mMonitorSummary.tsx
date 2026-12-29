@@ -91,7 +91,7 @@ export function Ma25mMonitorSummary({ ticker, analysisDate }: { ticker: string; 
         <span className="text-[11px] font-medium text-[var(--color-text-tertiary)]">MA値 ・ 終値比 ・ 接近スコアと日あたり速度(月A・月Bの月足ステージを補う)</span>
         <span className="ml-auto inline-flex items-center gap-3">
           {payload?.date && <span className="font-mono text-[11px] font-medium text-[var(--color-text-tertiary)]">基準 {payload.date}</span>}
-          <Link href={`/ma25m-monitor?q=${encodeURIComponent(ticker)}`} className="inline-flex min-h-11 items-center text-[11px] font-bold text-[var(--color-brand-700)] hover:underline sm:min-h-8">監視一覧</Link>
+          <Link href={`/explore/ma?q=${encodeURIComponent(ticker)}`} className="inline-flex min-h-11 items-center text-[11px] font-bold text-[var(--color-brand-700)] hover:underline sm:min-h-8">監視一覧</Link>
         </span>
       </header>
       {loading ? (

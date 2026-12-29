@@ -288,13 +288,15 @@ async function main() {
     console.log(`TICKERS env で絞り込み: ${tickers.length} 銘柄`)
   } else {
     tickers = await execAll<{ ticker: string; lastDate: string | null }>(`
-      SELECT u.ticker, MAX(o.date) AS lastDate
-      FROM ticker_universe u
-      LEFT JOIN ohlcv_daily o ON o.ticker = u.ticker
-      WHERE u.active = 1
-      GROUP BY u.ticker
-      HAVING COALESCE(MAX(o.date), '') < ?
-      ORDER BY u.ticker
+      SELECT ticker, lastDate
+      FROM (
+        SELECT u.ticker,
+               (SELECT MAX(o.date) FROM ohlcv_daily o WHERE o.ticker = u.ticker) AS lastDate
+        FROM ticker_universe u
+        WHERE u.active = 1
+      )
+      WHERE COALESCE(lastDate, '') < ?
+      ORDER BY ticker
     `, [TARGET_DATE])
   }
 

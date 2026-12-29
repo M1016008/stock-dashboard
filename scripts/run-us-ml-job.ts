@@ -13,6 +13,7 @@ import path from 'node:path'
 import { exactForwardExtremaRecomputeBars } from '@/lib/backtest/forward-extrema'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
+import { ohlcvHistoryAtLeastSql } from '@/lib/db/ohlcv-history-sql'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { guardForDatabase, requiresExternalStorageGuard } from '@/lib/storage/external-storage-guard'
 import { sqliteCliReadArgs } from '@/lib/storage/sqlite-cli-read'
@@ -380,12 +381,12 @@ function latestEligibleMissingFeatureCount(env: NodeJS.ProcessEnv, minHistoryDay
       SELECT o.ticker
       FROM ohlcv_daily o
       WHERE o.date = (SELECT MAX(date) FROM ohlcv_daily)
-        AND (SELECT COUNT(*) FROM ohlcv_daily h WHERE h.ticker = o.ticker) >= ${minRows}
         AND NOT EXISTS (
           SELECT 1
           FROM ml_feature_vectors f
           WHERE f.ticker = o.ticker AND f.date = o.date
         )
+        AND ${ohlcvHistoryAtLeastSql('o.ticker', minRows)}
       GROUP BY o.ticker
       )
     `,
@@ -405,7 +406,6 @@ function latestEligibleMissingPhysicsFeatureCount(env: NodeJS.ProcessEnv, minHis
       SELECT d.ticker
       FROM daily_snapshots d
       WHERE d.date = (SELECT MAX(date) FROM daily_snapshots)
-        AND (SELECT COUNT(*) FROM ohlcv_daily h WHERE h.ticker = d.ticker) >= ${minRows}
         AND NOT EXISTS (
           SELECT 1
           FROM ml_feature_vectors_v2 f
@@ -413,6 +413,7 @@ function latestEligibleMissingPhysicsFeatureCount(env: NodeJS.ProcessEnv, minHis
             AND f.date = d.date
             AND f.feature_set = '${sqlQuote(featureSet)}'
         )
+        AND ${ohlcvHistoryAtLeastSql('d.ticker', minRows)}
       GROUP BY d.ticker
       )
     `,

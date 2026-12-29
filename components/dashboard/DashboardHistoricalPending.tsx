@@ -12,8 +12,8 @@ import {
 } from '@/components/dashboard/DashboardSectionFallback'
 
 /** app/page.tsx の既定順と揃える */
-const LATEST_SECTIONS: DashboardSectionId[] = ['momentum', 'signals', 'trade-overview', 'events']
-const HISTORICAL_SECTIONS: DashboardSectionId[] = ['momentum', 'signals']
+const LATEST_SECTIONS: DashboardSectionId[] = ['momentum', 'stage-distribution', 'signals', 'trade-overview', 'events']
+const HISTORICAL_SECTIONS: DashboardSectionId[] = ['momentum', 'stage-distribution', 'signals']
 
 function targetLabel(target: string | null) {
   return target ? `${target} 時点` : '最新'

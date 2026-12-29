@@ -4,6 +4,8 @@ import { execAll, execGet } from '@/lib/db/client'
 import { execUsAnalyticsAll, hasUsAnalyticsDb } from '@/lib/db/us-analytics'
 import {
   US_HEX_HISTORICAL_ROWS_SQL,
+  US_HEX_MOMENTUM_GENERATION_SQL,
+  US_HEX_PRICE_GENERATION_SQL,
   US_HEX_ROWS_SQL,
   buildUsHexRow,
   compactUsHexRow,
@@ -76,7 +78,7 @@ function serializedJsonResponse(request: NextRequest, serialized: SerializedJson
 type UsHexGeneration = {
   snapshotGeneration: number | null
   snapshotRows: number
-  priceGeneration: number | null
+  priceGeneration: string
   universeGeneration: number | null
   classificationGeneration: number | null
   momentumDate: string | null
@@ -100,24 +102,26 @@ function generationKey(generation: UsHexGeneration): string {
 }
 
 async function readGeneration(date: string, historical: boolean): Promise<UsHexGeneration> {
-  const [primary, momentum] = await Promise.all([
-    execGet<Omit<UsHexGeneration, 'momentumDate' | 'momentumGeneration'>>(
+  const [primary, price, momentum] = await Promise.all([
+    execGet<Pick<UsHexGeneration, 'snapshotGeneration' | 'snapshotRows' | 'universeGeneration' | 'classificationGeneration'>>(
       `SELECT
          (SELECT MAX(computed_at) FROM market_daily_snapshots WHERE market = 'US' AND date = ?) AS snapshotGeneration,
          (SELECT COUNT(*) FROM market_daily_snapshots WHERE market = 'US' AND date = ?) AS snapshotRows,
-         (SELECT MAX(imported_at) FROM market_ohlcv_daily WHERE market = 'US' AND date <= ?) AS priceGeneration,
          (SELECT MAX(updated_at) FROM market_universe WHERE market = 'US') AS universeGeneration,
          ${historical
            ? 'NULL AS classificationGeneration'
            : `(SELECT MAX(updated_at) FROM market_classifications
                 WHERE market = 'US' AND taxonomy = ?) AS classificationGeneration`}`,
-      historical ? [date, date, date] : [date, date, date, US_SEC_SIC_TAXONOMY],
+      historical ? [date, date] : [date, date, US_SEC_SIC_TAXONOMY],
+    ),
+    // Only the price rows the screen reads (lib/server/us-hex-serving.ts), not the whole US history.
+    execGet<{ priceDates: string | null; priceRows: number | null; priceImportedAt: number | null }>(
+      US_HEX_PRICE_GENERATION_SQL,
+      usHexRowsParams(date, true),
     ),
     hasUsAnalyticsDb()
       ? execUsAnalyticsAll<{ momentumDate: string | null; momentumGeneration: number | null }>(
-          `SELECT MAX(date) AS momentumDate, MAX(updated_at) AS momentumGeneration
-           FROM physical_momentum_metrics
-           WHERE market = 'US' AND date <= ?`,
+          US_HEX_MOMENTUM_GENERATION_SQL,
           [date],
         ).then((rows) => rows[0] ?? null).catch(() => null)
       : Promise.resolve(null),
@@ -125,7 +129,7 @@ async function readGeneration(date: string, historical: boolean): Promise<UsHexG
   return {
     snapshotGeneration: primary?.snapshotGeneration ?? null,
     snapshotRows: Number(primary?.snapshotRows ?? 0),
-    priceGeneration: primary?.priceGeneration ?? null,
+    priceGeneration: `${price?.priceDates ?? ''}|${Number(price?.priceRows ?? 0)}|${price?.priceImportedAt ?? 'null'}`,
     universeGeneration: primary?.universeGeneration ?? null,
     classificationGeneration: primary?.classificationGeneration ?? null,
     momentumDate: momentum?.momentumDate ?? null,

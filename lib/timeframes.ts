@@ -164,6 +164,26 @@ export function resampleOhlcvWithTradingSessions(
   return resampleOhlcv(rows, spec, createTimeframeBucketContext(tradingDates))
 }
 
+/**
+ * Multi-session candles for one symbol whose history may be longer than the calendar (a benchmark's
+ * sessions: SPY starts in 1993, AAPL in 1980). Rows before the first session cannot be placed in a block
+ * and are left out. A row inside the calendar's range that the calendar lacks is a data gap (or the
+ * benchmark's day not imported yet): null comes back, so a caller can leave the view out instead of failing.
+ */
+export function resampleOhlcvOnCoveredTradingSessions(
+  rows: OHLCV[],
+  spec: TimeframeSpec,
+  tradingDates: readonly string[],
+): OHLCV[] | null {
+  if (!requiresTradingSessionCalendar(spec)) return resampleOhlcv(rows, spec)
+  if (tradingDates.length === 0) return null
+  const sessions = new Set(tradingDates)
+  const firstSession = [...sessions].sort()[0]
+  const covered = rows.filter((row) => row.date >= firstSession)
+  if (covered.some((row) => !sessions.has(row.date))) return null
+  return resampleOhlcvWithTradingSessions(covered, spec, tradingDates)
+}
+
 export function getTimeframeBucketKey(
   isoDate: string,
   spec: TimeframeSpec,

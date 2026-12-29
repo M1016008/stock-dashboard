@@ -19,10 +19,10 @@ async function targetTickers(): Promise<string[]> {
   const explicit = explicitTickers()
   if (explicit.length > 0) return explicit
   const result = await client.execute(`
-    SELECT DISTINCT universe.ticker
+    SELECT universe.ticker
     FROM ticker_universe universe
-    INNER JOIN ohlcv_daily price ON price.ticker = universe.ticker
     WHERE universe.active = 1
+      AND EXISTS (SELECT 1 FROM ohlcv_daily price WHERE price.ticker = universe.ticker)
     ORDER BY universe.ticker
   `)
   const tickers = result.rows.map((row) => String(row.ticker))
@@ -143,7 +143,11 @@ async function main() {
     databaseBytesAfter: afterBytes,
     databaseBytesIncrease: afterBytes - beforeBytes,
     freshness,
-    tables: await tableCounts(),
+    // Counting every serving row is only worth it when this run wrote some: each ticker above
+    // is rebuilt when its price date, financial imports or the definition changed.
+    tables: completed > 0 || persistedRows > 0 || bases > 0 || process.env.VALUATION_SERVING_TABLE_COUNTS === '1'
+      ? await tableCounts()
+      : 'unchanged: no rows written in this run',
   }, null, 2))
   if (failed > 0) process.exitCode = 1
 }

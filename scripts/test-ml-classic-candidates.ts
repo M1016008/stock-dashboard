@@ -146,6 +146,22 @@ async function main(): Promise<void> {
     )
     const again = runScript('scripts/batch-ml-outcomes.ts')
     assert.match(again, /pending=0, inserted=0/, 'judged predictions are not judged twice')
+    // An old prediction whose forward_extrema row arrives late (for example after a price backfill) is still judged.
+    await client.execute({
+      sql: `INSERT INTO forward_extrema (ticker, date, horizon_days, return_pct, end_date, max_return_pct, min_return_pct, days_to_max, days_to_min)
+            VALUES ('DELISTED', ?, 20, 3, '2026-06-29', 12, -1, 4, 9)`,
+      args: [OLD_DATES[0]],
+    })
+    assert.match(runScript('scripts/batch-ml-outcomes.ts'), /pending=1, inserted=1/)
+    const lateGap = await client.execute({
+      sql: `SELECT hit_label, miss_label FROM ml_prediction_outcomes WHERE as_of_date = ? AND ticker = 'DELISTED'`,
+      args: [OLD_DATES[0]],
+    })
+    assert.deepEqual(
+      lateGap.rows.map((row) => [Number(row.hit_label), Number(row.miss_label)]),
+      [[0, 1]],
+      'a 12% rise is a miss, not a hit, for a down prediction',
+    )
 
     // A direction with nothing valid left in serving still clears its recorded set.
     await client.execute(`DELETE FROM serving_ml_candidates WHERE direction = 'down'`)

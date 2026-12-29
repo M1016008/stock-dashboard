@@ -121,7 +121,7 @@ export const PAGE_CATALOG = {
     searchTerms: 'MTF Close Calendar ローソク足 確定日 マルチタイムフレーム',
   },
   screener: {
-    href: '/screener',
+    href: '/explore',
     label: 'スクリーナー',
     description: '条件で日本株を抽出',
     icon: Search,
@@ -211,7 +211,7 @@ export const PAGE_CATALOG = {
     searchTerms: 'お気に入り 保存',
   },
   ma25mMonitor: {
-    href: '/ma25m-monitor',
+    href: '/explore/ma',
     label: '月足MA監視',
     description: '3〜25か月線と集中帯を監視',
     icon: Radar,
@@ -373,7 +373,7 @@ export const PAGE_CATALOG = {
     searchTerms: '米国株 trade workbench 売買 候補 注文 下書き',
   },
   usMa25mMonitor: {
-    href: '/us/ma25m-monitor',
+    href: '/explore/ma?area=us',
     label: 'US月足MA監視',
     description: '3〜25か月線への接近・接触・クロスを監視',
     icon: Radar,

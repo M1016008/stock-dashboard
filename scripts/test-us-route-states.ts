@@ -148,12 +148,16 @@ const ENTRYPOINTS: Entry[] = [
   },
   {
     id: 'ma25m-monitor',
-    path: '/us/ma25m-monitor',
-    pages: ['app/us/ma25m-monitor/page.tsx'],
-    loading: [{ file: 'app/us/ma25m-monitor/page.tsx', patterns: [/role="status"/, /米国株の月足MAを読み込んでいます…/] }],
-    empty: [{ file: 'app/us/ma25m-monitor/page.tsx', patterns: [/rows\.length === 0/, /該当銘柄はありません/] }],
-    error: [{ file: 'app/us/ma25m-monitor/page.tsx', patterns: [/role="alert"/, /米国株MAデータを読み込めませんでした/] }],
-    sharedBoundary: [],
+    // 「銘柄探索」の MA 接近（/explore/ma）へ移した（app/us の外）。読み込みの失敗は app/error.tsx が受ける
+    path: '/explore/ma?area=us',
+    pages: ['app/explore/ma/page.tsx'],
+    loading: [
+      { file: 'app/explore/ma/page.tsx', patterns: [/<Suspense fallback=\{<PageLoadingSkeleton/] },
+      { file: 'components/explore/ma/UsMonthlyMaMonitor.tsx', patterns: [/role="status"/, /米国株の月足MAを読み込んでいます…/] },
+    ],
+    empty: [{ file: 'components/explore/ma/UsMonthlyMaMonitor.tsx', patterns: [/rows\.length === 0/, /該当銘柄はありません/] }],
+    error: [{ file: 'components/explore/ma/UsMonthlyMaMonitor.tsx', patterns: [/role="alert"/, /米国株MAデータを読み込めませんでした/] }],
+    sharedBoundary: [{ file: 'app/explore/ma/page.tsx', patterns: [/\{us \? <UsMonthlyMaMonitor \/> : <JpMonthlyMaMonitor \/>\}/] }],
   },
   {
     id: 'stage-screener',

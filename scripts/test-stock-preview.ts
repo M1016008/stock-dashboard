@@ -102,7 +102,7 @@ async function main() {
 
   const integrationFiles = [
     'app/explore/ranking/PeriodExplorerClient.tsx',
-    'app/screener/page.tsx',
+    'components/screener/JpScreenerClient.tsx',
     'components/screener/IntegratedScreener.tsx',
     'app/sectors/page.tsx',
     'components/sectors/SectorStructureBoard.tsx',
