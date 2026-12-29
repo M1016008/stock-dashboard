@@ -739,9 +739,10 @@ async function job() {
     .map((step) => String(step.detail)).join(' | ')
   const factsPlan = await plan(MONEY_FLOW_QUERIES.facts, ['7741', ...Array.from({ length: (MONEY_FLOW_QUERIES.facts.match(/\?/g) ?? []).length - 2 }, () => 'inventories'), '9999'])
   assert.match(factsPlan, /SEARCH detailed_financial_facts USING INDEX detailed_financial_facts_ticker_metric_period_idx \(ticker=\? AND metric=\?/, factsPlan)
-  for (const [sql, args] of [[MONEY_FLOW_QUERIES.tickerScope, ['7741']], [MONEY_FLOW_QUERIES.checks(2), [MONEY_FLOW_STATEMENT_CHECK_TYPE, 'S100YD7J', 'S100ORIG']]] as const) {
+  for (const [sql, args] of [[MONEY_FLOW_QUERIES.tickerScope, ['7741']], [MONEY_FLOW_QUERIES.checks(2), [MONEY_FLOW_STATEMENT_CHECK_TYPE, 'S100YD7J', 'S100ORIG']],
+    [MONEY_FLOW_QUERIES.ingestions(2), ['S100YD7J', 'S100ORIG']]] as const) {
     const detail = await plan(sql, [...args])
-    assert.match(detail, /SEARCH financial_foundation_backfill_checkpoints USING INDEX sqlite_autoindex_financial_foundation_backfill_checkpoints_1 \(checkpoint_type=\? AND checkpoint_key=\?\)/, detail)
+    assert.match(detail, /SEARCH (financial_foundation_backfill_checkpoints|document) USING INDEX sqlite_autoindex_financial_foundation_backfill_checkpoints_1 \(checkpoint_type=\? AND checkpoint_key=\?\)/, detail)
   }
   const candidatePlans: Array<[string, Array<string | number>, RegExp]> = [
     [MONEY_FLOW_QUERIES.rivals, ['7741'], /SEARCH stock_shikiho_rivals USING INDEX sqlite_autoindex_stock_shikiho_rivals_1 \(ticker=\?\)/],
