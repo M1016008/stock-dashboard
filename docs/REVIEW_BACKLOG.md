@@ -56,3 +56,8 @@
 | 2026-12-26 | `scripts/test-us-ma25m-monitor.ts`（PR #193） | 試験は世代の SQL だけを見ていて、一覧・個別の本文の SQL の計画、キャッシュの鍵が変わったときの 503、`INDEXED BY` の索引が無いときの答え（500 になる）を試していない。 | 本文の SQL はこの PR で変えていない。索引は本番のコード（`lib/us-status.ts`）でも `INDEXED BY` で使っている。 |
 | 2026-12-26 | `lib/server/us-monthly-ma-generation.ts`（`anchor_dates`、PR #193） | 一覧の世代は 10 か月前の月の「SPY の最後の取引日」の Snapshot を見るが、本文はその月の「その銘柄の最後の Snapshot の日」を読む。銘柄がその日に Snapshot を持たない（売買停止など）と、その銘柄の anchor の行の書き直しを世代が見落とす。 | 起きるのは、その行が書き直され、直近 31 回の日の行がまだ 1 行も書き直されていない間だけ（全部の作り直しなら最初の銘柄の数秒、銘柄を絞った作り直しが途中で止まったとき）。月の全部の日を読めば直るが、一覧の読み込みが 1 回 約 46 万行増え、この PR の目的（Web を止めない）に反する（Codex R2）。 |
 | 2026-12-26 | `scripts/test-us-ma25m-monitor.ts`（PR #193） | 試験の anchor の銘柄は SPY の月末にも Snapshot があるので、上の食い違いを試していない。 | 上の指摘を直すときに一緒に足す（Codex R2）。 |
+| 2026-12-30 | `scripts/batch-weekly-ohlcv.ts`（PR #210） | 束ごとの DELETE と insert が 1 つの transaction でない。一時ファイルが OWC に乗る | 値は INSERT OR REPLACE で同じになる。OWC の空きは①の手順（この段の前に約 65 GiB 以上）で見る |
+| 2026-12-30 | PR #210 の本文・コメント | `/tmp` に溜まった量の書き方が 3 か所で違う（11.5 GB／14.9 GiB／15 GB） | 文だけ |
+| 2026-12-30 | `scripts/batch-signal-return-stats.ts:353-357`（前から、PR #210 の範囲の外） | DELETE と insert が 1 つの transaction でない | 前から。範囲の外 |
+| 2026-12-30 | `scripts/test-weekly-ohlcv-chunks.ts:176`（PR #210） | 合図の試験は、次の子が動いている最中とは限らない時に送る。子が親より先に終わったか、SIGINT・区切りの間の停止を別に見ていない | 細かい。親が子に渡すことと exit 1 は確かめている |
+| 2026-12-30 | `scripts/test-weekly-ohlcv-chunks.ts:36`・`:169`（PR #210） | 銘柄の受け渡しの試験に、カンマ・前後の空白を含む銘柄が無い | JSON で渡すので分け方の逆戻りは起きにくい。米国株の銘柄にカンマ・空白は無い（推測） |
