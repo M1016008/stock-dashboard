@@ -223,9 +223,52 @@ async function testEntry(base: string): Promise<void> {
   const linked = path.join(practice.dir, 'linked.db')
   fs.symlinkSync(practice.analytics, linked)
   assert.match(practise(practice, { '--analytics-db': linked }).out, /analytics .*linked\.db is a link/)
+  // A second name for a file (a hard link) is refused for the file itself (Codex 12/30, #219): analytics is checked first.
   const twin = path.join(practice.dir, 'twin.db')
   fs.linkSync(practice.analytics, twin)
-  assert.match(practise(practice, { '--building-db': twin }).out, /building .*twin\.db is the same file as analytics/)
+  assert.match(practise(practice, { '--building-db': twin }).out, /analytics .*stockboard-us\.db is a hard link \(the file has another name\); a copy is needed/)
+  fs.rmSync(twin)
+
+  // Codex 12/30 (#219): a hard link to a production file that is not listed (a .pre-* backup beside the source), and a link
+  // as a database's companion, are refused before anything is opened.
+  const backup = path.join(production, 'stockboard.db.pre-20261226')
+  fs.copyFileSync(practice.source, backup)
+  for (const [name, prepare, message] of [
+    ['a hard link to an unlisted production backup', (fresh: Root) => { fs.rmSync(fresh.source); fs.linkSync(backup, fresh.source) }, /source .*stockboard\.db is a hard link/],
+    ['a link as the -wal of analytics', (fresh: Root) => fs.symlinkSync(backup, `${fresh.analytics}-wal`), /analytics .*stockboard-us\.db-wal is a symbolic link/],
+  ] as const) {
+    const fresh = await practiceRoot(base)
+    prepare(fresh)
+    const before = fingerprint(backup)
+    result = practise(fresh)
+    assert.equal(result.status, 1, `${name}\n${result.out}`)
+    assert.match(result.out, message, name)
+    assert.equal(fingerprint(backup), before, `${name}: the production file is not opened`)
+  }
+
+  // Codex 12/30 (#219): the package.json line checks the root before the isolated launcher makes anything in it.
+  const launcherEntries = ['data', 'fixtures', 'artifacts', 'storage-incidents', 'home', 'tmp', 'cache', '.runtime-owner.json']
+  const outsideMark = path.join(folder, 'owner-target.json')
+  fs.writeFileSync(outsideMark, 'kept')
+  const marked = await practiceRoot(base)
+  const linkedMark = await practiceRoot(base)
+  fs.symlinkSync(outsideMark, path.join(linkedMark.dir, '.runtime-owner.json'))
+  for (const [name, dir, env, message] of [
+    ['a folder with no mark (a production folder)', production, {}, /has no \.stockboard-practice-root: not a practice root/],
+    ['a marked root that is a production place', marked.dir, { STOCKBOARD_PRACTICE_TEST_PRODUCTION_PLACES: JSON.stringify([marked.dir]) }, /the practice root .* meets a production place/],
+    ['a root whose owner mark is a link', linkedMark.dir, {}, /the practice root's \.runtime-owner\.json is a symbolic link: the launcher would write through it/],
+  ] as const) {
+    const made = () => launcherEntries.filter((entry) => entry !== '.runtime-owner.json' || dir !== linkedMark.dir).filter((entry) => fs.existsSync(path.join(dir, entry)))
+    const merged: NodeJS.ProcessEnv = { ...process.env, ...env, PRACTICE_ROOT: dir }
+    const npm = spawnSync('npm', ['run', '-s', 'practice:us-weekly-tail', '--', '--root', dir], { cwd: root, env: merged, encoding: 'utf8', timeout: 120_000 })
+    const out = `${npm.stdout}\n${npm.stderr}`
+    assert.notEqual(npm.status, 0, `${name}\n${out}`)
+    assert.match(out, /US weekly tail practice stopped before the launcher:/, name)
+    assert.match(out, message, name)
+    assert.doesNotMatch(out, /\[runtime-isolation\]/, `${name}: the launcher did not start`)
+    assert.deepEqual(made(), [], `${name}: nothing made in the root`)
+  }
+  assert.equal(fs.readFileSync(outsideMark, 'utf8'), 'kept', 'the file the owner mark links to is unchanged')
 
   // P4: a malformed date or a holiday stops before anything; an earlier or a later date than the copy's stops at the entry.
   for (const [date, message] of [
@@ -271,7 +314,7 @@ function testNoProductionUse(): void {
   assert.deepEqual(users(/WEEKLY_FROZEN_SOURCE|['"]weekly-frozen['"]/).filter((file) => !practiceFiles.includes(file)), weekly, 'weekly-frozen: the weekly only')
   const commands = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts as Record<string, string>
   assert.deepEqual(Object.keys(commands).filter((name) => /practice-us-weekly-tail|practice:us-weekly-tail/.test(commands[name])), ['practice:us-weekly-tail'])
-  assert.match(commands['practice:us-weekly-tail'], /^tsx scripts\/run-isolated-runtime\.ts development --root "\$\{PRACTICE_ROOT:\?/)
+  assert.match(commands['practice:us-weekly-tail'], /^tsx scripts\/check-practice-root\.ts "\$\{PRACTICE_ROOT:\?[^"]*\}" && tsx scripts\/run-isolated-runtime\.ts development --root "\$PRACTICE_ROOT" -- /)
 }
 
 const writeState = (state: object | null) => {
