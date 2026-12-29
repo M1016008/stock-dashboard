@@ -153,14 +153,17 @@ export function formatLargeJp(value: number | null | undefined): string {
     return text === '10,000' ? signed('1.00万', value < 0) : signed(text, value < 0)
   }
   for (;;) {
-    const scaled = abs / LARGE_UNITS[index].size
+    const size = LARGE_UNITS[index].size
+    const scaled = abs / size
     const digitsFor = (n: number) => (n >= 1000 ? 0 : n >= 10 ? 1 : 2)
+    // 先に掛けてから単位で割る（10,050 → 1.005 → 100.4999… と小さく丸めない。Codex 12/30）
+    const roundAt = (d: number) => Math.round((abs * 10 ** d) / size) / 10 ** d
     let digits = digitsFor(scaled)
-    let rounded = Math.round(scaled * 10 ** digits) / 10 ** digits
+    let rounded = roundAt(digits)
     // 丸めて桁が 1 つ増えたら（999.95万 → 1,000.0万）、増えた後の桁数で丸め直す（有効数字 3〜4 桁のまま。Codex 前の見直し 12/30）
     if (digitsFor(rounded) < digits) {
       digits = digitsFor(rounded)
-      rounded = Math.round(scaled * 10 ** digits) / 10 ** digits
+      rounded = roundAt(digits)
     }
     // 9,999.6万 は 1.00億 にする（上の単位が有るとき）
     if (rounded >= 10000 && index < LARGE_UNITS.length - 1) {
@@ -187,6 +190,11 @@ export function formatPrice(value: number | null | undefined): string {
 export function formatSignedPrice(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—'
   return signed(grouped(Math.abs(value), Number.isInteger(value) ? 0 : 1), value < 0, value > 0)
+}
+
+/** 出した字の符号で色を決める（+ は上昇、− は下落、符号の無い 0 は変化なし）。字と色が食い違わない（Codex 12/30） */
+export function signedTextTone(text: string): string {
+  return text.startsWith('+') ? 'up' : text.startsWith(MINUS) ? 'down' : 'neutral'
 }
 
 /** 上昇＝赤・下落＝青（globals.css の .up・.down、決まり 12/26）。小数 2 桁で 0 になる値は変化なし（formatSignedPercent と同じ丸め） */

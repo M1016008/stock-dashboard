@@ -15,6 +15,7 @@ import {
   businessKindOf,
   parseConsolidatedBusiness,
   sessionReturn,
+  signedTextTone,
   toneClass,
   type SummaryHistory,
 } from '@/lib/stock-summary'
@@ -128,8 +129,9 @@ export function StockSummaryCard({
               <div className="flex flex-wrap items-baseline gap-x-2">
                 <span className="num text-[30px] font-semibold leading-[1.1] text-[var(--color-text-primary)]" data-price>{formatPrice(quote.price)}</span>
                 <span className="text-[13px] text-[var(--color-text-secondary)]">円</span>
-                <span className={`num text-[15px] font-semibold ${toneClass(quote.change)}`} data-percent>
-                  {formatSignedPrice(quote.change)}（{formatSignedPercent(quote.changePercent)}）
+                {/* 値幅と率は、それぞれ出した字の符号で色を決める（片方だけ 0 に丸まる日も字と色が合う。Codex 12/30） */}
+                <span className={`num text-[15px] font-semibold ${signedTextTone(formatSignedPrice(quote.change))}`} data-percent>
+                  {formatSignedPrice(quote.change)}（<span className={signedTextTone(formatSignedPercent(quote.changePercent))}>{formatSignedPercent(quote.changePercent)}</span>）
                 </span>
               </div>
             </>
