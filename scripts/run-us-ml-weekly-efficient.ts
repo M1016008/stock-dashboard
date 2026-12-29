@@ -261,7 +261,7 @@ async function shortPathDate(auditedBaselineExists: boolean): Promise<string | n
     }
   } catch (error) {
     if (isStorageIoError(error)) throw error
-    console.error(`US weekly path check failed; taking the full path: ${error instanceof Error ? error.message : String(error)}`)
+    console.error(`US weekly path check failed; not short (the usual path follows): ${error instanceof Error ? error.message : String(error)}`)
     return null
   }
 }
