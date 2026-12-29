@@ -30,9 +30,24 @@ import {
   usUniverseHealthCutoff,
   usUniverseLastRefreshArgs,
 } from '@/lib/us-universe-activity'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 
-if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
+// It deletes the database at STOCKBOARD_DB_PATH and files next to it: only inside the temporary root of the isolated test
+// runtime, compared by real paths (a symbolic link inside the root cannot lead outside it).
+const isolationRoot = process.env.STOCKBOARD_ISOLATION_ROOT?.trim() ?? ''
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_PATH || !path.basename(isolationRoot).startsWith('stockboard-test-')
+  || !path.resolve(process.env.STOCKBOARD_DB_PATH).startsWith(path.resolve(isolationRoot) + path.sep)) {
   throw new Error('Run with npm run test:us-universe-health-cutoff (the isolated test runtime)')
+}
+fs.mkdirSync(path.dirname(process.env.STOCKBOARD_DB_PATH), { recursive: true })
+if (!fs.realpathSync(path.dirname(process.env.STOCKBOARD_DB_PATH)).startsWith(fs.realpathSync(isolationRoot) + path.sep)) {
+  throw new Error('test:us-universe-health-cutoff refuses STOCKBOARD_DB_PATH outside the isolated test root')
+}
+// The database files themselves must not be links out of the root either (Codex 12/30): SQLite would open the target.
+for (const suffix of ['', '-wal', '-shm']) {
+  if (fs.lstatSync(`${process.env.STOCKBOARD_DB_PATH}${suffix}`, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`test:us-universe-health-cutoff refuses STOCKBOARD_DB_PATH${suffix}: a symbolic link`)
+  }
 }
 const root = process.cwd()
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8')

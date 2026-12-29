@@ -13,9 +13,24 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createClient } from '@libsql/client'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 
-if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
+// It deletes the database at STOCKBOARD_DB_PATH and files next to it: only inside the temporary root of the isolated test
+// runtime, compared by real paths (a symbolic link inside the root cannot lead outside it).
+const isolationRoot = process.env.STOCKBOARD_ISOLATION_ROOT?.trim() ?? ''
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_PATH || !path.basename(isolationRoot).startsWith('stockboard-test-')
+  || !path.resolve(process.env.STOCKBOARD_DB_PATH).startsWith(path.resolve(isolationRoot) + path.sep)) {
   throw new Error('Run with npm run test:signal-return-tmpdir (the isolated test runtime)')
+}
+fs.mkdirSync(path.dirname(process.env.STOCKBOARD_DB_PATH), { recursive: true })
+if (!fs.realpathSync(path.dirname(process.env.STOCKBOARD_DB_PATH)).startsWith(fs.realpathSync(isolationRoot) + path.sep)) {
+  throw new Error('test:signal-return-tmpdir refuses STOCKBOARD_DB_PATH outside the isolated test root')
+}
+// The database files themselves must not be links out of the root either (Codex 12/30): SQLite would open the target.
+for (const suffix of ['', '-wal', '-shm']) {
+  if (fs.lstatSync(`${process.env.STOCKBOARD_DB_PATH}${suffix}`, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`test:signal-return-tmpdir refuses STOCKBOARD_DB_PATH${suffix}: a symbolic link`)
+  }
 }
 const root = process.cwd()
 const database = path.resolve(process.env.STOCKBOARD_DB_PATH)
@@ -24,7 +39,7 @@ const TICKERS = 300
 const DAYS = 700
 
 /** The overrides runFullHistory passes to batch:signal-return-stats, evaluated from the source as it stands. */
-function fullPathOverrides(jobEnv: NodeJS.ProcessEnv): Record<string, string | undefined> {
+function fullPathOverrides(jobEnv: Record<string, string | undefined>): Record<string, string | undefined> {
   const source = fs.readFileSync(path.join(root, 'scripts', 'run-us-ml-job.ts'), 'utf8')
   const start = source.indexOf('async function runFullHistory(')
   const end = source.indexOf('\nasync function ', start + 1)
@@ -113,7 +128,7 @@ type Run = { status: number | null; signal: NodeJS.Signals | null; output: strin
 /** Runs the tool in its own process group; with stopOnSpill, sends SIGTERM to the group once a temp file is seen open. */
 async function runTool(env: Record<string, string>, folder: string, stopOnSpill = false): Promise<Run> {
   const child: ChildProcess = spawn(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/batch-signal-return-stats.ts'], {
-    cwd: root, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+    cwd: root, env: env as NodeJS.ProcessEnv, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
   })
   let output = ''
   child.stdout?.on('data', (chunk) => { output += chunk })
