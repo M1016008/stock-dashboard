@@ -2,7 +2,7 @@
 // 期間内のステージ遷移を、行=移動前 / 列=移動先のフローマップとして表示する。
 
 import { STAGE_LABELS } from '@/lib/hex-stage'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS } from '@/lib/stage-colors'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK } from '@/lib/stage-colors'
 import { STAGE_DIRECTION_META, getStageTransitionInfo, type StageTransitionDirection } from '@/lib/hex-stage'
 import { getTransitionMatrix, type Timescale, type Period } from '@/lib/queries/hex'
 import type { UniverseFilterValue } from '@/lib/market-universe'
@@ -296,7 +296,7 @@ function StageHeader({
       style={{
         background: STAGE_BG_COLORS[stage],
         borderColor: STAGE_BORDER_COLORS[stage],
-        color: STAGE_BORDER_COLORS[stage],
+        color: STAGE_INK[stage],
       }}
       title={STAGE_LABELS[stage]}
     >
@@ -305,7 +305,7 @@ function StageHeader({
         {stage}
         {suffix}
       </span>
-      <span className="mt-0.5 max-w-full truncate text-[9px] font-medium opacity-80">{STAGE_LABELS[stage]}</span>
+      <span className="mt-0.5 max-w-full truncate text-[9px] font-medium">{STAGE_LABELS[stage]}</span>
     </div>
   )
 }
@@ -343,7 +343,7 @@ function MiniStage({ stage }: { stage: number }) {
       style={{
         background: STAGE_BG_COLORS[stage],
         borderColor: STAGE_BORDER_COLORS[stage],
-        color: STAGE_BORDER_COLORS[stage],
+        color: STAGE_INK[stage],
       }}
     >
       {stage}
