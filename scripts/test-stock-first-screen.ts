@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import {
   buildStageBandSegments,
   currentStageRun,
+  formatMovingAverage,
   formatStageDate,
   recentStageTransitions,
   stageCodeOf,
@@ -12,6 +13,13 @@ import {
   summarizeStageCode,
   type StageCodeEntry,
 } from '../lib/stock-first-screen'
+
+// 凡例の移動平均：最後の終値が整数の銘柄は整数、小数のある銘柄は 1 桁、無ければ「—」（決まり 2.4・見本。⑤の読み 12/30）
+assert.equal(formatMovingAverage(2812.4, 2800), '2,812')
+assert.equal(formatMovingAverage(2812.6, 2800), '2,813')
+assert.equal(formatMovingAverage(645.53, 645.5), '645.5')
+assert.equal(formatMovingAverage(null, 2800), '—')
+assert.equal(formatMovingAverage(2812.4, undefined), '2,812.4')
 
 const KEYS = ['daily_a_stage', 'daily_b_stage', 'weekly_a_stage', 'weekly_b_stage', 'monthly_a_stage', 'monthly_b_stage'] as const
 // '211111' の形の 6 桁から 1 行を作る（'-' は未判定 = null）
@@ -123,7 +131,6 @@ for (const button of buttons) assert.match(button, /className=\{?[`"]min-h-11 /,
 assert.match(panels, /<CandlestickChart[\s\S]*?compact[\s\S]*?initialVisiblePeriod=\{range\}[\s\S]*?analysisDate=\{analysisDate\}[\s\S]*?onTimeScaleLayoutChange=\{setLayout\}/)
 assert.match(panels, /const MA_LINES = \[5, 25, 75\]/)
 assert.match(panels, /movingAverageColor\(period, index\)/, '凡例の色は線と同じ')
-assert.match(panels, /formatPrice\(smaAt\(rows, period\)\)/, '凡例に最新の値')
 for (const label of ['3か月', '6か月', '1年']) assert.match(panels, new RegExp(`label: '${label}'`))
 assert.doesNotMatch(chart, /onTimeScaleLayoutChange = /, '既定は何もしない（米国株・ほかの画面は変わらない）')
 assert.match(chart, /const notify = onTimeScaleLayoutChangeRef\.current\n\s+if \(!notify\) return/)
@@ -150,6 +157,7 @@ assert.match(panels, /\{change\.from \?\? '—'\}→\{change\.to \?\? '—'\} \{
 assert.match(panels, /\{change\.axis\.startsWith\('日'\) \? '' : '（暫定）'\}/)
 assert.match(panels, /\{valid \? digit : '—'\}/)
 assert.match(panels, /—＝未判定。黒枠＝変化した桁/)
+assert.match(panels, /\{formatMovingAverage\(smaAt\(rows, period\), rows\.at\(-1\)\?\.close\)\}/)
 assert.doesNotMatch(panels, /border-\[var\(--color-border-default\)\] px-3 py-2\.5" data-stage-transition|border-t border-\[var\(--color-border-default\)\] pt-1/, '6ステージの欄の線は薄い色（見本）')
 assert.match(panels, /週・月は形成途中の足を含む（暫定）/)
 assert.match(panels, /黒枠＝変化した桁/)

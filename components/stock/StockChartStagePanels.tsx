@@ -13,6 +13,7 @@ import { getStageTransitionTone, STAGE_DIRECTION_META, STAGE_LABELS } from '@/li
 import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import { MAX_STAGE_TIMELINE_DISPLAY_COUNTS } from '@/lib/stage-history-window'
 import {
+  formatMovingAverage,
   currentStageRun,
   formatStageDate,
   recentStageTransitions,
@@ -21,7 +22,7 @@ import {
   type StageCodeRun,
   type StageCodeTransition,
 } from '@/lib/stock-first-screen'
-import { formatPrice, type SummaryHistory } from '@/lib/stock-summary'
+import type { SummaryHistory } from '@/lib/stock-summary'
 import { smaAt } from '@/lib/timeframes'
 
 /** 日足の上限（300 件）。帯の 1 年分と、続いた日数を数えるのに使う */
@@ -175,7 +176,7 @@ function ChartPanel({
           {MA_LINES.map((period, index) => (
             <span key={period} className="inline-flex items-center gap-1.5 text-[12px] text-[var(--color-text-primary)]" data-ma-legend={period}>
               <span aria-hidden="true" className="h-0.5 w-3.5" style={{ background: movingAverageColor(period, index) }} />
-              {period}日 <span className="num">{formatPrice(smaAt(rows, period))}</span>
+              {period}日 <span className="num">{formatMovingAverage(smaAt(rows, period), rows.at(-1)?.close)}</span>
             </span>
           ))}
         </div>

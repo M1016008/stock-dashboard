@@ -2,6 +2,15 @@
 // 画面（components/stock/StockChartStagePanels.tsx・DailyStageBand.tsx）と試験からだけ使う。DB・定期処理は使わない。
 
 import { getStageTransitionInfo, STAGE_LABELS, type StageTransitionDirection } from '@/lib/hex-stage'
+import { formatPrice } from '@/lib/stock-summary'
+
+/**
+ * チャートの凡例の移動平均の値。株価と同じ書き方で、最後の終値が整数の銘柄（呼値に小数が無い）は整数に丸める
+ * （決まり 2.4「株価は小数なし。呼値に小数があるときだけ 1 桁」、見本。⑤の読み 12/30）
+ */
+export function formatMovingAverage(value: number | null, lastClose: number | null | undefined): string {
+  return formatPrice(value != null && lastClose != null && Number.isInteger(lastClose) ? Math.round(value) : value)
+}
 
 /** 6 桁の並び（日A 日B｜週A 週B｜月A 月B）。key は /api/stage-history の 1 行の列名 */
 export const STAGE_CODE_AXES = [
