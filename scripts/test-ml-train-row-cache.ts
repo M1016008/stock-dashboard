@@ -12,13 +12,21 @@ import { createClient, type Client, type InValue } from '@libsql/client'
 import { ML_FEATURE_NAMES } from '@/lib/backtest/ml'
 import { createModelState, evaluateModelState, labelMapKey, minDate, parseVector, resetMetrics, updateModelState, type ModelState } from '@/lib/ml/online-logistic'
 import { CACHE_FILE_NAME, planRowCache, RunRowCache, SKIP, verifyCopyProblem, type CachedRow } from '@/lib/ml/train-row-cache'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 
-if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
+// The test deletes STOCKBOARD_DB_PATH (and -wal, -shm) and files next to it: only inside the temporary root of the isolated
+// test runtime, compared by real paths (a symbolic link inside the root cannot lead outside it).
+const isolationRoot = process.env.STOCKBOARD_ISOLATION_ROOT?.trim() ?? ''
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_PATH || !path.basename(isolationRoot).startsWith('stockboard-test-')
+  || !path.resolve(process.env.STOCKBOARD_DB_PATH).startsWith(path.resolve(isolationRoot) + path.sep)) {
   throw new Error('Run with npm run test:ml-train-row-cache (the isolated test runtime)')
 }
 const root = process.cwd()
 const folder = path.dirname(process.env.STOCKBOARD_DB_PATH)
 fs.mkdirSync(folder, { recursive: true })
+if (!fs.realpathSync(folder).startsWith(fs.realpathSync(isolationRoot) + path.sep)) {
+  throw new Error(`test:ml-train-row-cache refuses ${folder}: outside the isolated test root`)
+}
 const HORIZONS = [5, 10, 20]
 const PAGE_DATES = 7
 const LR = 0.02
@@ -259,7 +267,10 @@ async function testCache(): Promise<void> {
   assert.deepEqual(fs.readdirSync(folder).filter((name) => name.includes('ml-train-cache')), [])
 
   // Where the file may go: never on the internal disk, never without the storage check (a fake external volume fails it).
-  const reason = (dbPath: string, env: NodeJS.ProcessEnv) => { const plan = planRowCache(dbPath, env); return plan.file ?? plan.reason }
+  const reason = (dbPath: string, env: Record<string, string | undefined>) => {
+    const plan = planRowCache(dbPath, env as NodeJS.ProcessEnv)
+    return plan.file ?? plan.reason
+  }
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { ML_TRAIN_FEATURE_CACHE: '0' }), 'ML_TRAIN_FEATURE_CACHE=0')
   assert.equal(reason('/Users/someone/dev/stock-dashboard/data/stockboard.db', {}), 'the database is not on an external volume')
   assert.match(reason('/Volumes/Fake Volume/StockBoard/stockboard.db', {}), /^storage check: /)
