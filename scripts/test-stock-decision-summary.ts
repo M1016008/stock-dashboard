@@ -566,7 +566,7 @@ assert.match(performanceSource, /mobileExpanded \? '' : 'hidden sm:block'/)
 
 const overviewBasicInfo = stockDetailSource.slice(
   stockDetailSource.indexOf('function OverviewBasicInfoPanel'),
-  stockDetailSource.indexOf('function StockHeaderClassifications'),
+  stockDetailSource.indexOf('function OverviewCompanyDetails'),
 )
 assert.match(overviewBasicInfo, /id="company-basic-info"/)
 assert.match(overviewBasicInfo, /<ShikihoOverviewSection/)
@@ -577,7 +577,7 @@ assert.match(overviewBasicInfo, /data-overview-basic-grid/)
 assert.match(overviewBasicInfo, /className="grid items-start gap-x-4 gap-y-3/)
 assert.match(overviewBasicInfo, /marketSnapshot=\{\(/)
 assert.match(stockDetailSource, /<CompanyInformationDetail ticker=\{ticker\} analysisDate=\{analysisDate\} \/>/)
-assert.match(stockDetailSource, /会社四季報の会社概要は現在情報のため/)
+assert.match(stockDetailSource, /会社四季報の数字と記事は現在情報のため/)
 
 assert.match(basicInfoCard, /className=\{embedded \? 'contents' : 'card'\}/)
 assert.match(basicInfoCard, /data-overview-signal-row/)
@@ -601,57 +601,64 @@ for (const label of ['基準週', '信用倍率', '買残', '売残', '買残増
   assert.match(marginInfoCard, new RegExp(`label="${label}"`))
 }
 
+// ③ S1：上の帯は「銘柄の概要」のカード（components/stock/StockSummaryCard.tsx）に。固定の帯はタブと細い 1 行（Q5）
 const stockHeader = stockDetailSource.slice(
-  stockDetailSource.indexOf('<div className="stock-detail-sticky'),
-  stockDetailSource.indexOf('<StockDetailTabs'),
+  stockDetailSource.indexOf('<StockSummaryCard'),
+  stockDetailSource.indexOf('<HistoricalAnalysisModeBar'),
 )
-assert.match(stockHeader, /<StockHeaderClassifications/)
-const headerClassifications = stockDetailSource.slice(
-  stockDetailSource.indexOf('function StockHeaderClassifications'),
-  stockDetailSource.indexOf('function ShikihoOverviewSection'),
-)
-const orderedHeaderClassifications = ['市場', '17業種', '33業種', '独自60分類', '独自細分類']
-for (const label of orderedHeaderClassifications) {
-  assert.match(headerClassifications, new RegExp(`item\\('${label}'`))
-}
-for (let index = 1; index < orderedHeaderClassifications.length; index += 1) {
-  assert.ok(
-    headerClassifications.indexOf(`item('${orderedHeaderClassifications[index - 1]}'`) <
-      headerClassifications.indexOf(`item('${orderedHeaderClassifications[index]}'`),
-  )
-}
-assert.match(headerClassifications, /data-classification-group=\{group\.key\}/)
-for (const group of ['market', 'official', 'custom']) {
-  assert.match(headerClassifications, new RegExp(`key: '${group}'`))
-}
-for (const groupLabel of ['市場属性', '公式業種分類', '独自分類']) {
-  assert.match(headerClassifications, new RegExp(`label: '${groupLabel}'`))
-}
-assert.match(headerClassifications, /value\?\.trim\(\)/)
-assert.match(headerClassifications, /text-\[9px\] font-medium text-\[var\(--color-text-tertiary\)\]/)
-assert.match(headerClassifications, /text-\[10px\] font-bold/)
-assert.match(headerClassifications, /group\.tone === 'official'/)
-assert.match(headerClassifications, /group\.tone === 'custom'/)
-assert.doesNotMatch(headerClassifications, /\btruncate\b/)
-assert.match(headerClassifications, /whitespace-normal break-words/)
-assert.doesNotMatch(stockDetailSource, /function StockClassificationBar/)
-assert.match(stockDetailSource, /title="会社概要" body=\{profile\.companyFeature\}/)
-assert.match(stockDetailSource, /title="連結事業" body=\{profile\.consolidatedBusiness\}/)
+assert.ok(stockHeader.indexOf('<StockSummaryCard') < stockHeader.indexOf('<div className="stock-detail-sticky'), 'カードは固定の帯の上（固定しない）')
+assert.match(stockHeader, /onOutOfViewChange=\{setSummaryOutOfView\}/)
+assert.match(stockHeader, /shikiho=\{shikihoInfo\?\.profile \?\? null\}/)
+assert.match(stockHeader, /quote=\{displayedQuote\}/)
+const stickyBar = stockHeader.slice(stockHeader.indexOf('<div className="stock-detail-sticky'))
+assert.match(stickyBar, /\{summaryOutOfView && \(/)
+assert.match(stickyBar, /hidden h-9 shrink-0 items-center gap-2 min-\[1440px\]:flex/, '細い 1 行はタブと同じ行・同じ高さ（帯が固定される 1440 以上だけ）')
+assert.ok(stickyBar.indexOf('data-stock-compact-identity') < stickyBar.indexOf('<StockDetailTabs'), '細い 1 行はタブの左')
+assert.match(stickyBar, /\{analysisDate && \([\s\S]*?過去終値 \{displayedQuote\?\.priceDate \?\? analysisDate\}/, '過去の日は細い 1 行にも過去の印')
+assert.doesNotMatch(stockDetailSource, /function StockHeaderClassifications|<PriceDisplay/)
+const summaryCardSource = readFileSync(new URL('../components/stock/StockSummaryCard.tsx', import.meta.url), 'utf8')
+for (const label of ['17業種', '33業種', '60分類']) assert.match(summaryCardSource, new RegExp(`label: '${label}'`))
+assert.ok(summaryCardSource.indexOf("label: '17業種'") < summaryCardSource.indexOf("label: '33業種'") && summaryCardSource.indexOf("label: '33業種'") < summaryCardSource.indexOf("label: '60分類'"))
+assert.match(summaryCardSource, /細分類：\{sub\}/)
+assert.match(summaryCardSource, /\$\{showSub \? 'block' : 'hidden group-hover:block'\}/, '細分類はカーソルで出る')
+assert.doesNotMatch(summaryCardSource, /group-focus-within/, '押して閉じたのに focus で出たままにしない')
+assert.match(summaryCardSource, /aria-expanded=\{showSub\}/, '携帯は押して出す')
+assert.match(summaryCardSource, /onBlur=\{\(\) => setShowSub\(false\)\}/)
+assert.match(summaryCardSource, /event\.key === 'Escape'/)
+assert.match(summaryCardSource, /aria-describedby=\{tooltipId\}/)
+assert.match(summaryCardSource, /w-max max-w-\[min\(320px,80vw\)\]/, '携帯で吹き出しが画面の外に出ない')
+assert.match(summaryCardSource, /max-sm:min-h-\[44px\]/, '60分類のボタンは携帯で 44px')
+assert.match(summaryCardSource, /label: '細分類', value: majorCategory\?\.trim\(\) \? undefined : sub/, '60分類が無いときは細分類をそのまま')
+assert.match(summaryCardSource, /\{marketSegment\?\.trim\(\) && \(/, '市場区分の札')
+assert.match(summaryCardSource, /min-w-0 break-words text-\[20px\]/, '長い名前は折り返す')
+assert.doesNotMatch(summaryCardSource.slice(summaryCardSource.indexOf('function ClassificationPath')), /\btruncate\b/)
+assert.match(summaryCardSource, /const entry = entries\[entries\.length - 1\]/, '溜まった entry は新しい方で決める')
+assert.match(summaryCardSource, /現在属性/)
+for (const label of ['始値', '高値', '安値', '出来高', '売買代金', '時価総額']) assert.match(summaryCardSource, new RegExp(`label="${label}"`))
+assert.match(summaryCardSource, /note="終値×出来高"/, '売買代金は代用と書く（オーナー Q2）')
+assert.match(summaryCardSource, /const turnover = quote \? quote\.price \* quote\.volume : null/)
+assert.match(summaryCardSource, /RETURN_DAYS = \[5, 20, 60\] as const/)
+assert.match(summaryCardSource, /sessionReturn\(history\.rows, history\.marketSessions, anchorDate, days\)/)
+assert.match(summaryCardSource, /period: '6mo', meta: '1', calendar: '1'/)
+assert.match(summaryCardSource, /if \(analysisDate\) params\.set\('asOfDate', analysisDate\)/, '過去の日はその日までの値で数える')
+assert.match(summaryCardSource, /analysisDate \? '—' : formatYenCompact\(quote\?\.marketCap\)/, '過去の日の時価総額は今の株数で作らない')
+assert.match(summaryCardSource, /特色・連結事業は現在情報のため、過去の日では表示していません/)
+assert.match(summaryCardSource, /出典：会社四季報/)
+assert.match(summaryCardSource, /parseConsolidatedBusiness\(business\)/)
+assert.match(summaryCardSource, /max-sm:line-clamp-2/, '携帯の特色は 2 行で切り、押すと全部（計画書 11 章）')
+assert.match(summaryCardSource, /min-h-\[44px\] self-start[^"]*sm:hidden/)
+assert.match(summaryCardSource, /\{value === '—' && reason && <span className="sr-only">/, '値が無いときは「—」と理由')
 const shikihoOverview = stockDetailSource.slice(
   stockDetailSource.indexOf('function ShikihoOverviewSection'),
-  stockDetailSource.indexOf('function ShikihoNarrativeSection'),
+  stockDetailSource.indexOf('function ShikihoArticle'),
 )
+assert.doesNotMatch(shikihoOverview, /profile\.companyFeature|profile\.consolidatedBusiness/, '特色・連結事業は上のカードだけ（重ねて出さない）')
 assert.doesNotMatch(shikihoOverview, /<details|<summary/)
 assert.doesNotMatch(shikihoOverview, /四季報の指標・記事を見る/)
 assert.doesNotMatch(shikihoOverview, /clampLines=\{3\}/)
 for (const label of ['四季報サマリー', '業績展望・注目点', '収録号', '発売日']) {
   assert.match(shikihoOverview, new RegExp(label))
 }
-const shikihoNarrative = stockDetailSource.slice(
-  stockDetailSource.indexOf('function ShikihoNarrativeSection'),
-  stockDetailSource.indexOf('function ShikihoArticle'),
-)
-assert.doesNotMatch(shikihoNarrative, /clampLines|WebkitLineClamp|全文表示|折りたたむ/)
 assert.doesNotMatch(shikihoOverview, /index="0\d"/, 'Shikiho sections read by headings and rules, not ordinal numbers')
 
 for (const legacyHash of ['performance', 'financial', 'valuation', 'returns']) {
