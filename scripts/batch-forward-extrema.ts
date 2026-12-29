@@ -3,7 +3,7 @@
 // 指定日から各 horizon 内に「どこまで上がったか / 下がったか」を計算する。
 // forward_returns は終端日の騰落率だけなので、到達率分析と ML/RL ラベル用に別テーブルへ保存する。
 
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import os from 'node:os'
@@ -47,10 +47,13 @@ const RESUME_ENABLED = process.env.FORWARD_EXTREMA_RESUME === '1'
 // forward_extrema row; a full GC does not return it), so one process over every US ticker would need 27-40 GB. Like
 // batch-weekly-ohlcv.ts, the driver runs the tickers in child processes, one chunk at a time (0 = one process). The
 // driver keeps batch_runs, the checkpoint and the full coverage rebuild; a child writes its rows count to this file.
-const requestedTickerProcessChunk = Number(process.env.FORWARD_EXTREMA_TICKER_PROCESS_CHUNK ?? 200)
-const TICKER_PROCESS_CHUNK = Number.isFinite(requestedTickerProcessChunk) && requestedTickerProcessChunk >= 0
-  ? Math.floor(requestedTickerProcessChunk)
-  : 200
+// Only exactly '0' means one process: any other setting that is not a whole number of at least 1 ('', 'abc', '0.5',
+// '2.5') uses 200, so that a mistyped setting cannot silently bring back one process over every ticker.
+const tickerProcessChunkSetting = process.env.FORWARD_EXTREMA_TICKER_PROCESS_CHUNK ?? '200'
+const requestedTickerProcessChunk = Number(tickerProcessChunkSetting)
+const TICKER_PROCESS_CHUNK = tickerProcessChunkSetting === '0'
+  ? 0
+  : Number.isInteger(requestedTickerProcessChunk) && requestedTickerProcessChunk >= 1 ? requestedTickerProcessChunk : 200
 const CHILD_RESULT_FILE = process.env.FORWARD_EXTREMA_CHILD_RESULT_FILE?.trim() || null
 const CHECKPOINT_VERSION = 2
 
@@ -66,14 +69,24 @@ type Checkpoint = {
 }
 
 let requestedSignal: NodeJS.Signals | null = null
+// The ticker process the driver is waiting for: a signal to the driver is passed on to it.
+let activeChild: ChildProcess | null = null
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
+    const exitCode = signal === 'SIGINT' ? 130 : 143
     if (requestedSignal) {
-      process.exit(signal === 'SIGINT' ? 130 : 143)
+      // A second signal stops at once: the ticker process first (its second signal stops it at once too), then the
+      // driver, so that no ticker process is left writing after the driver has gone.
+      const child = activeChild
+      if (!child) process.exit(exitCode)
+      child.once('exit', () => process.exit(exitCode))
+      child.kill(signal)
+      return
     }
     requestedSignal = signal
-    console.warn(`forward_extrema received ${signal}; checkpointing after the current ticker`)
+    activeChild?.kill(signal)
+    console.warn(`forward_extrema received ${signal}; ${activeChild ? 'passed it to the ticker process, which stops' : 'stopping'} after the current write batch`)
   })
 }
 
@@ -250,24 +263,33 @@ async function finishBatchRun(
   }
 }
 
-async function runTickerProcess(chunk: string[], offset: number): Promise<number> {
-  const resultFile = path.join(os.tmpdir(), `forward-extrema-${process.pid}-${offset}.json`)
+async function runTickerProcess(chunk: string[], offset: number, resultDirectory: string): Promise<number> {
+  const resultFile = path.join(resultDirectory, `chunk-${offset}.json`)
   try {
     await new Promise<void>((resolve, reject) => {
       const child = spawn(process.execPath, [...process.execArgv, process.argv[1]], {
         env: {
           ...process.env,
           TICKERS: chunk.join(','),
+          FORWARD_EXTREMA_CHILD_TICKER_COUNT: String(chunk.length),
           FORWARD_EXTREMA_CHILD_RESULT_FILE: resultFile,
           FORWARD_EXTREMA_RESUME: '0',
           SKIP_SCHEMA_ENSURE: '1',
         },
         stdio: 'inherit',
       })
-      child.once('error', reject)
+      activeChild = child
+      child.once('error', (error) => {
+        activeChild = null
+        reject(error)
+      })
       child.once('exit', (code, signal) => {
+        activeChild = null
         if (code === 0) resolve()
-        else reject(new Error(`forward_extrema ticker process failed at ${chunk[0]}..${chunk.at(-1)}: code=${code ?? 'null'} signal=${signal ?? 'none'}`))
+        else {
+          const interrupted = requestedSignal ? `interrupted by ${requestedSignal}; ` : ''
+          reject(new Error(`${interrupted}forward_extrema ticker process failed at ${chunk[0]}..${chunk.at(-1)}: code=${code ?? 'null'} signal=${signal ?? 'none'}`))
+        }
       })
     })
     const rows = (JSON.parse(await fs.readFile(resultFile, 'utf8')) as { rows?: unknown }).rows
@@ -282,6 +304,15 @@ async function runTickerProcess(chunk: string[], offset: number): Promise<number
 
 async function tickers(): Promise<string[]> {
   const filter = process.env.TICKERS?.split(',').map((value) => value.trim()).filter(Boolean)
+  if (CHILD_RESULT_FILE) {
+    // A child runs only the tickers its driver sent. An empty list (a blank name, or spaces around one, lost to the trim)
+    // would fall through to every ticker below, so a child fails unless it got as many names as the driver sent.
+    const sent = process.env.FORWARD_EXTREMA_CHILD_TICKER_COUNT
+    if (!filter || filter.length === 0 || filter.length !== Number(sent)) {
+      throw new Error(`forward_extrema ticker process got ${filter?.length ?? 0} tickers; the driver sent ${sent ?? 'no count'}`)
+    }
+    return filter
+  }
   if (filter && filter.length > 0) return filter
   const where: string[] = []
   const args: string[] = []
@@ -645,12 +676,16 @@ async function main() {
   const started = Date.now()
   const inChildren = !CHILD_RESULT_FILE && TICKER_PROCESS_CHUNK > 0 && codes.length > TICKER_PROCESS_CHUNK
   const step = inChildren ? TICKER_PROCESS_CHUNK : WRITE_BATCH_TICKERS
+  // The children write their row counts into a folder that only this run made (not a name known in advance).
+  const resultDirectory = inChildren ? await fs.mkdtemp(path.join(os.tmpdir(), 'forward-extrema-')) : null
   const runId = CHILD_RESULT_FILE ? null : await startBatchRun(codes.length, completed, total)
   console.log(
     `forward_extrema build: ${codes.length} tickers, recent_days=${RECENT_DAYS || 'all'}, start=${START_DATE ?? '-'}, end=${END_DATE ?? '-'}, horizons=${HORIZONS.join('/')}, chunk=${CHUNK}, write_batch=${WRITE_BATCH_TICKERS}, incremental_upsert=${INCREMENTAL_UPSERT ? 'on' : 'off'}, model_labels=${WRITE_MODEL_LABELS ? 'on' : 'off'}, resume=${RESUME_ENABLED ? 'on' : 'off'}`,
   )
   if (ACTIVE_ONLY) console.log('forward_extrema active_only=on')
-  if (inChildren) console.log(`forward_extrema bounded-memory driver: ticker_process_chunk=${TICKER_PROCESS_CHUNK}`)
+  if (!CHILD_RESULT_FILE) {
+    console.log(`forward_extrema ${inChildren ? 'bounded-memory driver' : 'one process'}: ticker_process_chunk=${TICKER_PROCESS_CHUNK || 'off'}`)
+  }
   if (TICKER_START || TICKER_END) console.log(`forward_extrema ticker range: ${TICKER_START ?? '-'}..${TICKER_END ?? '-'}`)
   if (checkpoint) {
     console.log(`forward_extrema resumed at ${resumeIndex}/${codes.length}; prior_rows=${total}`)
@@ -658,6 +693,9 @@ async function main() {
 
   try {
     for (let batchStart = resumeIndex; batchStart < codes.length; batchStart += step) {
+      // The local libsql client runs each statement synchronously, so a signal is handled only when the loop yields to
+      // the event loop: without this turn, a ticker process (it writes no checkpoint) would see it after its last ticker.
+      await new Promise<void>((resolve) => setImmediate(resolve))
       if (requestedSignal) throw new Error(`interrupted by ${requestedSignal}`)
       const batchEnd = Math.min(codes.length, batchStart + step)
       const batchTickers = codes.slice(batchStart, batchEnd)
@@ -665,7 +703,7 @@ async function main() {
       let lastLabel: string
       if (inChildren) {
         // An incremental child upserts its own coverage dates; a full rebuild of the coverage stays with the driver.
-        rowsInserted = await runTickerProcess(batchTickers, batchStart)
+        rowsInserted = await runTickerProcess(batchTickers, batchStart, resultDirectory as string)
         lastLabel = `${batchTickers[batchTickers.length - 1]}: ${rowsInserted} labels in ${batchTickers.length} tickers`
       } else {
         const barsByTicker = await loadBarsBatch(batchTickers)
@@ -720,8 +758,13 @@ async function main() {
     if (!CHILD_RESULT_FILE || INCREMENTAL_UPSERT) await refreshCoverageDates(HORIZONS, incrementalCoverageDates)
     await finishBatchRun(runId, 'success', completed, total)
     await removeCheckpoint(checkpointFile)
-    if (CHILD_RESULT_FILE) await fs.writeFile(CHILD_RESULT_FILE, JSON.stringify({ rows: total }))
-    console.log(`forward_extrema complete: ${total} rows`)
+    if (CHILD_RESULT_FILE) {
+      await fs.writeFile(CHILD_RESULT_FILE, JSON.stringify({ rows: total }))
+      // Not "complete": a run's log is checked by counting its complete lines, one per run (the driver's).
+      console.log(`forward_extrema chunk done: ${total} rows`)
+    } else {
+      console.log(`forward_extrema complete: ${total} rows`)
+    }
   } catch (error) {
     await finishBatchRun(
       runId,
@@ -731,6 +774,9 @@ async function main() {
       (error instanceof Error ? error.message : String(error)).slice(0, 1_000),
     )
     throw error
+  } finally {
+    // recursive only on the folder fs.mkdtemp made above.
+    if (resultDirectory) await fs.rm(resultDirectory, { recursive: true, force: true })
   }
 }
 
