@@ -13,7 +13,7 @@ import {
   type PhysicsDirection,
   type PhysicsFeatureProfile,
 } from '@/lib/backtest/ml-physics'
-import { isProbabilityHorizon } from '@/lib/ml/probability-record'
+import { isProbabilityHorizon, modelInputsUsable } from '@/lib/ml/probability-record'
 import { recordDailyProbabilitiesSafely } from '@/lib/ml/probability-record-db'
 
 type FeatureRow = {
@@ -91,7 +91,7 @@ function modelScore(row: FeatureRow, model: ModelRow | undefined, direction: Phy
 
 // 全銘柄の確率（③ T5a）。モデルがあり、特徴量の数が合うときだけ。代わりの点数（heuristic）は確率ではないので出さない
 function modelProbability(row: FeatureRow, model: ModelRow | undefined): number | null {
-  if (!model || parseJson<number[]>(row.vector_json, []).length !== ML_PHYSICS_FEATURE_NAMES.length) return null
+  if (!model || !modelInputsUsable(parseJson<unknown>(row.vector_json, null), parseJson<unknown>(model.weights_json, null), ML_PHYSICS_FEATURE_NAMES.length)) return null
   const { profile, score } = modelScore(row, model, model.direction)
   return profile ? score : null
 }

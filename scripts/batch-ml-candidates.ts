@@ -14,7 +14,7 @@ import {
   type MlFeatureProfile,
 } from '@/lib/backtest/ml'
 import { classicCandidateHorizons } from '@/lib/backtest/ml-horizons'
-import { isProbabilityHorizon } from '@/lib/ml/probability-record'
+import { isProbabilityHorizon, modelInputsUsable } from '@/lib/ml/probability-record'
 import { recordDailyProbabilitiesSafely } from '@/lib/ml/probability-record-db'
 
 type FeatureRow = {
@@ -63,6 +63,7 @@ async function latestDate(): Promise<string | null> {
 // 全銘柄の確率（③ T5a）。モデルがあるときだけ。代わりの点数（heuristic）は確率ではないので出さない
 function modelProbability(row: FeatureRow, model: ModelRow | undefined): number | null {
   if (!model || parseJson<MlFeatureProfile | null>(row.feature_json, null) == null) return null
+  if (!modelInputsUsable(parseJson<unknown>(row.vector_json, null), parseJson<unknown>(model.weights_json, null), ML_FEATURE_NAMES.length)) return null
   return modelScore(row, model, model.direction)
 }
 

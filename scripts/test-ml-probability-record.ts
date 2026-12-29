@@ -10,10 +10,12 @@ import {
   ML_PROBABILITY_ACCURACY_SELECT,
   ML_PROBABILITY_LABELS,
   coverageStatus,
+  modelInputsUsable,
   probabilityRows,
   toPerMille,
   usableForAccuracy,
 } from '@/lib/ml/probability-record'
+import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 
 // ─── 1. DB を読まない部分 ───
 assert.equal(toPerMille(0.2374), 237)
@@ -33,6 +35,13 @@ assert.equal(coverageStatus({ priceExpected: 3, priceRows: 3, featureMissing: 0 
 assert.equal(coverageStatus({ priceExpected: 3, priceRows: 2, featureMissing: 0 }), 'partial', '株価が J-Quants の数に足りない')
 assert.equal(coverageStatus({ priceExpected: 3, priceRows: 3, featureMissing: 1 }), 'partial', '特徴量が抜けている')
 assert.equal(coverageStatus({ priceExpected: null, priceRows: 3, featureMissing: 0 }), 'partial', 'J-Quants の数の記録が無い日')
+// 確率を残す入力: 特徴量と重みが学習と同じ数で、どれも数（Codex 12/30。数が違うと dot が短い方で切れる）
+assert.equal(modelInputsUsable([0.1, 0.2], [1, -2], 2), true)
+for (const [vector, weights] of [[[], []], [[0.1], [1, 2]], [[0.1, 0.2], [1]], [[0.1, 0.2, 0.3], [1, 2]], [[0.1, Number.NaN], [1, 2]],
+  [[0.1, '0.2'], [1, 2]], [null, [1, 2]], [[0.1, 0.2], null], [{ length: 2 }, [1, 2]]] as unknown[][]) {
+  assert.equal(modelInputsUsable(vector, weights, 2), false, JSON.stringify([vector, weights]))
+}
+assert.equal(modelInputsUsable([], [], 0), false)
 assert.equal(usableForAccuracy({ late_record: 0, day_status: 'complete' }), true)
 assert.equal(usableForAccuracy({ late_record: 1, day_status: 'complete' }), false, '後の株価が入った後に書いた行')
 assert.equal(usableForAccuracy({ late_record: 0, day_status: 'partial' }), false, '最初に書いた時にそろっていなかった日')
@@ -53,6 +62,8 @@ for (const [file, family] of [['scripts/batch-ml-candidates.ts', 'classic'], ['s
   assert.match(source, /if \(isProbabilityHorizon\(horizon\)\) \{/, file)
   assert.match(source, new RegExp(`await recordDailyProbabilitiesSafely\\(\\{\\n\\s+asOfDate: date,\\n\\s+family: '${family}',`), file)
   assert.match(source, /function modelProbability\(row: FeatureRow, model: ModelRow \| undefined\): number \| null \{\n\s+if \(!model/, file)
+  const featureNames = family === 'classic' ? 'ML_FEATURE_NAMES' : 'ML_PHYSICS_FEATURE_NAMES'
+  assert.match(source, new RegExp(`modelInputsUsable\\(parseJson<unknown>\\(row\\.vector_json, null\\), parseJson<unknown>\\(model\\.weights_json, null\\), ${featureNames}\\.length\\)\\) return null`), `${file}: 学習と同じ数の入力だけ`)
 }
 const fastServing = fs.readFileSync('scripts/run-ml-serving-fast.ts', 'utf8')
 assert.match(fastServing, /import \{ countMissingModelFeatures, countMissingPhysicsFeatures \} from '@\/lib\/ml\/probability-record-db'/, '毎日の処理と同じ数え方を使う')
@@ -184,16 +195,46 @@ async function main(): Promise<void> {
     accuracy.rows.map((row) => [row.as_of_date, Number(row.horizon_days), row.ticker]),
   )
 
-  // Physics: 特徴量の抜けは daily_snapshots と ml_feature_vectors_v2 で数える（毎日の処理と同じ）
+  // ── 違うモデルの 2 回が同時に流れても、1 日の行は 1 つのモデルだけ（照らし合わせは書く取引の中、Codex 12/30）──
+  // 2 つとも先の確かめ（日の記録なし）を通ってから書くので、取引の中の照らし合わせを外すとこの試験は落ちる
+  const raced = await Promise.all([
+    recordDailyProbabilities({
+      asOfDate: C, family: 'classic', horizon: 10, upModelName: 'race_up_a', downModelName: 'race_down_a', nowSeconds: 800,
+      scores: [{ ticker: '1111', up: 0.1, down: 0.1 }, { ticker: '2222', up: 0.1, down: 0.1 }],
+    }),
+    recordDailyProbabilities({
+      asOfDate: C, family: 'classic', horizon: 10, upModelName: 'race_up_b', downModelName: 'race_down_b', nowSeconds: 800,
+      scores: [{ ticker: '1111', up: 0.9, down: 0.9 }, { ticker: '2222', up: 0.9, down: 0.9 }, { ticker: '3333', up: 0.9, down: 0.9 }],
+    }),
+  ])
+  assert.equal(raced.filter((result) => result.recorded).length, 1, '片方の回だけが書く')
+  const winner = raced.findIndex((result) => result.recorded)
+  assert.deepEqual(raced[1 - winner], { recorded: false, reason: 'model_changed' })
+  const raceRun = await run(1, 10, C)
+  assert.deepEqual([raceRun?.up_model_name, raceRun?.down_model_name], winner === 0 ? ['race_up_a', 'race_down_a'] : ['race_up_b', 'race_down_b'])
+  assert.deepEqual((await daily(`WHERE as_of_date = '${C}' AND model_family = 1 AND horizon_days = 10`)).map((row) => Number(row.up_prob_pm)),
+    winner === 0 ? [100, 100] : [900, 900, 900], '負けた回の銘柄は足さない')
+  assert.equal(Number(raceRun?.written_rows), winner === 0 ? 2 : 3)
+
+  // Physics: 入力の抜けは、その日の株価がある日本株（active）のうち Physics の特徴量が無い銘柄（Codex 12/30）。
+  // 3333 は特徴量はあるが snapshot が無い（特徴量は snapshot を LEFT JOIN して作るので、snapshot が無くても行ができる。Codex #202 R2）。
+  // 毎日の処理の数え方（daily_snapshots から数える）でも、特徴量だけを見る数え方でも 0 になり、complete と見えてしまう
   for (const ticker of ['1111', '2222', '3333']) {
-    await client.execute({ sql: 'INSERT INTO daily_snapshots (ticker, date) VALUES (?, ?)', args: [ticker, D] })
+    await client.execute({ sql: 'INSERT INTO ticker_universe (ticker, active) VALUES (?, 1)', args: [ticker] })
+    if (ticker !== '3333') await client.execute({ sql: 'INSERT INTO daily_snapshots (ticker, date) VALUES (?, ?)', args: [ticker, D] })
+    await client.execute({
+      sql: `INSERT INTO ml_feature_vectors_v2 (ticker, date, feature_set, feature_json, vector_json) VALUES (?, ?, ?, '{}', '[]')`,
+      args: [ticker, D, ML_PHYSICS_FEATURE_SET],
+    })
   }
+  const { countMissingPhysicsFeatures } = await import('@/lib/ml/probability-record-db')
+  assert.equal(await countMissingPhysicsFeatures(D, 1), 0, '毎日の処理の数え方（変えていない）は snapshot の抜けを数えない')
   const physics = await recordDailyProbabilities({
     asOfDate: D, family: 'physics', horizon: 10, upModelName: 'physics_up_h10', downModelName: 'physics_down_h10', nowSeconds: 6000,
     scores: [{ ticker: '1111', up: 0.7, down: 0.1 }],
   })
-  assert.equal(physics.recorded && physics.dayStatus, 'partial', 'Physics の特徴量が無い銘柄がある')
-  assert.equal(Number((await run(2, 10))?.feature_missing), 3)
+  assert.equal(physics.recorded && physics.dayStatus, 'partial', 'Physics の入力（snapshot と特徴量）が無い銘柄がある')
+  assert.equal(Number((await run(2, 10))?.feature_missing), 1)
 
   // 40 日（米国株の期間）と米国株の DB には書かない
   assert.deepEqual(await recordDailyProbabilities({ asOfDate: D, family: 'classic', horizon: 40, ...models, scores: [] }), { recorded: false, reason: 'horizon' })
