@@ -39,6 +39,10 @@ export type EvaluationWindow = {
   validationStartDate: string | null
   validationEndDate: string | null
   computedDate: string | null
+  /** The rows differ in period or computed day: the dates are a range and the latest day (Codex 12/30). */
+  mixed?: boolean
+  /** Some row has no end date. */
+  unknownEnd?: boolean
 }
 
 // The validated period and the day the scores were computed (Tokyo date of created_at), kept apart.
@@ -46,13 +50,28 @@ export function summarizeEvaluationWindow(rows: readonly EvaluationWindowRow[]):
   let validationStartDate: string | null = null
   let validationEndDate: string | null = null
   let latestCreatedAt = 0
+  const kinds = new Set<string>()
+  let unknownEnd = false
   for (const row of rows) {
     const start = row.validation_start_date
     const end = lastValidatedDate(row.model_type, row.validation_end_date)
+    if (!end) unknownEnd = true
+    kinds.add(`${start ?? ''}|${end ?? ''}|${epochDateInTokyo(Number(row.created_at)) ?? ''}`)
     if (start && (!validationStartDate || start < validationStartDate)) validationStartDate = start
     if (end && (!validationEndDate || end > validationEndDate)) validationEndDate = end
     const createdAt = Number(row.created_at)
     if (Number.isFinite(createdAt) && createdAt > latestCreatedAt) latestCreatedAt = createdAt
   }
-  return { validationStartDate, validationEndDate, computedDate: epochDateInTokyo(latestCreatedAt) }
+  return { validationStartDate, validationEndDate, computedDate: epochDateInTokyo(latestCreatedAt), mixed: kinds.size > 1, unknownEnd }
+}
+
+/**
+ * The words for a window. Walk-forward periods are the fold's bounds (a calendar year), not the last day that had labels,
+ * so they are called 検証の区切り (Codex 12/30).
+ */
+export function evaluationWindowWords(window: EvaluationWindow | null | undefined): { computed: string; period: string } {
+  const computed = `${window?.computedDate ?? '計算日不明'}${window?.mixed ? '（最新）' : ''}`
+  const range = `${window?.validationStartDate ?? '-'}〜${window?.validationEndDate ?? '-'}`
+  const period = `検証の区切り${window?.mixed ? 'の範囲' : ''}${range}${window?.unknownEnd ? '（終わりが不明の行あり）' : ''}`
+  return { computed, period }
 }

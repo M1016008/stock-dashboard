@@ -6,6 +6,7 @@ import {
   evaluationModelKind,
   lastValidatedDate,
   summarizeEvaluationWindow,
+  evaluationWindowWords,
 } from '@/lib/ml/evaluation-labels'
 
 const healthy = assessMlReliability({
@@ -122,7 +123,7 @@ const window = summarizeEvaluationWindow([
   { model_type: 'logistic_regression_physics_v4_walkforward', validation_start_date: '2026-01-01', validation_end_date: '2027-01-01', created_at: boundaryEpoch },
   { model_type: 'logistic_regression_v1_walkforward', validation_start_date: '2026-01-01', validation_end_date: '2027-01-01', created_at: boundaryEpoch - 3600 },
 ])
-assert.deepEqual(window, { validationStartDate: '2026-01-01', validationEndDate: '2026-12-31', computedDate: '2026-12-27' })
+assert.deepEqual(window, { validationStartDate: '2026-01-01', validationEndDate: '2026-12-31', computedDate: '2026-12-27', mixed: true, unknownEnd: false }) // computed on 12-26 and 12-27 (Tokyo)
 
 const base = {
   asOfDate: '2026-12-29',
@@ -145,7 +146,7 @@ const computedBefore = assessMlReliability({
 })
 assert.equal(computedBefore.tone, 'good')
 assert.doesNotMatch(computedBefore.warnings.join(' '), /検証境界/)
-assert.match(computedBefore.notes.join(' '), /2026-12-27に計算（検証期間2026-01-01〜2026-12-31）/)
+assert.match(computedBefore.notes.join(' '), /2026-12-27に計算（検証の区切り2026-01-01〜2026-12-31）/)
 // Computed after a past feature date while the period runs past it: warn.
 const computedAfter = assessMlReliability({
   ...base,
@@ -157,7 +158,7 @@ const computedAfter = assessMlReliability({
   validationEndDate: '2026-12-31',
 })
 assert.equal(computedAfter.tone, 'caution')
-assert.match(computedAfter.warnings.join(' '), /検証期間2026-01-01〜2026-12-31が特徴量基準日2026-06-01より後を含み、2026-12-27に計算/)
+assert.match(computedAfter.warnings.join(' '), /検証の区切り2026-01-01〜2026-12-31が特徴量基準日2026-06-01より後を含み、2026-12-27に計算/)
 
 const windowStatus = summarizeJpMlReliabilityStatus({
   latestFeatureDate: '2026-12-29',
@@ -190,5 +191,22 @@ assert.match(boundary({ evaluationComputedDate: '2026-12-27', validationStartDat
 assert.equal(evaluationDirectionLabel(null), '-')
 assert.equal(evaluationModelKind(null), 'other')
 assert.equal(evaluationModelKind('ma_stage_up_h5_v1'), 'other')
+
+// Rows of different periods or computed days are shown as a range and the latest day; a row without an end says so (Codex 12/30).
+{
+  const walk = 'logistic_regression_physics_v4_walkforward'
+  const same = summarizeEvaluationWindow([
+    { model_type: walk, validation_start_date: '2026-01-01', validation_end_date: '2027-01-01', created_at: Date.UTC(2026, 11, 26, 15, 30) / 1000 },
+    { model_type: walk, validation_start_date: '2026-01-01', validation_end_date: '2027-01-01', created_at: Date.UTC(2026, 11, 26, 16, 0) / 1000 },
+  ])
+  assert.deepEqual(evaluationWindowWords(same), { computed: '2026-12-27', period: '検証の区切り2026-01-01〜2026-12-31' })
+  const mixed = summarizeEvaluationWindow([
+    { model_type: walk, validation_start_date: '2025-01-01', validation_end_date: '2026-01-01', created_at: Date.UTC(2026, 0, 4, 15, 0) / 1000 },
+    { model_type: walk, validation_start_date: '2026-01-01', validation_end_date: null, created_at: Date.UTC(2026, 11, 26, 15, 30) / 1000 },
+  ])
+  assert.deepEqual(evaluationWindowWords(mixed), { computed: '2026-12-27（最新）', period: '検証の区切りの範囲2025-01-01〜2025-12-31（終わりが不明の行あり）' })
+  assert.match(assessMlReliability({ ...base, evaluationComputedDate: '2026-12-27', validationStartDate: '2025-01-01', validationEndDate: '2025-12-31', validationMixed: true }).notes.join(' '),
+    /2026-12-27（最新）に計算（検証の区切りの範囲2025-01-01〜2025-12-31）/)
+}
 
 console.log('ML reliability tests passed')

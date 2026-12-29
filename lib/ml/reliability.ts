@@ -1,3 +1,5 @@
+import { evaluationWindowWords } from '@/lib/ml/evaluation-labels'
+
 export type MlReliabilityTone = 'good' | 'caution' | 'limited'
 
 export type MlReliabilityInput = {
@@ -9,6 +11,9 @@ export type MlReliabilityInput = {
   evaluationComputedDate?: string | null
   validationStartDate?: string | null
   validationEndDate?: string | null
+  /** The evaluation rows differ in period or computed day (lib/ml/evaluation-labels.ts). */
+  validationMixed?: boolean
+  validationUnknownEnd?: boolean
   similarityScores: number[]
   completedPredictions: number
   hitPredictions: number
@@ -93,12 +98,15 @@ export function assessMlReliability(input: MlReliabilityInput): MlReliabilityAss
 
   const computedDate = input.evaluationComputedDate ?? null
   const validationEnd = input.validationEndDate ?? null
-  const period = `${input.validationStartDate ?? '-'}〜${validationEnd ?? '-'}`
-  if (computedDate || validationEnd) notes.push(`検証の成績は${computedDate ?? '計算日不明'}に計算（検証期間${period}）`)
+  const words = evaluationWindowWords({
+    computedDate, validationStartDate: input.validationStartDate ?? null, validationEndDate: validationEnd,
+    mixed: input.validationMixed, unknownEnd: input.validationUnknownEnd,
+  })
+  if (computedDate || validationEnd) notes.push(`検証の成績は${words.computed}に計算（${words.period}）`)
   if (validationEnd) {
     // Scores can only include data after the feature date when they were computed after it.
     if (input.featureDate && validationEnd > input.featureDate && (!computedDate || computedDate > input.featureDate)) {
-      warnings.push(`検証期間${period}が特徴量基準日${input.featureDate}より後を含み、${computedDate ?? '計算日不明'}に計算した値のため、検証境界を確認してください`)
+      warnings.push(`${words.period}が特徴量基準日${input.featureDate}より後を含み、${computedDate ?? '計算日不明'}に計算した値のため、検証境界を確認してください`)
     }
   } else if (input.evaluationDate && input.featureDate && input.evaluationDate > input.featureDate) {
     warnings.push(`検証期間の表示日${input.evaluationDate}が特徴量基準日より先のため、検証境界を確認してください`)

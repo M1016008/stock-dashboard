@@ -1,12 +1,31 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
 import { endOfTokyoDateEpoch } from '@/lib/date-time'
 import { ensureReady, execRun } from '@/lib/db/client'
 import { getMlModelStatus, getMlPerformance } from '@/lib/queries/ml-insights'
 import { getJpMlPitAvailability } from '@/lib/server/ml-pit'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 
 // found-issues 9: the computed day and the validated period come from the stored rows, and a
 // past date never sees rows computed after it. Runs in the isolated runtime (empty temp DB).
+// It writes to and empties ml_models and ml_model_evaluations: only in the isolated test runtime's own database (a hand run
+// with STOCKBOARD_DB_PATH, or without STOCKBOARD_RUNTIME_SCOPE, must not reach another one; test-guard sweep 12/30).
+function assertOwnTestDatabase(): void {
+  const isolationRoot = process.env.STOCKBOARD_ISOLATION_ROOT?.trim() ?? ''
+  const database = process.env.STOCKBOARD_DB_PATH?.trim() ?? ''
+  if (assertIsolatedRuntimeEnvironment() !== 'test' || !path.basename(isolationRoot).startsWith('stockboard-test-') || !database
+    || !path.resolve(database).startsWith(path.resolve(isolationRoot) + path.sep)) {
+    throw new Error('Run with npm run test:ml-evaluation-window (the isolated test runtime)')
+  }
+  fs.mkdirSync(path.dirname(database), { recursive: true })
+  const outside = !fs.realpathSync(path.dirname(database)).startsWith(fs.realpathSync(isolationRoot) + path.sep)
+  const linked = ['', '-wal', '-shm'].some((suffix) => fs.lstatSync(`${database}${suffix}`, { throwIfNoEntry: false })?.isSymbolicLink())
+  if (outside || linked) throw new Error(`test:ml-evaluation-window refuses ${database}: outside the isolated test root or a link`)
+}
+
 async function main() {
+  assertOwnTestDatabase()
   await ensureReady()
   const model = 'synthetic_physics_up_h20'
   const modelType = 'logistic_regression_physics_v4_walkforward'
@@ -32,6 +51,8 @@ async function main() {
     validationStartDate: '2026-01-01',
     validationEndDate: '2026-12-31',
     computedDate: '2026-12-27',
+    mixed: false,
+    unknownEnd: false,
   })
 
   // 2026-06-30: the 2026 fold was computed later and its date is later, so only the 2025 fold counts.

@@ -24,7 +24,7 @@ import { MarginBadges } from '@/components/ui/MarginBadges'
 import { BacktestHighlightChart, type HighlightChartPoint } from '@/components/charts/BacktestHighlightChart'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
-import { evaluationDirectionLabel, evaluationModelKind } from '@/lib/ml/evaluation-labels'
+import { evaluationDirectionLabel, evaluationModelKind, evaluationWindowWords } from '@/lib/ml/evaluation-labels'
 import { StageCode } from '@/components/ui/StageCode'
 
 type DateOption = {
@@ -210,7 +210,7 @@ type MlModelStatus = {
   latestFeatureDate: string | null
   latestPredictionDate: string | null
   latestEvaluationDate: string | null
-  latestEvaluationWindow?: { validationStartDate: string | null; validationEndDate: string | null; computedDate: string | null }
+  latestEvaluationWindow?: { mixed?: boolean; unknownEnd?: boolean; validationStartDate: string | null; validationEndDate: string | null; computedDate: string | null }
   models: Array<{
     modelName: string
     modelType: string
@@ -1250,10 +1250,8 @@ export default function BacktestPage() {
                 <span>特徴量 {mlModelStatus?.latestFeatureDate ?? '-'}</span>
                 <span>予測 {mlModelStatus?.latestPredictionDate ?? '-'}</span>
                 {/* evaluation_date is the day after a walk-forward window, so show the computed day and the validated period. */}
-                <span>評価の計算 {mlModelStatus?.latestEvaluationWindow?.computedDate ?? '-'}</span>
-                <span>
-                  検証期間 {mlModelStatus?.latestEvaluationWindow?.validationStartDate ?? '-'}〜{mlModelStatus?.latestEvaluationWindow?.validationEndDate ?? '-'}
-                </span>
+                <span>評価の計算 {evaluationWindowWords(mlModelStatus?.latestEvaluationWindow).computed}</span>
+                <span>{evaluationWindowWords(mlModelStatus?.latestEvaluationWindow).period}</span>
                 <span>モデル {mlModelStatus?.models.length ?? 0}世代</span>
               </div>
               <div className="bt-rank-list" style={{ marginTop: 12 }}>

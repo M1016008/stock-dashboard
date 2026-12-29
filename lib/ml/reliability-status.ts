@@ -58,6 +58,8 @@ export function summarizeJpMlReliabilityStatus(source: JpMlReliabilityStatusSour
     evaluationComputedDate: source.latestEvaluationWindow?.computedDate ?? null,
     validationStartDate: source.latestEvaluationWindow?.validationStartDate ?? null,
     validationEndDate: source.latestEvaluationWindow?.validationEndDate ?? null,
+    validationMixed: source.latestEvaluationWindow?.mixed ?? false,
+    validationUnknownEnd: source.latestEvaluationWindow?.unknownEnd ?? false,
     validationRuns: source.evaluations.length,
     validationSamples,
     healthIssueCount: relevantHealth.filter((check) => check.status !== 'ok').length,
