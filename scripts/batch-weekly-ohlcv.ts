@@ -39,7 +39,9 @@ const RECENT_DAYS = Number(process.env.BACKTEST_RECENT_DAYS ?? 0)
 // The local libsql client keeps native memory for each statement it runs until the process ends (about 8 KB per
 // written row; a full GC does not return it), so one process over every US ticker reached 47 GB on 2026-12-28. Like
 // batch-technical-signals.ts, the driver runs the tickers in child processes, one chunk at a time.
-const TICKER_PROCESS_CHUNK = Math.max(1, Number(process.env.WEEKLY_OHLCV_TICKER_CHUNK ?? 50))
+// A setting that is not a positive whole number would leave the chunks empty or overlapping: use 50.
+const CHUNK_SETTING = Number(process.env.WEEKLY_OHLCV_TICKER_CHUNK ?? 50)
+const TICKER_PROCESS_CHUNK = Number.isInteger(CHUNK_SETTING) && CHUNK_SETTING > 0 ? CHUNK_SETTING : 50
 
 function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10)

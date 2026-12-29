@@ -8,9 +8,18 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createClient } from '@libsql/client'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 
-if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
+// It deletes the database at STOCKBOARD_DB_PATH and files next to it: only inside the temporary root of the isolated test
+// runtime, compared by real paths (a symbolic link inside the root cannot lead outside it).
+const isolationRoot = process.env.STOCKBOARD_ISOLATION_ROOT?.trim() ?? ''
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_PATH || !path.basename(isolationRoot).startsWith('stockboard-test-')
+  || !path.resolve(process.env.STOCKBOARD_DB_PATH).startsWith(path.resolve(isolationRoot) + path.sep)) {
   throw new Error('Run with npm run test:weekly-ohlcv-chunks (the isolated test runtime)')
+}
+fs.mkdirSync(path.dirname(process.env.STOCKBOARD_DB_PATH), { recursive: true })
+if (!fs.realpathSync(path.dirname(process.env.STOCKBOARD_DB_PATH)).startsWith(fs.realpathSync(isolationRoot) + path.sep)) {
+  throw new Error('test:weekly-ohlcv-chunks refuses STOCKBOARD_DB_PATH outside the isolated test root')
 }
 const root = process.cwd()
 const database = process.env.STOCKBOARD_DB_PATH
@@ -133,6 +142,13 @@ async function main(): Promise<void> {
   }
   if (record) return
 
+  // 数でない・小数の区切りの設定は 50 に戻る（1 つの処理で全銘柄、の形に黙って戻らない）。
+  for (const setting of ['abc', '2.5', '0']) {
+    const odd = await outcome({}, { BACKTEST_RECENT_DAYS: '0', WEEKLY_OHLCV_TICKER_CHUNK: setting })
+    assert.equal(odd.sha256, GOLDEN.all, `chunk setting ${setting}: same rows`)
+    assert.match(odd.output, /bounded-memory driver: \d+ tickers, chunk=50,/, `chunk setting ${setting} falls back to 50`)
+  }
+
   // 3 つ目の区切り（T00006..T00008）の T00007 で書き込みが失敗する。全体が失敗し、4 つ目からは動かない。
   await buildFixture({ failOn: 'T00007' })
   const failed = run({ WEEKLY_OHLCV_TICKER_CHUNK: '3' })
@@ -143,7 +159,7 @@ async function main(): Promise<void> {
   for (const ticker of ['T00000', 'T00001', 'T00002', 'T00005', 'T00006']) assert.ok(written.has(ticker), `${ticker} was written before the failure`)
   for (const ticker of ['T00007', 'T00008', 'T00009', 'T00010', 'T00011']) assert.ok(!written.has(ticker), `${ticker} was not written`)
 
-  console.log('ok: weekly-ohlcv-chunks (same rows and values as aad6b3a for chunks 1/5/50, all and recent days; a failed chunk fails the run)')
+  console.log('ok: weekly-ohlcv-chunks (same rows and values as aad6b3a for chunks 1/5/50, all and recent days; odd settings fall back to 50; a failed chunk fails the run)')
 }
 
 main().catch((error) => {

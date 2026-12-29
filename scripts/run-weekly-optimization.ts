@@ -252,7 +252,7 @@ function steps(): Step[] {
         STOCKBOARD_DB_ROLE: 'us-analytics',
         STOCKBOARD_SOURCE_DB_PATH: jpDbPath,
         STOCKBOARD_DB_PATH: usDbPath,
-        // The universe sync runs in the US daily, never during the weekly: every batch:us-ml-health of this step,
+        // The universe sync runs in the US daily, never by the weekly: every batch:us-ml-health of this step,
         // the rollback's included, checks the active flags with that sync's cutoff (lib/us-universe-activity.ts).
         US_ML_HEALTH_UNIVERSE_CUTOFF: 'last-refresh',
       },
