@@ -60,9 +60,12 @@ export interface BusinessSegment {
 }
 
 export interface ConsolidatedBusiness {
+  /** 【連結事業】か【単独事業】か（見出しに出す。単独を連結と見せない） */
+  kind: '連結' | '単独'
   segments: BusinessSegment[]
-  /** 【海外】（海外売上の比率） */
+  /** 【海外】（海外売上の比率）か【輸出】（輸出の比率）の数。2 つは同じ意味とは限らないので、どちらかを overseasLabel に残す */
   overseas: number | null
+  overseasLabel: '海外' | '輸出' | null
 }
 
 const SEGMENT_PATTERN = /^(.+?)\s*(\d+(?:\.\d+)?)\s*(?:\(\s*([▲△-]?)\s*(\d+(?:\.\d+)?)\s*\))?$/
@@ -75,16 +78,22 @@ export function parseConsolidatedBusiness(text: string | null | undefined): Cons
   let body = text?.normalize('NFKC').trim() ?? ''
   if (!body) return null
   // 先頭の【連結事業】【単独事業】「連結事業:」と決算期の〈26・3〉は、順と間の空白によらず外す
+  let kind: ConsolidatedBusiness['kind'] = '連結'
   let previous = ''
   while (previous !== body) {
     previous = body
+    if (/^(?:【単独事業】|単独事業:)/.test(body)) kind = '単独'
     body = body.replace(/^【(?:連結|単独)事業】/, '').replace(/^(?:連結|単独)事業:/, '').replace(/^[<〈《][^>〉》]*[>〉》]/, '').trim()
   }
   let overseas: number | null = null
+  let overseasLabel: ConsolidatedBusiness['overseasLabel'] = null
   const overseasAt = body.search(/【(?:海外|輸出)】/)
   if (overseasAt >= 0) {
-    const match = body.slice(overseasAt).match(/^【(?:海外|輸出)】\s*(\d+(?:\.\d+)?)/)
-    overseas = match ? Number(match[1]) : null
+    // 数の後ろに読めない字が続くときは、切り捨てずに文のまま出す（決算期の〈〉だけは外してよい）
+    const match = body.slice(overseasAt).match(/^【(海外|輸出)】\s*(\d+(?:\.\d+)?)\s*(?:[<〈《][^>〉》]*[>〉》])?\s*$/)
+    if (!match) return null
+    overseasLabel = match[1] as '海外' | '輸出'
+    overseas = Number(match[2])
     body = body.slice(0, overseasAt)
   }
   const segments: BusinessSegment[] = []
@@ -97,7 +106,7 @@ export function parseConsolidatedBusiness(text: string | null | undefined): Cons
   }
   const total = segments.reduce((sum, segment) => sum + segment.share, 0)
   if (segments.length === 0 || total < 90 || total > 120) return null
-  return { segments, overseas }
+  return { kind, segments, overseas, overseasLabel }
 }
 
 /** 円の大きな数を見本の形（1,820億・1.25兆・3,400万）に。丸めて上の単位に届いたら上の単位で出す */

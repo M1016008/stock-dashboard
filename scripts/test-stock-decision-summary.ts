@@ -653,6 +653,9 @@ assert.match(summaryCardSource, /analysisDate \? '—' : formatYenCompact\(quote
 assert.match(summaryCardSource, /特色・連結事業は現在情報のため、過去の日では表示していません/)
 assert.match(summaryCardSource, /出典：会社四季報/)
 assert.match(summaryCardSource, /parseConsolidatedBusiness\(business\)/)
+// 単独事業を連結事業と、輸出を海外売上と見せない（Codex 12/30）
+assert.match(summaryCardSource, /\{parsed\?\.kind \?\? '連結'\}事業（売上の構成）/)
+assert.match(summaryCardSource, /\{parsed\.overseasLabel === '輸出' \? '輸出' : '海外売上'\} \{parsed\.overseas\}%/)
 assert.match(summaryCardSource, /max-sm:line-clamp-2/, '携帯の特色は 2 行で切り、押すと全部（計画書 11 章）')
 assert.match(summaryCardSource, /min-h-\[44px\] self-start[^"]*sm:hidden/)
 assert.match(summaryCardSource, /\{value === '—' && reason && <span className="sr-only">/, '値が無いときは「—」と理由')

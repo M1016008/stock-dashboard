@@ -114,17 +114,23 @@ async function parity(): Promise<number> {
 // ---- 2. parseConsolidatedBusiness ----
 const seg = (name: string, share: number, margin: number | null = null): BusinessSegment => ({ name, share, margin })
 const NIDEC = [seg('精密主軸', 48, 12), seg('減速機', 31, 9), seg('FA装置', 15, 5), seg('他', 6, 2)]
-const only = (...segments: BusinessSegment[]): ConsolidatedBusiness => ({ segments, overseas: null })
+const only = (...segments: BusinessSegment[]): ConsolidatedBusiness => ({ kind: '連結', segments, overseas: null, overseasLabel: null })
+const abroad = (segments: BusinessSegment[], overseas: number, overseasLabel: '海外' | '輸出' = '海外'): ConsolidatedBusiness => ({ kind: '連結', segments, overseas, overseasLabel })
 const businessCases: [string | null | undefined, ConsolidatedBusiness | null][] = [
-  ['精密主軸48(12)，減速機31(9)，FA装置15(5)，他6(2)【海外】52', { segments: NIDEC, overseas: 52 }],
-  ['【連結事業】精密主軸４８（１２），減速機３１（９），ＦＡ装置１５（５），他６（２）【海外】５２', { segments: NIDEC, overseas: 52 }],
+  ['精密主軸48(12)，減速機31(9)，FA装置15(5)，他6(2)【海外】52', abroad(NIDEC, 52)],
+  ['【連結事業】精密主軸４８（１２），減速機３１（９），ＦＡ装置１５（５），他６（２）【海外】５２', abroad(NIDEC, 52)],
+  ['精密主軸48(12)，減速機31(9)，FA装置15(5)，他6(2)【海外】52〈26・3〉', abroad(NIDEC, 52)],
+  // 数の後ろに読めない字が続くときは、切り捨てずに文のまま（Codex 12/30）
+  ['精密主軸48(12)，減速機31(9)，FA装置15(5)，他6(2)【海外】52，北米30', null],
+  ['精密主軸48(12)，減速機31(9)，FA装置15(5)，他6(2)【海外】', null],
   ['【連結事業】〈26・3〉精密主軸48(12)，他52(2)', only(seg('精密主軸', 48, 12), seg('他', 52, 2))],
   ['〈26・3〉半導体70(▲3)，素材30(-3)', only(seg('半導体', 70, -3), seg('素材', 30, -3))],
   ['半導体70(△1.5)，素材30(－3)', only(seg('半導体', 70, -1.5), seg('素材', 30, -3))],
   ['機械60、サービス40', only(seg('機械', 60), seg('サービス', 40))],
   ['事業100', only(seg('事業', 100))],
   ['5G関連30，通信機器70', only(seg('5G関連', 30), seg('通信機器', 70))],
-  ['ソフト60(10)，他40【輸出】35', { segments: [seg('ソフト', 60, 10), seg('他', 40)], overseas: 35 }],
+  // 輸出は海外売上と同じ意味とは限らないので、どちらかを残す（Codex 12/30）
+  ['ソフト60(10)，他40【輸出】35', abroad([seg('ソフト', 60, 10), seg('他', 40)], 35, '輸出')],
   ['A 60 ( 12 )，B　40', only(seg('A', 60, 12), seg('B', 40))],
   ['A60.5(1.5)，B39.5', only(seg('A', 60.5, 1.5), seg('B', 39.5))],
   ['A50，B40', only(seg('A', 50), seg('B', 40))], // 合計 90（下の端）
@@ -134,7 +140,7 @@ const businessCases: [string | null | undefined, ConsolidatedBusiness | null][] 
   ['', null], ['   ', null], [null, null], [undefined, null],
   ['【連結事業】 〈26・3〉A60，B40', only(seg('A', 60), seg('B', 40))], ['〈26・3〉【連結事業】A60，B40', only(seg('A', 60), seg('B', 40))],
   ['A60，調整▲5，B45', null], // 負の構成は帯にしない（文のまま）
-  ['【単独事業】ソフト100(15)', only(seg('ソフト', 100, 15))], ['連結事業：A60，B40', only(seg('A', 60), seg('B', 40))],
+  ['【単独事業】ソフト100(15)', { ...only(seg('ソフト', 100, 15)), kind: '単独' }], ['単独事業:〈26・3〉A60，B40', { ...only(seg('A', 60), seg('B', 40)), kind: '単独' }], ['連結事業：A60，B40', only(seg('A', 60), seg('B', 40))],
 ]
 for (const [input, expected] of businessCases) assert.deepEqual(parseConsolidatedBusiness(input), expected, String(input))
 
