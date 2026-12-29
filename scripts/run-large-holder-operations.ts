@@ -99,7 +99,13 @@ async function allEvents(): Promise<OperationEvent[]> {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''
     throw error
   })
-  return text.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as OperationEvent)
+  // A line that cannot be read stops the start (skipping it could skip the last recorded part), naming the line to look at
+  // (Codex 12/30, #197 round 2).
+  return text.split('\n').flatMap((line, index) => {
+    if (!line.trim()) return []
+    try { return [JSON.parse(line) as OperationEvent] }
+    catch { throw new Error(`large_holder_events_unreadable_line:${index + 1} (${join(operationsDir, 'events.ndjson')})`) }
+  })
 }
 
 async function defaultDailyFrom(to: string, catchUp: boolean): Promise<string> {
