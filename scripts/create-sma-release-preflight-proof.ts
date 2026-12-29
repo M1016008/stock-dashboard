@@ -109,46 +109,55 @@ export type UsIngestionEvidence = { status: 'PASS' | 'PASS_WITH_RECORDED_PARTIAL
 
 // 空で返った銘柄 (pendingEmpty) を通す例外 (2026-11-19 オーナー決定、IBO の件)。
 // Tiingo の銘柄情報の取引の最終日 (end_date) が対象の日より前の銘柄は、対象の日の行がそもそも無いので、
-// 「その日の行が無い」(pendingTargetMissing) と同じ扱いにできる。数は 1〜2 件まで。銘柄名と end_date を証明に残す。
-export const US_EMPTY_ENDED_MAX = 3  // 2026-12-12 オーナー決定で 2 → 3 (12/11 の CDROW・HFSP・PBT)
-// 持っている値の最後の日 (market_ohlcv_daily のその銘柄の MAX(date)) から取引の最終日 (end_date) までに足りない米国の取引日の数の上限
-// (2026-12-29 の直しの案。オーナー 12/29: 平日ではなく米国の取引日で数える、線は 1 取引日の案で進める)。
-// 取り込みは「持っている最後の日の次の日〜最終日」を頼むので (scripts/batch-us-ohlcv.ts の storeTicker)、空の銘柄は必ず 1 取引日以上足りない。
-// 1 は「最終日の 1 取引日分だけが返ってこない」形だけを通す。取引日は lib/server/us-data-freshness.ts の暦 (週末と定まった休場日)。
-export const US_EMPTY_MAX_MISSING_TRADING_DAYS = 1
+// 「その日の行が無い」(pendingTargetMissing) と同じ扱いにできる。銘柄名・end_date・持っている最後の日・足りない取引日を証明に残す。
+// 持っている値の最後の日 (market_ohlcv_daily のその銘柄の MAX(date)) から end_date までに足りない米国の取引日で分ける (2026-12-30 オーナー決定):
+// - 0 取引日: 頼んだ期間 (持っている最後の日の次の日〜end_date、scripts/batch-us-ohlcv.ts の storeTicker) に取引日が無く、空が正しい答え
+//   (12/29 の 9 件は end_date が休場日の 12-25)。数の上限に数えない (カバー率 98% 以上の決まりは別に効く)。
+// - 1 取引日: 数の上限 US_EMPTY_ENDED_MAX まで。
+// - 2 取引日以上・最後の日が読めない・記録と数が合わない: 1 件でも止める。
+export const US_EMPTY_ENDED_MAX = 3  // 1 取引日足りない銘柄の数の上限 (2026-12-12 オーナー決定で 2 → 3、12/30 から 1 取引日の銘柄だけに数える)
+export const US_EMPTY_MAX_MISSING_TRADING_DAYS = 1  // 足りない取引日の線 (オーナー 12/29: 米国の取引日で数える、線は 1 取引日)
 // market_source_availability と market_universe の 1 行 (証明を作る時に JP の DB を読み取りだけで開いて読む)。
 // heldLastDate は持っている値の最後の日 (market_ohlcv_daily の主キー (market, ticker, date) で引く。銘柄ごとに 1 回)。
 export type UsEmptyEvidenceRow = { ticker: string; status: string | null; statusReason: string | null; lastObservedTargetDate: string | null
   lastSuccessDataDate: string | null; endDate: string | null; heldLastDate: string | null }
-export type UsEmptyEndedTicker = { ticker: string; endDate: string; lastSuccessDataDate: string | null; heldLastDate: string }
+export type UsEmptyEndedTicker = { ticker: string; endDate: string; lastSuccessDataDate: string | null; heldLastDate: string; missingTradingDays: number }
 // market_data_runs の最後の米国株の取り込みの回 (Tiingo の OHLCV)。
 export type UsOhlcvRunRow = { id: number; status: string; startedAt: number; finishedAt: number | null; totalTickers: number; succeeded: number
   failed: number; rowsInserted: number; payloadJson: string }
 // DB から読む記録: 最後の回と、その回の間に「空」と記録された銘柄 (対象の日)。
 export type UsEmptyEvidence = { run: UsOhlcvRunRow | null; rows: readonly UsEmptyEvidenceRow[] }
-// 記録は、そのまま渡すか、読む関数で渡す (関数は 1〜2 件で、ほかの安い条件がすべて通った後にだけ呼ぶ)。
+// 記録は、そのまま渡すか、読む関数で渡す (関数は、ほかの安い条件がすべて通った後にだけ呼ぶ)。
 export type UsEmptyEvidenceSource = UsEmptyEvidence | ((target: string) => UsEmptyEvidence) | null
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 // from の次の日から to まで (to を含む) の米国の取引日の数。to が from より前なら -1。形が違う・無い日付なら NaN。
+// 元日が土曜の年の 12/31 (金) は NYSE では取引日なので、共有の暦 (lib/server/us-data-freshness.ts:86-87 は休場に数える) に足して数える。
+// 少なく数えると 0 取引日 (上限に数えない) に入り、取り込みの漏れを見逃すため (共有の暦の直しは REVIEW_BACKLOG 2026-12-29)。
 export function usTradingDaysAfter(from: string, to: string): number {
   if (!ISO_DATE.test(from) || !ISO_DATE.test(to)) return Number.NaN
   const start = Date.parse(`${from}T00:00:00Z`); const end = Date.parse(`${to}T00:00:00Z`)
   if (!Number.isFinite(start) || !Number.isFinite(end) || new Date(start).toISOString().slice(0, 10) !== from
     || new Date(end).toISOString().slice(0, 10) !== to) return Number.NaN
   if (end < start) return -1
-  return getUsTradingDates(from, to).filter((date) => date > from).length
+  const days = new Set(getUsTradingDates(from, to).filter((date) => date > from))
+  for (let year = Number(from.slice(0, 4)); year <= Number(to.slice(0, 4)); year += 1) {
+    const eve = `${year}-12-31`
+    if (eve > from && eve <= to && new Date(`${eve}T00:00:00Z`).getUTCDay() === 5) days.add(eve)
+  }
+  return days.size
 }
 
-// 空 0 件は今までどおり通す (DB は見ない)。1〜2 件は、次がすべてそろうときだけ、その一覧を返す。通さないときは null。
+// 空 0 件は今までどおり通す (DB は見ない)。1 件以上は、次がすべてそろうときだけ、その一覧を返す。通さないときは null。
 // - ログの最後の回が全件の取り込み (始まりの行の targets = activeInvestable、対象の日が同じ)。
 // - DB の最後の回 (market_data_runs) が、ログの最後の回と同じ (状態・対象の数・成功の数・行の数・空の数・対象の日が一致) で、
 //   TICKERS・US_OHLCV_LIMIT を付けていない (payload の tickers・limit が null)。終わっている。
 // - その回の間 (started_at〜finished_at) に「空」と記録された銘柄の数がログと一致し、どれも PENDING・EMPTY_RESPONSE・対象の日で、end_date < 対象の日。
-// - どの銘柄も、持っている値の最後の日 (heldLastDate) から end_date までに足りない米国の取引日が US_EMPTY_MAX_MISSING_TRADING_DAYS まで (2026-12-29 の案)。
+// - どの銘柄も、持っている値の最後の日 (heldLastDate) が end_date より前で、足りない米国の取引日が US_EMPTY_MAX_MISSING_TRADING_DAYS まで。
+// - 1 取引日足りない銘柄が US_EMPTY_ENDED_MAX まで (0 取引日の銘柄は数えない。2026-12-30 オーナー決定)。
 export function acceptEndedEmpties(pendingEmpty: number, target: string, source: UsEmptyEvidenceSource, runLog: UsRunLog | null = null,
   logged: UsCompletion | null = null, maxMissingTradingDays: number = US_EMPTY_MAX_MISSING_TRADING_DAYS): { tickers: UsEmptyEndedTicker[]; runId: number | null } | null {
   if (pendingEmpty === 0) return { tickers: [], runId: null }
-  if (!Number.isInteger(pendingEmpty) || pendingEmpty < 1 || pendingEmpty > US_EMPTY_ENDED_MAX || source === null) return null
+  if (!Number.isInteger(pendingEmpty) || pendingEmpty < 1 || source === null) return null
   if (!runLog || !Number.isInteger(runLog.targets) || runLog.targets <= 0 || runLog.targets !== runLog.activeInvestable
     || runLog.slaTargetDate !== target || !Number.isInteger(runLog.succeeded) || !Number.isInteger(runLog.rows)) return null
   const { run, rows } = typeof source === 'function' ? source(target) : source
@@ -166,12 +175,15 @@ export function acceptEndedEmpties(pendingEmpty: number, target: string, source:
   for (const row of rows) {
     if (row.status !== 'PENDING' || row.statusReason !== 'EMPTY_RESPONSE' || row.lastObservedTargetDate !== target) return null
     if (typeof row.endDate !== 'string' || !ISO_DATE.test(row.endDate) || !(row.endDate < target)) return null
-    // 持っている値が最終日まで何取引日足りないか (上限まで)。最後の日が無い・形が違う・最終日より後は止める。
+    // 持っている値が最終日まで何取引日足りないか (線まで)。最後の日が無い・形が違う・最終日と同じか後は止める
+    // (同じ日なら頼む期間が無く空にならないので、取り込みの道筋に合わない)。
     if (typeof row.heldLastDate !== 'string') return null
     const missing = usTradingDaysAfter(row.heldLastDate, row.endDate)
-    if (!Number.isInteger(missing) || missing < 0 || missing > maxMissingTradingDays) return null
-    accepted.push({ ticker: row.ticker, endDate: row.endDate, lastSuccessDataDate: row.lastSuccessDataDate, heldLastDate: row.heldLastDate })
+    if (!Number.isInteger(missing) || missing < 0 || missing > maxMissingTradingDays || !(row.heldLastDate < row.endDate)) return null
+    accepted.push({ ticker: row.ticker, endDate: row.endDate, lastSuccessDataDate: row.lastSuccessDataDate, heldLastDate: row.heldLastDate,
+      missingTradingDays: missing })
   }
+  if (accepted.filter((ticker) => ticker.missingTradingDays > 0).length > US_EMPTY_ENDED_MAX) return null
   return { tickers: accepted.sort((a, b) => a.ticker.localeCompare(b.ticker)), runId: run.id }
 }
 
@@ -206,7 +218,7 @@ export function checkFreshness(freshness: any, now = new Date(), usCompletion: U
     const c = usCompletion
     if (!c || c.status !== 'partial' || c.latest !== us || c.failed !== 0 || c.temporaryNotFound !== 0
       || c.deferred !== 0 || c.promotionGuardTriggered !== 'false' || !(c.pendingTargetMissing > 0)) fail('us_ingestion_failure_not_only_target_missing')
-    // ほかの条件がすべて通った後にだけ、空の例外を見る (DB を読むのはこの中で、1〜2 件で全件の回のときだけ)。
+    // ほかの条件がすべて通った後にだけ、空の例外を見る (DB を読むのはこの中で、全件の回のときだけ)。
     const emptyEnded = acceptEndedEmpties(c.pendingEmpty, us, usEmptyEvidence, usRunLog, c)
     if (emptyEnded === null) fail('us_ingestion_failure_not_only_target_missing')
     usIngestion = { status: 'PASS_WITH_RECORDED_PARTIAL_COVERAGE', ingestionStatus: 'partial', coveragePct: automation.coveragePct,
