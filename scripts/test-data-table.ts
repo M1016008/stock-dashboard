@@ -144,7 +144,17 @@ const openedRank = renderToStaticMarkup(createElement(DataTable<Row>, {
   caption: '順位つき', rows, rowKey: (row) => row.code, rank: (row) => row.rank, columns: columns.slice(0, 2), expandedRow: () => 'x',
 }))
 assert.equal(openedRank.match(/colSpan="3"/g)?.length, 2, '順位の列も数えてまたぐ')
-assert.equal(renderToStaticMarkup(createElement(DataTable<Row>, { caption: '閉じた', rows, rowKey: (row) => row.code, columns, expandedRow: () => null })).match(/<tr /g)?.length, 3, 'null の行は開かない')
+assert.equal(renderToStaticMarkup(createElement(DataTable<Row>, { caption: '閉じた', rows, rowKey: (row) => row.code, columns, expandedRow: () => null })).match(/<tr[\s>]/g)?.length, 3, 'null の行は開かない（class の無い <tr> も数える）')
+
+// false（`open && <X />` の形）を返した行も開かない（Codex の前の見直し）
+assert.equal(renderToStaticMarkup(createElement(DataTable<Row>, { caption: 'false', rows, rowKey: (row) => row.code, columns, expandedRow: () => false })).match(/<tr[\s>]/g)?.length, 3, 'false の行は開かない')
+// 銘柄の列を止めた表で開いた行: 止めた欄は bg-inherit で、行の brand-50 を受け継ぐ
+const openedSticky = renderToStaticMarkup(createElement(DataTable<Wide>, {
+  caption: '止めて開く', rows: [{ code: '1001' }, { code: '1002' }], rowKey: (row) => row.code, columns: wideColumns,
+  maxHeight: 'max-h-[72vh]', stickyFirst: true, density: 'compact', expandedRow: (row) => (row.code === '1001' ? '理由' : null),
+}))
+assert.match(openedSticky, /<tr class="h-\[30px\] bg-\[var\(--color-brand-50\)\] hover:[^"]*"><td class="[^"]*sticky left-0 z-10 bg-inherit[^"]*"/)
+assert.match(openedSticky, /<tr class="h-\[30px\] bg-\[var\(--color-surface-subtle\)\] hover:[^"]*"><td class="[^"]*sticky left-0 z-10 bg-inherit/)
 
 // 統合スクリーナーの結果も、この部品で出す（自前の <table> は消した。T3a）
 const integrated = readFileSync('components/screener/IntegratedScreener.tsx', 'utf8')
@@ -169,6 +179,18 @@ for (const key of ['marketSegment', 'sector17', 'sector33', 'majorCategory', 'st
   assert.match(integrated, new RegExp(`sortKey: '${key}'|text\\('${key}'`), `${key} の列は並べ替えられる`)
   assert.match(serving, new RegExp(`\\b${key}: '[a-z0-9_]+'`), `${key} はサーバーの COLUMN_BY_METRIC に有る`)
 }
+// 前の表にあった働きは残す（詳細へのリンクと戻ったときの位置・のぞき見・理由のボタン・33業種のリンク・スマホの理由の面）
+assert.match(integrated, /<Link href=\{`\/stock\/\$\{row\.ticker\}#overview`\} onClick=\{\(\) => \{\n\s+window\.sessionStorage\.setItem\(SCROLL_KEY, String\(window\.scrollY\)\)\n\s+const box = tableRef\.current\?\.firstElementChild\n\s+if \(box instanceof HTMLElement\) window\.sessionStorage\.setItem\(TABLE_SCROLL_KEY, String\(box\.scrollTop\)\)/)
+assert.match(integrated, /<StockPreviewTrigger ticker=\{row\.ticker\} analysisDate=\{response\?\.asOf\} context="screener" \/>/)
+assert.match(integrated, /onClick=\{\(\) => void toggleReason\(row\)\}[^\n]*aria-expanded=\{reasonOpen\}><CircleHelp size=\{10\} \/>理由を見る<\/button>/)
+assert.match(integrated, /href=\{`\/sectors\?view=structure&structureTaxonomy=33&structureGroup=\$\{encodeURIComponent\(row\.sector33\)\}`\}/)
+assert.match(integrated, /\{openReasonKey && <div className="fixed inset-x-0 bottom-0 z-\[70\] hidden [^"]*max-\[640px\]:block" data-screener-reason-sheet>/)
+// 見出しが止まる箱の中の位置: 新しい結果では上位の行から見せ、詳細から戻った最初の 1 回だけ前の位置に戻す（Codex の前の見直し）
+assert.match(integrated, /\{response && <div ref=\{tableRef\} data-integrated-screener-table>/)
+assert.match(integrated, /useEffect\(\(\) => \{\n\s+const box = tableRef\.current\?\.firstElementChild\n\s+if \(!response \|\| !\(box instanceof HTMLElement\)\) return\n\s+box\.scrollTop = pendingTableScroll\.current\n\s+pendingTableScroll\.current = 0\n\s+\}, \[response\]\)/)
+assert.match(integrated, /pendingTableScroll\.current = Number\(window\.sessionStorage\.getItem\(TABLE_SCROLL_KEY\) \?\? 0\) \|\| 0\n\s+window\.sessionStorage\.removeItem\(TABLE_SCROLL_KEY\)/)
+// 長い名前の指標の列は広げる（見出しは折り返さない）
+assert.match(integrated, /width: definition\.label\.length > 8 \? 'w-\[152px\]' : 'w-\[112px\]'/)
 // 株価は今と同じく並べ替えなし（終値に替えるのは T3b）
 assert.match(integrated, /\{ key: 'price', label: '株価', group: '値動き', align: 'right', width: 'w-\[84px\]', className: 'font-mono', cell: /)
 

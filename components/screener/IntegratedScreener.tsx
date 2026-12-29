@@ -36,6 +36,8 @@ import { DataTable, type DataColumn } from '@/components/ui/DataTable'
 const STATE_KEY = 'stockboard_integrated_screener_state_v1'
 const SAVED_KEY = 'stockboard_integrated_screener_saved_v1'
 const SCROLL_KEY = 'stockboard_integrated_screener_scroll_v1'
+// 結果の表は 72vh の箱の中で縦に動く（T3a）。詳細から戻ったとき、窓の位置（SCROLL_KEY）と一緒に箱の中の位置も戻す。1 回使ったら消す
+const TABLE_SCROLL_KEY = 'stockboard_integrated_screener_table_scroll_v1'
 // 見本の案D の列として先に出す指標（T3a）。「選んだ指標」の列と列の選び方には重ねて出さない（保存した列の値はそのまま持つ）
 const FIXED_COLUMN_METRICS: ReadonlySet<ScreeningMetricKey> = new Set(['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'marketCap'])
 
@@ -297,6 +299,9 @@ export function IntegratedScreener() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const initialised = useRef(false)
+  const tableRef = useRef<HTMLDivElement>(null)
+  // 次の結果を描いたときの箱の中の位置。詳細から戻った最初の 1 回だけ保存した値、ほかは 0（並べ替え・ページ・条件を変えたら上位から見せる）
+  const pendingTableScroll = useRef(0)
   // 「保存した条件」の一覧から開いた保存条件の id（保存条件の一覧を読んだ後に開く）
   const requestedSavedId = useRef<string | null>(null)
   const [state, setState] = useState<ScreenState>(defaultState)
@@ -342,7 +347,17 @@ export function IntegratedScreener() {
     setReady(true)
     const restore = Number(window.sessionStorage.getItem(SCROLL_KEY) ?? 0)
     if (restore > 0) requestAnimationFrame(() => window.scrollTo(0, restore))
+    pendingTableScroll.current = Number(window.sessionStorage.getItem(TABLE_SCROLL_KEY) ?? 0) || 0
+    window.sessionStorage.removeItem(TABLE_SCROLL_KEY)
   }, [searchParams])
+
+  // 新しい結果（検索のたびに別の物）を描いたら、箱の中の位置を決める。見出しが止まるので、下の方で並べ替えても上位の行から見せる
+  useEffect(() => {
+    const box = tableRef.current?.firstElementChild
+    if (!response || !(box instanceof HTMLElement)) return
+    box.scrollTop = pendingTableScroll.current
+    pendingTableScroll.current = 0
+  }, [response])
 
   useEffect(() => {
     if (!ready) return
@@ -651,7 +666,11 @@ export function IntegratedScreener() {
       cell: (row) => {
         const reasonOpen = openReasonKey === reasonKeyFor(row.ticker)
         return <span className="flex min-w-0 items-center gap-1">
-          <Link href={`/stock/${row.ticker}#overview`} onClick={() => window.sessionStorage.setItem(SCROLL_KEY, String(window.scrollY))} className="min-w-0 truncate font-bold text-[var(--color-brand-700)] hover:underline"><span className="font-mono">{row.ticker}</span> <span className="text-[var(--color-text-primary)]">{row.name}</span></Link>
+          <Link href={`/stock/${row.ticker}#overview`} onClick={() => {
+            window.sessionStorage.setItem(SCROLL_KEY, String(window.scrollY))
+            const box = tableRef.current?.firstElementChild
+            if (box instanceof HTMLElement) window.sessionStorage.setItem(TABLE_SCROLL_KEY, String(box.scrollTop))
+          }} className="min-w-0 truncate font-bold text-[var(--color-brand-700)] hover:underline"><span className="font-mono">{row.ticker}</span> <span className="text-[var(--color-text-primary)]">{row.name}</span></Link>
           <StockPreviewTrigger ticker={row.ticker} analysisDate={response?.asOf} context="screener" />
           <button type="button" onClick={() => void toggleReason(row)} className={`ml-auto inline-flex h-6 shrink-0 items-center gap-1 border px-1.5 text-[9px] font-bold ${reasonOpen ? 'border-[var(--color-brand-700)] bg-[var(--color-brand-700)] text-white' : 'border-[var(--color-border-default)] bg-white text-[var(--color-brand-800)]'}`} aria-expanded={reasonOpen}><CircleHelp size={10} />理由を見る</button>
         </span>
@@ -681,7 +700,8 @@ export function IntegratedScreener() {
       const definition = SCREENING_METRIC_MAP.get(key)!
       const numeric = definition.valueType !== 'text'
       return {
-        key, label: definition.label, group: '選んだ指標', sortKey: key, align: numeric ? 'right' : 'left', width: 'w-[112px]',
+        // 見出しは折り返さないので、長い名前（9 字以上）の列は広げる（前の表は中身の幅で広がった）
+        key, label: definition.label, group: '選んだ指標', sortKey: key, align: numeric ? 'right' : 'left', width: definition.label.length > 8 ? 'w-[152px]' : 'w-[112px]',
         className: numeric ? 'font-mono' : 'truncate', title: numeric ? undefined : (row) => formatValue(row, key),
         cell: (row) => formatValue(row, key),
       }
@@ -920,7 +940,7 @@ export function IntegratedScreener() {
         {latestDataPendingNotice(response) && <div role="status" data-latest-pending className="m-3 flex items-center gap-1.5 rounded-[6px] border border-amber-300 bg-amber-50 p-3 text-[12px] font-bold text-amber-800"><TriangleAlert size={14} />{latestDataPendingNotice(response)}</div>}
         {loading && !response && <div className="flex h-28 items-center justify-center gap-1.5 text-[11px] text-[var(--color-text-muted)]"><LoaderCircle size={14} className="animate-spin" />検索しています…</div>}
         {/* 0 件のときも見出しは出す（前の表と同じ）。最初の読み込みの間だけ表の代わりに「検索しています」 */}
-        {response && <div data-integrated-screener-table>
+        {response && <div ref={tableRef} data-integrated-screener-table>
           <DataTable
             caption="統合スクリーナーの結果"
             rows={response.rows}

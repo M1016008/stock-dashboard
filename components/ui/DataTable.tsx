@@ -159,7 +159,9 @@ export function DataTable<Row>({
         </thead>
         <tbody className={compact ? undefined : 'divide-y divide-[var(--color-border-subtle)]'}>
           {rows.map((row, rowIndex) => {
-            const expanded = expandedRow?.(row) ?? null
+            const node = expandedRow?.(row)
+            // null・undefined・false（`open && <X />` の形）は開かない
+            const expanded = node == null || node === false ? null : node
             // 開く行を使う表では、1 行おきの色を順番で付ける（間に入る開いた行で色がずれないように）。開いた行は brand-50
             const background = !expandedRow
               ? (compact ? 'bg-[var(--color-surface-base)] even:bg-[var(--color-surface-subtle)]' : null)
