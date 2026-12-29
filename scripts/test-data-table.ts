@@ -160,6 +160,14 @@ assert.match(openedSticky, /<tr class="h-\[30px\] bg-\[var\(--color-surface-subt
 // 統合スクリーナーの結果も、この部品で出す（自前の <table> は消した。T3a）
 const integrated = readFileSync('components/screener/IntegratedScreener.tsx', 'utf8')
 assert.equal(integrated.match(/<DataTable\b/g)?.length, 1)
+// 数の書き方は表の部品（lib/table-format.ts）と同じ。株価は 2,845・645.5、大きな数は 1,820億・1.15兆、マイナスは「−」（決まり 2.4、⑤の読み 12/30）
+assert.match(integrated, /import \{ formatLargeJp, formatPrice \} from '@\/lib\/table-format'/)
+assert.match(integrated, /cell: \(row\) => formatPrice\(row\.price\) \}/)
+assert.doesNotMatch(integrated, /`¥\$\{fmtNumber|億円|兆円|万円/, '円の印・「円」を付けない')
+assert.match(integrated, /const fmtCurrency = \(value: number \| null\): string => formatLargeJp\(value\)/)
+assert.match(integrated, /return value < 0 && text !== '0' \? `−\$\{text\}` : text/)
+// ステージは 6 つを別々に渡す（1 つ無くても、分かっている桁は出す。日本株の表と同じ）
+assert.match(integrated, /<StageCode stages=\{\[row\.dailyAStage, row\.dailyBStage, row\.weeklyAStage, row\.weeklyBStage, row\.monthlyAStage, row\.monthlyBStage\]\}/)
 assert.doesNotMatch(integrated, /<table|<thead|<tbody/)
 assert.match(integrated, /maxHeight="max-h-\[72vh\]"\s+stickyFirst\s+density="compact"/, '見出しと銘柄の列を止める（12/28 オーナー Q2: 止めるのは銘柄の列だけ）')
 assert.match(integrated, /sort=\{\{ key: state\.sort, dir: state\.direction \}\}/, '並べ替えはサーバー（今の state のまま）')

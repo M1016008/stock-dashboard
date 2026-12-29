@@ -32,6 +32,7 @@ import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrig
 import { takeSavedConditionParam } from '@/components/explore/explore-links'
 import { StageCode } from '@/components/ui/StageCode'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
+import { formatLargeJp, formatPrice } from '@/lib/table-format'
 import { parsePendingTableScroll, tableScrollAfterResponse, tableSearchKey, type PendingTableScroll } from '@/components/screener/table-scroll'
 
 const STATE_KEY = 'stockboard_integrated_screener_state_v1'
@@ -92,19 +93,15 @@ function parseState(value: string | null): ScreenState | null {
   }
 }
 
+// マイナスは「−」、0 に丸まる値は符号なし（決まり 2.4、⑤の読み 12/30）
 function fmtNumber(value: number | null, digits = 1): string {
   if (value == null || !Number.isFinite(value)) return '—'
-  return value.toLocaleString('ja-JP', { maximumFractionDigits: digits })
+  const text = Math.abs(value).toLocaleString('ja-JP', { maximumFractionDigits: digits })
+  return value < 0 && text !== '0' ? `−${text}` : text
 }
 
-function fmtCurrency(value: number | null): string {
-  if (value == null || !Number.isFinite(value)) return '—'
-  const abs = Math.abs(value)
-  if (abs >= 1e12) return `${(value / 1e12).toFixed(2)}兆円`
-  if (abs >= 1e8) return `${(value / 1e8).toFixed(1)}億円`
-  if (abs >= 1e4) return `${(value / 1e4).toFixed(1)}万円`
-  return `${value.toLocaleString('ja-JP')}円`
-}
+// 大きな数は表の部品の書き方（万・億・兆、有効数字 3〜4 桁、1,820億・1.15兆）。日本株の表（T1）と同じ
+const fmtCurrency = (value: number | null): string => formatLargeJp(value)
 
 function formatValue(row: IntegratedScreeningRow, key: ScreeningMetricKey): string {
   const definition = SCREENING_METRIC_MAP.get(key)!
@@ -704,9 +701,10 @@ export function IntegratedScreener() {
         : '—',
     },
     text('majorCategory', '60分類', 'w-[128px]', 'font-medium'),
-    { key: 'stage', label: 'ステージ 日｜週｜月', group: '状態', sortKey: 'stageCode', width: 'w-[150px]', cell: (row) => <StageCode stages={row.stageCode} size="sm" className="align-middle" /> },
-    // 株価は今の保存の表の値（s.price）。並べ替え・絞り込みは無い（今と同じ）。ohlcv_daily の終値に替えるのは T3b
-    { key: 'price', label: '株価', group: '値動き', align: 'right', width: 'w-[84px]', className: 'font-mono', cell: (row) => row.price == null ? '—' : `¥${fmtNumber(row.price, 0)}` },
+    { key: 'stage', label: 'ステージ 日｜週｜月', group: '状態', sortKey: 'stageCode', width: 'w-[150px]', cell: (row) => <StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} size="sm" className="align-middle" /> },
+    // 株価は今の保存の表の値（s.price）。並べ替え・絞り込みは無い（今と同じ）。ohlcv_daily の終値に替えるのは T3b。
+    // 書き方は表の部品の formatPrice（2,845・645.5。日本株の表と同じ。⑤の読み 12/30）
+    { key: 'price', label: '株価', group: '値動き', align: 'right', width: 'w-[84px]', className: 'font-mono', cell: (row) => formatPrice(row.price) },
     { key: 'marketCap', label: '時価総額', group: '売買・規模', sortKey: 'marketCap', align: 'right', width: 'w-[88px]', className: 'font-mono', cell: (row) => formatValue(row, 'marketCap') },
     ...visibleColumns.map((key): DataColumn<IntegratedScreeningRow> => {
       const definition = SCREENING_METRIC_MAP.get(key)!
