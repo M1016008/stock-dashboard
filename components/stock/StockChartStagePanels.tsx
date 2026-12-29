@@ -167,6 +167,7 @@ function ChartPanel({
   }, [])
 
   const rows = history?.rows ?? []
+  const recentCloses = rows.slice(-20).map((row) => row.close)
   return (
     <section aria-labelledby="first-chart-title" className="card flex min-w-0 flex-col gap-2 px-3 py-3 sm:flex-[999_1_560px] sm:px-4 sm:py-3.5" data-stock-first-chart>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
@@ -176,7 +177,7 @@ function ChartPanel({
           {MA_LINES.map((period, index) => (
             <span key={period} className="inline-flex items-center gap-1.5 text-[12px] text-[var(--color-text-primary)]" data-ma-legend={period}>
               <span aria-hidden="true" className="h-0.5 w-3.5" style={{ background: movingAverageColor(period, index) }} />
-              {period}日 <span className="num">{formatMovingAverage(smaAt(rows, period), rows.at(-1)?.close)}</span>
+              {period}日 <span className="num">{formatMovingAverage(smaAt(rows, period), recentCloses)}</span>
             </span>
           ))}
         </div>

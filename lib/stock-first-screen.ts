@@ -5,11 +5,13 @@ import { getStageTransitionInfo, STAGE_LABELS, type StageTransitionDirection } f
 import { formatPrice } from '@/lib/stock-summary'
 
 /**
- * チャートの凡例の移動平均の値。株価と同じ書き方で、最後の終値が整数の銘柄（呼値に小数が無い）は整数に丸める
+ * チャートの凡例の移動平均の値。株価と同じ書き方で、直近の終値がすべて整数の銘柄（呼値に小数が無い）は整数に丸める。
+ * 呼値 0.1・0.5 円の銘柄は整数の終値の日もあるので、最後の 1 本でなく直近の何本かで決める（日によって書き方が変わらない）
  * （決まり 2.4「株価は小数なし。呼値に小数があるときだけ 1 桁」、見本。⑤の読み 12/30）
  */
-export function formatMovingAverage(value: number | null, lastClose: number | null | undefined): string {
-  return formatPrice(value != null && lastClose != null && Number.isInteger(lastClose) ? Math.round(value) : value)
+export function formatMovingAverage(value: number | null, recentCloses: ReadonlyArray<number | null | undefined>): string {
+  const closes = recentCloses.filter((close): close is number => close != null && Number.isFinite(close))
+  return formatPrice(value != null && closes.length > 0 && closes.every((close) => Number.isInteger(close)) ? Math.round(value) : value)
 }
 
 /** 6 桁の並び（日A 日B｜週A 週B｜月A 月B）。key は /api/stage-history の 1 行の列名 */

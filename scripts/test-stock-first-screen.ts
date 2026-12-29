@@ -15,11 +15,15 @@ import {
 } from '../lib/stock-first-screen'
 
 // 凡例の移動平均：最後の終値が整数の銘柄は整数、小数のある銘柄は 1 桁、無ければ「—」（決まり 2.4・見本。⑤の読み 12/30）
-assert.equal(formatMovingAverage(2812.4, 2800), '2,812')
-assert.equal(formatMovingAverage(2812.6, 2800), '2,813')
-assert.equal(formatMovingAverage(645.53, 645.5), '645.5')
-assert.equal(formatMovingAverage(null, 2800), '—')
-assert.equal(formatMovingAverage(2812.4, undefined), '2,812.4')
+assert.equal(formatMovingAverage(2812.4, [2790, 2800]), '2,812')
+assert.equal(formatMovingAverage(2812.6, [2800]), '2,813')
+assert.equal(formatMovingAverage(645.53, [645.5]), '645.5')
+assert.equal(formatMovingAverage(null, [2800]), '—')
+assert.equal(formatMovingAverage(2812.4, []), '2,812.4')
+assert.equal(formatMovingAverage(2812.4, [null, undefined]), '2,812.4')
+// 呼値 0.5 円の銘柄で最後の終値が整数の日も、直近に小数があれば 1 桁のまま（日によって書き方を変えない）
+assert.equal(formatMovingAverage(2812.45, [2799.5, 2800]), '2,812.5')
+assert.equal(formatMovingAverage(2812.45, [2800, 2800.5, 2800]), '2,812.5')
 
 const KEYS = ['daily_a_stage', 'daily_b_stage', 'weekly_a_stage', 'weekly_b_stage', 'monthly_a_stage', 'monthly_b_stage'] as const
 // '211111' の形の 6 桁から 1 行を作る（'-' は未判定 = null）
@@ -157,7 +161,8 @@ assert.match(panels, /\{change\.from \?\? '—'\}→\{change\.to \?\? '—'\} \{
 assert.match(panels, /\{change\.axis\.startsWith\('日'\) \? '' : '（暫定）'\}/)
 assert.match(panels, /\{valid \? digit : '—'\}/)
 assert.match(panels, /—＝未判定。黒枠＝変化した桁/)
-assert.match(panels, /\{formatMovingAverage\(smaAt\(rows, period\), rows\.at\(-1\)\?\.close\)\}/)
+assert.match(panels, /const recentCloses = rows\.slice\(-20\)\.map\(\(row\) => row\.close\)/)
+assert.match(panels, /\{formatMovingAverage\(smaAt\(rows, period\), recentCloses\)\}/)
 assert.doesNotMatch(panels, /border-\[var\(--color-border-default\)\] px-3 py-2\.5" data-stage-transition|border-t border-\[var\(--color-border-default\)\] pt-1/, '6ステージの欄の線は薄い色（見本）')
 assert.match(panels, /週・月は形成途中の足を含む（暫定）/)
 assert.match(panels, /黒枠＝変化した桁/)
