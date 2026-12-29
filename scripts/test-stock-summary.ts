@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createClient } from '@libsql/client'
 import {
-  formatPrice, formatSignedPercent, formatYenCompact, parseConsolidatedBusiness, sessionReturn, toneClass,
+  formatPrice, formatSignedPercent, formatYenCompact, businessKindOf, parseConsolidatedBusiness, sessionReturn, toneClass,
   type BusinessSegment, type ConsolidatedBusiness, type SessionReturn, type SummaryOhlcvRow,
 } from '@/lib/stock-summary'
 
@@ -143,6 +143,11 @@ const businessCases: [string | null | undefined, ConsolidatedBusiness | null][] 
   ['【単独事業】ソフト100(15)', { ...only(seg('ソフト', 100, 15)), kind: '単独' }], ['単独事業:〈26・3〉A60，B40', { ...only(seg('A', 60), seg('B', 40)), kind: '単独' }], ['連結事業：A60，B40', only(seg('A', 60), seg('B', 40))],
 ]
 for (const [input, expected] of businessCases) assert.deepEqual(parseConsolidatedBusiness(input), expected, String(input))
+// 読めずに文のまま出すときも、見出しは文の先頭で連結・単独を決める（Codex 前の見直し 12/30）
+for (const [input, kind] of [['【単独事業】ソフト100【海外】52，北米30', '単独'], ['〈26・3〉 単独事業:読めない文', '単独'], ['【連結事業】読めない文', '連結'], ['読めない文', '連結'], [null, '連結']] as const) {
+  assert.equal(businessKindOf(input), kind, String(input))
+}
+assert.equal(parseConsolidatedBusiness('【単独事業】ソフト100【海外】52，北米30'), null, '上の 1 つ目は文のまま出る形')
 
 // ---- 3. 表示の形 ----
 const yenCases: [number | null | undefined, string][] = [
