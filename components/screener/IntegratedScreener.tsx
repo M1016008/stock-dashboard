@@ -103,6 +103,17 @@ function fmtNumber(value: number | null, digits = 1): string {
 // 大きな数は表の部品の書き方（万・億・兆、有効数字 3〜4 桁、1,820億・1.15兆）。日本株の表（T1）と同じ
 const fmtCurrency = (value: number | null): string => formatLargeJp(value)
 
+// 条件の要約は前の書き方のまま（表の 3〜4 桁に丸めると、検索に使う値と違って見える。Codex 12/30）。マイナスだけ「−」
+function fmtConditionCurrency(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  const abs = Math.abs(value)
+  const sign = value < 0 ? '−' : ''
+  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)}兆円`
+  if (abs >= 1e8) return `${sign}${(abs / 1e8).toFixed(1)}億円`
+  if (abs >= 1e4) return `${sign}${(abs / 1e4).toFixed(1)}万円`
+  return `${sign}${abs.toLocaleString('ja-JP')}円`
+}
+
 function formatValue(row: IntegratedScreeningRow, key: ScreeningMetricKey): string {
   const definition = SCREENING_METRIC_MAP.get(key)!
   const value = row[key as keyof IntegratedScreeningRow]
@@ -123,7 +134,7 @@ function conditionSummary(condition: ScreeningCondition): string {
     if (value == null) return ''
     const option = metric.options?.find((item) => String(item.value) === String(value))
     if (option) return option.label
-    if (metric.valueType === 'currency') return fmtCurrency(Number(value))
+    if (metric.valueType === 'currency') return fmtConditionCurrency(Number(value))
     if (metric.valueType === 'percent') return `${fmtNumber(Number(value))}%`
     if (metric.valueType === 'stage') return `Stage ${value}`
     if (metric.valueType === 'boolean') return value ? 'あり' : 'なし'
