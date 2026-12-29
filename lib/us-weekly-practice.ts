@@ -74,11 +74,29 @@ function linkKind(file: string): string | null {
 export function checkPracticeRoot(givenRoot: string, env: NodeJS.ProcessEnv = process.env, production = true): string {
   if (!givenRoot.trim()) throw new Error('no practice root given')
   const root = fs.realpathSync(givenRoot)
+  // Codex 12/30 (#219, round 2): a test scope is believed only with the whole isolated test runtime, and only for a root inside
+  // its temporary root; anything else gets the development rules (the OWC development area), even with the scope set.
+  let testRoot = false
+  if (env.STOCKBOARD_RUNTIME_SCOPE === 'test') {
+    const isolationRoot = assertIsolatedRuntimeEnvironment(env) === 'test' ? fs.realpathSync(env.STOCKBOARD_ISOLATION_ROOT ?? '') : ''
+    if (!path.basename(isolationRoot).startsWith('stockboard-test-') || !inside(isolationRoot, root)) {
+      throw new Error(`the practice root ${root} is outside the isolated test root: a test scope is not believed for it`)
+    }
+    testRoot = true
+  }
+  // The mark is read only as a small regular file of its own (no link, no other name, no pipe), never through a link.
   const markerFile = path.join(root, PRACTICE_ROOT_MARKER)
-  if (!fs.existsSync(markerFile)) throw new Error(`${root} has no ${PRACTICE_ROOT_MARKER}: not a practice root`)
-  const marker = JSON.parse(fs.readFileSync(markerFile, 'utf8')) as { root?: unknown }
+  const markerStat = fs.lstatSync(markerFile, { throwIfNoEntry: false })
+  if (!markerStat) throw new Error(`${root} has no ${PRACTICE_ROOT_MARKER}: not a practice root`)
+  if (!markerStat.isFile() || markerStat.nlink > 1 || markerStat.size > 4_096) {
+    throw new Error(`${markerFile} is not a small regular file of its own: not read`)
+  }
+  const markerHandle = fs.openSync(markerFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  let markerText: string
+  try { markerText = fs.readFileSync(markerHandle, 'utf8') } finally { fs.closeSync(markerHandle) }
+  const marker = JSON.parse(markerText) as { root?: unknown }
   if (marker.root !== root) throw new Error(`${PRACTICE_ROOT_MARKER} names ${String(marker.root)}, not ${root} (a copied mark is refused)`)
-  if (env.STOCKBOARD_RUNTIME_SCOPE !== 'test') {
+  if (!testRoot) {
     assertOwcDevelopmentVolume()
     if (![OWC_DEVELOPMENT_ROOT, OWC_WORKTREE_ROOT].some((top) => inside(top, root))) throw new Error(`the practice root ${root} is not on the OWC development area`)
   }
