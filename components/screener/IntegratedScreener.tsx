@@ -35,6 +35,7 @@ import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrig
 import { takeSavedConditionParam } from '@/components/explore/explore-links'
 import { StageCode } from '@/components/ui/StageCode'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
+import { parsePendingTableScroll, tableScrollAfterResponse, tableSearchKey, type PendingTableScroll } from '@/components/screener/table-scroll'
 import { Sparkline } from '@/components/ui/Sparkline'
 import { MlProbabilityNote, probabilityColumn, type ProbKey } from '@/components/screener/MlProbability'
 import { changeToneClass, formatChangePct, formatLargeJp, formatPrice, NO_VALUE } from '@/lib/table-format'
@@ -306,8 +307,10 @@ export function IntegratedScreener() {
   const searchParams = useSearchParams()
   const initialised = useRef(false)
   const tableRef = useRef<HTMLDivElement>(null)
-  // 次の結果を描いたときの箱の中の位置。詳細から戻った最初の 1 回だけ保存した値、ほかは 0（並べ替え・ページ・条件を変えたら上位から見せる）
-  const pendingTableScroll = useRef(0)
+  // 詳細から戻った時に戻す箱の中の位置（同じ検索の結果にだけ）。responseKey は届いた結果の検索、shownKey は描いた結果の検索
+  const pendingTableScroll = useRef<PendingTableScroll | null>(null)
+  const responseKey = useRef<string | null>(null)
+  const shownKey = useRef<string | null>(null)
   // 「保存した条件」の一覧から開いた保存条件の id（保存条件の一覧を読んだ後に開く）
   const requestedSavedId = useRef<string | null>(null)
   const [state, setState] = useState<ScreenState>(defaultState)
@@ -353,16 +356,19 @@ export function IntegratedScreener() {
     setReady(true)
     const restore = Number(window.sessionStorage.getItem(SCROLL_KEY) ?? 0)
     if (restore > 0) requestAnimationFrame(() => window.scrollTo(0, restore))
-    pendingTableScroll.current = Number(window.sessionStorage.getItem(TABLE_SCROLL_KEY) ?? 0) || 0
+    pendingTableScroll.current = parsePendingTableScroll(window.sessionStorage.getItem(TABLE_SCROLL_KEY))
     window.sessionStorage.removeItem(TABLE_SCROLL_KEY)
   }, [searchParams])
 
-  // 新しい結果（検索のたびに別の物）を描いたら、箱の中の位置を決める。見出しが止まるので、下の方で並べ替えても上位の行から見せる
+  // 新しい結果を描いたら、箱の中の位置を決める（components/screener/table-scroll.ts）。見出しが止まるので、検索が変わったら
+  // 下の方で並べ替えても上位の行から見せる。表示列だけを変えた時は動かさない。詳細から戻った時は同じ検索の結果にだけ戻す
   useEffect(() => {
     const box = tableRef.current?.firstElementChild
-    if (!response || !(box instanceof HTMLElement)) return
-    box.scrollTop = pendingTableScroll.current
-    pendingTableScroll.current = 0
+    if (!response || !(box instanceof HTMLElement) || responseKey.current == null) return
+    const top = tableScrollAfterResponse(pendingTableScroll.current, responseKey.current, shownKey.current)
+    if (top != null) box.scrollTop = top
+    pendingTableScroll.current = null
+    shownKey.current = responseKey.current
   }, [response])
 
   // 20日の値動き（③ T4 の API）。描いている 100 行の銘柄だけを、一覧と同じ日（snapshotDate）までで読む。全銘柄は読まない
@@ -438,6 +444,7 @@ export function IntegratedScreener() {
       return
     }
     const controller = new AbortController()
+    const key = tableSearchKey(state)
     const timer = window.setTimeout(() => {
       setLoading(true)
       setError(null)
@@ -448,12 +455,15 @@ export function IntegratedScreener() {
       }).then(async (result) => {
         const payload = await result.json() as IntegratedScreeningResponse & { message?: string }
         if (!result.ok) throw new Error(payload.message ?? '統合スクリーナーの取得に失敗しました。')
+        responseKey.current = key
         setResponse(payload)
       }).catch((cause) => {
         if ((cause as Error).name === 'AbortError') return
         // 前の検索の行を、選んだ条件・基準日の結果に見せない（通信の失敗も同じ）
         setResponse(null)
         setError(cause instanceof Error ? cause.message : String(cause))
+        // 戻す位置は、失敗した後の別の検索に使わない
+        pendingTableScroll.current = null
       }).finally(() => setLoading(false))
     }, 180)
     return () => { window.clearTimeout(timer); controller.abort() }
@@ -691,10 +701,12 @@ export function IntegratedScreener() {
       cell: (row) => {
         const reasonOpen = openReasonKey === reasonKeyFor(row.ticker)
         return <span className="flex min-w-0 items-center gap-1">
-          <Link href={`/stock/${row.ticker}#overview`} onClick={() => {
+          <Link href={`/stock/${row.ticker}#overview`} onClick={(event) => {
+            // 別のタブで開く時（⌘・Ctrl・Shift・Alt・中ボタン）はこの画面を離れないので、位置を残さない（Codex 12/30）
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
             window.sessionStorage.setItem(SCROLL_KEY, String(window.scrollY))
             const box = tableRef.current?.firstElementChild
-            if (box instanceof HTMLElement) window.sessionStorage.setItem(TABLE_SCROLL_KEY, String(box.scrollTop))
+            if (box instanceof HTMLElement && shownKey.current) window.sessionStorage.setItem(TABLE_SCROLL_KEY, JSON.stringify({ key: shownKey.current, top: box.scrollTop }))
           }} className="min-w-0 truncate font-bold text-[var(--color-brand-700)] hover:underline"><span className="font-mono">{row.ticker}</span> <span className="text-[var(--color-text-primary)]">{row.name}</span></Link>
           <StockPreviewTrigger ticker={row.ticker} analysisDate={response?.asOf} context="screener" />
           <button type="button" onClick={() => void toggleReason(row)} className={`ml-auto inline-flex h-6 shrink-0 items-center gap-1 border px-1.5 text-[9px] font-bold ${reasonOpen ? 'border-[var(--color-brand-700)] bg-[var(--color-brand-700)] text-white' : 'border-[var(--color-border-default)] bg-white text-[var(--color-brand-800)]'}`} aria-expanded={reasonOpen}><CircleHelp size={10} />理由を見る</button>
