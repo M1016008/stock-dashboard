@@ -3,17 +3,16 @@
 // (lib/us-weekly-precheck.ts). Exit 1 stops the weekly before the US step.
 import path from 'node:path'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
-import { US_WEEKLY_PRECHECK_HORIZON_HOURS, runUsWeeklyInputPrecheck } from '@/lib/us-weekly-precheck'
+import { precheckHorizonHours, runUsWeeklyInputPrecheck } from '@/lib/us-weekly-precheck'
 
 const sourceDbPath = process.env.STOCKBOARD_SOURCE_DB_PATH?.trim()
 if (!sourceDbPath) throw new Error('STOCKBOARD_SOURCE_DB_PATH is required: the DB that holds market_universe')
-const horizonHours = Number(process.env.US_WEEKLY_PRECHECK_HORIZON_HOURS ?? US_WEEKLY_PRECHECK_HORIZON_HOURS)
-if (!Number.isFinite(horizonHours) || horizonHours < 0) {
-  throw new Error(`US_WEEKLY_PRECHECK_HORIZON_HOURS must be a number of hours, 0 or more: ${process.env.US_WEEKLY_PRECHECK_HORIZON_HOURS}`)
-}
+const horizonHours = precheckHorizonHours(process.env.US_WEEKLY_PRECHECK_HORIZON_HOURS)
 const client = openExistingGuardedClient(path.resolve(sourceDbPath), 'us-weekly-precheck')
 
 async function main(): Promise<void> {
+  // SELECT only, and the connection refuses writes (Codex 12/30). The usual SQLite read locks still apply.
+  await client.execute('PRAGMA query_only=ON')
   const result = await runUsWeeklyInputPrecheck({
     source: async (sql, args) => {
       const rows = (await client.execute({ sql, args })).rows
@@ -25,8 +24,10 @@ async function main(): Promise<void> {
   for (const line of result.lines) console.log(line)
   if (!result.ok) {
     throw new Error(
-      'US weekly input precheck failed: the US step would fail its universe gate at the end of the run. '
-      + 'Run the US universe sync (the US daily) or decide with the owner before starting the weekly again.',
+      'US weekly input precheck failed: the US step is expected to fail its universe gate at the end of the run '
+      + '(the end is an estimate: this check + the horizon). Run the US universe sync (the US daily) or decide with the owner '
+      + 'before starting the weekly again. The JP step is resumed only while the week, the data dates and the implementation '
+      + 'are the same; a daily run that moves a price date starts the weekly again from the JP step.',
     )
   }
 }

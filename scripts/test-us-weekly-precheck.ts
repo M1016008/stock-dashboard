@@ -10,11 +10,27 @@ import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createClient } from '@libsql/client'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { usUniverseActivityCutoff } from '@/lib/us-universe-activity'
-import { US_WEEKLY_PRECHECK_HORIZON_HOURS, runUsWeeklyInputPrecheck } from '@/lib/us-weekly-precheck'
+import {
+  US_WEEKLY_PRECHECK_HORIZON_HOURS, precheckHorizonHours, reuseCompletedWeeklyStep, runUsWeeklyInputPrecheck,
+} from '@/lib/us-weekly-precheck'
 
-if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_SOURCE_DB_PATH) {
+// It deletes and rewrites the DB at STOCKBOARD_SOURCE_DB_PATH: only inside the temporary root of the isolated test runtime,
+// compared by real paths, and never through a link or another name of a file (Codex 12/30).
+const isolationRoot = process.env.STOCKBOARD_ISOLATION_ROOT?.trim() ?? ''
+const pinned = process.env.STOCKBOARD_SOURCE_DB_PATH ?? ''
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !path.basename(isolationRoot).startsWith('stockboard-test-') || !pinned
+  || !path.resolve(pinned).startsWith(path.resolve(isolationRoot) + path.sep)) {
   throw new Error('Run with npm run test:us-weekly-precheck (the isolated test runtime)')
+}
+fs.mkdirSync(path.dirname(pinned), { recursive: true })
+if (!fs.realpathSync(path.dirname(pinned)).startsWith(fs.realpathSync(isolationRoot) + path.sep)) {
+  throw new Error(`test:us-weekly-precheck refuses ${pinned}: outside the isolated test root`)
+}
+for (const suffix of ['', '-wal', '-shm']) {
+  const stat = fs.lstatSync(pinned + suffix, { throwIfNoEntry: false })
+  if (stat && (stat.isSymbolicLink() || stat.nlink > 1)) throw new Error(`test:us-weekly-precheck refuses ${pinned + suffix}: a link`)
 }
 const root = process.cwd()
 const read = (file: string) => fs.readFileSync(path.join(root, file), 'utf8')
@@ -139,6 +155,19 @@ async function main(): Promise<void> {
   assert.equal(stopped.status, 1, `${stopped.stdout}\n${stopped.stderr}`)
   assert.match(stopped.stdout, /us_source_universe_activity=invalid\(/)
   assert.match(stopped.stderr, /US weekly input precheck failed/)
+  // Codex 12/30 (#215): an empty or blank horizon is the default 72 hours, not 0; a bad one stops.
+  for (const value of [undefined, '', '  ']) assert.equal(precheckHorizonHours(value), 72, `'${value}'`)
+  assert.equal(precheckHorizonHours('0'), 0)
+  assert.equal(precheckHorizonHours(' 48 '), 48)
+  for (const value of ['-1', 'abc', 'NaN']) assert.throws(() => precheckHorizonHours(value), /must be a number of hours/, value)
+  const blank = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/check-us-weekly-inputs.ts'], {
+    cwd: root, env: { ...process.env, US_WEEKLY_PRECHECK_HORIZON_HOURS: '' }, encoding: 'utf8', timeout: 60_000,
+  })
+  assert.match(blank.stdout, /\(this check \+ 72 h\)/, 'the tool reads an empty horizon as 72 hours')
+  // Codex 12/30 (#215): on a restart of the same run, the precheck runs again unless the US step is completed too.
+  assert.equal(reuseCompletedWeeklyStep('us-inputs-precheck', new Set(['jp-features-models', 'us-inputs-precheck'])), false)
+  assert.equal(reuseCompletedWeeklyStep('us-inputs-precheck', new Set(['us-inputs-precheck', 'us-features-models'])), true)
+  assert.equal(reuseCompletedWeeklyStep('jp-features-models', new Set(['jp-features-models'])), true)
 
   // 日本株の段の後・米国株の段の直前で、モデルは変えない（戻しなし）。落ちれば週次はそこで止まる（STOP）。
   const weeklyRunner = read('scripts/run-weekly-optimization.ts')
@@ -160,6 +189,8 @@ async function main(): Promise<void> {
   assert.doesNotMatch(precheckStep, /modelDbPath|rollbackScripts/, 'no model snapshot and no rollback')
   assert.match(weeklyRunner, /STOP \$\{step\.id\}: downstream publication was not started`\)\n\s+break/, 'a failed step stops the run')
   assert.match(read('package.json'), /"batch:us-weekly-precheck": "tsx --env-file=\.env\.local scripts\/check-us-weekly-inputs\.ts"/)
+  assert.match(weeklyRunner, /step\.status === 'completed' && reuseCompletedWeeklyStep\(step\.id, completedIds\)/, 'the runner uses the restart rule')
+  assert.match(read('scripts/check-us-weekly-inputs.ts'), /PRAGMA query_only=ON/)
 
   client.close()
   fs.rmSync(databasePath, { force: true })

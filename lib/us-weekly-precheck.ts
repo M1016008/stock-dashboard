@@ -13,6 +13,27 @@ import {
 /** The 12/27-28 full path took 47 hours, the JP step (52 minutes) included: a margin over the US step and the rest. */
 export const US_WEEKLY_PRECHECK_HORIZON_HOURS = 72
 
+/** US_WEEKLY_PRECHECK_HORIZON_HOURS: empty or blank is the default (Number('') would be 0, the check's own time). */
+export function precheckHorizonHours(value: string | undefined): number {
+  const given = value?.trim()
+  const hours = given ? Number(given) : US_WEEKLY_PRECHECK_HORIZON_HOURS
+  if (!Number.isFinite(hours) || hours < 0) {
+    throw new Error(`US_WEEKLY_PRECHECK_HORIZON_HOURS must be a number of hours, 0 or more: ${value}`)
+  }
+  return hours
+}
+
+export const US_WEEKLY_PRECHECK_STEP = 'us-inputs-precheck'
+export const US_WEEKLY_US_STEP = 'us-features-models'
+
+/**
+ * Codex 12/30 (#215): whether a completed step of the same run is skipped on a restart. The precheck is run again unless the
+ * US step after it is completed too: a restart after a failed US step checks the inputs as they are now.
+ */
+export function reuseCompletedWeeklyStep(id: string, completedIds: ReadonlySet<string>): boolean {
+  return id !== US_WEEKLY_PRECHECK_STEP || completedIds.has(US_WEEKLY_US_STEP)
+}
+
 export type PrecheckQuery = (sql: string, args: (string | number)[]) => Promise<Record<string, unknown> | undefined>
 
 export async function runUsWeeklyInputPrecheck(options: {
