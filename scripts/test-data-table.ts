@@ -1,0 +1,133 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { columnGroups, DataTable, type DataColumn } from '@/components/ui/DataTable'
+
+type Row = { rank: number; code: string; value: number }
+const rows: Row[] = [{ rank: 1, code: 'A', value: 12.5 }, { rank: 2, code: 'B', value: -3 }]
+const columns: Array<DataColumn<Row>> = [
+  { key: 'code', label: '銘柄', width: 'w-[100px]', cell: (row) => row.code },
+  { key: 'value', label: '値', align: 'right', sortKey: 'value', className: (row) => (row.value < 0 ? 'text-blue' : 'text-red'), title: (row) => `値 ${row.value}`, cell: (row) => row.value },
+  { key: 'wide', label: '広い画面だけ', wideOnly: true, cell: () => 'x' },
+]
+const render = (extra: Partial<Parameters<typeof DataTable<Row>>[0]> = {}) => renderToStaticMarkup(createElement(DataTable<Row>, {
+  caption: '見本の表', rows, rowKey: (row) => row.code, rank: (row) => row.rank, columns, minWidth: 'min-w-[600px]', ...extra,
+}))
+
+// 期間ランキングの形（順位つき・ふつうの行）: 順位の列が先頭に付き、列ごとの幅が <col> に入る
+const html = render({ onSort: () => {} })
+assert.match(html, /<caption class="sr-only">見本の表<\/caption>/)
+assert.match(html, /<col class="w-\[44px\]"\/><col class="w-\[100px\]"\/>/)
+assert.match(html, /<th scope="col" class="[^"]*text-right">順位<\/th>/)
+assert.match(html, /<table class="w-full table-fixed border-collapse text-\[11px\] min-w-\[600px\]">/)
+assert.match(html, /<thead class="sticky top-0 z-10 text-\[11px\] font-bold">/)
+assert.equal(html.match(/<tr /g)?.length, 3) // 見出し 1 行と本文 2 行
+assert.doesNotMatch(html, /aria-sort|scope="colgroup"|style=/, 'the default look has no sort mark, group row or inline style')
+
+// 並べ替えのキーが有る列だけボタン。onSort が無ければボタンにしない
+assert.equal(html.match(/<button/g)?.length, 1)
+assert.match(html, /<button type="button" class="[^"]*text-right">値<\/button>/)
+assert.equal(render().match(/<button/g), null)
+
+// 行ごとの class と title、広い画面だけの列
+assert.match(html, /title="値 -3" class="[^"]*text-blue"/)
+assert.equal(html.match(/hidden min-\[1360px\]:table-cell/g)?.length, 3) // 見出し 1 と本文 2
+assert.match(html, /hidden min-\[1360px\]:table-column/)
+
+// card が有ると、スマホでは表を隠してカードを並べる
+const withCard = render({ card: (row) => `カード ${row.code}` })
+assert.match(withCard, /class="overflow-x-auto hidden sm:block"/)
+assert.equal(withCard.match(/<article class="px-3 py-3">カード [AB]<\/article>/g)?.length, 2)
+assert.doesNotMatch(html, /<article/)
+
+// 今の並べ替えの列に ▼（多い順）▲（少ない順）と aria-sort。ほかの列には付けない
+const desc = render({ onSort: () => {}, sort: { key: 'value', dir: 'desc' } })
+assert.match(desc, /<th scope="col" aria-sort="descending" class="[^"]*text-right">/)
+assert.match(desc, />値<span aria-hidden="true"> ▼<\/span><\/button>/)
+assert.equal(desc.match(/aria-sort/g)?.length, 1)
+assert.match(render({ onSort: () => {}, sort: { key: 'value', dir: 'asc' } }), /aria-sort="ascending"[\s\S]*>値<span aria-hidden="true"> ▲<\/span>/)
+assert.doesNotMatch(render({ onSort: () => {}, sort: { key: 'other', dir: 'desc' } }), /aria-sort|▼|▲/)
+
+// まとまりの行: 隣り合う同じ名前の列を 1 つに。名前の無い列は空のまとまり
+type Wide = { code: string }
+const wideColumns: Array<DataColumn<Wide>> = [
+  { key: 'stock', label: 'コード・銘柄名', group: '銘柄', width: 'w-[240px]', cell: (row) => row.code },
+  { key: 'market', label: '市場', group: '市場・業種', width: 'w-[100px]', cell: () => 'プライム' },
+  { key: 'sector', label: '17業種', group: '市場・業種', width: 'w-[128px]', className: 'truncate', cell: () => '情報通信・サービスその他' },
+  { key: 'price', label: '終値', group: '値動き', sortKey: 'price', align: 'right', width: 'w-[84px]', cell: () => '2,845' },
+  { key: 'free', label: '自由', width: 'w-[60px]', cell: () => '-' },
+]
+assert.deepEqual(columnGroups(wideColumns), [
+  { key: 'stock', label: '銘柄', span: 1 },
+  { key: 'market', label: '市場・業種', span: 2 },
+  { key: 'price', label: '値動き', span: 1 },
+  { key: 'free', label: '', span: 1 },
+])
+assert.equal(columnGroups(columns), null)
+
+// 案D の形（詰めた行・見出しと銘柄の列を止める）
+const compact = renderToStaticMarkup(createElement(DataTable<Wide>, {
+  caption: '結果', rows: [{ code: '1001' }, { code: '1002' }], rowKey: (row) => row.code, columns: wideColumns,
+  onSort: () => {}, sort: { key: 'price', dir: 'desc' }, maxHeight: 'max-h-[72vh]', stickyFirst: true, density: 'compact',
+  rowClassName: (row) => (row.code === '1002' ? 'self-row' : ''),
+}))
+assert.match(compact, /^<div class="overflow-auto max-h-\[72vh\]">/, 'the box scrolls both ways so the header stays')
+// globals.css の main table が Tailwind より強いので、罫線の形と字の大きさは style で付ける
+assert.match(compact, /<table class="w-full table-fixed" style="border-collapse:separate;border-spacing:0;font-size:12.5px">/)
+assert.equal(compact.match(/<th scope="colgroup"/g)?.length, 4)
+assert.match(compact, /<th scope="colgroup" colSpan="2" class="[^"]*sticky top-0 z-20"[^>]*>市場・業種<\/th>/)
+// 銘柄の列: まとまりの行・見出し・本文のどれも左に止める。見出しは本文より上に重ねる
+assert.match(compact, /<th scope="colgroup" colSpan="1" class="[^"]*border-r-\[var\(--color-border-default\)\] sticky top-0 left-0 z-30"[^>]*>銘柄<\/th>/)
+assert.match(compact, /<th scope="col" class="[^"]*sticky top-\[22px\] left-0 z-30" style="background:var\(--color-surface-muted\)">コード・銘柄名<\/th>/)
+assert.match(compact, /<th scope="col" aria-sort="descending" class="[^"]*sticky top-\[22px\] z-20"/)
+assert.equal(compact.match(/sticky left-0 z-10 bg-inherit/g)?.length, 2)
+// 行 30px・1 行おきの色・行ごとの class、数の列は桁の幅をそろえる
+assert.equal(compact.match(/<tr class="h-\[30px\] bg-\[var\(--color-surface-base\)\] even:bg-\[var\(--color-surface-subtle\)\] hover:bg-\[var\(--color-surface-muted\)\]/g)?.length, 2)
+assert.match(compact, /hover:bg-\[var\(--color-surface-muted\)\] self-row">/)
+assert.match(compact, /text-right tabular-nums/)
+assert.match(compact, /class="[^"]*truncate">情報通信・サービスその他<\/td>/)
+
+// 期間ランキングは銘柄と業種の両方の表をこの部品で出し、自前の <table> を持たない
+const period = readFileSync('app/explore/ranking/PeriodExplorerClient.tsx', 'utf8')
+assert.equal(period.match(/<DataTable /g)?.length, 2)
+assert.doesNotMatch(period, /<table|function SortButton/)
+assert.match(period, /<RankingStockCell /)
+// 業種の表: 幅の決まった列は順位を含めて 732px。業種の列に 150px 以上を残す（760px だと 28px で読めなかった。Codex R3）
+assert.match(period, /caption="期間ランキング（業種）"[^\n]*minWidth="min-w-\[900px\]"/)
+assert.match(period, /key: 'sector', label: taxonomies[^\n]*title: \(row\) => row\.sector/, 'a cut-off industry name can be read on hover')
+
+// 日本株 従来テクニカルの結果も、この部品で出す（自前の <table>・見出しの部品・列を隠す CSS は消した）
+const jp = readFileSync('components/screener/JpScreenerClient.tsx', 'utf8')
+assert.equal(jp.match(/<DataTable\b/g)?.length, 1)
+assert.doesNotMatch(jp, /<table|<thead|<tbody|SortableTh|jp-screener-table|function fmtPct|function pctColor/)
+assert.match(jp, /maxHeight="max-h-\[72vh\]"\s+stickyFirst\s+density="compact"/)
+assert.match(jp, /sortRowsNullsLast\(filteredResults, \(row\) => sortValue\(row, sort\.key, referenceDate, tradingDates\), sort\.dir\)/)
+assert.match(jp, /売買代金は終値×出来高で代用/, 'the substitute is written under the table')
+assert.doesNotMatch(readFileSync('app/globals.css', 'utf8'), /jp-screener-table/)
+// 見せ方（判断・主要・全列）の列は、どれも列の定義に有る。主要は見本の案D の列（今の API で出せる 11 列）を含む
+const views = jp.match(/const RESULT_VIEW_COLUMNS[^=]*= \{([\s\S]*?)\n}\n/)?.[1] ?? ''
+const viewKeys = [...views.matchAll(/'([A-Za-z0-9]+)'/g)].map((match) => match[1])
+assert.ok(viewKeys.length > 20)
+const columnList = jp.slice(jp.indexOf('  const columns: Array<DataColumn<StockRow>> = ['), jp.indexOf("  if (view === 'all') return columns"))
+const defined = new Set([...columnList.matchAll(/(?:\bkey: |^\s{4}(?:pct|text|large|score|angle)\()'([A-Za-z0-9]+)'/gm)].map((match) => match[1]))
+assert.ok(defined.size >= 33)
+for (const key of viewKeys) assert.ok(defined.has(key), `view column ${key} is defined`)
+const core = views.match(/core: new Set\(\[([\s\S]*?)\]\)/)?.[1] ?? ''
+assert.match(core.replace(/\s+/g, ' '), /'stock', 'marketSegment', 'sectorLarge', 'sector33', 'majorCategory', 'stage', 'price', 'changePercent', 'volume', 'turnover', 'marketCap'/)
+// 銘柄の欄: 広い画面（1600 以上）では幅を広げ、切れた名前は欄の title（コードと全部の名前）で読める
+assert.match(jp, /key: 'stock',[^\n]*width: 'w-\[248px\] min-\[1600px\]:w-\[360px\]',\n\s+title: \(row\) => `\$\{row\.ticker\} \$\{row\.name\}`/)
+
+// 1 つの見出しで 2 つの並べ替え（コード・銘柄名。前の表は見出しが 2 つで、どちらでも並べ替えられた。Codex #200 R1）
+const twoKeys: Array<DataColumn<Row>> = [{ key: 'stock', label: 'コード・銘柄名', sortKeys: [{ key: 'ticker', label: 'コード' }, { key: 'name', label: '銘柄名' }], cell: (row) => row.code }]
+const pair = render({ columns: twoKeys, onSort: () => {}, sort: { key: 'name', dir: 'asc' } })
+assert.equal(pair.match(/<button/g)?.length, 2)
+assert.match(pair, /<th scope="col" aria-sort="ascending"/)
+assert.match(pair, />コード<\/button><span aria-hidden="true">・<\/span><button type="button" class="[^"]*text-\[var\(--color-brand-800\)\]">銘柄名<span aria-hidden="true"> ▲<\/span><\/button>/)
+assert.doesNotMatch(render({ columns: twoKeys, onSort: () => {}, sort: { key: 'value', dir: 'desc' } }), /aria-sort|▼|▲/)
+assert.doesNotMatch(render({ columns: twoKeys }), /<button/, 'onSort が無ければボタンにしない')
+assert.match(jp, /key: 'stock', label: 'コード・銘柄名', group: '銘柄', sortKeys: \[\{ key: 'ticker', label: 'コード' \}, \{ key: 'name', label: '銘柄名' \}\]/)
+// 見出しで選べる売買代金は、並べ替えの選ぶ欄にも有る（選ぶ欄と見出しの今の並べ替えがそろう）
+assert.match(jp, /\{ key: 'turnover', label: '売買代金（終値×出来高）', descLabel: '多い順', ascLabel: '少ない順' \},/)
+
+console.log('data-table tests passed')

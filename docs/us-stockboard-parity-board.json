@@ -1513,7 +1513,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "4d123386dfcc2b2292e734a78f80a51f346f23bc",
+      "git": "f194b24afc808f43347c75e2f99e9d06e3532b59",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [

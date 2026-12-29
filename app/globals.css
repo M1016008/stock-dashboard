@@ -2577,61 +2577,6 @@ main td {
   }
 }
 
-/* Screener column presets keep the decision columns visible without losing the full dataset. */
-.jp-screener-table--compact tr > :is(
-  :nth-child(3),
-  :nth-child(7),
-  :nth-child(8),
-  :nth-child(9),
-  :nth-child(10),
-  :nth-child(11),
-  :nth-child(12),
-  :nth-child(15),
-  :nth-child(16),
-  :nth-child(17),
-  :nth-child(18),
-  :nth-child(19),
-  :nth-child(20),
-  :nth-child(21),
-  :nth-child(22),
-  :nth-child(23),
-  :nth-child(24),
-  :nth-child(25),
-  :nth-child(26),
-  :nth-child(29),
-  :nth-child(30),
-  :nth-child(31),
-  :nth-child(32),
-  :nth-child(33),
-  :nth-child(34),
-  :nth-child(35)
-) {
-  display: none;
-}
-
-.jp-screener-table--core tr > :is(
-  :nth-child(3),
-  :nth-child(7),
-  :nth-child(10),
-  :nth-child(15),
-  :nth-child(16),
-  :nth-child(17),
-  :nth-child(18),
-  :nth-child(19),
-  :nth-child(21),
-  :nth-child(22),
-  :nth-child(24),
-  :nth-child(25),
-  :nth-child(26),
-  :nth-child(31),
-  :nth-child(32),
-  :nth-child(33),
-  :nth-child(34),
-  :nth-child(35)
-) {
-  display: none;
-}
-
 :where(a, button, input, select, textarea, summary):focus-visible {
   outline: 3px solid color-mix(in srgb, var(--color-brand-700) 72%, white);
   outline-offset: 2px;
