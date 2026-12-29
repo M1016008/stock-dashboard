@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { columnGroups, DataTable, type DataColumn } from '@/components/ui/DataTable'
+import { parsePendingTableScroll, tableScrollAfterResponse, tableSearchKey } from '@/components/screener/table-scroll'
 
 type Row = { rank: number; code: string; value: number }
 const rows: Row[] = [{ rank: 1, code: 'A', value: 12.5 }, { rank: 2, code: 'B', value: -3 }]
@@ -180,15 +181,36 @@ for (const key of ['marketSegment', 'sector17', 'sector33', 'majorCategory', 'st
   assert.match(serving, new RegExp(`\\b${key}: '[a-z0-9_]+'`), `${key} はサーバーの COLUMN_BY_METRIC に有る`)
 }
 // 前の表にあった働きは残す（詳細へのリンクと戻ったときの位置・のぞき見・理由のボタン・33業種のリンク・スマホの理由の面）
-assert.match(integrated, /<Link href=\{`\/stock\/\$\{row\.ticker\}#overview`\} onClick=\{\(\) => \{\n\s+window\.sessionStorage\.setItem\(SCROLL_KEY, String\(window\.scrollY\)\)\n\s+const box = tableRef\.current\?\.firstElementChild\n\s+if \(box instanceof HTMLElement\) window\.sessionStorage\.setItem\(TABLE_SCROLL_KEY, String\(box\.scrollTop\)\)/)
+assert.match(integrated, /<Link href=\{`\/stock\/\$\{row\.ticker\}#overview`\} onClick=\{\(event\) => \{\n[^\n]*\n\s+if \(event\.metaKey \|\| event\.ctrlKey \|\| event\.shiftKey \|\| event\.altKey \|\| event\.button !== 0\) return\n\s+window\.sessionStorage\.setItem\(SCROLL_KEY, String\(window\.scrollY\)\)\n\s+const box = tableRef\.current\?\.firstElementChild\n\s+if \(box instanceof HTMLElement && shownKey\.current\) window\.sessionStorage\.setItem\(TABLE_SCROLL_KEY, JSON\.stringify\(\{ key: shownKey\.current, top: box\.scrollTop \}\)\)/, '別のタブで開く時は位置を残さない。位置は描いた結果の検索と一緒に残す')
 assert.match(integrated, /<StockPreviewTrigger ticker=\{row\.ticker\} analysisDate=\{response\?\.asOf\} context="screener" \/>/)
 assert.match(integrated, /onClick=\{\(\) => void toggleReason\(row\)\}[^\n]*aria-expanded=\{reasonOpen\}><CircleHelp size=\{10\} \/>理由を見る<\/button>/)
 assert.match(integrated, /href=\{`\/sectors\?view=structure&structureTaxonomy=33&structureGroup=\$\{encodeURIComponent\(row\.sector33\)\}`\}/)
 assert.match(integrated, /\{openReasonKey && <div className="fixed inset-x-0 bottom-0 z-\[70\] hidden [^"]*max-\[640px\]:block" data-screener-reason-sheet>/)
 // 見出しが止まる箱の中の位置: 新しい結果では上位の行から見せ、詳細から戻った最初の 1 回だけ前の位置に戻す（Codex の前の見直し）
 assert.match(integrated, /\{response && <div ref=\{tableRef\} data-integrated-screener-table>/)
-assert.match(integrated, /useEffect\(\(\) => \{\n\s+const box = tableRef\.current\?\.firstElementChild\n\s+if \(!response \|\| !\(box instanceof HTMLElement\)\) return\n\s+box\.scrollTop = pendingTableScroll\.current\n\s+pendingTableScroll\.current = 0\n\s+\}, \[response\]\)/)
-assert.match(integrated, /pendingTableScroll\.current = Number\(window\.sessionStorage\.getItem\(TABLE_SCROLL_KEY\) \?\? 0\) \|\| 0\n\s+window\.sessionStorage\.removeItem\(TABLE_SCROLL_KEY\)/)
+assert.match(integrated, /useEffect\(\(\) => \{\n\s+const box = tableRef\.current\?\.firstElementChild\n\s+if \(!response \|\| !\(box instanceof HTMLElement\) \|\| responseKey\.current == null\) return\n\s+const top = tableScrollAfterResponse\(pendingTableScroll\.current, responseKey\.current, shownKey\.current\)\n\s+if \(top != null\) box\.scrollTop = top\n\s+pendingTableScroll\.current = null\n\s+shownKey\.current = responseKey\.current\n\s+\}, \[response\]\)/)
+assert.match(integrated, /pendingTableScroll\.current = parsePendingTableScroll\(window\.sessionStorage\.getItem\(TABLE_SCROLL_KEY\)\)\n\s+window\.sessionStorage\.removeItem\(TABLE_SCROLL_KEY\)/)
+// 届いた結果の検索は、送った時の state から決める。失敗したら戻す位置を捨てる（Codex 12/30）
+assert.match(integrated, /const key = tableSearchKey\(state\)\n\s+const timer = window\.setTimeout/)
+assert.match(integrated, /responseKey\.current = key\n\s+setResponse\(payload\)/)
+assert.match(integrated, /setError\(cause instanceof Error \? cause\.message : String\(cause\)\)\n[^\n]*\n\s+pendingTableScroll\.current = null/)
+// 箱の位置の決め方（components/screener/table-scroll.ts）
+const base = { asOf: '', conditions: [{ metric: 'roe', operator: 'gte', value: 10 }], sort: 'marketCap', direction: 'desc', page: 0 }
+const keyA = tableSearchKey(base)
+assert.equal(tableSearchKey({ ...base, columns: ['per'] } as typeof base), keyA, '表示列は検索に入れない')
+assert.notEqual(tableSearchKey({ ...base, sort: 'roe' }), keyA, '並べ替えが変われば別の検索')
+assert.notEqual(tableSearchKey({ ...base, page: 1 }), keyA, 'ページが変われば別の検索')
+assert.notEqual(tableSearchKey({ ...base, asOf: '2026-12-01' }), keyA, '基準日が変われば別の検索')
+const keyB = tableSearchKey({ ...base, sort: 'roe' })
+assert.equal(tableScrollAfterResponse(null, keyA, keyA), null, '表示列だけを変えた（同じ検索）時は動かさない')
+assert.equal(tableScrollAfterResponse(null, keyB, keyA), 0, '検索が変わったら上から')
+assert.equal(tableScrollAfterResponse(null, keyA, null), 0, '最初の結果は上から')
+assert.equal(tableScrollAfterResponse({ key: keyA, top: 480 }, keyA, null), 480, '詳細から戻った時は同じ検索の結果に前の位置')
+assert.equal(tableScrollAfterResponse({ key: keyA, top: 480 }, keyB, null), 0, '戻る前に別の検索にしたら前の位置を使わない')
+assert.deepEqual(parsePendingTableScroll(JSON.stringify({ key: keyA, top: 480 })), { key: keyA, top: 480 })
+for (const raw of [null, '', '480', 'not json', 'null', JSON.stringify({ key: keyA }), JSON.stringify({ key: keyA, top: 0 }), JSON.stringify({ top: 480 })]) {
+  assert.equal(parsePendingTableScroll(raw), null, `読めない形・前の形は使わない: ${raw}`)
+}
 // 長い名前の指標の列は広げる（見出しは折り返さない）
 assert.match(integrated, /width: definition\.label\.length > 8 \? 'w-\[152px\]' : 'w-\[112px\]'/)
 // 株価は今と同じく並べ替えなし（終値に替えるのは T3b）
