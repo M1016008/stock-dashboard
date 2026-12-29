@@ -23,6 +23,7 @@ import {
 } from '@/components/us/UsDashboardSkeletons'
 import { DashboardWorkspace } from '@/components/dashboard/DashboardWorkspace'
 import { DashboardTradeSignalTable, loadDashboardTradeSignals } from '@/components/dashboard/DashboardTradeSignalTable'
+import { US_PHYSICS_NOTICE_ON, UsPhysicsNotice } from '@/components/us/UsPhysicsNotice'
 import { DashboardHistoricalUnavailable } from '@/components/dashboard/DashboardHistoricalUnavailable'
 import { AgendaSkeleton, MarketStateSkeleton } from '@/components/dashboard/DashboardSectionFallback'
 import {
@@ -677,7 +678,7 @@ async function MlAgenda({ date, linkDate }: { date: string; linkDate: string | n
     { label: '下落警戒 1位', row: data?.mlDown[0] ?? null, tone: 'down' as DashboardTone },
   ]
   return (
-    <AgendaCell title="物理ML" meta={asOf ? `ML基準日 ${asOf}` : '20営業日先'} href="#dashboard-section-us-ml" linkLabel="候補" bordered>
+    <AgendaCell title="物理ML" meta={`${asOf ? `ML基準日 ${asOf}` : '20営業日先'}${US_PHYSICS_NOTICE_ON ? '・参考' : ''}`} href="#dashboard-section-us-ml" linkLabel="候補" bordered>
       {!data ? (
         <span className="text-[11px] font-semibold text-[var(--color-text-tertiary)]">候補を取得できませんでした</span>
       ) : (
@@ -874,6 +875,7 @@ async function UsMlSection({ date, linkDate }: { date: string; linkDate: string 
   if (!data) return <SectionError text="物理MLの候補を取得できませんでした" />
   return (
     <div className="flex min-w-0 flex-col gap-3">
+      <UsPhysicsNotice kind="prediction" />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-6 md:grid-cols-2">
         <MlCandidateList title="上昇候補" rows={data.mlUp} direction="up" linkDate={linkDate} resolvedDate={date} />
         <MlCandidateList title="下落警戒" rows={data.mlDown} direction="down" linkDate={linkDate} resolvedDate={date} />
@@ -1012,7 +1014,12 @@ async function UsTradeSignals({
     console.error('US dashboard trade signals failed:', error)
     return <SectionError text="売買候補を取得できませんでした" />
   }
-  return <DashboardTradeSignalTable date={date} scenarioInterval={scenarioInterval} market="US" usTurnover={usTurnover} />
+  return (
+    <>
+      <UsPhysicsNotice kind="signal" className="mb-2" />
+      <DashboardTradeSignalTable date={date} scenarioInterval={scenarioInterval} market="US" usTurnover={usTurnover} />
+    </>
+  )
 }
 
 /* ---------- データ基盤 (最新表示のみ) ---------- */

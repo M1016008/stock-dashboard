@@ -3,6 +3,7 @@ import Link from 'next/link'
 import { Database, Network } from 'lucide-react'
 import { PhysicsMlCandidatesPanel } from '@/components/ml/PhysicsMlCandidatesPanel'
 import { UsAnalysisNav } from '@/components/us/UsAnalysisNav'
+import { UsPhysicsNotice } from '@/components/us/UsPhysicsNotice'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { StatStrip } from '@/components/ui/StatStrip'
@@ -74,6 +75,7 @@ export default async function UsMlLensPage() {
         </Notice>
       )}
 
+      <UsPhysicsNotice kind="prediction" />
       <PhysicsMlCandidatesPanel
         market="US"
         status={{
@@ -106,6 +108,7 @@ export default async function UsMlLensPage() {
               <div className="min-w-0">
                 <h2 id="us-model-eval-title">モデル評価</h2>
                 <p>年次ウォークフォワード検証 / 終端 {status.evaluationDate ?? '未生成'}</p>
+                <UsPhysicsNotice kind="evaluation" className="mt-0.5" />
               </div>
             </div>
           </div>

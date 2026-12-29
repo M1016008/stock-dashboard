@@ -4,6 +4,7 @@ import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { SectionHeader } from '@/components/ui/SectionHeader'
 import { Notice } from '@/components/ui/EmptyState'
 import { UsAnalysisNav } from '@/components/us/UsAnalysisNav'
+import { UsPhysicsNotice } from '@/components/us/UsPhysicsNotice'
 import { UsBacktestExplorer } from '@/components/us/backtest/UsBacktestExplorer'
 import { loadUsBacktestAnalysis } from '@/lib/server/us-analysis-dashboard'
 import { US_BACKTEST_HORIZONS } from '@/lib/server/us-backtest'
@@ -81,6 +82,7 @@ export default async function UsBacktestPage() {
           title="MLモデル評価"
           description={`評価日 ${analysis.modelEvaluations[0]?.evaluationDate ?? '未生成'}`}
         />
+        <UsPhysicsNotice kind="evaluation" />
         <div className="table-scroll rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white">
           <table className="w-full min-w-[820px] text-left text-[12px]">
             <thead className="text-[11px] text-[var(--color-text-tertiary)]">

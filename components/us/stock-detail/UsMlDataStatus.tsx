@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { UsPhysicsNotice } from '@/components/us/UsPhysicsNotice'
 import { ChevronRight } from 'lucide-react'
 import { loadUsMlStatus } from './usMlStatusResource'
 
@@ -139,6 +140,7 @@ export function UsMlDataStatus({ ticker, analysisDate }: { ticker: string; analy
           <p className="m-0 mt-2 text-[11px] font-medium leading-4 text-[var(--color-text-tertiary)]">
             物理ML候補ランキングは「最新トップ候補」を示すため、全銘柄が候補入りするわけではありません。候補外でも、価格・6ステージ・PMS・特徴量・類似検索・観察プランは個別銘柄分析に利用できます。
           </p>
+          <UsPhysicsNotice kind="prediction" className="mt-1" />
         </div>
       )}
     </section>

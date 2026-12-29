@@ -15,6 +15,7 @@ import { EmptyState, Notice } from '@/components/ui/EmptyState'
 import { PriceDisplay } from '@/components/ui/PriceDisplay'
 import { WatchlistButton } from '@/components/ui/WatchlistButton'
 import { ScenarioProjectionChart } from '@/components/stock/ScenarioProjectionChart'
+import { UsPhysicsNotice } from '@/components/us/UsPhysicsNotice'
 import { StockMovePeriods } from '@/components/stock/StockMovePeriods'
 import { TradeScenarioNotebook } from '@/components/stock/TradeScenarioNotebook'
 import { HistoricalAnalogExplorer } from '@/components/stock/HistoricalAnalogExplorer'
@@ -333,6 +334,8 @@ export function UsStockDetailClient({
       {/* 読み順: 価格の見通し(投影) → 値動きの区間 → 自分のメモ */}
       {analysisParamsReady && activeTab === 'scenario' && (
         <>
+          {/* The scenario scores use the Physics ML candidates' rank (lib/stock-scenarios/projections.ts; Codex 12/30, #213). */}
+          <UsPhysicsNotice kind="prediction" />
           <ScenarioProjectionChart
             ticker={quote.ticker}
             market="US"
