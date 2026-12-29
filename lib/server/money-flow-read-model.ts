@@ -7,9 +7,10 @@ import {
 } from '@/lib/money-flow-statement-check'
 import { TRADE_PARTS, type TradeSide } from '@/lib/money-flow-trade-totals'
 import {
-  bsDiagram, cfDiagram, crossChecks, flowPeriods, MONEY_FLOW_DIAGRAM_METRICS, plDiagram, turnoverDiagram,
+  bsDiagram, cfDiagram, crossChecks, filingScope, flowPeriods, MONEY_FLOW_DIAGRAM_METRICS, plDiagram, turnoverDiagram,
   type FlowCrossCheck, type FlowDiagram, type FlowPeriod,
 } from '@/lib/money-flow-diagrams'
+import { INGESTION_COLUMNS, ingestionOf, sameIngestion, type DocumentIngestion } from '@/lib/server/detailed-financial-foundation-store'
 
 /**
  * お金の流れ (PR-B): what one ticker's annual reports give, period by period, read from the database only (owner
@@ -45,6 +46,10 @@ export const MONEY_FLOW_QUERIES = {
   checks: (count: number) => `
     SELECT checkpoint_key, status, details_json FROM financial_foundation_backfill_checkpoints
     WHERE checkpoint_type = ? AND checkpoint_key IN (${Array.from({ length: count }, () => '?').join(',')})`,
+  // The ingestion that stored each document's rows (the primary key): a check is used only for the rows it read.
+  ingestions: (count: number) => `
+    SELECT document.checkpoint_key, ${INGESTION_COLUMNS} FROM financial_foundation_backfill_checkpoints AS document
+    WHERE document.checkpoint_type = 'detailed_financial' AND document.checkpoint_key IN (${Array.from({ length: count }, () => '?').join(',')})`,
   // The primary key (ticker, position).
   rivals: `SELECT position, rival_code, rival_name FROM stock_shikiho_rivals WHERE ticker = ? ORDER BY position`,
   // The primary key, then idx_classification_major.
@@ -66,7 +71,10 @@ export interface MoneyFlowPeriod {
   /** The standard or the scope differs from the period before it (the next older one shown). */
   standardChanged: boolean
   scopeChanged: boolean
-  /** The statement check of the report: completed, missing_files, no_rows, or not_checked (none yet, or older). */
+  /**
+   * The statement check of the report: completed, missing_files, no_rows, failed, or not_checked (none yet, of an
+   * older version, or made on rows the ingestion has replaced since).
+   */
   check: string
   trade: Record<TradeSide, { current: TradeTurnover | null; prior: TradeTurnover | null }>
   inventories: { current: InventoryTotal | null; prior: InventoryTotal | null }
@@ -128,7 +136,7 @@ export async function getMoneyFlowReadModel(ticker: string, requestedAsOf?: stri
     sql: MONEY_FLOW_QUERIES.facts,
     args: [ticker, ...MONEY_FLOW_READ_METRICS, asOf ? `${asOf}T23:59:59` : '9999-12-31T23:59:59'],
   })).rows
-  const facts = rows.map((row) => ({
+  const facts = rows.map((row): MoneyFlowFact => ({
     metric: String(row.metric) as DetailedFinancialMetric,
     value: Number(row.value),
     sourceConcept: String(row.source_concept),
@@ -143,8 +151,7 @@ export async function getMoneyFlowReadModel(ticker: string, requestedAsOf?: stri
   }))
 
   // Each report's own period is the latest period end it gives; the latest report published for a period wins.
-  type Report = { id: string; periodEnd: string; publishedAt: string; corrected: boolean; facts: typeof facts }
-  const documents = new Map<string, Report>()
+  const documents = new Map<string, MoneyFlowReport>()
   for (const fact of facts) {
     const document = documents.get(fact.documentId) ?? { id: fact.documentId, periodEnd: fact.periodEnd, publishedAt: fact.publishedAt, corrected: false, facts: [] }
     document.facts.push(fact)
@@ -152,7 +159,7 @@ export async function getMoneyFlowReadModel(ticker: string, requestedAsOf?: stri
     if (fact.correctionStatus === 'corrected') document.corrected = true
     documents.set(fact.documentId, document)
   }
-  const latest = new Map<string, Report>()
+  const latest = new Map<string, MoneyFlowReport>()
   for (const document of documents.values()) {
     const current = latest.get(document.periodEnd)
     if (!current || document.publishedAt > current.publishedAt || (document.publishedAt === current.publishedAt && document.id > current.id)) {
@@ -168,45 +175,80 @@ export async function getMoneyFlowReadModel(ticker: string, requestedAsOf?: stri
     args: [MONEY_FLOW_STATEMENT_CHECK_TYPE, ...chosen.map((document) => document.id)],
   })).rows
   const checks = new Map(checkRows.map((row) => [String(row.checkpoint_key), { status: String(row.status), details: parseDetails(row.details_json) }]))
+  const ingestions = new Map((await client.execute({
+    sql: MONEY_FLOW_QUERIES.ingestions(chosen.length), args: chosen.map((document) => document.id),
+  })).rows.map((row) => [String(row.checkpoint_key), ingestionOf(row)]))
 
-  const periods = chosen.map((document): MoneyFlowPeriod => {
-    const own = document.facts
-    const scope: ConsolidationScope = own.some((fact) => fact.consolidationScope === 'consolidated') ? 'consolidated' : 'standalone'
-    const saved = checks.get(document.id)
-    const check = saved?.status === 'completed' && saved.details.version === MONEY_FLOW_STATEMENT_CHECK_VERSION
-      ? saved.details as unknown as StatementCheckResult : null
-    const turnover = filingTradeTurnover(own, scope, check)
-    const inventory = filingInventoryTotals(own, scope, check)
-    const priorEnd = [...new Set(own.map((fact) => fact.periodEnd))].sort().reverse().find((end) => end < document.periodEnd) ?? null
-    const pick = <T extends { periodEnd: string }>(items: T[], end: string | null) => (end ? items.find((item) => item.periodEnd === end) ?? null : null)
-    const revenue = own.find((fact) => fact.consolidationScope === scope && fact.periodEnd === document.periodEnd && fact.metric === 'filed_revenue')
-    const flows = flowPeriods({ documentId: document.id, publishedAt: document.publishedAt, scope, facts: own, check })
-    const current = flows.find((period) => period.periodEnd === document.periodEnd) ?? null
-    const prior = flows.find((period) => period.periodEnd < document.periodEnd) ?? null
-    return {
-      periodEnd: document.periodEnd,
-      document: { id: document.id, publishedAt: document.publishedAt, corrected: document.corrected },
-      scope,
-      standaloneOnly: scope === 'standalone',
-      accountingStandard: revenue?.accountingStandard ?? own.find((fact) => fact.consolidationScope === scope)?.accountingStandard ?? '',
-      standardChanged: false,
-      scopeChanged: false,
-      check: !saved ? 'not_checked' : saved.status === 'completed' && !check ? 'not_checked' : saved.status,
-      trade: {
-        receivables: { current: pick(turnover.filter((item) => item.side === 'receivables'), document.periodEnd), prior: pick(turnover.filter((item) => item.side === 'receivables'), priorEnd) },
-        payables: { current: pick(turnover.filter((item) => item.side === 'payables'), document.periodEnd), prior: pick(turnover.filter((item) => item.side === 'payables'), priorEnd) },
-      },
-      inventories: { current: pick(inventory, document.periodEnd), prior: pick(inventory, priorEnd) },
-      flow: { current, prior },
-      diagrams: current ? { pl: plDiagram(current), cf: cfDiagram(current), bs: bsDiagram(current), turnover: turnoverDiagram(current) } : null,
-      crossChecks: current ? crossChecks(current, prior) : [],
-    }
-  })
+  const periods = chosen.map((document) => moneyFlowPeriod(document, checks.get(document.id), ingestions.get(document.id)))
   for (let index = 0; index < periods.length - 1; index += 1) {
     periods[index].standardChanged = periods[index].accountingStandard !== periods[index + 1].accountingStandard
     periods[index].scopeChanged = periods[index].scope !== periods[index + 1].scope
   }
   return { ticker, asOf, coverage: 'covered', reason: null, periods, candidates: await comparisonCandidates(ticker) }
+}
+
+export interface MoneyFlowFact {
+  metric: DetailedFinancialMetric
+  value: number
+  sourceConcept: string
+  periodStart: string | null
+  periodEnd: string
+  publishedAt: string
+  consolidationScope: ConsolidationScope
+  accountingStandard: string
+  correctionStatus: string
+  derivationMethod: string | null
+  documentId: string
+}
+
+export interface MoneyFlowReport { id: string; periodEnd: string; publishedAt: string; corrected: boolean; facts: MoneyFlowFact[] }
+
+/**
+ * One period of the answer: a report's rows, its statement check as saved and the ingestion of its rows now (the
+ * check is used only when it was made on those rows). Nothing is read here.
+ */
+export function moneyFlowPeriod(
+  document: MoneyFlowReport,
+  saved: { status: string; details: Record<string, unknown> } | undefined,
+  ingestion: DocumentIngestion | undefined,
+): MoneyFlowPeriod {
+  const own = document.facts
+  const scope: ConsolidationScope = own.some((fact) => fact.consolidationScope === 'consolidated') ? 'consolidated' : 'standalone'
+  // A saved record of another check version or of rows the ingestion has replaced is no record of these rows, whatever its
+  // status (Codex PRB-r6 5: an old missing_files or failed was shown as the new rows' status).
+  const savedIsCurrent = saved != null && saved.details.version === MONEY_FLOW_STATEMENT_CHECK_VERSION
+    && sameIngestion(saved.details.ingestion as DocumentIngestion | undefined, ingestion)
+  const check = savedIsCurrent && saved.status === 'completed' ? saved.details as unknown as StatementCheckResult : null
+  // Both standards at one period end (4494): no trade or inventory totals here either, as in the diagrams.
+  const twoStandards = filingScope({ scope, facts: own, check })?.twoStandards ?? false
+  const turnover = twoStandards ? [] : filingTradeTurnover(own, scope, check)
+  const inventory = twoStandards ? [] : filingInventoryTotals(own, scope, check)
+  const priorEnd = [...new Set(own.map((fact) => fact.periodEnd))].sort().reverse().find((end) => end < document.periodEnd) ?? null
+  const pick = <T extends { periodEnd: string }>(items: T[], end: string | null) => (end ? items.find((item) => item.periodEnd === end) ?? null : null)
+  const revenue = own.find((fact) => fact.consolidationScope === scope && fact.periodEnd === document.periodEnd && fact.metric === 'filed_revenue')
+  const flows = flowPeriods({ documentId: document.id, publishedAt: document.publishedAt, scope, facts: own, check })
+  const current = flows.find((period) => period.periodEnd === document.periodEnd) ?? null
+  const prior = flows.find((period) => period.periodEnd < document.periodEnd) ?? null
+  return {
+    periodEnd: document.periodEnd,
+    document: { id: document.id, publishedAt: document.publishedAt, corrected: document.corrected },
+    scope,
+    standaloneOnly: scope === 'standalone',
+    // That of the figures the diagrams read (IFRS for a scope filed in both); without them, as stored.
+    accountingStandard: current ? (current.standard === 'ifrs' ? 'IFRS' : 'JGAAP')
+      : revenue?.accountingStandard ?? own.find((fact) => fact.consolidationScope === scope)?.accountingStandard ?? '',
+    standardChanged: false,
+    scopeChanged: false,
+    check: savedIsCurrent ? saved.status : 'not_checked',
+    trade: {
+      receivables: { current: pick(turnover.filter((item) => item.side === 'receivables'), document.periodEnd), prior: pick(turnover.filter((item) => item.side === 'receivables'), priorEnd) },
+      payables: { current: pick(turnover.filter((item) => item.side === 'payables'), document.periodEnd), prior: pick(turnover.filter((item) => item.side === 'payables'), priorEnd) },
+    },
+    inventories: { current: pick(inventory, document.periodEnd), prior: pick(inventory, priorEnd) },
+    flow: { current, prior },
+    diagrams: current ? { pl: plDiagram(current), cf: cfDiagram(current), bs: bsDiagram(current), turnover: turnoverDiagram(current) } : null,
+    crossChecks: current ? crossChecks(current, prior) : [],
+  }
 }
 
 async function comparisonCandidates(ticker: string): Promise<MoneyFlowReadModel['candidates']> {

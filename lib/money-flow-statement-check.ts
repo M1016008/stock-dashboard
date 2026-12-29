@@ -1,4 +1,4 @@
-import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
+import { detailedFactIdOf, type DetailedFinancialFact, type DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
 import type { XbrlFact } from '@/lib/edinet-xbrl-facts'
 import type { ConsolidationScope } from '@/lib/financial-foundation'
 import { tradeTotal, tradeTurnoverDays, TRADE_PARTS, type TradeLine, type TradeSide, type TradeTotal } from '@/lib/money-flow-trade-totals'
@@ -231,6 +231,36 @@ export interface CheckFact {
   periodEnd: string
   consolidationScope: ConsolidationScope
   derivationMethod: string | null
+  /** For a value the parser added up (no element of its own): the elements it was made of (sumParts); null: not known. */
+  parts?: string[] | null
+}
+
+type SumFact = Pick<DetailedFinancialFact, 'factId' | 'metric' | 'sourceConcept' | 'contextRef' | 'documentId' | 'inputFactIds'>
+
+/**
+ * The elements a value the parser added up was made of (it keeps no element of its own: short_term_debt from
+ * 短期借入金 and 1年内返済予定の長期借入金, other_changes_in_cash, …): each input is a stored row of the document, or a
+ * fact of the filing whose id the parser would give it (detailedFactIdOf). null when an input is not found.
+ */
+export function sumParts(fact: SumFact, stored: readonly SumFact[], numbers: readonly XbrlFact[], depth = 0): string[] | null {
+  if (fact.sourceConcept.includes(':')) return [fact.sourceConcept]
+  if (fact.inputFactIds.length === 0 || !fact.documentId || depth > 3) return null
+  const contexts = new Set(fact.contextRef.split(','))
+  const out: string[] = []
+  for (const id of fact.inputFactIds) {
+    const input = stored.find((item) => item.factId === id)
+    const found = input ? sumParts(input, stored, numbers, depth + 1)
+      : numbers.filter((item) => contexts.has(item.contextRef) && detailedFactIdOf(fact.documentId!, fact.metric, item.qname, item.contextRef) === id)
+        .map((item) => item.qname).slice(0, 1)
+    if (!found || found.length === 0) return null
+    out.push(...found)
+  }
+  return out
+}
+
+/** The facts of a document as checkMoneyFlowStatements takes them: a value the parser added up with its parts. */
+export function withSumParts<T extends SumFact>(facts: readonly T[], numbers: readonly XbrlFact[]): Array<T & { parts?: string[] | null }> {
+  return facts.map((fact) => (fact.sourceConcept.includes(':') ? fact : { ...fact, parts: sumParts(fact, facts, numbers) }))
 }
 
 export interface TradeCheck {
@@ -263,7 +293,11 @@ export interface ScopeCheck {
   statements: Record<StatementKind, boolean>
   trade: Record<TradeSide, TradeCheck>
   inventories: InventoryCheck
-  /** Values read from an element on none of the scope's statements (a note, a table of key figures). */
+  /**
+   * Values read from an element on none of the scope's statements (a note, a table of key figures). A value the
+   * parser added up is named by its metric (element = the metric) when one of its parts is not on them, or its parts
+   * are not known.
+   */
   notOnStatement: Array<{ metric: DetailedFinancialMetric; element: string }>
   /**
    * By period end: for each item of the diagrams, the statement's lines with a value at that end that look like it
@@ -359,7 +393,8 @@ export function checkMoneyFlowStatements(input: {
         for (const fact of facts) {
           if (fact.periodEnd === periodEnd && metrics.includes(fact.metric)) read[fact.metric] = { value: fact.value, sourceConcept: fact.sourceConcept }
         }
-        const total = tradeTotal(side, read, itemLines[periodEnd]?.[side])
+        // With the ends the statement's lines of the side are known, none at that end too.
+        const total = tradeTotal(side, read, input.ends ? itemLines[periodEnd]?.[side] ?? [] : undefined)
         if (total.status !== 'complete' || !total.whole) continue
         for (const line of [total.whole, ...total.parts]) used.add(localName(line.sourceConcept))
       }
@@ -404,8 +439,15 @@ export function checkMoneyFlowStatements(input: {
     }
     const notOnStatement = new Map<string, { metric: DetailedFinancialMetric; element: string }>()
     for (const fact of facts) {
-      // A value the parser adds up has its parts' elements, not one of its own.
-      if (fact.derivationMethod || onAny(fact.sourceConcept)) continue
+      // A value the parser adds up has no element of its own: it is on the statements when every one of its parts is,
+      // and is not taken so when they are not known (the diagrams use only what the check finds there, B-1). One it
+      // only turns positive (設備投資, absolute_cash_outflow) has its element, and is checked like any other.
+      if (!fact.sourceConcept.includes(':')) {
+        if (fact.parts?.length && fact.parts.every(onAny)) continue
+        notOnStatement.set(`${fact.metric}|${fact.sourceConcept}`, { metric: fact.metric, element: fact.sourceConcept })
+        continue
+      }
+      if (onAny(fact.sourceConcept)) continue
       const element = localName(fact.sourceConcept)
       notOnStatement.set(`${fact.metric}|${element}`, { metric: fact.metric, element })
     }
@@ -449,6 +491,20 @@ export interface TradeTurnover {
   reason: 'total_not_complete' | 'not_checked' | 'flow_not_on_statement' | 'no_flow' | null
 }
 
+/**
+ * The start of the durations of each period end in one filing and scope; null when they have more than one (a period
+ * of another length beside the year): no duration of that end is taken then, whatever the order of the rows.
+ */
+export function durationStarts(facts: ReadonlyArray<{ periodStart: string | null; periodEnd: string }>): Map<string, string | null> {
+  const out = new Map<string, string | null>()
+  for (const fact of facts) {
+    if (fact.periodStart == null) continue
+    const known = out.get(fact.periodEnd)
+    out.set(fact.periodEnd, known === undefined || known === fact.periodStart ? fact.periodStart : null)
+  }
+  return out
+}
+
 const DAY = 24 * 60 * 60 * 1000
 const periodDays = (start: string | null, end: string) => {
   if (!start) return null
@@ -466,6 +522,8 @@ const periodDays = (start: string | null, end: string) => {
  */
 export function filingTradeTurnover(facts: TurnoverFact[], scope: ConsolidationScope, check: StatementCheckResult | null): TradeTurnover[] {
   const own = facts.filter((fact) => fact.consolidationScope === scope)
+  const starts = durationStarts(own)
+  const scopeCheck = check?.version === MONEY_FLOW_STATEMENT_CHECK_VERSION ? check.scopes[scope] : undefined
   const out: TradeTurnover[] = []
   for (const periodEnd of [...new Set(own.map((fact) => fact.periodEnd))].sort().reverse()) {
     for (const side of ['receivables', 'payables'] as const) {
@@ -475,11 +533,14 @@ export function filingTradeTurnover(facts: TurnoverFact[], scope: ConsolidationS
           lines[fact.metric] = { value: fact.value, sourceConcept: fact.sourceConcept }
         }
       }
-      const total = tradeTotal(side, lines, check?.version === MONEY_FLOW_STATEMENT_CHECK_VERSION ? check.scopes[scope]?.itemLines[periodEnd]?.[side] : undefined)
+      // With a check, its lines of the side at that end (none too): a line not read leaves the total partial.
+      const total = tradeTotal(side, lines, scopeCheck ? scopeCheck.itemLines[periodEnd]?.[side] ?? [] : undefined)
       if (total.status === 'none') continue
       const ifrs = total.whole != null && localName(total.whole.sourceConcept).endsWith('IFRS')
-      const flowFact = own.find((fact) => fact.periodEnd === periodEnd && fact.metric === TURNOVER_FLOW[side]
-        && localName(fact.sourceConcept).endsWith('IFRS') === ifrs)
+      // The year's flow by its start and end: one row, or none is taken.
+      const flowFacts = own.filter((fact) => fact.periodEnd === periodEnd && fact.metric === TURNOVER_FLOW[side] && fact.periodStart != null
+        && fact.periodStart === starts.get(periodEnd) && localName(fact.sourceConcept).endsWith('IFRS') === ifrs)
+      const flowFact = flowFacts.length === 1 ? flowFacts[0] : undefined
       const days = flowFact ? periodDays(flowFact.periodStart, flowFact.periodEnd) : null
       const flow = flowFact && days ? { metric: flowFact.metric, value: flowFact.value, sourceConcept: flowFact.sourceConcept, days } : null
       const reason: TradeTurnover['reason'] = total.status !== 'complete' ? 'total_not_complete'

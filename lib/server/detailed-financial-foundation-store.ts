@@ -311,34 +311,55 @@ export async function loadDetailedFinancialFactsOfDocument(documentId: string): 
   return result.rows.map((row) => rowToFact({ ...row }))
 }
 
+/**
+ * Which ingestion of a document stored its rows: the parser version, the time its checkpoint was written and the rows
+ * it says it kept. The ingestion replaces a document's rows and writes this checkpoint in one transaction
+ * (storeDetailedFinancialDocument), so rows replaced again give another value; a check of the rows keeps the value it
+ * read them under, and is used only while the document's checkpoint still gives the same one. (The time is in
+ * seconds: two ingestions of one document within one second would give one value.)
+ */
+export interface DocumentIngestion {
+  parserVersion: string | null
+  updatedAt: number
+  rows: number
+}
+
+export function sameIngestion(a: DocumentIngestion | null | undefined, b: DocumentIngestion | null | undefined): boolean {
+  return a != null && b != null && (a.parserVersion ?? null) === (b.parserVersion ?? null) && a.updatedAt === b.updatedAt && a.rows === b.rows
+}
+
+/** The columns that give a document's ingestion (the detailed_financial checkpoint row `document`). */
+export const INGESTION_COLUMNS = `
+  CASE WHEN json_valid(document.details_json) THEN json_extract(document.details_json, '$.parserVersion') END AS ingestion_parser_version,
+  document.updated_at AS ingestion_updated_at, document.persisted_rows AS ingestion_rows`
+
+export function ingestionOf(row: Record<string, unknown>): DocumentIngestion {
+  const version = row.ingestion_parser_version
+  return { parserVersion: typeof version === 'string' ? version : null, updatedAt: Number(row.ingestion_updated_at), rows: Number(row.ingestion_rows) }
+}
+
 export interface DocumentToCheck {
   documentId: string
   /** The parser version the document's rows were stored by (null: rows kept from an earlier parse). */
   parserVersion: string | null
-  /** The document's last check of the type, if any. */
-  check: { status: string; details: Record<string, unknown> } | null
-}
-
-function details(json: unknown): Record<string, unknown> | null {
-  if (json == null) return null
-  try {
-    const value = JSON.parse(String(json))
-    return value && typeof value === 'object' ? value as Record<string, unknown> : null
-  } catch {
-    return null
-  }
+  ingestion: DocumentIngestion
+  /** The document's last check of the type, if any: its status, check version and the ingestion it read. */
+  check: { status: string; version: string | null; ingestion: DocumentIngestion | null } | null
 }
 
 /**
  * Documents read by the detailed-financial ingestion (completed, or no_data that may keep rows of an earlier parse),
- * with their last check of the given type.
+ * with their last check of the given type. Only the values compared are read out of the records (json_extract).
  */
 export async function listDocumentsToCheck(checkType: string): Promise<DocumentToCheck[]> {
   await ensureReady()
+  const field = (path: string) => `CASE WHEN json_valid(checked.details_json) THEN json_extract(checked.details_json, '${path}') END`
   const result = await client.execute({
     sql: `
-      SELECT document.checkpoint_key AS document_id, document.details_json AS read_details,
-        checked.status AS check_status, checked.details_json AS check_details
+      SELECT document.checkpoint_key AS document_id, ${INGESTION_COLUMNS},
+        checked.status AS check_status, ${field('$.version')} AS check_version,
+        ${field('$.ingestion.parserVersion')} AS check_parser_version, ${field('$.ingestion.updatedAt')} AS check_updated_at,
+        ${field('$.ingestion.rows')} AS check_rows
       FROM financial_foundation_backfill_checkpoints AS document
       LEFT JOIN financial_foundation_backfill_checkpoints AS checked
         ON checked.checkpoint_type = ? AND checked.checkpoint_key = document.checkpoint_key
@@ -348,11 +369,17 @@ export async function listDocumentsToCheck(checkType: string): Promise<DocumentT
     args: [checkType],
   })
   return result.rows.map((row) => {
-    const version = details(row.read_details)?.parserVersion
+    const ingestion = ingestionOf(row)
+    const [updatedAt, rows] = [row.check_updated_at, row.check_rows].map((value) => (value == null ? null : Number(value)))
     return {
       documentId: String(row.document_id),
-      parserVersion: typeof version === 'string' ? version : null,
-      check: row.check_status == null ? null : { status: String(row.check_status), details: details(row.check_details) ?? {} },
+      parserVersion: ingestion.parserVersion,
+      ingestion,
+      check: row.check_status == null ? null : {
+        status: String(row.check_status),
+        version: nullableText(row.check_version),
+        ingestion: updatedAt == null || rows == null ? null : { parserVersion: nullableText(row.check_parser_version), updatedAt, rows },
+      },
     }
   })
 }

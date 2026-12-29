@@ -80,10 +80,12 @@ function checkDiagram(diagram: Drawn, where: string) {
     if (b === 0) sinks += a
     const g = gives.get(item.id) ?? 0
     const t = takes.get(item.id) ?? 0
-    if (g > 0 || t > 0) {
+    // An item below zero that no item above zero reaches (債務超過 holds all of it) is drawn without a link.
+    const unreached = diagram.statement === 'bs' && a === 0 && b === 0 && g === 0 && t === 0 && (item.value?.value ?? 0) < 0
+    if (g > 0 || t > 0 || unreached) {
       assert.ok(diagram.statement === 'bs' && b === 0 && !(g > 0 && t > 0), `${where} ${item.id}`)
       assert.ok(g > 0 ? item.value!.value! > 0 && a + g === item.value!.value! : item.value!.value! < 0 && a === 0 && t <= -item.value!.value!, `${where} ${item.id}`)
-      short += t > 0 ? -item.value!.value! - t : 0
+      short += t > 0 || unreached ? -item.value!.value! - t : 0
       assert.equal(item.flow, Math.abs(item.value!.value!), `${where} ${item.id}`)
     } else {
       assert.equal(item.flow, Math.max(a, b), `${where} ${item.id}`)
@@ -384,13 +386,15 @@ function checkDiagram(diagram: Drawn, where: string) {
       if (value.kind === 'not_filed') notFiled += 1
     }
   }
-  assert.equal(Object.values(unread).flat().length, 115)
+  assert.equal(Object.values(unread).flat().length, 116)
   assert.deepEqual(unread.inventories.sort(), ['1972', '4494', '7819'])
   // Receivables and payables whose parts the balance sheet's lines place (2026-12-28) are drawn: 17 filings of 9
   // companies are left (company-specific lines, the note's 売掛金 of 4771 and 276A, two standards in 4494).
   assert.deepEqual([...new Set(unread.receivables)].sort(), ['1972', '1981', '276A', '3003', '4494', '4771', '6501', '7351', '9110'])
   assert.equal(unread.receivables.length, 17)
-  assert.equal(unread.payables, undefined)
+  // 4494's payables: the balance sheet's line read is its Japanese GAAP one; its IFRS statements are the ones read
+  // (Codex 2026-12-29), so its IFRS line is shown as not made into the item.
+  assert.deepEqual(unread.payables, ['4494'])
   const shiga = periodOf(row('S100YKNS'))[0].items.receivables
   assert.deepEqual([shiga.kind, shiga.value, shiga.concepts.map((concept) => concept.split(':')[1])],
     ['sum_of_parts', 32_997_000_000, ['AccountsReceivableTrade', 'NotesReceivableTrade', 'ContractAssets']])
@@ -402,9 +406,10 @@ function checkDiagram(diagram: Drawn, where: string) {
     const [period] = periodOf(item)
     return period.standard === 'ifrs' || period.items.equity_method.kind === 'not_filed'
   }))
-  // Every other item lacking is not on its statement (2,214, the other standard's items included: of the items each
-  // standard's diagrams use, 798).
-  assert.equal(notFiled, 2214)
+  // Every other item lacking is not on its statement (2,220, the other standard's items included: of the items each
+  // standard's diagrams use, 798). 4494's six Japanese GAAP items (経常利益 and the like) are among them since its IFRS
+  // statements alone are read (Codex 2026-12-29).
+  assert.equal(notFiled, 2220)
   // A rest names the items it stands for that the statement shows as a line not read: 9511's 営業費用（差し引き）.
   const okinawa = restsOf(drawn(plDiagram(periodOf(row('S100YGEA'))[0]))).find((rest) => rest.node.label === '営業費用（差し引き）')!
   assert.deepEqual(okinawa.unread, ['cost_of_sales', 'sga'])
@@ -491,6 +496,96 @@ function checkDiagram(diagram: Drawn, where: string) {
   const sanyo = drawn(bsDiagram(periodOf(row('S100YGLY'))[0]))
   assert.deepEqual(sanyo.aside.map((item) => item.id), ['shareholders_equity'])
   assert.deepEqual(sanyo.links.filter((link) => link.deduction).map((link) => [link.from, link.to]), [['retained_earnings', 'treasury_stock'], ['retained_earnings', 'aoci'], ['subscription_rights', 'aoci']])
+}
+
+// 10. The Codex review of 2026-12-29 (PR-B), each case from a real record changed on purpose.
+{
+  const okuwaRow = row('S100Y362')
+  // 8217 as if its top line were 営業収益 (売上高 and 営業収入 together, no 売上高 line) and 営業総利益 the gross line:
+  // 営業収入 is then not added again after it. Before the fix the step to 営業利益 had a rest of 営業収入 (13,106m).
+  const sales = okuwaRow.facts.find(([metric]) => metric === 'filed_revenue')!
+  const extra = okuwaRow.facts.find(([metric]) => metric === 'operating_revenue_other_than_sales')![1]
+  const asTotal = factsOf(okuwaRow).map((fact) => (fact.metric === 'filed_revenue' ? { ...fact, sourceConcept: 'jppfs_cor:OperatingRevenue1', value: sales[1] + extra }
+    : fact.metric === 'gross_profit' ? { ...fact, value: fact.value + extra } : fact))
+  const total = periodOf(okuwaRow, asTotal)[0]
+  assert.equal(total.items.operating_revenue.value, extra)
+  const pl = drawn(plDiagram(total))
+  checkDiagram(pl, 'S100Y362 as 営業収益')
+  assert.ok(!nodeOf(pl, 'operating_revenue'))
+  assert.deepEqual(restsOf(pl).filter((rest) => rest.id === 'pl_rest_1'), [])
+  const turnover = drawn(turnoverDiagram(total))
+  assert.ok(!nodeOf(turnover, 'operating_revenue'))
+  assert.equal(turnover.rests.length, drawn(turnoverDiagram(periodOf(okuwaRow)[0])).rests.length)
+
+  // 6740 with 自己株式 of 5,000m (and 債務超過 larger by as much): 資本金 and the others run out on 累積損失, so
+  // 自己株式 is given nothing. Before the fix it was left out of the diagram.
+  const jdiRow = row('S100YH91')
+  const more = 5_000_000_000
+  const withTreasury = factsOf(jdiRow).map((fact) => (fact.periodEnd !== '2026-03-31' ? fact
+    : fact.metric === 'treasury_stock' ? { ...fact, value: -more }
+      : ['shareholders_equity', 'total_equity'].includes(fact.metric) ? { ...fact, value: fact.value - more }
+        : fact.metric === 'total_liabilities' ? { ...fact, value: fact.value + more } : fact))
+  const bs = drawn(bsDiagram(periodOf(jdiRow, withTreasury)[0]))
+  checkDiagram(bs, 'S100YH91 with 自己株式')
+  assert.deepEqual([nodeOf(bs, 'treasury_stock')?.flow, bs.links.filter((link) => link.from === 'treasury_stock' || link.to === 'treasury_stock')], [more, []])
+
+  // 4494 files its standalone statements in both standards: only the IFRS ones are read, in whatever order the
+  // facts come. Before the fix the first fact of each item was taken, so the order decided the standard.
+  const twoRow = rows.find((item) => item.ticker === '4494')!
+  // The same period in either order, and no trade or inventory total (they would be made from both standards' lines).
+  assert.deepEqual(periodOf(twoRow, factsOf(twoRow).reverse()), periodOf(twoRow))
+  for (const facts of [factsOf(twoRow), factsOf(twoRow).reverse()]) {
+    const [period] = periodOf(twoRow, facts)
+    assert.deepEqual([period.items.receivables.value, period.items.payables.value, period.items.inventories.value, period.days.receivables, period.days.payables], [null, null, null, null, null])
+  }
+  // A Japanese GAAP total assets of another period end (a note of the year before, say) is not two standards: 4005's
+  // IFRS period keeps its items with one added.
+  const ifrsRow = row('S100YAUO')
+  const noted = factsOf(ifrsRow).find((fact) => fact.metric === 'total_assets')!
+  const otherEnd = { ...noted, sourceConcept: 'jppfs_cor:Assets', periodEnd: '2019-03-31' }
+  assert.deepEqual(periodOf(ifrsRow, [...factsOf(ifrsRow), otherEnd]), periodOf(ifrsRow))
+  for (const facts of [factsOf(twoRow), factsOf(twoRow).reverse()]) {
+    const period = periodOf(twoRow, facts)[0]
+    assert.equal(period.standard, 'ifrs')
+    for (const [key, value] of Object.entries(period.items)) {
+      for (const concept of value.concepts) assert.ok(concept.endsWith('IFRS'), `4494 ${key} ${concept}`)
+    }
+    assert.equal(period.items.total_assets.value, 7_791_276_000)
+    assert.equal(period.items.profit.value, 377_611_000)
+  }
+
+  // 設備投資 is not the parser's sum of parts that are on no statement (its element is checked, as the parts').
+  const capexRow = rows.find((item) => item.facts.some(([metric, , concept]) => metric === 'capex' && !concept.includes(':'))
+    && item.facts.some(([metric]) => metric === 'capex_property_plant_equipment'))!
+  const offCapex = { ...capexRow.check, scopes: { ...capexRow.check.scopes, [capexRow.scope]: { ...capexRow.check.scopes[capexRow.scope]!,
+    notOnStatement: [...capexRow.check.scopes[capexRow.scope]!.notOnStatement,
+      ...capexRow.facts.filter(([metric]) => metric.startsWith('capex_')).map(([metric, , concept]) => ({ metric, element: concept.split(':').at(-1)! }))] } } }
+  const offPeriod = flowPeriods({ documentId: capexRow.docID, publishedAt: '2026-06-30T00:00:00', scope: capexRow.scope, facts: factsOf(capexRow), check: offCapex })[0]
+  assert.notEqual(periodOf(capexRow)[0].items.capex.value, null)
+  // Before the fix it was that sum, with no element (kind sum_of_parts, concepts []).
+  assert.ok(offPeriod.items.capex.value == null || offPeriod.items.capex.concepts.length > 0, JSON.stringify(offPeriod.items.capex))
+
+  // A value the parser added up whose parts the check did not find on the statements (named by its metric, Codex
+  // PRB-r5 2) is left out: 日産 (S100YH2B)'s 借入金など（流動）, 短期借入金 + 1年内返済予定の長期借入金.
+  const nissanRow = row('S100YH2B')
+  assert.ok(nissanRow.facts.some(([metric, , concept]) => metric === 'short_term_debt' && concept === 'short_term_debt'))
+  assert.equal(periodOf(nissanRow)[0].items.short_debt.kind, 'sum_of_parts')
+  const nissanScope = nissanRow.check.scopes[nissanRow.scope]!
+  const unconfirmed = { ...nissanRow.check, scopes: { ...nissanRow.check.scopes, [nissanRow.scope]: { ...nissanScope,
+    notOnStatement: [...nissanScope.notOnStatement, { metric: 'short_term_debt' as const, element: 'short_term_debt' }] } } }
+  const leftOut = flowPeriods({ documentId: nissanRow.docID, publishedAt: '2026-06-30T00:00:00', scope: nissanRow.scope, facts: factsOf(nissanRow), check: unconfirmed })[0]
+  assert.equal(leftOut.items.short_debt.value, null)
+
+  // Sales of nine months beside those of the year at one end (made up on 4005's, Codex PRB-r5 4): which row is the
+  // year's is not told, so no duration of that end is taken, in either order. Before the fix the first row was.
+  const sumitomo = row('S100YAUO')
+  const year = factsOf(sumitomo).find((fact) => fact.metric === 'filed_revenue')!
+  const nine = { ...year, periodStart: `${year.periodEnd.slice(0, 4)}-01-01`, value: Math.round(year.value * 0.7) }
+  const [first, last] = [periodOf(sumitomo, [nine, ...factsOf(sumitomo)]), periodOf(sumitomo, [...factsOf(sumitomo), nine])]
+  assert.deepEqual(first, last)
+  assert.deepEqual([first[0].items.sales.value, first[0].items.operating_income.value, first[0].items.total_assets.value != null],
+    [null, null, true])
+  assert.equal(periodOf(sumitomo)[0].items.sales.value, year.value)
 }
 
 console.log('money-flow diagrams: ok')

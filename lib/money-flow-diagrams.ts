@@ -1,7 +1,7 @@
 import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
 import type { ConsolidationScope } from '@/lib/financial-foundation'
 import {
-  filingInventoryTotals, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION,
+  durationStarts, filingInventoryTotals, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION,
   type StatementCheckResult, type TurnoverFact,
 } from '@/lib/money-flow-statement-check'
 
@@ -177,26 +177,51 @@ const STANDARD_ONLY: Partial<Record<FlowItemKey, 'japan' | 'ifrs'>> = {
 }
 
 /**
+ * What the diagrams and the read model's totals read of a filing's scope: the facts on its statements (by a check of
+ * the current version; null without one), its standard told by the elements of 総資産, and whether it carries both
+ * standards at one period end (4494 files its standalone statements in Japanese GAAP and in IFRS). Then only the
+ * elements of IFRS are read, so no item comes from the other; a value the parser added up (no element) cannot tell its
+ * standard and is left out; and the trade and inventory totals, made from all of the scope's lines, both standards
+ * together, are not given. All of it whatever the order of the lines.
+ */
+export function filingScope(filing: { scope: ConsolidationScope; facts: TurnoverFact[]; check: StatementCheckResult | null }) {
+  const { scope, check } = filing
+  if (check?.version !== MONEY_FLOW_STATEMENT_CHECK_VERSION || !check.scopes[scope]) return null
+  const offStatement = new Set(check.scopes[scope]!.notOnStatement.map((item) => `${item.metric}|${item.element}`))
+  const onStatement = filing.facts.filter((fact) => fact.consolidationScope === scope && !offStatement.has(`${fact.metric}|${localName(fact.sourceConcept)}`))
+  const isIfrs = (fact: TurnoverFact) => localName(fact.sourceConcept).endsWith('IFRS')
+  const assets = onStatement.filter((fact) => fact.metric === 'total_assets')
+  const ifrs = assets.some(isIfrs)
+  const twoStandards = ifrs && assets.some((fact) => !isIfrs(fact) && assets.some((other) => isIfrs(other) && other.periodEnd === fact.periodEnd))
+  return { ifrs, twoStandards, own: twoStandards ? onStatement.filter((fact) => fact.sourceConcept.includes(':') && isIfrs(fact)) : onStatement }
+}
+
+/**
  * The items of each period a filing reports (its own year and the year before), from the facts of its scope.
  * Values read from an element on none of the scope's statements (a note) are not filed. Without a statement
  * check of the current version nothing is told apart, so no period is given.
  */
 export function flowPeriods(filing: { documentId: string; publishedAt: string; scope: ConsolidationScope; facts: TurnoverFact[]; check: StatementCheckResult | null }): FlowPeriod[] {
-  const { documentId, publishedAt, scope, check } = filing
-  if (check?.version !== MONEY_FLOW_STATEMENT_CHECK_VERSION || !check.scopes[scope]) return []
-  const offStatement = new Set(check.scopes[scope]!.notOnStatement.map((item) => `${item.metric}|${item.element}`))
-  const own = filing.facts.filter((fact) => fact.consolidationScope === scope && !offStatement.has(`${fact.metric}|${localName(fact.sourceConcept)}`))
-  const trade = filingTradeTurnover(filing.facts, scope, check)
-  const inventory = filingInventoryTotals(filing.facts, scope, check)
+  const { documentId, publishedAt, scope } = filing
+  const read = filingScope(filing)
+  if (!read) return []
+  const check = filing.check!
+  const { ifrs, twoStandards, own } = read
+  const trade: ReturnType<typeof filingTradeTurnover> = twoStandards ? [] : filingTradeTurnover(filing.facts, scope, check)
+  const inventory: ReturnType<typeof filingInventoryTotals> = twoStandards ? [] : filingInventoryTotals(filing.facts, scope, check)
+  // A duration is taken by its period's start and end (one start for the end, one row of the metric), else not at all.
+  const starts = durationStarts(own)
   const durationEnds = [...new Set(own.filter((fact) => fact.periodStart).map((fact) => fact.periodEnd))].sort().reverse()
   const instantEnds = [...new Set(own.map((fact) => fact.periodEnd))].sort()
-  const ifrs = own.some((fact) => fact.metric === 'total_assets' && localName(fact.sourceConcept).endsWith('IFRS'))
   const none = (concepts: string[] = []): FlowValue => ({ value: null, kind: 'not_filed', concepts, documentId, publishedAt })
   // A line under the unit can be filed as -0 (6740's 自己株式): kept as 0.
   const of = (value: number, kind: FlowKind, concepts: string[], extra: Partial<FlowValue> = {}): FlowValue => ({ value: value + 0, kind, concepts, documentId, publishedAt, ...extra })
 
   return durationEnds.slice(0, 2).map((periodEnd): FlowPeriod => {
-    const at = (metric: DetailedFinancialMetric, end = periodEnd) => own.find((fact) => fact.metric === metric && fact.periodEnd === end)
+    const at = (metric: DetailedFinancialMetric, end = periodEnd) => {
+      const found = own.filter((fact) => fact.metric === metric && fact.periodEnd === end && (fact.periodStart == null || fact.periodStart === starts.get(end)))
+      return found.length === 1 ? found[0] : undefined
+    }
     const read = (metric: DetailedFinancialMetric, end = periodEnd): FlowValue => {
       const fact = at(metric, end)
       if (!fact) return none()
@@ -224,7 +249,8 @@ export function flowPeriods(filing: { documentId: string; publishedAt: string; s
     const combined = at('purchase_of_noncurrent_assets')
     items.capex = capexParts.length > 0 && capexParts.every((part) => part.kind === 'filed')
       ? of(-capexParts.reduce((sum, part) => sum + part.value!, 0), capexParts.length > 1 ? 'sum_of_parts' : 'filed', capexParts.flatMap((part) => part.concepts))
-      : capex ? { ...read('capex'), value: 0 - capex.value } : combined ? of(combined.value, 'filed', [combined.sourceConcept]) : none()
+      // The parser's own sum of the parts is not used: its parts are read above, or are not on a statement.
+      : capex?.sourceConcept.includes(':') ? { ...read('capex'), value: 0 - capex.value } : combined ? of(combined.value, 'filed', [combined.sourceConcept]) : none()
     const parts = BORROWING_PARTS.flatMap((metric) => (at(metric) ? [at(metric)!] : []))
     items.borrowings = parts.length === 0 ? none()
       : of(parts.reduce((sum, fact) => sum + fact.value, 0), parts.length > 1 ? 'sum_of_parts' : 'filed', parts.map((fact) => fact.sourceConcept))
@@ -329,11 +355,18 @@ const cost = (key: FlowItemKey): Term => ({ key, sign: 'cost' })
 const gain = (key: FlowItemKey): Term => ({ key, sign: 'gain' })
 const sub = (key: FlowItemKey): Term => ({ key, merge: true })
 
+/**
+ * 営業収入 is added only beside 売上高 (8217・9846・2747, owner decision 2026-12-28). Where the top line read is 営業収益
+ * (no 売上高) or another, it may already hold 営業収入: it is then not added again, and stays an item as filed.
+ */
+const operatingRevenueBesideSales = (period: FlowPeriod) => period.items.operating_revenue.value != null
+  && period.items.sales.concepts.length === 1 && localName(period.items.sales.concepts[0]) === 'NetSales'
+
 function plEquations(period: FlowPeriod): Equation[] {
   const i = period.items
   if (period.standard === 'japan') {
-    // 営業収入 beside 売上高 comes in after 売上総利益 (8217・9846・2747, owner decision 2026-12-28).
-    const revenue = i.operating_revenue.value != null ? [gain('operating_revenue')] : []
+    // 営業収入 beside 売上高 comes in after 売上総利益.
+    const revenue = operatingRevenueBesideSales(period) ? [gain('operating_revenue')] : []
     return [
       { left: [{ key: 'sales' }], right: [cost('cost_of_sales'), sub('gross_profit')] },
       { left: [sub('gross_profit'), ...revenue], right: [cost('sga'), sub('operating_income')] },
@@ -481,6 +514,8 @@ function build(statement: FlowStatement, period: FlowPeriod, equations: Equation
   const flowOut = new Map<string, number>()
   const given = new Map<string, number>()
   const taken = new Map<string, number>()
+  // Items below zero that no item above zero reaches (債務超過 holds all of them): drawn without a link.
+  const unreached = new Set<string>()
   const links: FlowLink[] = []
   const rests: Extract<FlowDiagram, { ok: true }>['rests'] = []
   const node = (id: string, make: () => FlowNode) => nodes.get(id) ?? nodes.set(id, make()).get(id)!
@@ -590,7 +625,11 @@ function build(statement: FlowStatement, period: FlowPeriod, equations: Equation
       const whole = equation.left[0]?.key
       const above = rightSide.filter((term) => term.id !== whole).map((term) => ({ ...term }))
       fill(leftSide.filter((term) => term.id === whole).map((term) => ({ ...term })), above)
-      fill(above.filter((term) => term.amount > 0), leftSide.filter((term) => term.id !== whole).map((term) => ({ ...term })), 'deduction')
+      const below = leftSide.filter((term) => term.id !== whole).map((term) => ({ ...term }))
+      fill(above.filter((term) => term.amount > 0), below, 'deduction')
+      // One the items above zero run out before (資本金 50, 利益剰余金 −100, 自己株式 −50) is still an item: as tall as
+      // its value, given nothing.
+      for (const term of below) if (!taken.has(term.id)) { taken.set(term.id, 0); unreached.add(term.id) }
     } else {
       fill(leftSide.map((term) => ({ ...term })), rightSide.map((term) => ({ ...term })), equation.bridge ? 'balance' : undefined)
     }
@@ -633,7 +672,7 @@ function build(statement: FlowStatement, period: FlowPeriod, equations: Equation
     const value = period.items[key]
     return value.value == null || used.has(key) ? [] : [{ id: key, label: labelOf(period, key, value.value < 0), flow: 0, value, opposite: value.value < 0 }]
   })
-  return { statement, ok: true, nodes: [...nodes.values()].filter((item) => used.has(item.id)), links, rests, aside: asideNodes }
+  return { statement, ok: true, nodes: [...nodes.values()].filter((item) => used.has(item.id) || unreached.has(item.id)), links, rests, aside: asideNodes }
 }
 
 /** The P/L subtotals that are not bands when below zero (what flows into them goes on to where they go). */
@@ -665,7 +704,7 @@ export function turnoverDiagram(period: FlowPeriod): FlowDiagram & { ratios: Rec
   const diagram = build('turnover', period, [
     ...assetEquations(period),
     {
-      left: [{ key: 'sales' }, ...(i.operating_revenue.value != null ? [{ key: 'operating_revenue' } as Term] : [])],
+      left: [{ key: 'sales' }, ...(operatingRevenueBesideSales(period) ? [{ key: 'operating_revenue' } as Term] : [])],
       right: [cost('cost_of_sales'), cost('sga'), { key: 'operating_income' }], rest: 'その他（差し引き）',
     },
   ])

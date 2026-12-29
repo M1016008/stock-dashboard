@@ -95,6 +95,28 @@ for (const ticker of ['1848', '1720', '1420']) {
   assert.ok(of(ticker).payables.parts.electronically_recorded_obligations, ticker)
   assert.equal(partialBecause(ticker, 'payables'), 'part_place_unknown')
 }
+// The table's total with the balance sheet's lines given (Codex PRB-r5 3): a line of the side the parser does not read
+// leaves it partial (made up: 受取手形及び売掛金 beside a 契約資産 line not read; an IFRS line beside 契約資産).
+// 設備関係 and non-current look-alikes are not trade lines (3896, 6666: ElectronicallyRecordedObligationsFacilitiesCL;
+// 5482: TradeAndOtherReceivablesNCAIFRS), and a whole line the look-alikes miss is the check's to place (9110).
+const notesAndAccounts = { accounts_receivable: { value: 9, sourceConcept: 'jppfs_cor:NotesAndAccountsReceivableTrade' } }
+assert.equal(tradeTotal('receivables', notesAndAccounts, ['NotesAndAccountsReceivableTrade']).value, 9)
+assert.deepEqual([tradeTotal('receivables', notesAndAccounts, ['NotesAndAccountsReceivableTrade', 'ContractAssets'])].map((total) => [total.status, total.reason, total.value]),
+  [['partial', 'unread_line', null]])
+const ifrsLine = { accounts_receivable: { value: 7, sourceConcept: 'jpigp_cor:TradeAndOtherReceivablesCAIFRS' } }
+assert.equal(tradeTotal('receivables', ifrsLine, ['TradeAndOtherReceivablesCAIFRS', 'ContractAssetsCAIFRS']).reason, 'unread_line')
+assert.equal(tradeTotal('receivables', ifrsLine, ['TradeAndOtherReceivablesCAIFRS', 'TradeAndOtherReceivablesNCAIFRS']).value, 7)
+assert.equal(tradeTotal('payables', { accounts_payable: { value: 5, sourceConcept: 'jppfs_cor:NotesAndAccountsPayableTrade' } },
+  ['NotesAndAccountsPayableTrade', 'ElectronicallyRecordedObligationsFacilitiesCL']).value, 5)
+assert.equal(tradeTotal('payables', { accounts_payable: { value: 3, sourceConcept: 'jppfs_cor:NotesAndOperatingAccountsPayableTrade' } }, []).value, 3)
+// Where the table cannot place a part, the look-alikes are left out as well (Codex PRB-r6 4; made up: 受取手形・完成工事未収入金等
+// and 売掛金 both on the statement, beside a non-current line).
+assert.deepEqual([tradeTotal('receivables', {
+  accounts_receivable: { value: 10, sourceConcept: 'jppfs_cor:NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS' },
+  accounts_receivable_trade: { value: 3, sourceConcept: 'jppfs_cor:AccountsReceivableTrade' },
+}, ['NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS', 'AccountsReceivableTrade', 'LongTermAccountsReceivableNCA'])]
+  .map((total) => [total.status, total.value]), [['complete', 13]])
+
 // 売掛金 next to 受取手形・完成工事未収入金等 may be in it or a line of its own (no such filing among the 149).
 assert.equal(tradeTotal('receivables', {
   accounts_receivable: { value: 10, sourceConcept: 'jppfs_cor:NotesReceivableAccountsReceivableFromCompletedConstructionContractsAndOtherCNS' },
