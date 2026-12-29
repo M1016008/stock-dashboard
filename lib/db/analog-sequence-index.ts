@@ -72,7 +72,27 @@ type RawMetaRow = {
 const globalForAnalogIndex = global as unknown as {
   analogSequenceClients?: Partial<Record<AnalogSequenceMarket, Client>>
   analogSequencePaths?: Partial<Record<AnalogSequenceMarket, string>>
+  analogSequenceIdentities?: Partial<Record<AnalogSequenceMarket, string | null>>
   analogSequenceReady?: Partial<Record<AnalogSequenceMarket, Promise<void>>>
+}
+
+// The weekly swaps a new index in under the same name (fs.renameSync in ensure-us-adjusted-foundation.ts), so the path alone
+// does not show a new file: compare dev:ino too, as lib/db/us-analytics.ts does (report-15 10-1-1).
+function fileIdentity(dbPath: string): string | null {
+  try {
+    const stat = fs.statSync(dbPath)
+    return `${stat.dev}:${stat.ino}`
+  } catch {
+    return null
+  }
+}
+
+// The replaced client may still serve a request that started before the swap; close it later.
+function retireClient(client: Client): void {
+  const timer = setTimeout(() => {
+    try { client.close() } catch { /* already detached from new requests */ }
+  }, 120_000)
+  timer.unref()
 }
 
 function positiveInteger(value: string | undefined, fallback: number): number {
@@ -112,14 +132,20 @@ function getClient(market: AnalogSequenceMarket): Client | null {
   const dbPath = resolveAnalogSequenceIndexPath(market)
   globalForAnalogIndex.analogSequenceClients ??= {}
   globalForAnalogIndex.analogSequencePaths ??= {}
+  globalForAnalogIndex.analogSequenceIdentities ??= {}
+  const identity = fileIdentity(dbPath)
+  const current = globalForAnalogIndex.analogSequenceClients[market]
   if (
-    !globalForAnalogIndex.analogSequenceClients[market]
+    !current
     || globalForAnalogIndex.analogSequencePaths[market] !== dbPath
+    || globalForAnalogIndex.analogSequenceIdentities[market] !== identity
   ) {
     const client = openOptionalGuardedReadOnlyClient(dbPath, 'analog-sequence-read')
     if (!client) return null
+    if (current) retireClient(current)
     globalForAnalogIndex.analogSequenceClients[market] = client
     globalForAnalogIndex.analogSequencePaths[market] = dbPath
+    globalForAnalogIndex.analogSequenceIdentities[market] = identity
     if (globalForAnalogIndex.analogSequenceReady) delete globalForAnalogIndex.analogSequenceReady[market]
   }
   return globalForAnalogIndex.analogSequenceClients[market]!
