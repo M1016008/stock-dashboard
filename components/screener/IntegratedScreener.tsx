@@ -380,7 +380,8 @@ export function IntegratedScreener() {
     fetch(`/api/screener/sparklines?${new URLSearchParams({ date: response.snapshotDate, tickers })}`, { cache: 'no-store', signal: controller.signal })
       .then((result) => (result.ok ? result.json() : null))
       .then((body: { series?: Record<string, number[]> } | null) => setSparklines({ response, series: body?.series ?? {} }))
-      .catch(() => { /* 中断（次の結果に替わった）か通信が切れたとき。線は空けたまま。HTTP の失敗は上で「—」にする */ })
+      // 中断（次の結果に替わった）ときは空けたまま。通信が切れた・読めなかったときは、HTTP の失敗と同じく「—」（Codex 12/30）
+      .catch((cause) => { if ((cause as Error).name !== 'AbortError') setSparklines({ response, series: {} }) })
     return () => controller.abort()
   }, [response])
 

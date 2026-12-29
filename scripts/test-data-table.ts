@@ -199,6 +199,8 @@ assert.match(integrated, /pendingTableScroll\.current = parsePendingTableScroll\
 assert.match(integrated, /const key = tableSearchKey\(state\)\n\s+const timer = window\.setTimeout/)
 assert.match(integrated, /responseKey\.current = key\n\s+setResponse\(payload\)/)
 assert.match(integrated, /setError\(cause instanceof Error \? cause\.message : String\(cause\)\)\n[^\n]*\n\s+pendingTableScroll\.current = null/)
+// 20日の値動きの読み込みが通信で切れたときも「—」にする（中断のときだけ空けたまま。Codex 12/30）
+assert.match(integrated, /\.catch\(\(cause\) => \{ if \(\(cause as Error\)\.name !== 'AbortError'\) setSparklines\(\{ response, series: \{\} \}\) \}\)/)
 // 箱の位置の決め方（components/screener/table-scroll.ts）
 const base = { asOf: '', conditions: [{ metric: 'roe', operator: 'gte', value: 10 }], sort: 'marketCap', direction: 'desc', page: 0 }
 const keyA = tableSearchKey(base)

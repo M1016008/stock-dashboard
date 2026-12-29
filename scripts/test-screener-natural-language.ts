@@ -30,6 +30,12 @@ async function proposal(query: string) {
 }
 
 async function main() {
+  // 終値（③ T3b）は、円と向きがあるときだけ代わりの読み方でも条件にする（Codex 12/30）
+  const withPrice = await proposal('ROE 10%以上、終値1,000円以下')
+  assertCondition(withPrice.conditions, 'roe', 'gte', 10)
+  assertCondition(withPrice.conditions, 'price', 'lte', 1000)
+  assertCondition((await proposal('株価500円以上の銘柄')).conditions, 'price', 'gte', 500)
+  assert.ok(!(await proposal('株価1000円の銘柄')).conditions.some((item) => item.metric === 'price'), '向きが無いときは決めない')
   const largeValue = await proposal('ROEが高くて割安な大型株')
   assertCondition(largeValue.conditions, 'roe', 'gte', 10)
   assertCondition(largeValue.conditions, 'forwardPer', 'lte', 15)

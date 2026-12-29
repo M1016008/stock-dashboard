@@ -270,6 +270,15 @@ export function interpretNaturalLanguageLocally(query: string): RawNaturalLangua
     assume('大型株', '時価総額 >= 5,000億円を推奨閾値として提案', ['marketCap'])
   }
 
+  // 終値（③ T3b）。「終値1,000円以下」「株価 500円以上」のように、円と向き（以上・以下など）があるときだけ（Codex 12/30）
+  const priceMatch = text.match(/(?:終値|株価)[^0-9]{0,8}(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*円/)
+  const priceValue = priceMatch ? finiteNumber(priceMatch[1].replaceAll(',', '')) : null
+  if (priceMatch && priceValue != null) {
+    const start = priceMatch.index ?? 0
+    const context = text.slice(start, start + priceMatch[0].length + 8)
+    if (/以下|未満|以内|以上|超|より高/.test(context)) add({ metric: 'price', operator: comparisonOperator(context, 'gte'), value: priceValue })
+  }
+
   const revenueGrowth = explicit(/(?:売上|売上高)[^0-9]{0,12}(\d+(?:\.\d+)?)\s*%/)
   if (revenueGrowth) add({ metric: 'revenueGrowth', operator: comparisonOperator(revenueGrowth.context, 'gte'), value: revenueGrowth.value })
   else if (/(?:売上|売上高).*(?:伸|成長)/.test(text)) {
