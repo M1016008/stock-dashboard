@@ -40,6 +40,12 @@ async function main() {
   assertCondition((await proposal('株価500円未満')).conditions, 'price', 'lt', 500)
   assertCondition((await proposal('株価が500円を超える銘柄')).conditions, 'price', 'gt', 500)
   assertCondition((await proposal('株価1,234.5円以下')).conditions, 'price', 'lte', 1234.5)
+  // 「を超え」「を超す」「超え」も超として読む（Codex 前の見直し 12/30）
+  const overAndPbr = await proposal('株価が1000円を超え、PBR1倍以下')
+  assertCondition(overAndPbr.conditions, 'price', 'gt', 1000)
+  assertCondition(overAndPbr.conditions, 'pbr', 'lte', 1)
+  assertCondition((await proposal('株価1000円を超す')).conditions, 'price', 'gt', 1000)
+  assertCondition((await proposal('終値1000円超え')).conditions, 'price', 'gt', 1000)
   assert.ok(!(await proposal('株価が上昇、配当100円以上')).conditions.some((item) => item.metric === 'price'), '配当の 100 円を終値にしない')
   const otherDirection = await proposal('株価500円 PBR1倍以下')
   assert.ok(!otherDirection.conditions.some((item) => item.metric === 'price'), 'PBR の「以下」を終値の向きにしない')
