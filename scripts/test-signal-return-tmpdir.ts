@@ -28,8 +28,10 @@ if (!fs.realpathSync(path.dirname(process.env.STOCKBOARD_DB_PATH)).startsWith(fs
 }
 // The database files themselves must not be links out of the root either (Codex 12/30): SQLite would open the target.
 for (const suffix of ['', '-wal', '-shm']) {
-  if (fs.lstatSync(`${process.env.STOCKBOARD_DB_PATH}${suffix}`, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    throw new Error(`test:signal-return-tmpdir refuses STOCKBOARD_DB_PATH${suffix}: a symbolic link`)
+  // A symbolic link, or a hard link (more than one name for the file, Codex 12/30), could share a file outside the root.
+  const stat = fs.lstatSync(`${process.env.STOCKBOARD_DB_PATH}${suffix}`, { throwIfNoEntry: false })
+  if (stat && (stat.isSymbolicLink() || stat.nlink > 1)) {
+    throw new Error(`test:signal-return-tmpdir refuses STOCKBOARD_DB_PATH${suffix}: a symbolic or hard link`)
   }
 }
 const root = process.cwd()
