@@ -339,7 +339,7 @@ function ShikihoRow({
         )}
       </div>
       <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1.5">
-        <span className={LABEL}>連結事業（売上の構成）</span>
+        <span className={LABEL}>{parsed?.kind ?? '連結'}事業（売上の構成）</span>
         {parsed ? (
           <>
             <div
@@ -359,7 +359,7 @@ function ShikihoRow({
                   {segment.margin != null && <span className="text-[var(--color-text-tertiary)]">（利益率 {segment.margin}%）</span>}
                 </span>
               ))}
-              {parsed.overseas != null && <span className="text-[var(--color-text-tertiary)]">海外売上 {parsed.overseas}%</span>}
+              {parsed.overseas != null && <span className="text-[var(--color-text-tertiary)]">{parsed.overseasLabel === '輸出' ? '輸出' : '海外売上'} {parsed.overseas}%</span>}
             </div>
           </>
         ) : (
