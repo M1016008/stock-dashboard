@@ -263,24 +263,35 @@ async function main(): Promise<void> {
     assert.equal((await state()).sha256, GOLDEN.weekly, `chunk setting '${setting}': same rows`)
   }
 
-  // 子（結果のファイルがある処理）は、親が送った数の銘柄を受けたときだけ動く。空・空白だけの名前で全銘柄に戻らない。
+  // 子（結果のファイルがある処理）は、親が JSON で送った名前の一覧を、送った数のとおりに受けたときだけ動く。
+  // 空・読めない一覧・空の名前で全銘柄に戻らない。名前は送ったとおりに使う（前後の空白を削らない。Codex 12/30）。
   const childResult = path.join(path.dirname(database), 'child-result.json')
   const preexisting = 8
-  for (const [names, count] of [['', '1'], [' , ', '2'], ['T00000, ,T00001', '3'], ['T00000,T00001', '3'], ['T00000', '']] as const) {
+  for (const [names, count] of [['', '1'], ['[]', '0'], ['not json', '1'], ['["T00000",""]', '2'], ['["T00000","T00001"]', '3'], ['["T00000"]', ''], ['T00000,T00001', '2']] as const) {
     await buildFixture()
-    const child = run({ ...MODES.weekly, TICKERS: names, FORWARD_EXTREMA_CHILD_RESULT_FILE: childResult, ...(count ? { FORWARD_EXTREMA_CHILD_TICKER_COUNT: count } : {}) })
-    assert.notEqual(child.status, 0, `a child given TICKERS='${names}' (count ${count || 'none'}) fails`)
+    const child = run({ ...MODES.weekly, FORWARD_EXTREMA_CHILD_TICKERS: names, FORWARD_EXTREMA_CHILD_RESULT_FILE: childResult, ...(count ? { FORWARD_EXTREMA_CHILD_TICKER_COUNT: count } : {}) })
+    assert.notEqual(child.status, 0, `a child given '${names}' (count ${count || 'none'}) fails`)
     assert.match(child.output, /forward_extrema ticker process got \d+ tickers; the driver sent /)
-    assert.equal((await state()).extrema.length, preexisting, `a child given TICKERS='${names}' writes nothing`)
+    assert.equal((await state()).extrema.length, preexisting, `a child given '${names}' writes nothing`)
     assert.ok(!fs.existsSync(childResult), 'a failed child writes no row count')
   }
+  // TICKERS of the parent is not a child's list: a child given only TICKERS fails too.
   await buildFixture()
-  const goodChild = run({ ...MODES.weekly, TICKERS: 'T00000,T00001', FORWARD_EXTREMA_CHILD_RESULT_FILE: childResult, FORWARD_EXTREMA_CHILD_TICKER_COUNT: '2' })
+  const onlyTickers = run({ ...MODES.weekly, TICKERS: 'T00000', FORWARD_EXTREMA_CHILD_RESULT_FILE: childResult, FORWARD_EXTREMA_CHILD_TICKER_COUNT: '1' })
+  assert.notEqual(onlyTickers.status, 0, 'a child given only TICKERS fails')
+  await buildFixture()
+  const goodChild = run({ ...MODES.weekly, FORWARD_EXTREMA_CHILD_TICKERS: '["T00000","T00001"]', FORWARD_EXTREMA_CHILD_RESULT_FILE: childResult, FORWARD_EXTREMA_CHILD_TICKER_COUNT: '2' })
   assert.equal(goodChild.status, 0, goodChild.output)
   assert.deepStrictEqual([completeLines(goodChild.stdout), chunkDoneLines(goodChild.stdout)], [0, 1], 'a child prints its done line, not the complete line')
   const goodRows = (await state()).extrema
   assert.ok(goodRows.some((row) => row[0] === 'T00000') && goodRows.some((row) => row[0] === 'T00001' && row[1] !== '2023-06-01'), 'a child given the names and their count runs them')
   assert.equal(goodRows.filter((row) => row[0] !== 'T00000' && row[0] !== 'T00001').length, 6, 'and only them (the other rows are the 6 prepared ones)')
+  fs.rmSync(childResult, { force: true })
+  // A name with a space around it is used as sent, not trimmed into another ticker's name.
+  await buildFixture()
+  const spaced = run({ ...MODES.weekly, FORWARD_EXTREMA_CHILD_TICKERS: '[" T00000"]', FORWARD_EXTREMA_CHILD_RESULT_FILE: childResult, FORWARD_EXTREMA_CHILD_TICKER_COUNT: '1' })
+  assert.equal(spaced.status, 0, spaced.output)
+  assert.equal((await state()).extrema.length, preexisting, "a child given ' T00000' does not write T00000's rows")
   fs.rmSync(childResult, { force: true })
 
   // 銘柄の順は A00000, T00000.. なので、3 つ目の区切りは T00005..T00007。T00007 の書き込みで失敗する。

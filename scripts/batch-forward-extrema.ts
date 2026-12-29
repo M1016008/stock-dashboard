@@ -267,17 +267,17 @@ async function runTickerProcess(chunk: string[], offset: number, resultDirectory
   const resultFile = path.join(resultDirectory, `chunk-${offset}.json`)
   try {
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(process.execPath, [...process.execArgv, process.argv[1]], {
-        env: {
-          ...process.env,
-          TICKERS: chunk.join(','),
-          FORWARD_EXTREMA_CHILD_TICKER_COUNT: String(chunk.length),
-          FORWARD_EXTREMA_CHILD_RESULT_FILE: resultFile,
-          FORWARD_EXTREMA_RESUME: '0',
-          SKIP_SCHEMA_ENSURE: '1',
-        },
-        stdio: 'inherit',
-      })
+      // The names go as JSON, exactly as read (a comma or a space in a name is kept; Codex 12/30), not through TICKERS.
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        FORWARD_EXTREMA_CHILD_TICKERS: JSON.stringify(chunk),
+        FORWARD_EXTREMA_CHILD_TICKER_COUNT: String(chunk.length),
+        FORWARD_EXTREMA_CHILD_RESULT_FILE: resultFile,
+        FORWARD_EXTREMA_RESUME: '0',
+        SKIP_SCHEMA_ENSURE: '1',
+      }
+      delete env.TICKERS
+      const child = spawn(process.execPath, [...process.execArgv, process.argv[1]], { env, stdio: 'inherit' })
       activeChild = child
       child.once('error', (error) => {
         activeChild = null
@@ -303,16 +303,23 @@ async function runTickerProcess(chunk: string[], offset: number, resultDirectory
 }
 
 async function tickers(): Promise<string[]> {
-  const filter = process.env.TICKERS?.split(',').map((value) => value.trim()).filter(Boolean)
   if (CHILD_RESULT_FILE) {
-    // A child runs only the tickers its driver sent. An empty list (a blank name, or spaces around one, lost to the trim)
-    // would fall through to every ticker below, so a child fails unless it got as many names as the driver sent.
+    // A child runs only the tickers its driver sent, as sent. An empty or unreadable list would fall through to every
+    // ticker below, so a child fails unless it got a list of names, as many as the driver sent.
     const sent = process.env.FORWARD_EXTREMA_CHILD_TICKER_COUNT
-    if (!filter || filter.length === 0 || filter.length !== Number(sent)) {
-      throw new Error(`forward_extrema ticker process got ${filter?.length ?? 0} tickers; the driver sent ${sent ?? 'no count'}`)
+    let names: unknown = null
+    try {
+      names = JSON.parse(process.env.FORWARD_EXTREMA_CHILD_TICKERS ?? '')
+    } catch {
+      names = null
     }
-    return filter
+    const list = Array.isArray(names) && names.every((name) => typeof name === 'string' && name.length > 0) ? names as string[] : null
+    if (!list || list.length === 0 || list.length !== Number(sent)) {
+      throw new Error(`forward_extrema ticker process got ${list?.length ?? 0} tickers; the driver sent ${sent ?? 'no count'}`)
+    }
+    return list
   }
+  const filter = process.env.TICKERS?.split(',').map((value) => value.trim()).filter(Boolean)
   if (filter && filter.length > 0) return filter
   const where: string[] = []
   const args: string[] = []
@@ -677,7 +684,8 @@ async function main() {
   const inChildren = !CHILD_RESULT_FILE && TICKER_PROCESS_CHUNK > 0 && codes.length > TICKER_PROCESS_CHUNK
   const step = inChildren ? TICKER_PROCESS_CHUNK : WRITE_BATCH_TICKERS
   // The children write their row counts into a folder that only this run made (not a name known in advance).
-  const resultDirectory = inChildren ? await fs.mkdtemp(path.join(os.tmpdir(), 'forward-extrema-')) : null
+  // Made inside the try below, after the run is recorded, so a failure to make it is recorded too (Codex 12/30).
+  let resultDirectory: string | null = null
   const runId = CHILD_RESULT_FILE ? null : await startBatchRun(codes.length, completed, total)
   console.log(
     `forward_extrema build: ${codes.length} tickers, recent_days=${RECENT_DAYS || 'all'}, start=${START_DATE ?? '-'}, end=${END_DATE ?? '-'}, horizons=${HORIZONS.join('/')}, chunk=${CHUNK}, write_batch=${WRITE_BATCH_TICKERS}, incremental_upsert=${INCREMENTAL_UPSERT ? 'on' : 'off'}, model_labels=${WRITE_MODEL_LABELS ? 'on' : 'off'}, resume=${RESUME_ENABLED ? 'on' : 'off'}`,
@@ -692,6 +700,7 @@ async function main() {
   }
 
   try {
+    if (inChildren) resultDirectory = await fs.mkdtemp(path.join(os.tmpdir(), 'forward-extrema-'))
     for (let batchStart = resumeIndex; batchStart < codes.length; batchStart += step) {
       // The local libsql client runs each statement synchronously, so a signal is handled only when the loop yields to
       // the event loop: without this turn, a ticker process (it writes no checkpoint) would see it after its last ticker.
