@@ -95,6 +95,11 @@ assert.match(panels, /STAGE_HISTORY_COUNT = MAX_STAGE_TIMELINE_DISPLAY_COUNTS\.d
 assert.match(panels, /stageParams\.set\('endDate', analysisDate\)/, '過去の日はその日まで')
 assert.match(panels, /windowFull: entries\.length >= STAGE_HISTORY_COUNT/)
 assert.equal((client.match(/useStockFirstScreenData\(/g) ?? []).length, 1)
+// 読んだ値は銘柄・日付と一緒に持ち、今の銘柄・日付と同じときだけ返す（切り替えた直後に前の値を出さない。Codex 12/30）
+assert.match(panels, /const key = `\$\{code\}\\n\$\{analysisDate \?\? ''\}`/)
+assert.match(panels, /history: history\?\.key === key \? history\.value : null,\n\s+historyFailed: historyFailedKey === key,\n\s+stage: stage\?\.key === key \? stage\.value : STAGE_LOADING,/)
+assert.match(panels, /setHistory\(\{ key, value \}\)/)
+assert.doesNotMatch(panels, /setHistory\(null\)|setStage\(\{ status: 'loading' \}\)/, 'effect で空にする形に戻さない')
 assert.match(panels, /useEffect\(\(\) => setLayout\(null\), \[history\]\)/, '日付を変えたら前のチャートの位置で帯を描かない')
 assert.match(panels, /layout=\{history && history\.rows\.length > 0 \? layout : null\}/, '値動きが無い日は帯を描かない')
 assert.match(client, /target\?\.focus\(\{ preventScroll: true \}\)/, '「すべて見る」は読み上げの位置も変遷へ')

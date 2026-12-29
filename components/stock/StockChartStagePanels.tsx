@@ -47,26 +47,28 @@ function readJson(response: Response) {
   return response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))
 }
 
+const STAGE_LOADING: FirstScreenStage = { status: 'loading' }
+
 export function useStockFirstScreenData(code: string, analysisDate: string | null, ready: boolean) {
-  const [history, setHistory] = useState<SummaryHistory | null>(null)
-  const [historyFailed, setHistoryFailed] = useState(false)
-  const [stage, setStage] = useState<FirstScreenStage>({ status: 'loading' })
+  // 読んだ値は、読んだ銘柄・日付と一緒に持ち、今の銘柄・日付と同じときだけ返す。
+  // 切り替えた直後の描画（effect が空にする前）に、前の銘柄・日付の値（過去の日なら後の日の値）を出さない（Codex 12/30）
+  const key = `${code}\n${analysisDate ?? ''}`
+  const [history, setHistory] = useState<{ key: string; value: SummaryHistory } | null>(null)
+  const [historyFailedKey, setHistoryFailedKey] = useState<string | null>(null)
+  const [stage, setStage] = useState<{ key: string; value: FirstScreenStage } | null>(null)
 
   useEffect(() => {
     if (!ready) return
     const controller = new AbortController()
     const { signal } = controller
-    setHistory(null)
-    setHistoryFailed(false)
-    setStage({ status: 'loading' })
     // チャート（1年まで）と、上のカードの四本値・5/20/60日騰落を 1 回で。過去の日はその日まで。
     // 2 年分を読むのは、1年の表示でも左端から 75日線を引くため（1 年分だと左の約 3.5 か月に線が無い）
     const historyParams = new URLSearchParams({ period: '2y', meta: '1', calendar: '1' })
     if (analysisDate) historyParams.set('asOfDate', analysisDate)
     fetch(`/api/history/${encodeURIComponent(code)}?${historyParams}`, { cache: 'no-store', signal })
       .then(readJson)
-      .then((value: SummaryHistory) => { if (!signal.aborted) setHistory(value) })
-      .catch(() => { if (!signal.aborted) setHistoryFailed(true) })
+      .then((value: SummaryHistory) => { if (!signal.aborted) setHistory({ key, value }) })
+      .catch(() => { if (!signal.aborted) setHistoryFailedKey(key) })
     // 帯・続いた日数・直前の遷移と、概要のタブの 6ステージ（最新の 1 行）を 1 回で
     const stageParams = new URLSearchParams({ granularity: 'daily', count: String(STAGE_HISTORY_COUNT) })
     if (analysisDate) {
@@ -78,13 +80,17 @@ export function useStockFirstScreenData(code: string, analysisDate: string | nul
       .then((value: { history?: StageEntry[] } | null) => {
         if (signal.aborted) return
         const entries = Array.isArray(value?.history) ? value.history : []
-        setStage({ status: 'ready', entries, windowFull: entries.length >= STAGE_HISTORY_COUNT })
+        setStage({ key, value: { status: 'ready', entries, windowFull: entries.length >= STAGE_HISTORY_COUNT } })
       })
-      .catch(() => { if (!signal.aborted) setStage({ status: 'error' }) })
+      .catch(() => { if (!signal.aborted) setStage({ key, value: { status: 'error' } }) })
     return () => controller.abort()
-  }, [analysisDate, code, ready])
+  }, [analysisDate, code, key, ready])
 
-  return { history, historyFailed, stage }
+  return {
+    history: history?.key === key ? history.value : null,
+    historyFailed: historyFailedKey === key,
+    stage: stage?.key === key ? stage.value : STAGE_LOADING,
+  }
 }
 
 export function StockChartStagePanels({
