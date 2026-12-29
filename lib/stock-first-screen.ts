@@ -177,6 +177,7 @@ export function buildStageBandSegments(
   const half = layout.barSpacing / 2
   const segments: StageBandSegment[] = []
   let open = false
+  let lastCenter = 0
   for (const entry of entries) {
     const center = layout.xByDate.get(entry.date)
     const stage = stageDigit(entry.stage) === '-' ? null : entry.stage
@@ -187,13 +188,15 @@ export function buildStageBandSegments(
       continue
     }
     const last = segments[segments.length - 1]
-    if (open && last.stage === stage) {
+    // 隣の足のときだけつなぐ（チャートに足があるのにステージの行が無い日をはさむと、足 1 本分より離れる）
+    if (open && last.stage === stage && center - lastCenter <= layout.barSpacing * 1.5) {
       last.endDate = entry.date
       last.width = right - last.x
     } else {
       segments.push({ stage, startDate: entry.date, endDate: entry.date, x: left, width: right - left })
       open = true
     }
+    lastCenter = center
   }
   return segments
 }

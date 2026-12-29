@@ -75,7 +75,7 @@ assert.match(SMA_DYNAMICS_PREMISE, /現在の傾きの延長ではなく、株�
   assert.equal(workspace.slice(chartSectionEnd + '</section>'.length, section).trim(), '', 'JP: lab immediately follows the chart')
   assert.equal((workspace.match(/<SmaDynamicsSection/g) ?? []).length, 1)
   // ③ S2：最初の画面の「すべて見る」から動かす先の印（id）で包んだ。props は前と同じ
-  assert.ok(workspace.includes(`      <div id="stage-timeline" className="min-[1440px]:scroll-mt-[180px]">
+  assert.ok(workspace.includes(`      <div id="stage-timeline" tabIndex={-1} className="outline-none min-[1440px]:scroll-mt-[180px]">
         <StageTimeline
           ticker={ticker}
           analysisDate={analysisDate}

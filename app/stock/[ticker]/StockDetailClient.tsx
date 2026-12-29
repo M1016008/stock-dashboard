@@ -693,7 +693,10 @@ function ChartWorkspace({
   // 「すべて見る」から来たとき：開いてすぐと、変遷を読み終えたとき（上の欄の高さが変わる）に動かす
   useEffect(() => {
     if (!focusStageTimeline) return
-    document.getElementById('stage-timeline')?.scrollIntoView({ block: 'start' })
+    const target = document.getElementById('stage-timeline')
+    target?.scrollIntoView({ block: 'start' })
+    // キーボード・読み上げの位置も変遷へ動かす
+    target?.focus({ preventScroll: true })
     if (stageSnapshot.status !== 'loading') onStageTimelineFocused()
   }, [focusStageTimeline, onStageTimelineFocused, stageSnapshot.status])
 
@@ -732,7 +735,7 @@ function ChartWorkspace({
 
       <SmaDynamicsSection market="JP" ticker={ticker.replace('.T', '')} name={companyName} analysisDate={analysisDate} linkIntent={smaLinkIntent} />
 
-      <div id="stage-timeline" className="min-[1440px]:scroll-mt-[180px]">
+      <div id="stage-timeline" tabIndex={-1} className="outline-none min-[1440px]:scroll-mt-[180px]">
         <StageTimeline
           ticker={ticker}
           analysisDate={analysisDate}

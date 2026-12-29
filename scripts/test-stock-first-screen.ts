@@ -77,6 +77,7 @@ assert.deepEqual(band([['d2', 1], ['d3', 1], ['d4', 2]]), [
 assert.deepEqual(band([['d1', 1], ['d2', 1]]).map((s) => [s.startDate, s.x, s.width]), [['d2', 0, 10]], '左の見えない足は切れ目')
 assert.deepEqual(band([['d4', 3], ['d5', 3], ['d6', 3]]).map((s) => s.startDate), ['d4', 'd6'], 'チャートに無い日は前の色で埋めない')
 assert.deepEqual(band([['d2', 3], ['d3', null], ['d4', 3]]).map((s) => s.startDate), ['d2', 'd4'], '未判定は切れ目')
+assert.deepEqual(band([['d2', 3], ['d4', 3]]).map((s) => s.startDate), ['d2', 'd4'], 'チャートに足があるのにステージの行が無い日も切れ目')
 assert.deepEqual(band([['d6', 4], ['d7', 4], ['d8', 4]]).map((s) => [s.x, s.width]), [[40, 20]], '右の端（価格の目盛りの手前）で切る')
 assert.deepEqual(band([['d2', 0], ['d3', 7]]), [])
 
@@ -94,6 +95,10 @@ assert.match(panels, /STAGE_HISTORY_COUNT = MAX_STAGE_TIMELINE_DISPLAY_COUNTS\.d
 assert.match(panels, /stageParams\.set\('endDate', analysisDate\)/, '過去の日はその日まで')
 assert.match(panels, /windowFull: entries\.length >= STAGE_HISTORY_COUNT/)
 assert.equal((client.match(/useStockFirstScreenData\(/g) ?? []).length, 1)
+assert.match(panels, /useEffect\(\(\) => setLayout\(null\), \[history\]\)/, '日付を変えたら前のチャートの位置で帯を描かない')
+assert.match(panels, /layout=\{history && history\.rows\.length > 0 \? layout : null\}/, '値動きが無い日は帯を描かない')
+assert.match(client, /target\?\.focus\(\{ preventScroll: true \}\)/, '「すべて見る」は読み上げの位置も変遷へ')
+assert.match(client, /<div id="stage-timeline" tabIndex=\{-1\}/)
 assert.doesNotMatch(client, /fetch\(`\/api\/(stage-history|history)\//, '画面は自分で読まない（前は概要のタブが count=1 で読んでいた）')
 assert.doesNotMatch(read('components/stock/StockSummaryCard.tsx'), /fetch\(/, 'カードは渡された値だけ')
 // 並び：携帯は結論 1 行 → チャート → 6ステージの残り。広い画面は横に並べて高さをそろえる
@@ -133,7 +138,7 @@ assert.match(panels, /黒枠＝変化した桁/)
 assert.match(panels, /営業日\{run\.truncated \? '以上' : ''\} 継続中/)
 assert.match(client, /onShowAllStages=\{\(\) => \{\n\s+selectTab\('chart'\)\n\s+setStageTimelineFocus\(true\)/)
 assert.match(client, /<div id="stage-timeline"[^>]*>\n\s+<StageTimeline\n/, 'StageTimeline は消さずに印を付ける')
-assert.match(client, /getElementById\('stage-timeline'\)\?\.scrollIntoView/)
+assert.match(client, /const target = document\.getElementById\('stage-timeline'\)\n\s+target\?\.scrollIntoView\(\{ block: 'start' \}\)/)
 // 最初の画面はカードの下、固定の帯（タブ）の上
 assert.ok(client.indexOf('<StockSummaryCard') < client.indexOf('<StockChartStagePanels') && client.indexOf('<StockChartStagePanels') < client.indexOf('<div className="stock-detail-sticky'))
 

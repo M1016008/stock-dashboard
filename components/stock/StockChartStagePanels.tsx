@@ -139,6 +139,8 @@ function ChartPanel({
 }) {
   const [range, setRange] = useState<ChartRange>('6mo')
   const [layout, setLayout] = useState<ChartTimeScaleLayout | null>(null)
+  // 日付を変えたら、新しいチャートが足の位置を知らせるまで帯を描かない（前のチャートの位置で描かない）
+  useEffect(() => setLayout(null), [history])
   const plotRef = useRef<HTMLDivElement | null>(null)
   const [plotHeight, setPlotHeight] = useState(0)
 
@@ -212,7 +214,7 @@ function ChartPanel({
         </div>
       </div>
 
-      <DailyStageBand entries={entries.map((entry) => ({ date: entry.date, stage: entry.daily_a_stage }))} layout={history ? layout : null} />
+      <DailyStageBand entries={entries.map((entry) => ({ date: entry.date, stage: entry.daily_a_stage }))} layout={history && history.rows.length > 0 ? layout : null} />
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 pt-0.5 text-[11.5px] text-[var(--color-text-secondary)]" data-stage-band-legend>
         <span className={LABEL}>日足ステージの推移（日足A）</span>
         {STAGES.map((stage) => (
@@ -266,6 +268,7 @@ function SixStagePanel({
             <button
               type="button"
               onClick={onShowAll}
+              aria-label="6ステージの変遷をすべて見る"
               className="min-h-11 px-1 text-[12px] font-semibold text-[var(--color-brand-700)] underline-offset-2 hover:underline sm:min-h-8"
             >
               すべて見る

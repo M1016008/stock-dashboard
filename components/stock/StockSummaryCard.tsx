@@ -61,7 +61,7 @@ export function StockSummaryCard({
   analysisParamsReady: boolean
   loading: boolean
   shikiho: StockSummaryShikiho | null
-  /** /api/history（1年・営業日の暦つき）。画面で 1 回だけ読み、下のチャートと分け合う（③ S2） */
+  /** /api/history（2年・営業日の暦つき）。画面で 1 回だけ読み、下のチャートと分け合う（③ S2） */
   history: SummaryHistory | null
   historyFailed: boolean
   /** カードが上へ出て見えなくなったとき（固定の帯に細い 1 行を出す） */
