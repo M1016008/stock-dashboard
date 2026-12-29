@@ -11,7 +11,7 @@ import path from 'node:path'
 import { createClient, type Client, type InValue } from '@libsql/client'
 import { ML_FEATURE_NAMES } from '@/lib/backtest/ml'
 import { createModelState, evaluateModelState, labelMapKey, minDate, parseVector, resetMetrics, updateModelState, type ModelState } from '@/lib/ml/online-logistic'
-import { CACHE_FILE_NAME, planRowCache, RunRowCache, SKIP, verifyCopyProblem, type CachedRow } from '@/lib/ml/train-row-cache'
+import { CACHE_FILE_NAME, freeSpaceSetting, planRowCache, RunRowCache, SKIP, verifyCopyProblem, type CachedRow } from '@/lib/ml/train-row-cache'
 import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 
 // The test deletes STOCKBOARD_DB_PATH (and -wal, -shm) and files next to it: only inside the temporary root of the isolated
@@ -289,6 +289,8 @@ async function testCache(): Promise<void> {
     'runtime scope development (not a stockboard-verify- copy)')
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { STOCKBOARD_RUNTIME_SCOPE: 'preview' }), 'runtime scope preview')
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, process.env), place.file)
+  // Blank settings are the defaults, not 0.
+  assert.deepEqual([freeSpaceSetting('', 5), freeSpaceSetting(' ', 5), freeSpaceSetting(undefined, 5), freeSpaceSetting('7', 5)], [5, 5, 5, 7])
   assert.match(reason('/private/tmp/elsewhere/stockboard.db', process.env), /^storage check: /)
 
   // The real-copy comparison's development root (OWC StockBoard Development/stockboard-verify-*), with a stand-in for the

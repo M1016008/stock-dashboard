@@ -5,7 +5,8 @@
 // 読む。学習（lib/ml/online-logistic.ts）は変えず、同じ行を同じ順に同じ値（64 ビットのまま）で渡すので、結果は同じ。
 //
 // - 置き場: DB と同じフォルダに、その回だけの名前（決まった名前＋処理の番号＋乱数）で作り、開いたらすぐ名前を消す（中身は
-//   開いている間だけあり、強く止められても残らない）。ほかのファイルは消さない（Codex 12/30、同じ名前を消していた）。
+//   開いている間だけあり、処理が終われば強く止められても残らない。開いてから名前を消すまでのごく短い間に止められたときだけ、
+//   空のファイルの名前が残りうる）。ほかのファイルは消さない（Codex 12/30、同じ名前を消していた）。
 //   外付けの置き場（/Volumes、置き場の確かめが通る、DB と同じ装置）か、隔離した試験の中か、本当の DB の写しの比べの根
 //   （OWC の StockBoard Development/stockboard-verify-* の下、隔離した development）の中だけ。本体の開発の DB では使わない。
 // - 空き: 書く前に、残りが「置き場の確かめの最小（50 GiB か 5%）」と「週次のバックアップが残す 300 GB」の大きい方を
@@ -51,14 +52,19 @@ export function verifyCopyProblem(root: string | undefined, file: string, base =
   return null
 }
 
+/** A free-space setting: blank is the default, not 0 (Codex 12/30, round 2); anything else must be a number. */
+export function freeSpaceSetting(value: string | undefined, fallback: number): number {
+  return value?.trim() ? Number(value) : fallback
+}
+
 /** Where the run's file goes, or why there is none (then every page is read from the database, as before). */
 export function planRowCache(dbPath: string, env: NodeJS.ProcessEnv = process.env): CachePlace {
   if (env.ML_TRAIN_FEATURE_CACHE === '0') return { file: null, reason: 'ML_TRAIN_FEATURE_CACHE=0' }
   if (typeof zlib.crc32 !== 'function') return { file: null, reason: 'zlib.crc32 is missing (Node older than 20.15 or 22.2)' }
   // The development path skips the storage check's own test of these (external-storage-guard.ts:565): NaN would let every page
   // be written, below the 300 GB floor too (Codex 12/30).
-  const minBytes = Number(env.STOCK_DATA_MIN_FREE_BYTES ?? 50 * 1024 ** 3)
-  const minPercent = Number(env.STOCK_DATA_MIN_FREE_PERCENT ?? 5)
+  const minBytes = freeSpaceSetting(env.STOCK_DATA_MIN_FREE_BYTES, 50 * 1024 ** 3)
+  const minPercent = freeSpaceSetting(env.STOCK_DATA_MIN_FREE_PERCENT, 5)
   if (!Number.isFinite(minBytes) || minBytes < 0 || !Number.isFinite(minPercent) || minPercent < 0 || minPercent > 100) {
     return { file: null, reason: 'invalid STOCK_DATA_MIN_FREE_BYTES or STOCK_DATA_MIN_FREE_PERCENT' }
   }
