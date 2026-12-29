@@ -56,13 +56,16 @@ function vectorJson(seed: number): string {
  */
 export async function buildPhysicsFixture(file: string, days: string[]): Promise<void> {
   // It deletes `file`: only inside the temporary root of the isolated test runtime (scripts/run-isolated-runtime.ts).
-  const root = path.resolve(process.env.STOCKBOARD_ISOLATION_ROOT?.trim() || '/nonexistent')
-  if (assertIsolatedRuntimeEnvironment() !== 'test' || !path.basename(root).startsWith('stockboard-test-')
-    || !path.resolve(file).startsWith(root + path.sep)) {
-    throw new Error(`physics fixture refuses ${file}: run the test through npm run (the isolated test runtime)`)
-  }
-  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(file + suffix, { force: true })
-  const client = createClient({ url: `file:${file}` })
+  // Real paths, so that a symbolic link inside the root cannot lead the deletion outside it.
+  const refuse = () => new Error(`physics fixture refuses ${file}: run the test through npm run (the isolated test runtime)`)
+  const rootSetting = process.env.STOCKBOARD_ISOLATION_ROOT?.trim()
+  if (assertIsolatedRuntimeEnvironment() !== 'test' || !rootSetting || !path.basename(rootSetting).startsWith('stockboard-test-')) throw refuse()
+  const root = fs.realpathSync(rootSetting)
+  const parent = fs.realpathSync(path.dirname(path.resolve(file)))
+  if (parent !== root && !parent.startsWith(root + path.sep)) throw refuse()
+  const target = path.join(parent, path.basename(file))
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(target + suffix, { force: true })
+  const client = createClient({ url: `file:${target}` })
   const statements: Array<string | { sql: string; args: InValue[] }> = [
     `CREATE TABLE ticker_universe (ticker TEXT PRIMARY KEY, name TEXT, active INTEGER NOT NULL DEFAULT 1, added_at INTEGER NOT NULL DEFAULT (unixepoch()))`,
     `CREATE TABLE ml_feature_vectors_v2 (ticker TEXT NOT NULL, date TEXT NOT NULL, feature_set TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, stage_code TEXT,
