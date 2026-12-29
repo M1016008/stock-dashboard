@@ -21,7 +21,10 @@ import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 
 /**
  * Where the rules start (オーナー 12/28): the scripts that write per-date history which the short path recomputes only for its
- * recent window (older rows stay from the full generation), and lib/backtest/*.ts. Everything they import is followed.
+ * recent window, and lib/backtest/*.ts. Everything they import is followed.
+ * Note: the full path also starts from a copy of the current database, and most of these scripts recompute only their recent
+ * window there too when the derived baseline exists (ensure-us-adjusted-foundation.ts:434-454, :664-708). So a changed rule
+ * sends the weekly down the full path, but older rows of those tables are not rebuilt by it (pre-review 12/30).
  * scripts/run-us-ml-job.ts counts by its runFullHistory only: the steps' horizons, windows and switches, not its helpers.
  */
 export const US_DERIVED_ROOTS = [
@@ -79,7 +82,7 @@ export function usDerivedRules(root = process.cwd()): UsDerivedRules & { skipped
   let backtest: string[] = []
   try {
     backtest = fs.readdirSync(path.join(root, 'lib/backtest')).filter((name) => name.endsWith('.ts')).map((name) => `lib/backtest/${name}`)
-  } catch { /* none: the roots below still count */ }
+  } catch { found['lib/backtest/'] = 'missing' } // unreadable: counts as a change (Codex 12/30)
   const pending = [...backtest, ...US_DERIVED_ROOTS]
   while (pending.length > 0) {
     const file = pending.pop()!
@@ -150,12 +153,16 @@ export type UsWeeklyPath = { short: boolean; reasons: string[]; changedFiles: st
 
 /** Whether the weekly may take the short path, and why not. */
 export function usWeeklyPath(input: {
-  meta: UsGenerationMeta; priceDate: string | null; analogCurrent: boolean; auditedBaseline: boolean; rules: UsDerivedRules; now: Date; env: NodeJS.ProcessEnv
+  meta: UsGenerationMeta; priceDate: string | null; analogCurrent: boolean; auditedBaseline: boolean; rules: UsDerivedRules; now: Date
+  env: Record<string, string | undefined>
 }): UsWeeklyPath {
   const { meta, rules, env } = input
   const reasons = incrementalProblems(meta, input.priceDate, input.analogCurrent)
   if (!input.auditedBaseline) reasons.push('no audited full-history baseline')
   if (env.US_WEEKLY_FORCE_FULL === '1') reasons.push('US_WEEKLY_FORCE_FULL=1')
+  // A rule file it could not read counts as a change: missing on both sides must not match (another working directory).
+  const unreadable = Object.keys(rules.files).filter((file) => rules.files[file] === 'missing')
+  if (unreadable.length > 0) reasons.push(`rules unreadable: ${unreadable.join(', ')}`)
   let changedFiles: string[] = []
   let stored: Record<string, string> | null = null
   try { stored = meta.full_generation_rules_json ? JSON.parse(meta.full_generation_rules_json) : null } catch { stored = null }
@@ -166,7 +173,8 @@ export function usWeeklyPath(input: {
     if (changedFiles.length > 0 || meta.full_generation_rules_fp !== rules.fingerprint) {
       reasons.push(`rules changed since the full generation of ${meta.full_generation_date}: ${changedFiles.join(', ') || 'fingerprint'}`)
     }
-    const limit = Number(env.US_WEEKLY_FULL_MAX_AGE_DAYS ?? 35)
+    const limitSetting = env.US_WEEKLY_FULL_MAX_AGE_DAYS?.trim()
+    const limit = limitSetting ? Number(limitSetting) : 35
     const days = (input.now.getTime() - Date.parse(`${meta.full_generation_date}T00:00:00Z`)) / 86_400_000
     if (!(days <= limit)) reasons.push(`the full generation of ${meta.full_generation_date} is ${Number.isFinite(days) ? Math.floor(days) : '?'} days old (limit ${limit})`)
   }
@@ -237,10 +245,11 @@ export async function analogPriceProblems(read: Read, analogRead: Read, date: st
 
 /** Every price date after `from` up to `to`, checked; at most maxDays of them. */
 export async function derivedRangeProblems(read: Read, analogRead: Read | null, from: string, to: string, maxDays = 30): Promise<string[]> {
-  const dates = (await read(`SELECT DISTINCT date FROM ohlcv_daily INDEXED BY ohlcv_date_ticker_idx WHERE date > ? AND date <= ? ORDER BY date`, [from, to]))
+  // At most maxDays + 1 dates are read: one more than allowed is enough to say there are too many.
+  const dates = (await read(`SELECT DISTINCT date FROM ohlcv_daily INDEXED BY ohlcv_date_ticker_idx WHERE date > ? AND date <= ? ORDER BY date LIMIT ?`, [from, to, maxDays + 1]))
     .map((row) => String(row.date))
+  if (dates.length > maxDays) return [`more than ${maxDays} price dates since ${from}`]
   if (dates.at(-1) !== to) return [`no prices on ${to}`]
-  if (dates.length > maxDays) return [`${dates.length} price dates since ${from} (more than ${maxDays})`]
   if (!analogRead) return ['no analog index']
   const problems: string[] = []
   for (const date of dates) {

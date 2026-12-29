@@ -5,8 +5,10 @@
 // cases: tickers that share a prefix or cast to the same number, inactive and unlisted tickers, another feature set, gaps,
 // a leap day, broken and short vectors, broken and very large feature_json.
 import fs from 'node:fs'
+import path from 'node:path'
 import { createClient, type InValue } from '@libsql/client'
 import { ML_PHYSICS_FEATURE_NAMES } from '@/lib/backtest/ml-physics'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 
 export const FIXTURE_FEATURE_SET = 'ma_physics_v4'
 export const FIXTURE_OTHER_SET = 'ma_physics_v3'
@@ -53,8 +55,17 @@ function vectorJson(seed: number): string {
  * for 72030 (inactive) and BRK-B (not listed).
  */
 export async function buildPhysicsFixture(file: string, days: string[]): Promise<void> {
-  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(file + suffix, { force: true })
-  const client = createClient({ url: `file:${file}` })
+  // It deletes `file`: only inside the temporary root of the isolated test runtime (scripts/run-isolated-runtime.ts).
+  // Real paths, so that a symbolic link inside the root cannot lead the deletion outside it.
+  const refuse = () => new Error(`physics fixture refuses ${file}: run the test through npm run (the isolated test runtime)`)
+  const rootSetting = process.env.STOCKBOARD_ISOLATION_ROOT?.trim()
+  if (assertIsolatedRuntimeEnvironment() !== 'test' || !rootSetting || !path.basename(rootSetting).startsWith('stockboard-test-')) throw refuse()
+  const root = fs.realpathSync(rootSetting)
+  const parent = fs.realpathSync(path.dirname(path.resolve(file)))
+  if (parent !== root && !parent.startsWith(root + path.sep)) throw refuse()
+  const target = path.join(parent, path.basename(file))
+  for (const suffix of ['', '-wal', '-shm']) fs.rmSync(target + suffix, { force: true })
+  const client = createClient({ url: `file:${target}` })
   const statements: Array<string | { sql: string; args: InValue[] }> = [
     `CREATE TABLE ticker_universe (ticker TEXT PRIMARY KEY, name TEXT, active INTEGER NOT NULL DEFAULT 1, added_at INTEGER NOT NULL DEFAULT (unixepoch()))`,
     `CREATE TABLE ml_feature_vectors_v2 (ticker TEXT NOT NULL, date TEXT NOT NULL, feature_set TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, stage_code TEXT,

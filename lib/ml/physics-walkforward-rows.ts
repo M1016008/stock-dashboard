@@ -31,12 +31,24 @@ export type WalkforwardLabeledRow = {
  */
 export async function loadWalkforwardRows(
   read: ReadRows,
-  options: { featureSet: string; horizon: number; from: string; to: string; limit: number; chunk?: number; activeOnly?: boolean },
+  options: {
+    featureSet: string
+    horizon: number
+    from: string
+    to: string
+    limit: number
+    chunk?: number
+    activeOnly?: boolean
+    withoutIndexHint?: boolean
+  },
 ): Promise<WalkforwardLabeledRow[]> {
+  // withoutIndexHint: the database has no ml_feature_vectors_v2_feature_ticker_date_idx (INDEXED BY would fail). Slower; the
+  // ORDER BY is total, so the rows are the same.
+  const hint = options.withoutIndexHint ? '' : ' INDEXED BY ml_feature_vectors_v2_feature_ticker_date_idx'
   const keys = await read<{ ticker: string; date: string }>(
     `
     SELECT f.ticker, f.date
-    FROM ml_feature_vectors_v2 f INDEXED BY ml_feature_vectors_v2_feature_ticker_date_idx
+    FROM ml_feature_vectors_v2 f${hint}
     INNER JOIN ml_short_labels l ON l.ticker = f.ticker AND l.date = f.date
     ${options.activeOnly === false ? '' : 'INNER JOIN ticker_universe u ON u.ticker = f.ticker AND u.active = 1'}
     WHERE f.feature_set = ?
@@ -170,11 +182,12 @@ export function missingStatusRowsQuery(options: {
  */
 export function latestLabelDateQuery(
   horizon: number,
-  index: 'ml_short_labels_horizon_date_ticker_idx' | 'ml_short_labels_horizon_idx' = 'ml_short_labels_horizon_date_ticker_idx',
+  index: 'ml_short_labels_horizon_date_ticker_idx' | 'ml_short_labels_horizon_idx' | null = 'ml_short_labels_horizon_date_ticker_idx',
 ): RowsQuery {
+  // null: no index hint, for a database without the index (slower, same value).
   return {
     sql: `SELECT l.date AS date
-     FROM ml_short_labels l INDEXED BY ${index}
+     FROM ml_short_labels l${index ? ` INDEXED BY ${index}` : ''}
      INNER JOIN ticker_universe u ON u.ticker = l.ticker AND u.active = 1
      WHERE l.horizon_days = ?
      ORDER BY l.date DESC

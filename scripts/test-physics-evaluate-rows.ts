@@ -10,9 +10,10 @@ import { createClient, type Client } from '@libsql/client'
 import { ML_PHYSICS_FEATURE_NAMES } from '@/lib/backtest/ml-physics'
 import { latestLabelDateQuery, loadWalkforwardRows, type ReadRows, type RowsQuery } from '@/lib/ml/physics-walkforward-rows'
 import { sampleKeySql, sampleOrderSql } from '@/lib/ml/sample-order'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { buildPhysicsFixture, FIXTURE_FEATURE_SET as FEATURE_SET, FIXTURE_OTHER_SET, weekdays } from './lib/physics-walkforward-fixture'
 
-if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_PATH?.includes('stockboard-test-')) {
   throw new Error('Run with npm run test:physics-evaluate-rows (the isolated test runtime)')
 }
 const root = process.cwd()
@@ -150,10 +151,16 @@ function runPhysicsEvaluate(minTrainDays: string, protectedYears = '10') {
   })
 }
 
-async function testWholeScript(): Promise<void> {
+async function testWholeScript(dropIndexes: string[] = []): Promise<{ evaluations: Array<Record<string, unknown>>; output: string }> {
   // スクリプトを本当に動かして、各 fold の学習と確かめの行の数が、元の問い合わせで選んだ行（長さの合うベクトル）の数と同じこと。
   // 学習は、確かめの年の前の、先の本数ぶんの日付（ラベルの日付で数える）で止まる（scripts/test-walkforward-purge.ts）。
+  // dropIndexes: the indexes the script names in INDEXED BY, removed first (a database where migrate never created them).
   await buildPhysicsFixture(runtimeDatabase, DAYS)
+  if (dropIndexes.length > 0) {
+    const setup = createClient({ url: `file:${runtimeDatabase}` })
+    for (const index of dropIndexes) await setup.execute(`DROP INDEX ${index}`)
+    setup.close()
+  }
   const first = runPhysicsEvaluate('1')
   assert.equal(first.status, 0, `${first.stdout}\n${first.stderr}`)
   const client = createClient({ url: `file:${runtimeDatabase}` })
@@ -187,21 +194,33 @@ async function testWholeScript(): Promise<void> {
     assert.equal(metrics.validationSamples, full(validation), `validation h=${horizon} ${row.validation_start_date}`)
     assert.equal(Number(row.sample_count), full(validation))
   }
+  const evaluated = evaluations.map((row) => ({ ...row }))
   // A floor no fold reaches: every fold is thin. Keeping back the newest 2 years (2024-2025), 2023 is old (its rows would
   // be removed at the end) but 2024 is broken data: the run fails and removes no row, 2023's included. With no year kept
-  // back, no fold is evaluated and the rows of the run above are removed.
-  await client.execute(`INSERT INTO ml_model_evaluations (evaluation_id, model_type, direction, horizon_days, evaluation_date, metrics_json) VALUES ('other:keep', 'other', 'up', 5, '2024-01-01', '{}')`)
-  const guarded = runPhysicsEvaluate('100000', '2')
-  assert.notEqual(guarded.status, 0, guarded.stdout)
-  assert.match(guarded.stderr, /horizon=5, year=2024 is thin, .* within the newest 2 years \(newest 2025\): stopped without removing any row/, guarded.stderr)
-  assert.equal(Number((await client.execute(`SELECT COUNT(*) AS n FROM ml_model_evaluations`)).rows[0].n), evaluations.length + 1, 'no row is removed')
-  const removed = runPhysicsEvaluate('100000', '0')
-  assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`)
-  const thin = Number(/ml physics evaluate: (\d+) thin folds not evaluated, their earlier rows removed/.exec(removed.stdout)?.[1])
-  assert.ok(thin >= folds, removed.stdout)
-  const left = (await client.execute(`SELECT evaluation_id FROM ml_model_evaluations`)).rows.map((row) => row.evaluation_id)
-  assert.deepEqual(left, ['other:keep'], 'thin folds remove their rows and only theirs')
+  // back, no fold is evaluated and the rows of the run above are removed. (Once, on the database with the indexes.)
+  if (dropIndexes.length === 0) {
+    await client.execute(`INSERT INTO ml_model_evaluations (evaluation_id, model_type, direction, horizon_days, evaluation_date, metrics_json) VALUES ('other:keep', 'other', 'up', 5, '2024-01-01', '{}')`)
+    const guarded = runPhysicsEvaluate('100000', '2')
+    assert.notEqual(guarded.status, 0, guarded.stdout)
+    assert.match(guarded.stderr, /horizon=5, year=2024 is thin, .* within the newest 2 years \(newest 2025\): stopped without removing any row/, guarded.stderr)
+    assert.equal(Number((await client.execute(`SELECT COUNT(*) AS n FROM ml_model_evaluations`)).rows[0].n), evaluations.length + 1, 'no row is removed')
+    const removed = runPhysicsEvaluate('100000', '0')
+    assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`)
+    const thin = Number(/ml physics evaluate: (\d+) thin folds not evaluated, their earlier rows removed/.exec(removed.stdout)?.[1])
+    assert.ok(thin >= folds, removed.stdout)
+    const left = (await client.execute(`SELECT evaluation_id FROM ml_model_evaluations`)).rows.map((row) => row.evaluation_id)
+    assert.deepEqual(left, ['other:keep'], 'thin folds remove their rows and only theirs')
+  }
   client.close()
+  return { evaluations: evaluated, output: `${first.stdout}\n${first.stderr}` }
+}
+
+async function testWholeScriptWithoutIndexes(withIndexes: Array<Record<string, unknown>>): Promise<void> {
+  // A database without the two indexes the script names: it reads without them (slower) and writes the same evaluations.
+  const indexes = ['ml_feature_vectors_v2_feature_ticker_date_idx', 'ml_short_labels_horizon_idx']
+  const { evaluations, output } = await testWholeScript(indexes)
+  assert.deepStrictEqual(evaluations, withIndexes)
+  for (const index of indexes) assert.match(output, new RegExp(`index ${index} is missing`), output)
 }
 
 async function main(): Promise<void> {
@@ -212,8 +231,9 @@ async function main(): Promise<void> {
   client.close()
   await testPlansAndChanges(file)
   await testLatestYear(file)
-  await testWholeScript()
-  console.log(`physics evaluate rows test OK: cases=${cases}, plans, a change between the steps, latest year, whole script`)
+  const { evaluations } = await testWholeScript()
+  await testWholeScriptWithoutIndexes(evaluations)
+  console.log(`physics evaluate rows test OK: cases=${cases}, plans, a change between the steps, latest year, whole script, without the indexes`)
 }
 
 main()
