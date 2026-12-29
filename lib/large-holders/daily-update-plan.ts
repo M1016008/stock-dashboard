@@ -9,16 +9,19 @@ export type StoredLargeHolderDocument = {
   withdrawnAt: string | null
 }
 
+// pending: the documents an earlier day of the same reading will ingest (Codex 12/30, #197). A withdrawal of one of them
+// changes its day too: the day's ingestion runs after theirs and records the withdrawal on the stored filing.
 export function planLargeHolderIndexDay(rows: EdinetDocumentIndexRow[],
-  stored: Map<string, StoredLargeHolderDocument>, parserVersion: string) {
+  stored: Map<string, StoredLargeHolderDocument>, parserVersion: string, pending: ReadonlySet<string> = new Set()) {
   const documents = rows.filter(isLargeHolderDocument)
   const missing: string[] = [], changed: string[] = [], withdrawals: string[] = []
   for (const row of rows) {
     const target = row.withdrawalStatus === '1' ? row.parentDocID
       : row.withdrawalStatus === '2' ? row.docID : null
     const timestamp = row.withdrawalStatus === '1' ? row.submitDateTime : row.opeDateTime
-    if (target && timestamp && stored.has(target)
-      && stored.get(target)!.withdrawnAt !== timestamp) withdrawals.push(target)
+    if (target && timestamp && (stored.has(target) ? stored.get(target)!.withdrawnAt !== timestamp : pending.has(target))) {
+      withdrawals.push(target)
+    }
   }
   for (const row of documents) {
     const previous = stored.get(row.docID)
@@ -48,10 +51,13 @@ export type DailyIngestionEvent = { stage: string; status: string; detail?: Reco
 
 // Where an update starts when no start is given: the day before the end of the last recorded ingestion (read
 // again, as filings may have come in after it was read), else the day before the latest stored filing.
+// A catch-up (requireRecord) starts only from a recorded ingestion: the latest stored filing may be in a part that failed
+// half-way, and starting from it would skip that part's earlier days (Codex 12/30, #197). The events are the whole record.
 export function dailyUpdateStart(events: DailyIngestionEvent[], latestSubmittedAt: () => string | null | undefined,
-  to: string): string {
+  to: string, options: { requireRecord?: boolean } = {}): string {
   const latest = events.filter((item) => item.stage === 'ingestion'
     && ['PASS', 'SKIPPED'].includes(item.status) && typeof item.detail?.to === 'string').at(-1)
+  if (!latest && options.requireRecord) throw new Error('catch_up_requires_recorded_ingestion')
   const anchor = typeof latest?.detail?.to === 'string' ? latest.detail.to : latestSubmittedAt()?.slice(0, 10)
   if (!anchor || !/^\d{4}-\d{2}-\d{2}$/.test(anchor)) throw new Error('daily_bootstrap_requires_bounded_backfill')
   return shiftDate(anchor > to ? to : anchor, -1)

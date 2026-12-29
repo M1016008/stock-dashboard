@@ -32,6 +32,17 @@ const sameWithdrawal = new Map(stored)
 sameWithdrawal.set('READY', { ...sameWithdrawal.get('READY')!, withdrawnAt: '2026-09-22 17:00:00' })
 assert.deepEqual(planLargeHolderIndexDay([{ docID: 'WITHDRAW', withdrawalStatus: '1',
   parentDocID: 'READY', submitDateTime: '2026-09-22 17:00:00' }], sameWithdrawal, parserVersion).withdrawals, [])
+// Codex 12/30 (#197): a filing read on an earlier day of the same reading (not stored yet) and withdrawn on a later day: the
+// later day is changed too, so its ingestion (after the earlier day's) records the withdrawal. Before the fix it was not.
+const withdrawnLater = { docID: 'WITHDRAW2', withdrawalStatus: '1', parentDocID: 'NEW', submitDateTime: '2026-09-24 10:00:00' }
+const earlierDay = planLargeHolderIndexDay([filing('NEW')], stored, parserVersion)
+assert.deepEqual(earlierDay.missing, ['NEW'])
+const laterDay = planLargeHolderIndexDay([withdrawnLater], stored, parserVersion, new Set(earlierDay.missing))
+assert.deepEqual([laterDay.withdrawals, laterDay.changedDay], [['NEW'], true])
+assert.deepEqual(planLargeHolderIndexDay([withdrawnLater], stored, parserVersion).changedDay, false, 'without the earlier day it is no change')
+// The reading of the operations script passes the documents of the earlier days on (scripts/run-large-holder-operations.ts).
+const operations = fs.readFileSync(path.join(process.cwd(), 'scripts/run-large-holder-operations.ts'), 'utf8')
+assert.match(operations, /planLargeHolderIndexDay\(documents, stored, LARGE_HOLDER_PARSER_VERSION, pending\)\n\s+for \(const id of \[\.\.\.plan\.missing, \.\.\.plan\.changed\]\) pending\.add\(id\)/)
 
 // --- Catching up after a long stop -----------------------------------------------------------------------
 // The record as it stands (site-check-20261225/README.md 13, read 12/27 by the operations conversation, values
@@ -58,6 +69,15 @@ async function catchUp() {
   const today = '2026-12-27'
   const from = dailyUpdateStart(tail(record), noFiling, today)
   assert.equal(from, '2026-09-17')
+  // Codex 12/30 (#197): the start is read from the whole record. With more than 100 lines after the last recorded ingestion
+  // (a part that failed half-way, then failed runs), the last 100 lines have none, and the latest stored filing (in the failed
+  // part) would skip the part's earlier days: the catch-up refuses to start from it, and the script reads the whole record.
+  const long = [...record, ...Array.from({ length: 120 }, (_, index) => failedDaily(`2026-12-${String(1 + Math.floor(index / 5)).padStart(2, '0')}T14:33:00Z`))]
+  assert.equal(dailyUpdateStart(long, noFiling, today, { requireRecord: true }), '2026-09-17')
+  assert.throws(() => dailyUpdateStart(tail(long), () => '2026-10-20 15:00:00', today, { requireRecord: true }), /catch_up_requires_recorded_ingestion/)
+  assert.equal(dailyUpdateStart(tail(long), () => '2026-10-20 15:00:00', today), '2026-10-19', 'the scheduled job keeps its start')
+  assert.match(operations, /async function defaultDailyFrom\(to: string, catchUp: boolean\)[^}]*await allEvents\(\)[^}]*requireRecord: catchUp/)
+  assert.doesNotMatch(operations.slice(operations.indexOf('async function allEvents'), operations.indexOf('async function defaultDailyFrom')), /slice\(-100\)/)
   assert.equal(days(from, today).length, 102)
   // The scheduled job (no catch-up) keeps the 14-day limit: after a long stop it fails as before, and nothing
   // is read until an operator runs the catch-up. Only the catch-up takes the longer range found from the record.
