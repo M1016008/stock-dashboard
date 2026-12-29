@@ -59,13 +59,13 @@ const stopped = parseUsCompletion(`${completionLine('pendingTargetMissing=83')}\
 assert.throws(() => checkFreshness(partial, new Date(), stopped), /not_only_target_missing/)
 assert.throws(() => checkFreshness(partial, new Date(), parseUsCompletion('US OHLCV complete: succeeded=447, failed=0, unavailable=0, deferred=0, rows=0, latest=2026-11-27\n')), /not_only_target_missing/)
 assert.throws(() => checkFreshness({ ...partial, dates: { ...partial.dates, us: { ...partial.dates.us, mlSimilar: '2026-11-26' } } }, new Date(), completion), /us_freshness:mlSimilar/)
-import { US_EMPTY_ENDED_MAX, US_EMPTY_EVIDENCE_SQL, US_EMPTY_MAX_MISSING_WEEKDAYS, US_LATEST_OHLCV_RUN_SQL, acceptEndedEmpties, parseUsRunLog, readUsEmptyEvidence, weekdaysAfter } from './create-sma-release-preflight-proof'
+import { US_EMPTY_ENDED_MAX, US_EMPTY_EVIDENCE_SQL, US_EMPTY_MAX_MISSING_TRADING_DAYS, US_LATEST_OHLCV_RUN_SQL, acceptEndedEmpties, parseUsRunLog, readUsEmptyEvidence, usTradingDaysAfter } from './create-sma-release-preflight-proof'
 // @ts-expect-error The pinned Node types predate Node 24's built-in SQLite module.
 import { DatabaseSync } from 'node:sqlite'
 // 空で返った銘柄 (pendingEmpty) の例外 (11/19 の IBO): 全件の回で、DB の回の記録がログと同じで、その回に空と記録された銘柄が
 // Tiingo の end_date < 対象の日 のものだけ、1〜2 件まで、数が一致するときだけ通す。
 {
-  // 合成の銘柄は、どれも「最終日の 1 日分だけ足りない」形 (12/29 の直しの前は IBO の最後の値が 11-20 だった。足りない平日 4 日は今は止まる、下の試験)。
+  // 合成の銘柄は、どれも「最終日の 1 日分だけ足りない」形 (12/29 の直しの前は IBO の最後の値が 11-20 だった。足りない 4 取引日は今は止まる、下の試験)。
   const ibo = { ticker: 'IBO', status: 'PENDING', statusReason: 'EMPTY_RESPONSE', lastObservedTargetDate: '2026-11-27', lastSuccessDataDate: '2026-11-25', endDate: '2026-11-26', heldLastDate: '2026-11-25' }
   const runLog = { targets: 11571, activeInvestable: 11571, slaTargetDate: '2026-11-27', succeeded: 11467, rows: 11591 }
   const payload = (over: Record<string, unknown> = {}) => JSON.stringify({ limit: null, tickers: null, slaTargetDate: '2026-11-27', pendingEmpty: 1,
@@ -85,28 +85,47 @@ import { DatabaseSync } from 'node:sqlite'
   for (const endDate of ['2026-11-27', '2026-11-28', null]) stop(withEmpty(3), ev([ibo, second, { ...third, endDate }]))
   // 止まるもの (銘柄の記録): 記録を渡していない・無い・数が合わない、3 件以上、end_date が対象の日以降・無い・形が違う、別の日、空でない状態、重複。
   stop(withEmpty(1), null); stop(withEmpty(1), ev([])); stop(withEmpty(1), { ...ev([ibo, second]), run: ev([ibo]).run }); stop(withEmpty(2), { ...ev([ibo]), run: ev([ibo, second]).run })
-  // 上限 (US_EMPTY_ENDED_MAX) ちょうどは通り、1 つ多いと止まる (どの銘柄も 1 件ずつの照らし合わせは通る形)。
+  // 数の上限 (US_EMPTY_ENDED_MAX) ちょうどは通り、1 つ多いと止まる (どの銘柄も 1 件ずつの照らし合わせは通る形)。
   const many = (n: number) => Array.from({ length: n }, (_, i) => ({ ...ibo, ticker: `T${String(i).padStart(3, '0')}` }))
   assert.equal(ok(withEmpty(US_EMPTY_ENDED_MAX), ev(many(US_EMPTY_ENDED_MAX))).emptyEndedTickers?.length, US_EMPTY_ENDED_MAX)
   stop(withEmpty(US_EMPTY_ENDED_MAX + 1), ev(many(US_EMPTY_ENDED_MAX + 1)))
-  // 持っている値が最終日までそろっていない銘柄 (取り込みの漏れのおそれ) が 1 件でも混ざると止まる: 足りない平日が上限を超える・最後の日が無い・形が違う・最終日より後。
+  // 2 取引日以上足りない銘柄 (取り込みの漏れのおそれ) が 1 件でも混ざると止まる: 足りない取引日が上限を超える・最後の日が無い・形が違う・最終日より後。
   for (const heldLastDate of ['2026-11-19', '2026-11-11', null, '2026/11/23', '2026-11-25'])
     stop(withEmpty(3), ev([ibo, second, { ...third, heldLastDate }]))
   // 見るのは持っている値 (heldLastDate)。記録の last_success_data_date が最終日の前の日でも、持っている値が足りなければ止まる。
   stop(withEmpty(1), ev([{ ...ibo, heldLastDate: '2026-11-20' }]))
   assert.equal(acceptEndedEmpties(3, '2026-11-27', ev([ibo, second, third]), runLog, withEmpty(3))?.tickers.length, 3)
-  // 足りない平日の上限を 0 にすると (持っている値が最終日まであることを求める)、1 日分足りない銘柄も止まる。最終日まである形なら通る。
-  assert.equal(acceptEndedEmpties(1, '2026-11-27', ev([ibo]), runLog, withEmpty(1), 0), null)
-  assert.equal(acceptEndedEmpties(1, '2026-11-27', ev([{ ...ibo, heldLastDate: '2026-11-26' }]), runLog, withEmpty(1), 0)?.tickers[0].ticker, 'IBO')
-  assert.equal(US_EMPTY_MAX_MISSING_WEEKDAYS, 1)
+  // 足りない取引日の上限を 0 にすると (持っている値が最終日まであることを求める)、1 取引日足りない銘柄も止まる。最終日まである形なら通る。
+  // (IBO の end_date 11-26 は感謝祭の休場日なので、11-25 まで持っていれば足りない取引日は 0。ZZZ は end 11-25・持っている値 11-24 で 1 取引日足りない。)
+  assert.equal(acceptEndedEmpties(1, '2026-11-27', ev([second]), runLog, withEmpty(1), 0), null)
+  assert.equal(acceptEndedEmpties(1, '2026-11-27', ev([second]), runLog, withEmpty(1))?.tickers[0].ticker, 'ZZZ')
+  assert.equal(acceptEndedEmpties(1, '2026-11-27', ev([{ ...second, heldLastDate: '2026-11-25' }]), runLog, withEmpty(1), 0)?.tickers[0].ticker, 'ZZZ')
+  assert.equal(US_EMPTY_MAX_MISSING_TRADING_DAYS, 1)
   // 記録と数が合わない: ログの空の数・DB の回の空の数・空と記録された銘柄の数のどれかが違うと止まる。
   stop(withEmpty(3), { ...ev([ibo, second]), run: ev([ibo, second, third]).run }); stop(withEmpty(2), ev([ibo, second, third]))
   stop(withEmpty(3), ev([ibo, second, third], { payloadJson: payload({ pendingEmpty: 2 }) }))
-  // 平日の数え方 (休みの日は数えない。米国の祝日は平日として数える)。
-  assert.equal(weekdaysAfter('2026-12-16', '2026-12-17'), 1); assert.equal(weekdaysAfter('2026-12-17', '2026-12-17'), 0)
-  assert.equal(weekdaysAfter('2026-12-18', '2026-12-21'), 1); assert.equal(weekdaysAfter('2026-11-27', '2026-12-07'), 6)
-  assert.equal(weekdaysAfter('2026-12-24', '2026-12-28'), 2, '12/25 (US holiday) counts as a weekday'); assert.equal(weekdaysAfter('2026-12-17', '2026-12-16'), -1)
-  for (const [a, b] of [['2026-02-30', '2026-03-02'], ['x', '2026-12-17'], ['2026-12-17', '']]) assert.ok(Number.isNaN(weekdaysAfter(a, b)))
+  // 取引日の数え方 (週末と米国の休場日は数えない。lib/server/us-data-freshness.ts の暦)。
+  assert.equal(usTradingDaysAfter('2026-12-16', '2026-12-17'), 1); assert.equal(usTradingDaysAfter('2026-12-17', '2026-12-17'), 0)
+  assert.equal(usTradingDaysAfter('2026-12-18', '2026-12-21'), 1, 'weekend'); assert.equal(usTradingDaysAfter('2026-11-27', '2026-12-07'), 6)
+  assert.equal(usTradingDaysAfter('2026-12-24', '2026-12-28'), 1, '12/25 is a US holiday'); assert.equal(usTradingDaysAfter('2026-12-31', '2027-01-04'), 1, '1/1 is a US holiday')
+  assert.equal(usTradingDaysAfter('2026-12-16', '2026-12-18'), 2); assert.equal(usTradingDaysAfter('2026-12-23', '2026-12-28'), 2, '12/24 and 12/28')
+  assert.equal(usTradingDaysAfter('2026-11-25', '2026-11-27'), 1, '11/26 Thanksgiving'); assert.equal(usTradingDaysAfter('2026-12-17', '2026-12-16'), -1)
+  for (const [a, b] of [['2026-02-30', '2026-03-02'], ['x', '2026-12-17'], ['2026-12-17', '']]) assert.ok(Number.isNaN(usTradingDaysAfter(a, b)))
+  // 休みをまたぐ 1 取引日の銘柄は通り (12/25・1/1・週末)、2 取引日足りない銘柄は止まる (休みをまたいでも同じ)。
+  {
+    const at = (target: string, endDate: string, heldLastDate: string) => {
+      const row = { ...ibo, lastObservedTargetDate: target, endDate, heldLastDate, lastSuccessDataDate: heldLastDate }
+      const log1 = { ...runLog, slaTargetDate: target }
+      const run1 = { ...run, payloadJson: payload({ slaTargetDate: target, pendingEmpty: 1 }) }
+      return acceptEndedEmpties(1, target, { run: run1, rows: [row] }, log1, { ...withEmpty(1), latest: target })
+    }
+    assert.equal(at('2026-12-29', '2026-12-28', '2026-12-24')?.tickers.length, 1, 'across 12/25 and the weekend')
+    assert.equal(at('2027-01-05', '2027-01-04', '2026-12-31')?.tickers.length, 1, 'across 1/1 and the weekend')
+    assert.equal(at('2026-12-22', '2026-12-21', '2026-12-18')?.tickers.length, 1, 'across a weekend')
+    assert.equal(at('2026-12-29', '2026-12-28', '2026-12-23'), null, '2 trading days (12/24, 12/28) across 12/25')
+    assert.equal(at('2026-12-21', '2026-12-18', '2026-12-16'), null, '2 trading days')
+    assert.equal(at('2027-01-06', '2027-01-04', '2026-12-30'), null, '2 trading days (12/31, 1/4) across 1/1')
+  }
   // 本物の記録 (plan-20261216/p2-20261219-run/C.out 7 行目、12/19 の確かめ (b)。対象 2026-12-18、空 3 件 CDROW end 12-07 / 最後 11-27、
   // JATT・SYY end 12-17 / 最後 12-16、その日の行が無い 74)。回の数 (対象の数・成功・行) は合わせて作った。
   {
@@ -116,7 +135,7 @@ import { DatabaseSync } from 'node:sqlite'
     const c19 = (n: number) => ({ status: 'partial', failed: 0, pendingEmpty: n, pendingTargetMissing: 74, temporaryNotFound: 0, deferred: 0, promotionGuardTriggered: 'false', latest: target })
     const r = (ticker: string, endDate: string, lastSuccessDataDate: string) => ({ ticker, status: 'PENDING', statusReason: 'EMPTY_RESPONSE', lastObservedTargetDate: target, lastSuccessDataDate, endDate, heldLastDate: lastSuccessDataDate })
     const cdrow = r('CDROW', '2026-12-07', '2026-11-27'); const jatt = r('JATT', '2026-12-17', '2026-12-16'); const syy = r('SYY', '2026-12-17', '2026-12-16')
-    assert.equal(acceptEndedEmpties(3, target, { run: run19(3), rows: [cdrow, jatt, syy] }, log19, c19(3)), null, 'CDROW (6 weekdays missing) now stops')
+    assert.equal(acceptEndedEmpties(3, target, { run: run19(3), rows: [cdrow, jatt, syy] }, log19, c19(3)), null, 'CDROW (6 trading days missing) now stops')
     assert.deepEqual(acceptEndedEmpties(2, target, { run: run19(2), rows: [jatt, syy] }, log19, c19(2))?.tickers.map((t) => t.ticker), ['JATT', 'SYY'])
     assert.equal(acceptEndedEmpties(2, target, { run: run19(2), rows: [jatt, syy] }, log19, c19(2), 0), null)
   }
@@ -189,7 +208,7 @@ import { DatabaseSync } from 'node:sqlite'
   const day = (d: string) => ({ ...partial, expected: { jp: d, us: d }, dates: { jp: dates(d), us: dates(d) },
     usCoverageHealth: { ...partial.usCoverageHealth, pmsDate: d, featureDate: d },
     actions: [{ key: 'jp-core', state: 'fresh' }, { key: 'us', state: 'would_trigger', reason: `expected=${d}, price=${d}, stale=-, coverage=99.37%, ingestion=partial` }] })
-  // 11/19 の本物の値 (IBO の最後の値 11-11、end_date 11-17) は足りない平日が 4 日なので、12/29 の直しの後は止まる。
+  // 11/19 の本物の値 (IBO の最後の値 11-11、end_date 11-17) は足りない取引日が 4 日なので、12/29 の直しの後は止まる。
   assert.throws(() => checkFreshness(day('2026-11-18'), new Date(), parseUsCompletion(log), (target) => readUsEmptyEvidence(dbPath, target), parseUsRunLog(log)), /not_only_target_missing/)
   // 記録の last_success_data_date だけを 11-16 にしても、持っている値 (11-11) が足りないので止まる。値の行を 11-16 まで足すと通る (JP の行は混ざらない)。
   { const fix = new DatabaseSync(dbPath); fix.exec(`UPDATE market_source_availability SET last_success_data_date = '2026-11-16' WHERE market = 'US' AND ticker = 'IBO'`); fix.close() }
