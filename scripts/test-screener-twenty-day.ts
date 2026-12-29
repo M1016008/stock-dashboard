@@ -35,8 +35,9 @@ async function main(): Promise<void> {
 
   // UP は毎日 +1 円、DOWN は毎日 −2 円、NEW は最後の 5 日だけ（20 営業日前の株価が無い）。0 円の日は線に入れない
   // HLT はその日（最後の日）の株価が無い（売買停止）、ZER はその日の終値が 0 円（Codex 12/30：線だけ前の日で終わらせない）
+  // STA は 20 営業日前の終値が 0 円（Codex 12/30 2 周目：線だけ途中から描かない）
   const close = (ticker: string, index: number) => ticker === 'UP01' ? 100 + index : ticker === 'DN01' ? 300 - 2 * index : 50 + index
-  for (const ticker of ['UP01', 'DN01', 'NEW1', 'HLT1', 'ZER1']) {
+  for (const ticker of ['UP01', 'DN01', 'NEW1', 'HLT1', 'ZER1', 'STA1']) {
     await execRun(`INSERT INTO ticker_universe (ticker, name, active) VALUES (?, ?, 1)`, [ticker, `Synthetic ${ticker}`])
     for (const [index, date] of DATES.entries()) {
       if (ticker === 'NEW1' && index < DATES.length - 5) continue
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
   }
   await execRun(`UPDATE ohlcv_daily SET close = 0 WHERE ticker = 'DN01' AND date = ?`, [DATES[10]])
   await execRun(`UPDATE ohlcv_daily SET close = 0 WHERE ticker = 'ZER1' AND date = ?`, [LAST])
+  await execRun(`UPDATE ohlcv_daily SET close = 0 WHERE ticker = 'STA1' AND date = ?`, [D20])
 
   // ─── /api/screener の 20日騰落 ───
   const response = await screener(new NextRequest(`http://local.test/api/screener?date=${LAST}&limit=10`))
@@ -67,6 +69,7 @@ async function main(): Promise<void> {
   assert.ok(byTicker.has('HLT1') && byTicker.has('ZER1'), 'その日の株価が無い銘柄も表の行はある')
   assert.equal(byTicker.get('HLT1'), null, 'その日の株価が無い銘柄は値なし')
   assert.equal(byTicker.get('ZER1'), null, 'その日の終値が 0 円の銘柄は −100% にせず値なし')
+  assert.equal(byTicker.get('STA1'), null, '20 営業日前の終値が 0 円の銘柄は値なし')
   assert.match(read('app/api/screener/route.ts'), /const SCREENER_BUILT_ROWS_LOGIC_VERSION = '[^']*return20d'/, '一覧の控えの版を上げた')
 
   // 日が 21 本に満たない日は、一番古い日で数えず値なし（個別銘柄のカード #218 と同じ）
@@ -86,20 +89,23 @@ async function main(): Promise<void> {
     const result = await sparklines(new NextRequest(`http://local.test/api/screener/sparklines?${query}`))
     return { status: result.status, body: await result.json() as { startDate?: string | null; series?: Record<string, number[]>; error?: string } }
   }
-  const latest = await lines(`date=${LAST}&tickers=UP01,DN01,NEW1,HLT1,ZER1,ZZZZ,UP01`)
+  const latest = await lines(`date=${LAST}&tickers=UP01,DN01,NEW1,HLT1,ZER1,STA1,ZZZZ,UP01`)
   assert.equal(latest.status, 200)
   assert.equal(latest.body.startDate, D20)
   const up = latest.body.series!.UP01
   assert.equal(up.length, 21, '20 営業日前からその日まで 21 点')
   assert.ok(Math.abs(100 * (up.at(-1)! - up[0]) / up[0] - expected('UP01')) < 1e-9, '線の両端は 20日騰落と同じ 2 日')
   assert.equal(latest.body.series!.DN01.length, 20, '0 円の日は線に入れない')
-  assert.equal(latest.body.series!.NEW1.length, 5, '株価のある日だけ')
+  assert.equal(latest.body.series!.NEW1, undefined, '20 営業日前の株価が無い銘柄（新しく上場）は線も出さない（20日騰落と同じ「—」）')
+  assert.equal(latest.body.series!.STA1, undefined, '20 営業日前の終値が 0 円の銘柄も線を出さない')
   assert.equal(latest.body.series!.ZZZZ, undefined, '株価の無い銘柄は入れない')
   assert.equal(latest.body.series!.HLT1, undefined, 'その日の株価が無い銘柄は線も出さない（20日騰落と同じ「—」）')
   assert.equal(latest.body.series!.ZER1, undefined, 'その日の終値が 0 円の銘柄も線を出さない')
   // 1 日前を頼めば、HLT1 はその日で終わる線がある（その日に株価があるから）
   assert.equal((await lines(`date=${DATES[23]}&tickers=HLT1`)).body.series!.HLT1.length, 21)
-  assert.deepEqual(Object.keys(latest.body.series!).sort(), ['DN01', 'NEW1', 'UP01'], '頼んだ銘柄だけ')
+  assert.deepEqual(Object.keys(latest.body.series!).sort(), ['DN01', 'UP01'], '頼んだ銘柄だけ')
+  // 頼んだ日に市場全体の株価が無いときは、前の日で終わる線を出さない
+  assert.deepEqual((await lines(`date=2026-12-31&tickers=UP01`)).body, { date: '2026-12-31', startDate: D20, series: {} })
 
   // 過去の日付はその日まで（後の株価を混ぜない）
   const past = await lines(`date=${DATES[22]}&tickers=UP01`)

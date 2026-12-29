@@ -30,7 +30,7 @@ export type ScreenerSparklines = {
   date: string
   // 線の始まりの日（20 営業日前）。その日までの日が 21 本に満たないときは null（20日騰落と同じく出さない）
   startDate: string | null
-  // 銘柄ごとの終値（古い順）。株価の無い銘柄と、その日の終値が無い（0 円を含む）銘柄は入れない
+  // 銘柄ごとの終値（古い順）。株価の無い銘柄と、20 営業日前かその日の終値が無い（0 円を含む）銘柄は入れない
   series: Record<string, number[]>
 }
 
@@ -42,23 +42,25 @@ export async function loadScreenerSparklines(date: string, tickers: string[]): P
   )
   const startDate = start?.date ?? null
   const endDate = start?.end_date ?? null
-  if (!startDate || !endDate) return { date, startDate, series: {} }
+  // 頼んだ日に市場全体の株価が無いときも出さない（前の日で終わる線を出さない。Codex 12/30 2 周目）
+  if (!startDate || endDate !== date) return { date, startDate, series: {} }
   const rows = await execAll<{ ticker: string; date: string; close: number | null }>(
     `SELECT ticker, date, close FROM ohlcv_daily
      WHERE ticker IN (${tickers.map(() => '?').join(', ')}) AND date >= ? AND date <= ?
      ORDER BY ticker, date`,
     [...tickers, startDate, date],
   )
-  const lines: Record<string, { last: string; closes: number[] }> = {}
+  const lines: Record<string, { first: string; last: string; closes: number[] }> = {}
   for (const row of rows) {
     const close = Number(row.close)
     if (!Number.isFinite(close) || close <= 0) continue
-    const line = (lines[row.ticker] ??= { last: row.date, closes: [] })
+    const line = (lines[row.ticker] ??= { first: row.date, last: row.date, closes: [] })
     line.last = row.date
     line.closes.push(close)
   }
-  // 終わりの日（その日）に正の終値が無い銘柄は線も出さない（20日騰落も「—」。線だけ前の日で終わらせない）
+  // 始まりの日（20 営業日前）か終わりの日（その日）に正の終値が無い銘柄は線も出さない。
+  // 20日騰落も「—」なので、線だけ短く・前の日で終わらせない（新しく上場した銘柄を含む。計画 t4-t5b の 21 個の終値・両端が同じ 2 日）
   const series: Record<string, number[]> = {}
-  for (const [ticker, line] of Object.entries(lines)) if (line.last === endDate) series[ticker] = line.closes
+  for (const [ticker, line] of Object.entries(lines)) if (line.first === startDate && line.last === endDate) series[ticker] = line.closes
   return { date, startDate, series }
 }
