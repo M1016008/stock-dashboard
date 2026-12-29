@@ -59,8 +59,9 @@ export function useStockFirstScreenData(code: string, analysisDate: string | nul
     setHistory(null)
     setHistoryFailed(false)
     setStage({ status: 'loading' })
-    // チャート（1年まで）と、上のカードの四本値・5/20/60日騰落を 1 回で。過去の日はその日まで
-    const historyParams = new URLSearchParams({ period: '1y', meta: '1', calendar: '1' })
+    // チャート（1年まで）と、上のカードの四本値・5/20/60日騰落を 1 回で。過去の日はその日まで。
+    // 2 年分を読むのは、1年の表示でも左端から 75日線を引くため（1 年分だと左の約 3.5 か月に線が無い）
+    const historyParams = new URLSearchParams({ period: '2y', meta: '1', calendar: '1' })
     if (analysisDate) historyParams.set('asOfDate', analysisDate)
     fetch(`/api/history/${encodeURIComponent(code)}?${historyParams}`, { cache: 'no-store', signal })
       .then(readJson)

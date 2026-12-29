@@ -645,7 +645,7 @@ assert.match(summaryCardSource, /RETURN_DAYS = \[5, 20, 60\] as const/)
 assert.match(summaryCardSource, /sessionReturn\(history\.rows, history\.marketSessions, anchorDate, days\)/)
 // ③ S2：/api/history は画面で 1 回（1年）読み、カードとチャートで分け合う。過去の日はその日までの値で数える
 const firstScreenSource = readFileSync(new URL('../components/stock/StockChartStagePanels.tsx', import.meta.url), 'utf8')
-assert.match(firstScreenSource, /period: '1y', meta: '1', calendar: '1'/)
+assert.match(firstScreenSource, /period: '2y', meta: '1', calendar: '1'/)
 assert.match(firstScreenSource, /if \(analysisDate\) historyParams\.set\('asOfDate', analysisDate\)/, '過去の日はその日までの値で数える')
 assert.doesNotMatch(summaryCardSource, /fetch\(/)
 assert.match(stockHeader, /history=\{firstScreen\.history\}\n\s+historyFailed=\{firstScreen\.historyFailed\}/)
