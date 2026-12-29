@@ -902,28 +902,36 @@ async function readPriceDates(snapshotDate: string): Promise<PriceDates> {
 // 20 営業日前の ohlcv_daily を主キーで結び、終値・前日比・20日騰落・出来高・売買代金（終値×出来高）を同じ行から出す（式は /api/screener と同じ）。
 // 保存の表の price（作った時の終値。株式分割の後に補正された ohlcv_daily とは食い違う）は使わない。時価総額は保存の表のまま（その日の値）。
 // 確率で並べ替える時だけ、その列を ml_probability_daily から結ぶ（記録の表が無い・読めない時は NULL。値は loadScreenerProbabilities と同じ行）
+// prices（12/28 オーナーの決定 7 章の「使う時だけ結ぶ」）: none = 結ばない（株価の列は NULL）、close = その日だけ（終値・出来高・売買代金）、
+// full = 3 つとも。主キーで 1 行だけ結ぶので、どれでも行の数と並びは変わらない。画面に出す値は、いつも full で読む
+type PriceJoin = 'none' | 'close' | 'full'
 function servingFrom(
   serving: ScreeningServingBuildResult,
   dates: PriceDates,
   probability: { horizon: 10 | 20; column: 'up_prob_pm' | 'down_prob_pm'; readable: boolean } | null = null,
+  prices: PriceJoin = 'full',
 ): { sql: string; args: Array<string | number | null> } {
   const joined = probability?.readable === true
+  const cur = prices !== 'none'
+  const past = prices === 'full'
   return {
     sql: `(
-      SELECT s.*, cur.close AS ohlcv_close, cur.volume AS ohlcv_volume,
-        CASE WHEN d1.close > 0 THEN 100.0 * (cur.close - d1.close) / d1.close END AS change_1d,
-        CASE WHEN d20.close > 0 THEN 100.0 * (cur.close - d20.close) / d20.close END AS return_20d,
-        cur.close * cur.volume AS turnover${probability ? `, ${joined ? `p.${probability.column} / 10.0` : 'NULL'} AS prob_sort` : ''}
+      SELECT s.*, ${cur ? 'cur.close' : 'NULL'} AS ohlcv_close, ${cur ? 'cur.volume' : 'NULL'} AS ohlcv_volume,
+        ${past ? 'CASE WHEN d1.close > 0 THEN 100.0 * (cur.close - d1.close) / d1.close END' : 'NULL'} AS change_1d,
+        ${past ? 'CASE WHEN d20.close > 0 THEN 100.0 * (cur.close - d20.close) / d20.close END' : 'NULL'} AS return_20d,
+        ${cur ? 'cur.close * cur.volume' : 'NULL'} AS turnover${probability ? `, ${joined ? `p.${probability.column} / 10.0` : 'NULL'} AS prob_sort` : ''}
       FROM stock_screening_serving s
-      LEFT JOIN ohlcv_daily cur ON cur.ticker = s.ticker AND cur.date = s.snapshot_date
-      LEFT JOIN ohlcv_daily d1 ON d1.ticker = s.ticker AND d1.date = ?
-      LEFT JOIN ohlcv_daily d20 ON d20.ticker = s.ticker AND d20.date = ?
+      ${cur ? 'LEFT JOIN ohlcv_daily cur ON cur.ticker = s.ticker AND cur.date = s.snapshot_date' : ''}
+      ${past ? 'LEFT JOIN ohlcv_daily d1 ON d1.ticker = s.ticker AND d1.date = ? LEFT JOIN ohlcv_daily d20 ON d20.ticker = s.ticker AND d20.date = ?' : ''}
       ${joined ? 'LEFT JOIN ml_probability_daily p ON p.as_of_date = s.snapshot_date AND p.model_family = ? AND p.horizon_days = ? AND p.ticker = s.ticker' : ''}
       WHERE s.as_of = ? AND s.source_version = ?
     ) s`,
-    args: [dates.d1, dates.d20, ...(joined ? [ML_PROBABILITY_FAMILY.classic, probability!.horizon] : []), serving.asOf, serving.sourceVersion],
+    args: [...(past ? [dates.d1, dates.d20] : []), ...(joined ? [ML_PROBABILITY_FAMILY.classic, probability!.horizon] : []), serving.asOf, serving.sourceVersion],
   }
 }
+
+const PRICE_SORT_JOIN: Partial<Record<IntegratedScreeningSortKey, PriceJoin>> = { price: 'close', volume: 'close', turnover: 'close', change1d: 'full', return20d: 'full' }
+const usesPrice = (conditions: ScreeningCondition[]) => conditions.some((condition) => COLUMN_BY_METRIC[condition.metric] === 'ohlcv_close')
 
 function whereClause(conditions: ScreeningCondition[], args: Array<string | number | null>): string {
   const where: string[] = []
@@ -1144,28 +1152,43 @@ export async function queryIntegratedScreener(input: {
   })
   const cached = responseCache.get(cacheKey)
   if (cached && cached.expiresAt > Date.now()) return { ...cached.value, elapsedMs: Date.now() - startedAt, cacheHit: true }
-  // 確率は参考の列なので、表が無い・読めない日も一覧は出す（T5b と同じ読み方。並べ替えの列も同じ記録から結ぶ）
-  const [dates, probabilities] = await Promise.all([
-    readPriceDates(serving.snapshotDate),
-    loadScreenerProbabilitiesSafely(serving.snapshotDate),
-  ])
-  const from = servingFrom(serving, dates)
+  // 確率は参考の列なので、表が無い・読めない日も一覧は出す（T5b と同じ読み方。並べ替えの列も同じ記録から結ぶ）。
+  // 確率で並べ替える時だけ先に全部読んで状態を確かめ、ほかの時は出す行の銘柄だけ読む（4,000 銘柄で 30 ms ほど違う）
   const probabilitySort = input.sort ? PROBABILITY_SORT[input.sort] : undefined
-  const sorted = probabilitySort
-    ? servingFrom(serving, dates, { ...probabilitySort, readable: !['no_table', 'error'].includes(probabilities.day.status) })
-    : from
+  const [dates, sortProbabilities] = await Promise.all([
+    readPriceDates(serving.snapshotDate),
+    probabilitySort ? loadScreenerProbabilitiesSafely(serving.snapshotDate) : null,
+  ])
+  // 株価は、絞り込み・並べ替えで使う時だけ結ぶ（7 章）。出す行の値は、あとで同じ servingFrom（full）から読み直す
+  const filterJoin: PriceJoin = usesPrice(conditions) ? 'close' : 'none'
+  const pageJoin: PriceJoin = (input.sort ? PRICE_SORT_JOIN[input.sort] : undefined) ?? filterJoin
+  const counted = servingFrom(serving, dates, null, filterJoin)
+  const sorted = servingFrom(serving, dates, probabilitySort
+    ? { ...probabilitySort, readable: !['no_table', 'error'].includes(sortProbabilities!.day.status) }
+    : null, pageJoin)
   const conditionArgs: Array<string | number | null> = []
   const whereSql = whereClause(conditions, conditionArgs)
   const count = await execGet<{ total: number }>(`
-    SELECT COUNT(*) AS total FROM ${from.sql} ${whereSql}
-  `, [...from.args, ...conditionArgs])
-  const rows = await execAll<Record<string, unknown>>(`
+    SELECT COUNT(*) AS total FROM ${counted.sql} ${whereSql}
+  `, [...counted.args, ...conditionArgs])
+  const page = (await execAll<Record<string, unknown>>(`
     SELECT ${SELECT_COLUMNS} FROM ${sorted.sql}
     ${whereSql} ORDER BY ${sortSql(input.sort, direction)} LIMIT ? OFFSET ?
-  `, [...sorted.args, ...conditionArgs, limit, offset])
+  `, [...sorted.args, ...conditionArgs, limit, offset])).map(rowFromDb)
+  const tickers = page.map((row) => row.ticker)
+  const full = pageJoin === 'full' || tickers.length === 0 ? null : servingFrom(serving, dates)
+  const [filled, probabilities] = await Promise.all([
+    full
+      ? execAll<Record<string, unknown>>(`SELECT ${SELECT_COLUMNS} FROM ${full.sql} WHERE s.ticker IN (${tickers.map(() => '?').join(',')})`, [...full.args, ...tickers])
+      : [],
+    sortProbabilities ?? loadScreenerProbabilitiesSafely(serving.snapshotDate, tickers),
+  ])
+  const byTicker = new Map(filled.map((record) => [String(record.ticker), rowFromDb(record)]))
+  const rows = page.map((row) => byTicker.get(row.ticker) ?? row)
   const universe = serving.rows
   const [coverage, options] = await Promise.all([
-    loadCoverage(from, universe),
+    // 列ごとの数で結ぶ株価の列は終値だけなので、その日だけ結ぶ（数える値は full と同じ）
+    loadCoverage(servingFrom(serving, dates, null, 'close'), universe),
     loadOptions(serving.asOf, serving.sourceVersion),
   ])
   if (!(await servingGenerationMatches(serving))) {
@@ -1175,7 +1198,7 @@ export async function queryIntegratedScreener(input: {
   const response: IntegratedScreeningResponse = {
     contractVersion: 'integrated-screener-v1', asOf: serving.asOf, latestPendingDate, snapshotDate: serving.snapshotDate,
     servingBuiltAt: serving.calculatedAt, total: Number(count?.total ?? 0), universe,
-    rows: withProbabilities(rows.map(rowFromDb), probabilities.byTicker), mlProbability: probabilities.day,
+    rows: withProbabilities(rows, probabilities.byTicker), mlProbability: probabilities.day,
     coverage, options, limit, offset, elapsedMs: Date.now() - startedAt, cacheHit: false,
   }
   responseCache.set(cacheKey, { expiresAt: Date.now() + RESULT_CACHE_TTL_MS, value: response })

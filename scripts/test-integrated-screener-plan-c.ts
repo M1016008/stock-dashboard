@@ -107,6 +107,14 @@ async function main(): Promise<void> {
   }
   const byTicker = new Map(all.rows.map((row) => [row.ticker, row]))
   assert.equal(byTicker.get('SPLT')!.marketCap, 2 * close('SPLT', 24)! * 4e6, '時価総額は保存の表のまま（その日の値）')
+  // 株価を並べ替え・絞り込みに使わない時（結ばずに並べ、出す行だけ読み直す。確率も出す行の銘柄だけ読む）も、行の値は同じ
+  const plain = await serving.queryIntegratedScreener({ asOf: DAY2, sort: 'marketCap', direction: 'desc', limit: 500 })
+  for (const row of plain.rows) assert.deepEqual(row, byTicker.get(row.ticker), `結ばない並べ方 ${row.ticker}`)
+  assert.deepEqual((await serving.queryIntegratedScreener({ asOf: DAY2, sort: 'marketCap', direction: 'desc', limit: 5, offset: 5 })).rows, plain.rows.slice(5, 10))
+  const { loadScreenerProbabilities } = await import('@/lib/server/screener/ml-probability')
+  const [whole, some] = [await loadScreenerProbabilities(DAY2), await loadScreenerProbabilities(DAY2, ['R01', 'R05', 'NOPX'])]
+  assert.deepEqual([some.day, some.byTicker], [whole.day, new Map(['R01', 'R05'].map((ticker) => [ticker, whole.byTicker.get(ticker)!]))], '銘柄を渡しても日の状態と値は同じ')
+  assert.equal((await loadScreenerProbabilities(DAY2, [])).byTicker.size, 0)
   // 並べ替え: 終値・前日比・20日騰落・出来高・売買代金とも、値の順で値なしは向きに関係なく最後（今の SQL と同じ）
   const order = (key: keyof ReturnType<typeof expected>, direction: 'asc' | 'desc') => [...TICKERS].sort((a, b) => {
     const [x, y] = [expected(a)[key], expected(b)[key]]
