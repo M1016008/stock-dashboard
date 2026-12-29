@@ -201,7 +201,7 @@ function CandidateCard({ candidate }: { candidate: UsTradeWorkbenchCandidate }) 
                 <div className="text-[12px] font-black text-[var(--color-brand-900)]">買い指値下書き</div>
                 <p className="mt-1 text-[11px] font-semibold text-[var(--color-text-tertiary)]">発注機能ではありません。</p>
               </div>
-              <span className={`rounded-[3px] border bg-white px-2 py-1 text-[11px] font-black ${draft.valid ? 'border-emerald-300 text-emerald-800' : 'border-slate-300 text-slate-600'}`}>
+              <span className={`rounded-[3px] border bg-white px-2 py-1 text-[11px] font-black ${draft.valid ? 'border-red-300 text-red-700' : 'border-slate-300 text-slate-600'}`}>
                 {draft.valid ? '作成可' : '参考のみ'}
               </span>
             </div>
