@@ -272,8 +272,9 @@ export function interpretNaturalLanguageLocally(query: string): RawNaturalLangua
 
   // 終値（③ T3b）。「終値1,000円以下」「株価は500円未満」のように、円のすぐ後に向きがあるときだけ（Codex 12/30 1・2 周目）。
   // 「株価」と数の間は「が・は・:」だけ（「株価が上昇、配当100円以上」の配当や、後ろの別の条件の「以下」を拾わない）。
-  // 未満・超（超え・超える・超す）は境い目を含めない
-  const priceMatch = text.match(/(?:終値|株価)\s*(?:が|は|[:：])?\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*円\s*(以下|以内|未満|以上|を?超(?:える|え|す)?|より高い?)/)
+  // 未満・超（超え・超える・超す）は境い目を含めない。打ち消し（を超えない・より高くない・以下ではない）は向きが逆になるので条件を作らない。
+  // 言葉の途中で切って読まない（「を超えない」を「を超」＋「えない」と読まない）（Codex 12/30）
+  const priceMatch = text.match(/(?:終値|株価)\s*(?:が|は|[:：])?\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*円\s*(以下|以内|未満|以上|(?:を\s*)?超(?:える|え|す)?|より高い?)(?![えるすくい]|\s*(?:く?な[いく]|ず|で(?:は|も)?\s*な|じゃ\s*な))/)
   const priceValue = priceMatch ? finiteNumber(priceMatch[1].replaceAll(',', '')) : null
   if (priceMatch && priceValue != null) {
     const word = priceMatch[2]

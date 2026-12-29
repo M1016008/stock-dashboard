@@ -46,6 +46,13 @@ async function main() {
   assertCondition(overAndPbr.conditions, 'pbr', 'lte', 1)
   assertCondition((await proposal('株価1000円を超す')).conditions, 'price', 'gt', 1000)
   assertCondition((await proposal('終値1000円超え')).conditions, 'price', 'gt', 1000)
+  assertCondition((await proposal('株価500円を 超える')).conditions, 'price', 'gt', 500)
+  assertCondition((await proposal('株価500円より高い')).conditions, 'price', 'gt', 500)
+  assertCondition((await proposal('株価500円以内')).conditions, 'price', 'lte', 500)
+  // 打ち消しは向きが逆になるので、終値の条件を作らない（Codex 12/30）
+  for (const text of ['株価500円を超えない', '株価500円より高くない', '株価500円以下ではない', '株価500円以上でない', '株価500円未満じゃない', '株価500円を超えず']) {
+    assert.ok(!(await proposal(text)).conditions.some((item) => item.metric === 'price'), text)
+  }
   assert.ok(!(await proposal('株価が上昇、配当100円以上')).conditions.some((item) => item.metric === 'price'), '配当の 100 円を終値にしない')
   const otherDirection = await proposal('株価500円 PBR1倍以下')
   assert.ok(!otherDirection.conditions.some((item) => item.metric === 'price'), 'PBR の「以下」を終値の向きにしない')
