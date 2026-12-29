@@ -64,3 +64,5 @@
 | 2026-12-30 | `scripts/test-ml-train-row-cache.ts`（PR #208） | 偽物の外付けが落ちる理由、`PRAGMA data_version` を本物の 2 つの接続で、行が 0 のページ、を試していない | 細かい。data_version は 1/3 の写しの比べで見る |
 | 2026-12-30 | `lib/us-derived-generation.ts`・`scripts/update-us-latest.ts`（PR #209） | 接続の閉じ忘れ、`analogDoneFor` の重なり、新しい試験が CI に入っていない | 細かい。短い道は既定で切 |
 | 2026-12-30 | `scripts/test-us-derived-generation.ts`（PR #209） | lib/backtest の readdir が落ちる場合の試験が無い | 細かい。落ちたときは決まりを読めないとして全期間の道になる（安全側） |
+| 2026-12-30 | `lib/us-weekly-practice.ts`・`scripts/practice-us-weekly-tail.ts`（PR #219） | 確かめた実の場所を文字列で返し、後でその場所で開く。その間に別の処理が中のフォルダ・ファイルを入れ替えると、確かめた物と開く物が変わる | 並行して練習の根を書き換える処理が無い（印つき・練習専用）。直すには親のフォルダを固定する仕組みが要り大きい。P1 を作るときに開いた物の装置と inode を確かめ直す案 | Codex 12/30 1 周目 |
+| 2026-12-30 | `lib/db/analog-sequence-index.ts`（PR #219） | 1 つの検索の中の何回かの問い合わせの間に索引が入れ替わると、古い・新しい索引の候補が混ざる。古い読み手は 120 秒後に閉じる（使い終わりを見ていない） | 入れ替えは週 1 回、その瞬間の 1 回の検索だけ。手元の libsql は問い合わせを同期で動かすので、問い合わせの最中に閉じることは無い（forward-extrema の合図の試験で確かめた振る舞い）。検索ごとに読み手を固定する案 | Codex 12/30 1 周目 |

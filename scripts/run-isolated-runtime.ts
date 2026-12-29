@@ -33,6 +33,12 @@ const temporary = kind === 'test' || (kind === 'build' && requestedRoot === null
 const root = temporary
   ? fs.mkdtempSync(path.join(os.tmpdir(), `stockboard-${kind}-`))
   : requestedRoot ?? path.join(process.cwd(), kind === 'preview' ? '.stockboard-preview' : '.stockboard-development')
+// Codex 12/30 (#219): the owner mark is never written through a link (that would change the file the link names).
+const ownerMarkerPath = path.join(root, '.runtime-owner.json')
+const existingMarker = fs.lstatSync(ownerMarkerPath, { throwIfNoEntry: false })
+if (existingMarker && (!existingMarker.isFile() || existingMarker.nlink > 1)) {
+  throw new Error(`${ownerMarkerPath} is a link or not a file: the launcher does not write through it`)
+}
 for (const directory of ['data', 'fixtures', 'artifacts', 'storage-incidents', 'home', 'tmp', 'cache']) {
   fs.mkdirSync(path.join(root, directory), { recursive: true, mode: 0o700 })
 }
@@ -49,16 +55,20 @@ const child = spawn(command, args, {
   detached: true,
 })
 
-const ownerMarkerPath = path.join(root, '.runtime-owner.json')
-fs.writeFileSync(ownerMarkerPath, JSON.stringify({
-  version: 1,
-  kind,
-  root: fs.realpathSync(root),
-  cwd: fs.realpathSync(process.cwd()),
-  launcherPid: process.pid,
-  childPid: child.pid,
-  startedAt: new Date().toISOString(),
-}), { mode: 0o600 })
+const ownerMarker = fs.openSync(ownerMarkerPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | fs.constants.O_NOFOLLOW, 0o600)
+try {
+  fs.writeSync(ownerMarker, JSON.stringify({
+    version: 1,
+    kind,
+    root: fs.realpathSync(root),
+    cwd: fs.realpathSync(process.cwd()),
+    launcherPid: process.pid,
+    childPid: child.pid,
+    startedAt: new Date().toISOString(),
+  }))
+} finally {
+  fs.closeSync(ownerMarker)
+}
 
 function removeOwnedMarker(): void {
   try {

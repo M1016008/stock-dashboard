@@ -38,6 +38,8 @@ function parseArguments(argv: string[]): Record<Name, string> {
 async function rows(file: string, sql: string): Promise<Array<Record<string, unknown>>> {
   const client = openExistingGuardedClient(file, 'us-weekly-practice')
   try {
+    // The entry only reads the copies so far (Codex 12/30, #219).
+    await client.execute('PRAGMA query_only=ON')
     return (await client.execute(sql)).rows as unknown as Array<Record<string, unknown>>
   } finally {
     client.close()

@@ -57,6 +57,41 @@ function productionHit(real: string, places: string[], env: NodeJS.ProcessEnv): 
   return null
 }
 
+/** The launcher's own entries in a root (scripts/run-isolated-runtime.ts makes these folders and writes the owner mark). */
+const LAUNCHER_ENTRIES = ['data', 'fixtures', 'artifacts', 'storage-incidents', 'home', 'tmp', 'cache', '.runtime-owner.json']
+
+/** A symbolic link, or a file with another name (a hard link: the same data under a second name); null when absent. */
+function linkKind(file: string): string | null {
+  const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (stat?.isSymbolicLink()) return 'a symbolic link'
+  return stat?.isFile() && stat.nlink > 1 ? 'a hard link (the file has another name)' : null
+}
+
+/**
+ * Codex 12/30 (#219): the root, checked before the isolated launcher makes its folders and owner mark in it (the package.json
+ * line runs scripts/check-practice-root.ts first) and again inside. Reads names, the mark and stats only; opens no database.
+ */
+export function checkPracticeRoot(givenRoot: string, env: NodeJS.ProcessEnv = process.env, production = true): string {
+  if (!givenRoot.trim()) throw new Error('no practice root given')
+  const root = fs.realpathSync(givenRoot)
+  const markerFile = path.join(root, PRACTICE_ROOT_MARKER)
+  if (!fs.existsSync(markerFile)) throw new Error(`${root} has no ${PRACTICE_ROOT_MARKER}: not a practice root`)
+  const marker = JSON.parse(fs.readFileSync(markerFile, 'utf8')) as { root?: unknown }
+  if (marker.root !== root) throw new Error(`${PRACTICE_ROOT_MARKER} names ${String(marker.root)}, not ${root} (a copied mark is refused)`)
+  if (env.STOCKBOARD_RUNTIME_SCOPE !== 'test') {
+    assertOwcDevelopmentVolume()
+    if (![OWC_DEVELOPMENT_ROOT, OWC_WORKTREE_ROOT].some((top) => inside(top, root))) throw new Error(`the practice root ${root} is not on the OWC development area`)
+  }
+  // Inside, the places are checked first, each with its own words, and the root after them.
+  const rootHit = production ? productionHit(root, productionPlaces(env), env) : null
+  if (rootHit) throw new Error(`the practice root ${root} meets a production place (${rootHit})`)
+  for (const entry of LAUNCHER_ENTRIES) {
+    const kind = linkKind(path.join(root, entry))
+    if (kind) throw new Error(`the practice root's ${entry} is ${kind}: the launcher would write through it`)
+  }
+  return root
+}
+
 /**
  * report-15 10-5 and F9: the 7 places (the 5 given files, the analog index's building copy beside it, and the root) are under the
  * marked practice root, inside the isolated runtime, and none is a production place. Checked before any database is opened.
@@ -66,17 +101,9 @@ export function checkPracticePlaces(
 ): PracticePlaces {
   const scope = assertIsolatedRuntimeEnvironment(env)
   if (scope !== 'development' && scope !== 'test') throw new Error(`the practice runs in the isolated development runtime (not ${scope})`)
-  const root = fs.realpathSync(given.root)
-  const markerFile = path.join(root, PRACTICE_ROOT_MARKER)
-  if (!fs.existsSync(markerFile)) throw new Error(`${root} has no ${PRACTICE_ROOT_MARKER}: not a practice root`)
-  const marker = JSON.parse(fs.readFileSync(markerFile, 'utf8')) as { root?: unknown }
-  if (marker.root !== root) throw new Error(`${PRACTICE_ROOT_MARKER} names ${String(marker.root)}, not ${root} (a copied mark is refused)`)
+  const root = checkPracticeRoot(given.root, env, false)
   const isolationRoot = fs.realpathSync(env.STOCKBOARD_ISOLATION_ROOT ?? '')
   if (root !== isolationRoot && !inside(isolationRoot, root)) throw new Error(`the practice root ${root} is outside the isolated runtime root`)
-  if (scope !== 'test') {
-    assertOwcDevelopmentVolume()
-    if (![OWC_DEVELOPMENT_ROOT, OWC_WORKTREE_ROOT].some((top) => inside(top, root))) throw new Error(`the practice root ${root} is not on the OWC development area`)
-  }
   const production = productionPlaces(env)
   const files = { ...given, analogBuilding: usFoundationPaths({ ANALOG_US_DB_PATH: given.analog }).analogBuilding }
   const places = { root } as PracticePlaces
@@ -86,6 +113,12 @@ export function checkPracticePlaces(
     if (!inside(root, real)) throw new Error(`${name} ${files[name]} is not under the practice root ${root}`)
     const hit = productionHit(real, production, env)
     if (hit) throw new Error(`${name} ${files[name]} is a production place (${hit}); nothing opened`)
+    // Codex 12/30 (#219): a hard link to a production file that is not listed (the source, a .pre-* backup) is inside the
+    // root by its path and is no listed inode: a copy is required. The database's companions too.
+    for (const file of name === 'record' ? [real] : [real, `${real}-wal`, `${real}-shm`, `${real}-journal`]) {
+      const kind = linkKind(file)
+      if (kind) throw new Error(`${name} ${file} is ${kind}; a copy is needed, nothing opened`)
+    }
     if (name !== 'analogBuilding' && name !== 'record' && !fs.statSync(real, { throwIfNoEntry: false })?.isFile()) {
       throw new Error(`${name} ${files[name]} is not a file`)
     }
