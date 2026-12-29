@@ -170,4 +170,25 @@ const windowStatus = summarizeJpMlReliabilityStatus({
 assert.equal(windowStatus.evaluationComputedDate, '2026-12-27')
 assert.equal(windowStatus.validationEndDate, '2026-12-31')
 
+// The training day is the day in Japan (owner 12/30, Q-E): 15:30 UTC on 12/26 is 00:30 on 12/27 in Tokyo.
+const trainedStatus = (trainedAt: number) => summarizeJpMlReliabilityStatus({
+  latestFeatureDate: '2026-12-29', latestEvaluationDate: null, models: [{ modelType: 'current_v4', trainedAt }], evaluations: [], healthChecks: [],
+}).modelDate
+assert.equal(trainedStatus(Date.UTC(2026, 11, 26, 15, 30) / 1000), '2026-12-27')
+assert.equal(trainedStatus(Date.UTC(2026, 11, 26, 14, 59) / 1000), '2026-12-26')
+
+// Edges of the boundary warning.
+const boundary = (extra: Partial<Parameters<typeof assessMlReliability>[0]>) => assessMlReliability({
+  ...base, asOfDate: '2026-06-01', featureDate: '2026-06-01', modelDate: '2026-05-30', ...extra,
+}).warnings.join(' ')
+// Computed on the feature date itself: nothing after it existed yet.
+assert.doesNotMatch(boundary({ evaluationComputedDate: '2026-06-01', validationStartDate: '2026-01-01', validationEndDate: '2026-12-31' }), /検証/)
+// No computed day: warn, and say it is unknown.
+assert.match(boundary({ evaluationComputedDate: null, validationStartDate: '2026-01-01', validationEndDate: '2026-12-31' }), /計算日不明に計算した値/)
+// A computed day without a validated end: fall back to the stored evaluation date (2027-01-01, after the feature date).
+assert.match(boundary({ evaluationComputedDate: '2026-12-27', validationStartDate: null, validationEndDate: null }), /検証期間の表示日2027-01-01が特徴量基準日より先/)
+assert.equal(evaluationDirectionLabel(null), '-')
+assert.equal(evaluationModelKind(null), 'other')
+assert.equal(evaluationModelKind('ma_stage_up_h5_v1'), 'other')
+
 console.log('ML reliability tests passed')

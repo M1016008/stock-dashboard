@@ -93,12 +93,11 @@ export function assessMlReliability(input: MlReliabilityInput): MlReliabilityAss
 
   const computedDate = input.evaluationComputedDate ?? null
   const validationEnd = input.validationEndDate ?? null
-  if (computedDate || validationEnd) {
-    const period = `${input.validationStartDate ?? '-'}〜${validationEnd ?? '-'}`
-    notes.push(`検証の成績は${computedDate ?? '計算日不明'}に計算（検証期間${period}）`)
+  const period = `${input.validationStartDate ?? '-'}〜${validationEnd ?? '-'}`
+  if (computedDate || validationEnd) notes.push(`検証の成績は${computedDate ?? '計算日不明'}に計算（検証期間${period}）`)
+  if (validationEnd) {
     // Scores can only include data after the feature date when they were computed after it.
-    if (input.featureDate && validationEnd && validationEnd > input.featureDate
-      && (!computedDate || computedDate > input.featureDate)) {
+    if (input.featureDate && validationEnd > input.featureDate && (!computedDate || computedDate > input.featureDate)) {
       warnings.push(`検証期間${period}が特徴量基準日${input.featureDate}より後を含み、${computedDate ?? '計算日不明'}に計算した値のため、検証境界を確認してください`)
     }
   } else if (input.evaluationDate && input.featureDate && input.evaluationDate > input.featureDate) {

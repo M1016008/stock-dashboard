@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { endOfTokyoDateEpoch } from '@/lib/date-time'
 import { ensureReady, execRun } from '@/lib/db/client'
-import { getMlModelStatus } from '@/lib/queries/ml-insights'
+import { getMlModelStatus, getMlPerformance } from '@/lib/queries/ml-insights'
 import { getJpMlPitAvailability } from '@/lib/server/ml-pit'
 
 // found-issues 9: the computed day and the validated period come from the stored rows, and a
@@ -46,6 +46,40 @@ async function main() {
   assert.equal(beforeComputed.evaluationDate, null)
   assert.equal(beforeComputed.evaluationComputedDate, null)
   assert.equal(beforeComputed.validationEndDate, null)
+
+  // /backtest: a Physics wait row keeps direction 'up' for the other readers and carries 'wait' for the label.
+  await execRun(
+    `INSERT INTO ml_model_evaluations
+       (evaluation_id, model_name, model_type, direction, horizon_days, evaluation_date,
+        validation_start_date, validation_end_date, sample_count, metrics_json, created_at)
+     VALUES ('fold-2026-wait', ?, ?, 'wait', 20, '2027-01-01', '2026-01-01', '2027-01-01', 100, '{}', ?)`,
+    [model, modelType, Date.UTC(2026, 11, 26, 15, 30) / 1000],
+  )
+  const performance = await getMlPerformance({ date: '2027-01-01' })
+  const wait = performance.rows.find((row) => row.payload?.evaluationDirection === 'wait')
+  assert.equal(wait?.direction, 'up')
+  assert.equal(wait?.payload?.modelType, modelType)
+
+  // The stored names differ between the two tables (walkforward_… in ml_model_evaluations, ma_physics_… in ml_models:
+  // scripts/batch-ml-physics-evaluate.ts and batch-ml-physics-train.ts), so the past-date filter, which needs the same
+  // name in both (lib/server/ml-pit.ts, older than this change), finds no row for such names (found-issues 17).
+  await execRun(`DELETE FROM ml_model_evaluations`)
+  await execRun(`DELETE FROM ml_models`)
+  await execRun(
+    `INSERT INTO ml_models (model_name, model_type, direction, horizon_days, feature_names_json, weights_json, metrics_json, trained_at)
+     VALUES ('ma_physics_v4_up_h20_v1', ?, 'up', 20, '[]', '[]', '{}', ?)`,
+    [modelType, endOfTokyoDateEpoch('2025-06-01') - 86_400],
+  )
+  await execRun(
+    `INSERT INTO ml_model_evaluations
+       (evaluation_id, model_name, model_type, direction, horizon_days, evaluation_date,
+        validation_start_date, validation_end_date, sample_count, metrics_json, created_at)
+     VALUES ('real-names', 'walkforward_physics_v4_up_h20_2025', ?, 'up', 20, '2026-01-01', '2025-01-01', '2026-01-01', 100, '{}', ?)`,
+    [modelType, endOfTokyoDateEpoch('2026-01-05') - 3_600],
+  )
+  const realNames = await getJpMlPitAvailability('2026-06-30')
+  assert.equal(realNames.evaluationDate, null)
+  assert.equal(realNames.evaluationComputedDate, null)
 
   console.log('ML evaluation window tests passed')
 }

@@ -1798,7 +1798,7 @@ function EvaluationTable({ rows }: { rows: EvaluationRow[] }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={`${row.evaluation_date}-${row.model_type}-${row.direction}-${row.horizon_days}`} className="border-b border-[var(--color-border-subtle)]">
+            <tr key={`${row.evaluation_date}-${row.model_type}-${row.direction}-${row.horizon_days}-${row.validation_start_date}-${row.created_at}`} className="border-b border-[var(--color-border-subtle)]">
               <td className="px-3 py-2 font-bold text-[var(--color-brand-900)]">{evaluationDirectionLabel(row.direction)}</td>
               <td className="px-3 py-2 font-semibold">{evaluationModelKind(row.model_type)}</td>
               <td className="px-3 py-2 font-semibold">{row.horizon_days}営業日</td>
@@ -1835,7 +1835,7 @@ function ModelMonitoringPanel({ rows }: { rows: EvaluationRow[] }) {
     <PageSection title="モデル精度の時系列モニタリング（参考・精度検証中）" hint={MODEL_MONITORING_HINT}>
       <div className="grid gap-3 lg:grid-cols-3">
         {latestRows.map((row) => (
-          <div key={`monitor-${row.evaluation_date}-${row.model_type}-${row.direction}-${row.horizon_days}`} className="rounded-[4px] border border-[var(--color-border-default)] bg-white p-3">
+          <div key={`monitor-${row.evaluation_date}-${row.model_type}-${row.direction}-${row.horizon_days}-${row.validation_start_date}-${row.created_at}`} className="rounded-[4px] border border-[var(--color-border-default)] bg-white p-3">
             <div className="flex flex-wrap items-center gap-2">
               <Pill tone={row.direction === 'up' ? 'red' : row.direction === 'down' ? 'blue' : 'neutral'}>{evaluationDirectionLabel(row.direction)}</Pill>
               <Pill>{evaluationModelKind(row.model_type)}</Pill>

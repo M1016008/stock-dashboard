@@ -210,6 +210,7 @@ type MlModelStatus = {
   latestFeatureDate: string | null
   latestPredictionDate: string | null
   latestEvaluationDate: string | null
+  latestEvaluationWindow?: { validationStartDate: string | null; validationEndDate: string | null; computedDate: string | null }
   models: Array<{
     modelName: string
     modelType: string
@@ -1248,7 +1249,11 @@ export default function BacktestPage() {
               <div className="bt-ml-note">
                 <span>特徴量 {mlModelStatus?.latestFeatureDate ?? '-'}</span>
                 <span>予測 {mlModelStatus?.latestPredictionDate ?? '-'}</span>
-                <span>評価 {mlModelStatus?.latestEvaluationDate ?? '-'}</span>
+                {/* evaluation_date is the day after a walk-forward window, so show the computed day and the validated period. */}
+                <span>評価の計算 {mlModelStatus?.latestEvaluationWindow?.computedDate ?? '-'}</span>
+                <span>
+                  検証期間 {mlModelStatus?.latestEvaluationWindow?.validationStartDate ?? '-'}〜{mlModelStatus?.latestEvaluationWindow?.validationEndDate ?? '-'}
+                </span>
                 <span>モデル {mlModelStatus?.models.length ?? 0}世代</span>
               </div>
               <div className="bt-rank-list" style={{ marginTop: 12 }}>

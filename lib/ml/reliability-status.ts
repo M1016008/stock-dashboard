@@ -1,3 +1,4 @@
+import { epochDateInTokyo } from '@/lib/date-time'
 import type { EvaluationWindow } from '@/lib/ml/evaluation-labels'
 
 export type JpMlReliabilityStatusSource = {
@@ -29,12 +30,6 @@ export type JpMlReliabilityStatus = {
   healthIssueCount: number
 }
 
-function epochDate(value: number | string | null | undefined) {
-  const epoch = Number(value)
-  if (!Number.isFinite(epoch) || epoch <= 0) return null
-  return new Date(epoch * 1000).toISOString().slice(0, 10)
-}
-
 export function summarizeJpMlReliabilityStatus(source: JpMlReliabilityStatusSource): JpMlReliabilityStatus {
   const trainedModels = source.models
     .map((model) => ({ ...model, trainedEpoch: Number(model.trainedAt) }))
@@ -57,7 +52,8 @@ export function summarizeJpMlReliabilityStatus(source: JpMlReliabilityStatusSour
 
   return {
     featureDate: source.latestFeatureDate,
-    modelDate: latestEpoch == null ? null : epochDate(latestEpoch),
+    // The training day in Japan (owner 12/30, Q-E): the weekly run trains at 00:30 on Sunday, which is Saturday in UTC.
+    modelDate: latestEpoch == null ? null : epochDateInTokyo(latestEpoch),
     evaluationDate: source.latestEvaluationDate,
     evaluationComputedDate: source.latestEvaluationWindow?.computedDate ?? null,
     validationStartDate: source.latestEvaluationWindow?.validationStartDate ?? null,
