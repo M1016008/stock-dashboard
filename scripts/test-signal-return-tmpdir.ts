@@ -26,6 +26,12 @@ fs.mkdirSync(path.dirname(process.env.STOCKBOARD_DB_PATH), { recursive: true })
 if (!fs.realpathSync(path.dirname(process.env.STOCKBOARD_DB_PATH)).startsWith(fs.realpathSync(isolationRoot) + path.sep)) {
   throw new Error('test:signal-return-tmpdir refuses STOCKBOARD_DB_PATH outside the isolated test root')
 }
+// The database files themselves must not be links out of the root either (Codex 12/30): SQLite would open the target.
+for (const suffix of ['', '-wal', '-shm']) {
+  if (fs.lstatSync(`${process.env.STOCKBOARD_DB_PATH}${suffix}`, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`test:signal-return-tmpdir refuses STOCKBOARD_DB_PATH${suffix}: a symbolic link`)
+  }
+}
 const root = process.cwd()
 const database = path.resolve(process.env.STOCKBOARD_DB_PATH)
 const besideDb = path.join(path.dirname(database), '.signal-return-stats-tmp')

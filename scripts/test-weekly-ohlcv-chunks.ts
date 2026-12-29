@@ -3,7 +3,7 @@
 // 小さな DB の表の形は lib/db/migrate.ts の写し（ticker_universe :125、ohlcv_daily :173、weekly_ohlcv :2147）、値は作ったもの。
 // GOLDEN は、元のスクリプト（aad6b3a、1 つの処理で全銘柄）をこの DB で動かした結果の sha256（computed_at を除く全列）。
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -20,6 +20,12 @@ if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_
 fs.mkdirSync(path.dirname(process.env.STOCKBOARD_DB_PATH), { recursive: true })
 if (!fs.realpathSync(path.dirname(process.env.STOCKBOARD_DB_PATH)).startsWith(fs.realpathSync(isolationRoot) + path.sep)) {
   throw new Error('test:weekly-ohlcv-chunks refuses STOCKBOARD_DB_PATH outside the isolated test root')
+}
+// The database files themselves must not be links out of the root either (Codex 12/30): SQLite would open the target.
+for (const suffix of ['', '-wal', '-shm']) {
+  if (fs.lstatSync(`${process.env.STOCKBOARD_DB_PATH}${suffix}`, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    throw new Error(`test:weekly-ohlcv-chunks refuses STOCKBOARD_DB_PATH${suffix}: a symbolic link`)
+  }
 }
 const root = process.cwd()
 const database = process.env.STOCKBOARD_DB_PATH
@@ -138,6 +144,7 @@ async function main(): Promise<void> {
       assert.equal(chunked.sha256, GOLDEN[name])
       const children = chunked.output.match(/^weekly_ohlcv build: /gm)?.length ?? 0
       assert.equal(children, Math.ceil(ACTIVE.length / Number(chunk)), `${name}: chunk=${chunk} runs one child per chunk`)
+      assert.equal(chunked.output.match(/^weekly_ohlcv complete: /gm)?.length, 1, `${name}: chunk=${chunk}: one complete line, the parent's`)
     }
   }
   if (record) return
@@ -158,6 +165,36 @@ async function main(): Promise<void> {
   const written = new Set((await weeklyRows()).rows.map((row) => row[0]))
   for (const ticker of ['T00000', 'T00001', 'T00002', 'T00005', 'T00006']) assert.ok(written.has(ticker), `${ticker} was written before the failure`)
   for (const ticker of ['T00007', 'T00008', 'T00009', 'T00010', 'T00011']) assert.ok(!written.has(ticker), `${ticker} was not written`)
+
+  // A child never falls back to every ticker: without its list it fails (aad6b3a's per-ticker loop would read them all).
+  await buildFixture({})
+  const orphan = run({ WEEKLY_OHLCV_PROCESS_CHILD: '1' })
+  assert.notEqual(orphan.status, 0, orphan.output)
+  assert.match(orphan.output, /WEEKLY_OHLCV_CHILD_TICKERS is not a list of tickers/)
+  assert.equal((await weeklyRows()).rows.length, 0, 'the child without its list wrote nothing')
+
+  // SIGTERM to the parent stops the running child too, and the parent ends after it with a failure.
+  await buildFixture({})
+  const stopped = await new Promise<{ status: number | null; output: string }>((resolve) => {
+    const child = spawn(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/batch-weekly-ohlcv.ts'], {
+      cwd: root, env: { ...process.env, SKIP_SCHEMA_ENSURE: '1', BACKTEST_RECENT_DAYS: '0', WEEKLY_OHLCV_TICKER_CHUNK: '1' },
+    })
+    let output = ''
+    let sent = false
+    const take = (data: Buffer) => {
+      output += data.toString()
+      if (!sent && /weekly_ohlcv chunk complete: 1\//.test(output)) {
+        sent = true
+        child.kill('SIGTERM')
+      }
+    }
+    child.stdout.on('data', take)
+    child.stderr.on('data', take)
+    child.on('exit', (status) => resolve({ status, output }))
+  })
+  assert.equal(stopped.status, 1, stopped.output)
+  assert.match(stopped.output, /weekly_ohlcv stopped by SIGTERM/, stopped.output)
+  assert.doesNotMatch(stopped.output, /weekly_ohlcv complete: bounded-memory/)
 
   console.log('ok: weekly-ohlcv-chunks (same rows and values as aad6b3a for chunks 1/5/50, all and recent days; odd settings fall back to 50; a failed chunk fails the run)')
 }
