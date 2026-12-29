@@ -8,6 +8,10 @@ import { MA_SEQUENCE_VERSION } from '@/lib/ml/ma-sequence'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
+import {
+  derivedDateProblems, analogPriceProblems, reader, usDerivedRules, usWeeklyPath, usWeeklyShortPathEnabled, verifyUsDerivedRange,
+  writeGenerationMeta,
+} from '@/lib/us-derived-generation'
 
 const usAnalyticsDbPath = resolveConfiguredStoragePath(path.resolve(
   process.env.US_ANALYTICS_DB_PATH?.trim()
@@ -226,15 +230,83 @@ async function runNpm(
   })
 }
 
+function openAnalytics(): { analytics: ReturnType<typeof openExistingGuardedClient>; analog: ReturnType<typeof openExistingGuardedClient> | null; close(): void } {
+  const analog = fs.existsSync(usAnalogDbPath) ? openExistingGuardedClient(usAnalogDbPath, 'us-ml-weekly-analog') : null
+  const analytics = openExistingGuardedClient(usAnalyticsDbPath, 'us-ml-weekly')
+  return { analytics, analog, close: () => { analog?.close(); analytics.close() } }
+}
+
+/**
+ * 直し 1a: whether the short path (the replay of the recent bars) would do instead of a full generation, and why not.
+ * It changes the run only with US_WEEKLY_SHORT_PATH=1; otherwise it is a log line and nothing is written.
+ */
+async function shortPathDate(auditedBaselineExists: boolean): Promise<string | null> {
+  const enabled = usWeeklyShortPathEnabled()
+  try {
+    const db = openAnalytics()
+    try {
+      // The one catch-up: the same check the daily update makes, again (it may have stopped before the analog index finished).
+      const verification = await verifyUsDerivedRange(db.analytics, db.analog, enabled)
+      const decision = usWeeklyPath({
+        meta: verification.meta, priceDate: verification.priceDate, analogCurrent: verification.analogCurrent,
+        auditedBaseline: auditedBaselineExists, rules: usDerivedRules(), now: new Date(), env: process.env,
+      })
+      console.log(`US weekly path check: ${verification.note}`)
+      console.log(decision.short
+        ? `US weekly path: the short path is possible for ${verification.priceDate}${enabled ? '; taking it' : ' (US_WEEKLY_SHORT_PATH is off: not taking it)'}`
+        : `US weekly path: the short path is not possible: ${decision.reasons.join('; ')} (the usual path follows)`)
+      return enabled && decision.short ? verification.priceDate : null
+    } finally {
+      db.close()
+    }
+  } catch (error) {
+    if (isStorageIoError(error)) throw error
+    console.error(`US weekly path check failed; not short (the usual path follows): ${error instanceof Error ? error.message : String(error)}`)
+    return null
+  }
+}
+
+/** After the short path: D has its derived data again, then derived_price_date moves to D (never before). */
+async function finishShortPath(priceDate: string): Promise<string[]> {
+  const db = openAnalytics()
+  try {
+    const read = reader(db.analytics)
+    const problems = db.analog
+      ? [...await derivedDateProblems(read, priceDate, true), ...await analogPriceProblems(read, reader(db.analog), priceDate)]
+      : ['no analog index']
+    if (problems.length === 0) await writeGenerationMeta(db.analytics, [['derived_price_date', priceDate]])
+    return problems
+  } finally {
+    db.close()
+  }
+}
+
 async function main(): Promise<void> {
+  // Only this script sets it, for the foundation and only on its short path: a value left in the parent's environment must
+  // not make the foundation accept while the switch is off (Codex 12/30).
+  delete process.env.US_FOUNDATION_ACCEPT_INCREMENTAL_DATE
   const [foundationWasCurrent, auditedBaselineExists] = await Promise.all([
     adjustedFoundationIsCurrent(),
     auditedFullHistoryBaselineExists(),
   ])
-  await runNpm('batch:us-adjusted-foundation', {}, 'source')
+  const shortDate = await shortPathDate(auditedBaselineExists)
+  const derivedDateBefore = shortDate && !foundationWasCurrent ? await metadataValue('derived_price_date') : null
+  await runNpm(
+    'batch:us-adjusted-foundation',
+    shortDate && !foundationWasCurrent ? { US_FOUNDATION_ACCEPT_INCREMENTAL_DATE: shortDate } : {},
+    'source',
+  )
   await runNpm('batch:us-analytics-validate')
 
-  if (foundationWasCurrent && auditedBaselineExists) {
+  let shortPathProblems: string[] = []
+  if (shortDate && !foundationWasCurrent && await metadataValue('derived_price_date') === derivedDateBefore) {
+    // The foundation accepted the generation the daily updates verified: replay the recent bars instead of a rebuild.
+    await runNpm('batch:us-ml-weekly-replay')
+    shortPathProblems = await finishShortPath(shortDate)
+    console.log(shortPathProblems.length === 0
+      ? `US weekly path: short path done; derived_price_date=${shortDate}`
+      : `US weekly path: short path left ${shortDate} incomplete; derived_price_date kept: ${shortPathProblems.join('; ')}`)
+  } else if (foundationWasCurrent && auditedBaselineExists) {
     await runNpm('batch:us-ml-weekly-replay')
   } else if (foundationWasCurrent) {
     console.log('US weekly: audited full-history baseline proof is missing; running one full-history baseline')
@@ -255,6 +327,8 @@ async function main(): Promise<void> {
   await runNpm('batch:ml-accuracy-health', {
     ML_ACCURACY_STRICT: '1',
   })
+  // A short path that left D incomplete fails here, before any backup is pruned (Codex 12/30).
+  if (shortPathProblems.length > 0) throw new Error(`US weekly short path incomplete for ${shortDate}`)
   pruneValidatedPromotedBackups()
   await runNpm('db:maintenance', { DB_MAINT_TARGETS: 'us' })
 }

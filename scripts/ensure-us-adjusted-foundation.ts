@@ -16,6 +16,7 @@ import { assertWritableTargetPath } from '@/lib/storage/external-storage-guard'
 import { MA_SEQUENCE_VERSION } from '@/lib/ml/ma-sequence'
 import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
+import { fullGenerationMetadata, incrementalProblems, readGenerationMeta, usDerivedRules } from '@/lib/us-derived-generation'
 import { and, eq } from 'drizzle-orm'
 
 const usAnalyticsDbPath = resolveConfiguredStoragePath(path.resolve(
@@ -727,6 +728,10 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     })
     await writeAnalyticsMetadata(adjustedShadowDbPath, 'derived_price_basis', US_ADJUSTED_PRICE_BASIS)
     await writeAnalyticsMetadata(adjustedShadowDbPath, 'derived_price_date', priceDate)
+    // The record the weekly's short path compares with (lib/us-derived-generation.ts): this full generation's date and rules.
+    for (const [key, value] of fullGenerationMetadata(priceDate, usDerivedRules())) {
+      await writeAnalyticsMetadata(adjustedShadowDbPath, key, value)
+    }
   }
 
   const [analogBasis, analogPriceDate] = await Promise.all([
@@ -774,6 +779,26 @@ async function main(): Promise<void> {
     await recordSourceSnapshotBasis()
     sourceCurrent = true
     console.log(`Recovered completed US snapshot basis marker: ${US_ADJUSTED_PRICE_BASIS}`)
+  }
+  // The weekly chose its short path (US_WEEKLY_SHORT_PATH=1) for this price date: accept the analytics generation when
+  // the same check still passes here; otherwise rebuild, as before.
+  const acceptedDate = process.env.US_FOUNDATION_ACCEPT_INCREMENTAL_DATE?.trim()
+  if (!analyticsCurrent && acceptedDate) {
+    const priceDate = await analyticsMaxPriceDate(usAnalyticsDbPath)
+    let problems = !sourceCurrent ? ['source snapshots are not on the adjusted basis']
+      : priceDate !== acceptedDate ? [`prices to ${priceDate ?? 'none'}, accepted ${acceptedDate}`] : null
+    if (!problems) {
+      const client = openExistingGuardedClient(usAnalyticsDbPath, 'us-adjusted-foundation')
+      try {
+        problems = incrementalProblems(await readGenerationMeta(client), acceptedDate, await analogGenerationIsCurrent(usAnalogDbPath, acceptedDate))
+      } finally {
+        client.close()
+      }
+    }
+    analyticsCurrent = problems.length === 0
+    console.log(analyticsCurrent
+      ? `US adjusted foundation: analytics accepted for ${acceptedDate} (verified daily; the weekly takes its short path)`
+      : `US adjusted foundation: not accepted for ${acceptedDate} (${problems.join('; ')}); rebuilding`)
   }
   if (sourceCurrent && analyticsCurrent) {
     console.log(`US adjusted foundation is current: ${US_ADJUSTED_PRICE_BASIS}`)

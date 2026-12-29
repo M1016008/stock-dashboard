@@ -4,6 +4,7 @@
 // ローカルMacのlaunchdで安全に回すためのオーケストレーター。
 
 import { execFileSync, spawn } from 'node:child_process'
+import fs from 'node:fs'
 import path from 'node:path'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
 import { execGet, localDbPath } from '@/lib/db/client'
@@ -14,8 +15,9 @@ import { loadUsDailyCoverageSla } from '@/lib/server/us-source-availability-stor
 import { formatUsDailyCoverageSla, type UsDailyCoverageSla } from '@/lib/us-source-availability'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
-import { guardForDatabase, requiresExternalStorageGuard } from '@/lib/storage/external-storage-guard'
+import { guardForDatabase, isStorageIoError, requiresExternalStorageGuard } from '@/lib/storage/external-storage-guard'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
+import { usAnalogDbPathFor, verifyUsDerivedRange } from '@/lib/us-derived-generation'
 import { usInvestableSymbolSql } from '@/lib/us-symbol-quality'
 import { runAttestedCurrentServingProjection } from '@/lib/research/six-stage-current-serving-runner-process'
 
@@ -476,6 +478,21 @@ async function main() {
         UPDATE_CHILD_TIMEOUT_MINUTES: process.env.US_ML_DAILY_TIMEOUT_MINUTES ?? '1440',
       }, heartbeat)
       await lock.heartbeat()
+      // 週次の短い道の材料（lib/us-derived-generation.ts）: 前に確かめた日から今日まで、派生データがそろったときだけ進める。
+      try {
+        const analogPath = usAnalogDbPathFor(usAnalyticsDbPath)
+        const analog = fs.existsSync(analogPath) ? openExistingGuardedClient(analogPath, 'us-update-latest-analog') : null
+        const analytics = openExistingGuardedClient(usAnalyticsDbPath, 'us-update-latest')
+        try {
+          console.log(`US derived generation: ${(await verifyUsDerivedRange(analytics, analog, true)).note}`)
+        } finally {
+          analog?.close()
+          analytics.close()
+        }
+      } catch (error) {
+        if (isStorageIoError(error)) throw error
+        console.error(`US derived generation check failed; the weekly takes the full path until it passes: ${errorMessage(error)}`)
+      }
     }
 
     await runNpm('batch:dashboard-cache', {
