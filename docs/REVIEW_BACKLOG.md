@@ -62,3 +62,5 @@
 | 2026-12-30 | `scripts/batch-ml-physics-evaluate.ts:78-107`（PR #207） | 始めに確かめた後で索引が消されると、その後の問い合わせは no such index で止まる | 動いている最中に索引を消す処理は無い（推測）。止まる側なので値は壊れない |
 | 2026-12-30 | `lib/ml/train-row-cache.ts`（PR #208） | test の道に空きの下限・大きさの上限が無い | 試験の小さな DB だけで使う |
 | 2026-12-30 | `scripts/test-ml-train-row-cache.ts`（PR #208） | 偽物の外付けが落ちる理由、`PRAGMA data_version` を本物の 2 つの接続で、行が 0 のページ、を試していない | 細かい。data_version は 1/3 の写しの比べで見る |
+| 2026-12-30 | `lib/us-derived-generation.ts`・`scripts/update-us-latest.ts`（PR #209） | 接続の閉じ忘れ、`analogDoneFor` の重なり、新しい試験が CI に入っていない | 細かい。短い道は既定で切 |
+| 2026-12-30 | `scripts/test-us-derived-generation.ts`（PR #209） | lib/backtest の readdir が落ちる場合の試験が無い | 細かい。落ちたときは決まりを読めないとして全期間の道になる（安全側） |
