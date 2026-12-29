@@ -62,6 +62,13 @@ const tradeFacts = (row: TradeRow, drop: DetailedFinancialMetric[] = []): CheckF
     { metric: 'equity_method_profit_loss', element: 'ShareOfProfitLossOfInvestmentsAccountedForUsingEquityMethodIFRS' },
     { metric: 'interest_expense', element: 'InterestExpensesIFRS' },
   ])
+  // A value the parser only turned positive (設備投資, absolute_cash_outflow) keeps its element and is checked like the
+  // others (Codex 2026-12-29): its real ones are on the cash flow statement; one from an element of a note is not.
+  const capexParts = facts.filter((fact) => fact.derivationMethod === 'absolute_cash_outflow' && fact.consolidationScope === 'consolidated')
+  assert.ok(capexParts.length > 0)
+  const noted = { ...capexParts[0], sourceConcept: 'jpigp_cor:CapitalExpendituresNoteIFRS' }
+  assert.deepEqual(checkMoneyFlowStatements({ facts: [...facts, noted], statements, labels: new Map(), ownElementsWithValue: noValues() })
+    .scopes.consolidated!.notOnStatement.filter((item) => item.metric === noted.metric), [{ metric: noted.metric, element: 'CapitalExpendituresNoteIFRS' }])
   assert.ok(statements.consolidated!.standard.income.has('OtherIncomeIFRS'))
   assert.ok(!statements.consolidated!.standard.income.has('ShareOfProfitLossOfInvestmentsAccountedForUsingEquityMethodIFRS'))
   assert.equal(tradeCheckAllowsTurnover(result, 'consolidated', 'receivables'), true)

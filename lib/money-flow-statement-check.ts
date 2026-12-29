@@ -404,8 +404,9 @@ export function checkMoneyFlowStatements(input: {
     }
     const notOnStatement = new Map<string, { metric: DetailedFinancialMetric; element: string }>()
     for (const fact of facts) {
-      // A value the parser adds up has its parts' elements, not one of its own.
-      if (fact.derivationMethod || onAny(fact.sourceConcept)) continue
+      // A value the parser adds up has its parts' elements, not one of its own. One it only turns positive (設備投資,
+      // absolute_cash_outflow) has its element, and is checked like any other.
+      if (!fact.sourceConcept.includes(':') || onAny(fact.sourceConcept)) continue
       const element = localName(fact.sourceConcept)
       notOnStatement.set(`${fact.metric}|${element}`, { metric: fact.metric, element })
     }
