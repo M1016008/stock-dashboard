@@ -311,7 +311,7 @@ for (const file of [
 
 const mlPhysicsStatus = read('scripts/batch-ml-physics-status-evaluate.ts')
 assert.match(mlPhysicsStatus, /ML_PHYSICS_STATUS_CACHE_PAGE_ROWS \?\? 1000/)
-assert.match(mlPhysicsStatus, /\.\.\.args, STATUS_CACHE_PAGE_ROWS/)
+assert.match(mlPhysicsStatus, /cursor, limit: STATUS_CACHE_PAGE_ROWS/)
 
 for (const legacyInstaller of ['install-local-us-ml-weekly.ts', 'install-local-ml-weekly-governance.ts']) {
   assert.equal(fs.existsSync(path.join(process.cwd(), 'scripts', legacyInstaller)), false)
