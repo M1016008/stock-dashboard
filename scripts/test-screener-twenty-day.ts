@@ -63,6 +63,18 @@ async function main(): Promise<void> {
   assert.equal(byTicker.get('NEW1'), null, '20 営業日前の株価が無い銘柄は値なし')
   assert.match(read('app/api/screener/route.ts'), /const SCREENER_BUILT_ROWS_LOGIC_VERSION = '[^']*return20d'/, '一覧の控えの版を上げた')
 
+  // 日が 21 本に満たない日は、一番古い日で数えず値なし（個別銘柄のカード #218 と同じ）
+  const SHORT = DATES[15]
+  await execRun(
+    `INSERT INTO daily_snapshots (ticker, date, daily_a_stage, daily_b_stage, weekly_a_stage, weekly_b_stage, monthly_a_stage, monthly_b_stage)
+     VALUES ('UP01', ?, 1, 1, 1, 1, 1, 1)`,
+    [SHORT],
+  )
+  const shortResponse = await screener(new NextRequest(`http://local.test/api/screener?date=${SHORT}&limit=10`))
+  assert.equal(shortResponse.status, 200)
+  const shortRows = (await shortResponse.json() as { results: Array<{ ticker: string; return20d: number | null }> }).results
+  assert.deepEqual(shortRows.map((row) => [row.ticker, row.return20d]), [['UP01', null]], '16 日しか無い日は 20日騰落なし')
+
   // ─── /api/screener/sparklines ───
   const lines = async (query: string) => {
     const result = await sparklines(new NextRequest(`http://local.test/api/screener/sparklines?${query}`))
@@ -82,6 +94,9 @@ async function main(): Promise<void> {
   // 過去の日付はその日まで（後の株価を混ぜない）
   const past = await lines(`date=${DATES[22]}&tickers=UP01`)
   assert.deepEqual([past.body.startDate, past.body.series!.UP01.length, past.body.series!.UP01.at(-1)], [DATES[2], 21, close('UP01', 22)])
+  // 日が 21 本に満たない日は線も出さない（20日騰落と同じ）
+  assert.deepEqual((await lines(`date=${DATES[19]}&tickers=UP01`)).body, { date: DATES[19], startDate: null, series: {} })
+  assert.equal((await lines(`date=${DATES[20]}&tickers=UP01`)).body.startDate, DATES[0], 'ちょうど 21 日ならその日から')
   // 株価が 1 日も無い日より前
   assert.deepEqual((await lines(`date=2020-01-01&tickers=UP01`)).body, { date: '2020-01-01', startDate: null, series: {} })
 
