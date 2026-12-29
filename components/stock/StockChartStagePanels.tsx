@@ -9,7 +9,7 @@ import { CandlestickChart, type ChartTimeScaleLayout } from '@/components/charts
 import { DailyStageBand } from '@/components/stock/DailyStageBand'
 import type { StageEntry } from '@/components/stock/technical-view'
 import { movingAverageColor } from '@/lib/chart-colors'
-import { STAGE_DIRECTION_META, STAGE_LABELS } from '@/lib/hex-stage'
+import { getStageTransitionTone, STAGE_DIRECTION_META, STAGE_LABELS } from '@/lib/hex-stage'
 import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import { MAX_STAGE_TIMELINE_DISPLAY_COUNTS } from '@/lib/stage-history-window'
 import {
@@ -225,13 +225,17 @@ function ChartPanel({
 
       <DailyStageBand entries={entries.map((entry) => ({ date: entry.date, stage: entry.daily_a_stage }))} layout={history && history.rows.length > 0 ? layout : null} />
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 pt-0.5 text-[11.5px] text-[var(--color-text-secondary)]" data-stage-band-legend>
-        <span className={LABEL}>日足ステージの推移（日足A）</span>
+        <span className={LABEL}>ステージの帯（日足A）</span>
         {STAGES.map((stage) => (
           <span key={stage} className="inline-flex items-center gap-1">
             <span aria-hidden="true" className="h-3 w-3 rounded-[2px]" style={{ background: STAGE_BORDER_COLORS[stage] }} />
             {stage} {STAGE_LABELS[stage]}
           </span>
         ))}
+        <span className="inline-flex items-center gap-1">
+          <span aria-hidden="true" className="h-3 w-3 rounded-[2px]" style={{ background: 'var(--color-surface-subtle)' }} />
+          灰色＝記録なし・未判定
+        </span>
       </div>
     </section>
   )
@@ -272,7 +276,7 @@ function SixStagePanel({
           </div>
           <p className={`m-0 ${LABEL}`}>週・月は形成途中の足を含む（暫定）</p>
 
-          <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border-default)] pt-1">
+          <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border-subtle)] pt-1">
             <h3 className="m-0 text-[13px] font-bold text-[var(--color-text-primary)]">直前の遷移</h3>
             <button
               type="button"
@@ -311,7 +315,7 @@ function SixStagePanel({
                 </li>
               ))}
             </ul>
-            <p className={`m-0 ${LABEL}`}>数字は 日A 日B｜週A 週B｜月A 月B。黒枠＝変化した桁。日数は営業日。判定は変化した桁だけで決める</p>
+            <p className={`m-0 ${LABEL}`}>数字は 日A 日B｜週A 週B｜月A 月B。—＝未判定。黒枠＝変化した桁。日数は営業日。判定は変化した桁だけで決める</p>
           </div>
         </>
       )}
@@ -319,17 +323,29 @@ function SixStagePanel({
   )
 }
 
+// 遷移の札の色：決まり 2.2 と見本（stock-page.dc.html）の 2 組。改善＝赤、悪化＝青、ほかは灰。色は新しく作らず、
+// 見本の薄い地と濃い字（stock-page.dc.html:590）に近い、今ある色の名前を使う。
+// lib/hex-stage.ts の STAGE_DIRECTION_META の色（緑・黄土色）は使わない。あちらは定期処理も読むので変えない（⑤の読み 12/30）
+const TRANSITION_TONE_STYLE = {
+  up: { background: 'var(--color-price-up-bg)', color: 'var(--color-price-up-mid)' },
+  down: { background: 'var(--color-price-down-bg)', color: 'var(--color-price-down-mid)' },
+  neutral: { background: 'var(--color-surface-muted)', color: 'var(--color-text-secondary)' },
+  watch: { background: 'var(--color-surface-muted)', color: 'var(--color-text-secondary)' },
+} as const
+
 function TransitionCard({ transition, label, latestDate }: { transition: StageCodeTransition; label: string; latestDate: string | null }) {
   return (
-    <li className="flex flex-col gap-2 rounded-[6px] border border-[var(--color-border-default)] px-3 py-2.5" data-stage-transition>
+    <li className="flex flex-col gap-2 rounded-[6px] border border-[var(--color-border-subtle)] px-3 py-2.5" data-stage-transition>
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
         <span className="text-[12.5px] font-bold text-[var(--color-text-primary)]">{label}</span>
         <span className="num text-[12.5px] text-[var(--color-text-primary)]">{formatStageDate(transition.date, latestDate)}</span>
         {transition.changes.map((change) => {
-          const meta = STAGE_DIRECTION_META[change.direction]
+          // 値の無い桁は「—」（決まり 2.4）と「未判定」。週・月の桁は「（暫定）」（決まり 2.6）
+          const undecided = change.from == null || change.to == null
           return (
-            <span key={change.axis} className="whitespace-nowrap rounded-[4px] px-[7px] py-0.5 text-[11.5px] font-semibold" style={{ background: `rgba(${meta.rgb}, 0.1)`, color: meta.text }}>
-              {change.axis} {change.from ?? '−'}→{change.to ?? '−'} {meta.title}
+            <span key={change.axis} className="whitespace-nowrap rounded-[4px] px-[7px] py-0.5 text-[11.5px] font-semibold" style={TRANSITION_TONE_STYLE[getStageTransitionTone(change.direction)]}>
+              {change.axis} {change.from ?? '—'}→{change.to ?? '—'} {undecided ? '未判定' : STAGE_DIRECTION_META[change.direction].title}
+              {change.axis.startsWith('日') ? '' : '（暫定）'}
             </span>
           )
         })}
@@ -415,7 +431,7 @@ function DigitChip({ digit, small = false, outlined = false, className = '' }: {
         : { background: 'var(--color-surface-muted)', color: 'var(--color-text-tertiary)' }}
       title={valid ? `${digit} ${STAGE_LABELS[Number(digit)]}` : '未判定'}
     >
-      {valid ? digit : '−'}
+      {valid ? digit : '—'}
     </span>
   )
 }

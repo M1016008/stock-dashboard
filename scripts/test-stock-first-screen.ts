@@ -131,14 +131,26 @@ assert.match(chart, /if \(reportsLayout\) chart\.timeScale\(\)\.subscribeSizeCha
 assert.doesNotMatch(read('components/us/stock-detail/UsChartWorkspace.tsx'), /onTimeScaleLayoutChange/)
 // 帯：色は lib/stage-colors.ts、呼び名は STAGE_LABELS
 assert.match(bandSource, /fill=\{STAGE_BORDER_COLORS\[segment\.stage\]\}/)
-assert.match(bandSource, /aria-label="日足ステージの推移（日足A）"/)
+assert.match(bandSource, /aria-label="ステージの帯（日足A）"/)
+assert.match(panels, /<span className=\{LABEL\}>ステージの帯（日足A）<\/span>/, '凡例の字は見本と同じ')
+assert.match(panels, /background: 'var\(--color-surface-subtle\)' \}\} \/>\n\s+灰色＝記録なし・未判定/, '帯の灰色の意味を凡例に（決まり 2.4）')
 assert.match(panels, /background: STAGE_BORDER_COLORS\[stage\]/, '帯の凡例は帯と同じ色')
 for (const source of [panels, bandSource]) {
   assert.doesNotMatch(source, /#[0-9a-fA-F]{6}\b/, '色を新しく作らない')
   assert.doesNotMatch(source, /上昇の終わり|下降の入口|上昇の入口|下降の終わり/, '見本の呼び名は使わない')
 }
-// 6ステージ：向きは STAGE_DIRECTION_META、注記、すべて見る → チャートのタブの StageTimeline
-assert.match(panels, /STAGE_DIRECTION_META\[change\.direction\]/)
+// 6ステージ：向きの名前は STAGE_DIRECTION_META、色は決まり 2.2 の赤・青（hex-stage の緑・黄土色は使わない。⑤の読み 12/30）
+assert.match(panels, /STAGE_DIRECTION_META\[change\.direction\]\.title/)
+assert.match(panels, /up: \{ background: 'var\(--color-price-up-bg\)', color: 'var\(--color-price-up-mid\)' \},\n\s+down: \{ background: 'var\(--color-price-down-bg\)', color: 'var\(--color-price-down-mid\)' \},/)
+assert.match(panels, /style=\{TRANSITION_TONE_STYLE\[getStageTransitionTone\(change\.direction\)\]\}/)
+assert.doesNotMatch(panels, /meta\.rgb|meta\.text/, '札の色に hex-stage の色を使わない')
+// 値の無い桁は「—」（U+2014。マイナスの U+2212 にしない）と「未判定」、週・月の札は「（暫定）」（決まり 2.4・2.6）
+assert.doesNotMatch(panels, /'\u2212'/, 'マイナスの記号で値なしを出さない')
+assert.match(panels, /\{change\.from \?\? '—'\}→\{change\.to \?\? '—'\} \{undecided \? '未判定' : STAGE_DIRECTION_META\[change\.direction\]\.title\}/)
+assert.match(panels, /\{change\.axis\.startsWith\('日'\) \? '' : '（暫定）'\}/)
+assert.match(panels, /\{valid \? digit : '—'\}/)
+assert.match(panels, /—＝未判定。黒枠＝変化した桁/)
+assert.doesNotMatch(panels, /border-\[var\(--color-border-default\)\] px-3 py-2\.5" data-stage-transition|border-t border-\[var\(--color-border-default\)\] pt-1/, '6ステージの欄の線は薄い色（見本）')
 assert.match(panels, /週・月は形成途中の足を含む（暫定）/)
 assert.match(panels, /黒枠＝変化した桁/)
 assert.match(panels, /営業日\{run\.truncated \? '以上' : ''\} 継続中/)
