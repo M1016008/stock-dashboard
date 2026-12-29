@@ -658,6 +658,8 @@ const watchlistButtonSource = readFileSync('components/ui/WatchlistButton.tsx', 
 assert.match(watchlistButtonSource, /withLabel = false/)
 assert.match(watchlistButtonSource, /withLabel \? 'min-h-11 [^']*sm:min-h-8' : undefined/)
 assert.match(watchlistButtonSource, /\{withLabel && <span aria-hidden="true">\{active \? '監視中' : '監視に追加'\}<\/span>\}/)
+// 読み上げの名前に見える字を入れる（WCAG 2.5.3。Codex 前の見直し 12/30）。字の無い星だけの形は前のまま
+assert.match(watchlistButtonSource, /aria-label=\{withLabel\s+\? `\$\{active \? '監視中' : '監視に追加'\}（\$\{market\} \$\{normalizedTicker\}）`\s+: `\$\{market\} \$\{normalizedTicker\}を\$\{active \? 'ウォッチリストから削除' : 'ウォッチリストに追加'\}`\}/)
 const shikihoOverview = stockDetailSource.slice(
   stockDetailSource.indexOf('function ShikihoOverviewSection'),
   stockDetailSource.indexOf('function ShikihoArticle'),
