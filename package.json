@@ -210,6 +210,7 @@
     "test:data-freshness": "tsx scripts/test-data-freshness.ts",
     "test:status-health": "tsx scripts/test-status-health.ts",
     "test:ml-reliability": "tsx scripts/test-ml-reliability.ts",
+    "test:ml-evaluation-window": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-ml-evaluation-window.ts",
     "test:remote-access": "tsx scripts/test-remote-access.ts",
     "test:manual-import-removal": "tsx scripts/test-manual-import-removal.ts",
     "test:layout-shell": "tsx scripts/test-layout-shell.ts",

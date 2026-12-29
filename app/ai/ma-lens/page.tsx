@@ -26,6 +26,8 @@ import {
   type PhysicsFeatureProfile,
 } from '@/lib/backtest/ml-physics'
 import { MIN_DISPLAY_SIMILARITY_SCORE } from '@/lib/ml/similarity-threshold'
+import { epochDateInTokyo } from '@/lib/date-time'
+import { evaluationDirectionLabel, evaluationModelKind, lastValidatedDate } from '@/lib/ml/evaluation-labels'
 import {
   analyzePhysicsProfile,
   physicsStatusTone,
@@ -101,7 +103,12 @@ type ModelRow = {
 type EvaluationRow = {
   evaluation_date: string
   model_name: string | null
-  direction: Direction
+  model_type: string | null
+  // Physics walk-forward rows also have 'wait'.
+  direction: string
+  validation_start_date: string | null
+  validation_end_date: string | null
+  created_at: number | null
   horizon_days: number
   sample_count: number
   precision_at_20: number | null
@@ -895,7 +902,8 @@ async function loadEvaluations(): Promise<EvaluationRow[]> {
   return execAll<EvaluationRow>(
     `
     WITH latest AS (SELECT evaluation_date AS date FROM ml_model_evaluations WHERE evaluation_date IS NOT NULL ORDER BY evaluation_date DESC LIMIT 1)
-    SELECT evaluation_date, model_name, direction, horizon_days, sample_count,
+    SELECT evaluation_date, model_name, model_type, direction, horizon_days, sample_count,
+           validation_start_date, validation_end_date, created_at,
            precision_at_20, precision_at_50, precision_at_80, hit_rate,
            median_return_pct, avg_return_pct, max_drawdown_pct
     FROM ml_model_evaluations e
@@ -909,7 +917,8 @@ async function loadEvaluations(): Promise<EvaluationRow[]> {
 async function loadEvaluationTimeline(): Promise<EvaluationRow[]> {
   return execAll<EvaluationRow>(
     `
-    SELECT evaluation_date, model_name, direction, horizon_days, sample_count,
+    SELECT evaluation_date, model_name, model_type, direction, horizon_days, sample_count,
+           validation_start_date, validation_end_date, created_at,
            precision_at_20, precision_at_50, precision_at_80, hit_rate,
            median_return_pct, avg_return_pct, max_drawdown_pct
     FROM ml_model_evaluations
@@ -1775,8 +1784,10 @@ function EvaluationTable({ rows }: { rows: EvaluationRow[] }) {
         <thead>
           <tr className="border-b border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] text-[11px] font-bold text-[var(--color-text-secondary)]">
             <th className="px-3 py-2">方向</th>
+            <th className="px-3 py-2">モデル</th>
             <th className="px-3 py-2">期間</th>
-            <th className="px-3 py-2">評価日</th>
+            <th className="px-3 py-2">検証期間</th>
+            <th className="px-3 py-2">計算日</th>
             <th className="px-3 py-2 text-right">件数</th>
             <th className="px-3 py-2 text-right">Precision@20</th>
             <th className="px-3 py-2 text-right">Hit Rate</th>
@@ -1787,10 +1798,12 @@ function EvaluationTable({ rows }: { rows: EvaluationRow[] }) {
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={`${row.evaluation_date}-${row.direction}-${row.horizon_days}`} className="border-b border-[var(--color-border-subtle)]">
-              <td className="px-3 py-2 font-bold text-[var(--color-brand-900)]">{directionLabel(row.direction)}</td>
+            <tr key={`${row.evaluation_date}-${row.model_type}-${row.direction}-${row.horizon_days}`} className="border-b border-[var(--color-border-subtle)]">
+              <td className="px-3 py-2 font-bold text-[var(--color-brand-900)]">{evaluationDirectionLabel(row.direction)}</td>
+              <td className="px-3 py-2 font-semibold">{evaluationModelKind(row.model_type)}</td>
               <td className="px-3 py-2 font-semibold">{row.horizon_days}営業日</td>
-              <td className="px-3 py-2 font-semibold">{fmtDate(row.evaluation_date)}</td>
+              <td className="px-3 py-2 font-semibold">{fmtDate(row.validation_start_date)}〜{fmtDate(lastValidatedDate(row.model_type, row.validation_end_date))}</td>
+              <td className="px-3 py-2 font-semibold">{fmtDate(epochDateInTokyo(row.created_at))}</td>
               <td className="px-3 py-2 text-right tabular-nums">{fmtCount(row.sample_count)}</td>
               <td className="px-3 py-2 text-right tabular-nums">{fmtRatio(row.precision_at_20)}</td>
               <td className="px-3 py-2 text-right tabular-nums">{fmtRatio(row.hit_rate)}</td>
@@ -1822,9 +1835,10 @@ function ModelMonitoringPanel({ rows }: { rows: EvaluationRow[] }) {
     <PageSection title="モデル精度の時系列モニタリング（参考・精度検証中）" hint={MODEL_MONITORING_HINT}>
       <div className="grid gap-3 lg:grid-cols-3">
         {latestRows.map((row) => (
-          <div key={`monitor-${row.evaluation_date}-${row.direction}-${row.horizon_days}`} className="rounded-[4px] border border-[var(--color-border-default)] bg-white p-3">
+          <div key={`monitor-${row.evaluation_date}-${row.model_type}-${row.direction}-${row.horizon_days}`} className="rounded-[4px] border border-[var(--color-border-default)] bg-white p-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Pill tone={row.direction === 'up' ? 'red' : 'blue'}>{directionLabel(row.direction)}</Pill>
+              <Pill tone={row.direction === 'up' ? 'red' : row.direction === 'down' ? 'blue' : 'neutral'}>{evaluationDirectionLabel(row.direction)}</Pill>
+              <Pill>{evaluationModelKind(row.model_type)}</Pill>
               <Pill>{row.horizon_days}営業日</Pill>
             </div>
             <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] font-bold text-[var(--color-text-secondary)]">
@@ -1850,8 +1864,8 @@ function ModelMonitoringPanel({ rows }: { rows: EvaluationRow[] }) {
       </div>
       <div className="mt-3 rounded-[4px] border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] p-3 text-[12px] font-semibold leading-relaxed text-[var(--color-text-secondary)]">
         {hasTimeline
-          ? `評価日は${dates.length}点あります。直近のPrecision@20や中央値リターンが過去評価から悪化していないかを確認し、悪化時は候補の採用数を絞ります。`
-          : '現時点では評価日が1点のみです。日次予測と答え合わせが蓄積されると、モデル劣化や相場環境別の得意不得意を時系列で確認できます。'}
+          ? `検証の区切りは${dates.length}点あります。直近のPrecision@20や中央値リターンが過去評価から悪化していないかを確認し、悪化時は候補の採用数を絞ります。`
+          : '現時点では検証の区切りが1点のみです。日次予測と答え合わせが蓄積されると、モデル劣化や相場環境別の得意不得意を時系列で確認できます。'}
         {priorRows.length > 0 && ` 過去評価履歴は${priorRows.length}行あります。`}
       </div>
       <div className="mt-3">

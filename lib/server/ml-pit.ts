@@ -1,5 +1,6 @@
-import { execGet } from '@/lib/db/client'
+import { execAll, execGet } from '@/lib/db/client'
 import { endOfTokyoDateEpoch, epochDateInTokyo } from '@/lib/date-time'
+import { summarizeEvaluationWindow, type EvaluationWindowRow } from '@/lib/ml/evaluation-labels'
 
 export type JpMlPitAvailability = {
   availability: 'available' | 'unavailable'
@@ -9,6 +10,9 @@ export type JpMlPitAvailability = {
   featureDate: string | null
   modelDate: string | null
   evaluationDate: string | null
+  evaluationComputedDate: string | null
+  validationStartDate: string | null
+  validationEndDate: string | null
   validationRuns: number
   validationSamples: number
   healthIssueCount: number
@@ -38,6 +42,22 @@ export async function getJpMlPitAvailability(asOf: string): Promise<JpMlPitAvail
       SELECT MAX(date) AS date FROM ml_feature_vectors_v2 WHERE date <= ?
     `, [asOf]),
   ])
+  const latestEvaluationDate = evaluations?.latest_date ?? null
+  // Same filter as above, for the rows of the latest evaluation date only.
+  const windowRows = latestEvaluationDate
+    ? await execAll<EvaluationWindowRow>(`
+      SELECT e.model_type, e.validation_start_date, e.validation_end_date, e.created_at
+      FROM ml_model_evaluations e
+      WHERE e.evaluation_date = ?
+        AND e.created_at <= ?
+        AND e.model_name IS NOT NULL
+        AND EXISTS (
+          SELECT 1 FROM ml_models m
+          WHERE m.model_name = e.model_name AND m.trained_at <= ?
+        )
+    `, [latestEvaluationDate, cutoffEpoch, cutoffEpoch])
+    : []
+  const window = summarizeEvaluationWindow(windowRows)
   const modelCount = Number(models?.count ?? 0)
   return {
     availability: modelCount > 0 ? 'available' : 'unavailable',
@@ -46,7 +66,10 @@ export async function getJpMlPitAvailability(asOf: string): Promise<JpMlPitAvail
     cutoffEpoch,
     featureDate: features?.date ?? null,
     modelDate: epochDateInTokyo(models?.latest_trained_at),
-    evaluationDate: evaluations?.latest_date ?? null,
+    evaluationDate: latestEvaluationDate,
+    evaluationComputedDate: window.computedDate,
+    validationStartDate: window.validationStartDate,
+    validationEndDate: window.validationEndDate,
     validationRuns: Number(evaluations?.count ?? 0),
     validationSamples: Number(evaluations?.samples ?? 0),
     healthIssueCount: 0,

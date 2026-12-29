@@ -24,6 +24,7 @@ import { MarginBadges } from '@/components/ui/MarginBadges'
 import { BacktestHighlightChart, type HighlightChartPoint } from '@/components/charts/BacktestHighlightChart'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
+import { evaluationDirectionLabel, evaluationModelKind } from '@/lib/ml/evaluation-labels'
 import { StageCode } from '@/components/ui/StageCode'
 
 type DateOption = {
@@ -191,6 +192,9 @@ type MlPerformance = {
   payload?: {
     mode?: string
     modelName?: string | null
+    modelType?: string | null
+    // The stored direction; `direction` above turns 'wait' into 'up' (lib/queries/ml-insights.ts).
+    evaluationDirection?: string | null
     precisionAt20?: number | null
     precisionAt50?: number | null
     precisionAt80?: number | null
@@ -1192,7 +1196,7 @@ export default function BacktestPage() {
                       <span className="bt-rank-no">{item.horizonDays}</span>
                       <div>
                         <strong style={{ color: 'var(--color-brand-900)', textAlign: 'left' }}>
-                          {item.direction === 'up' ? '上昇候補' : '下落警戒'} / {item.horizonDays}営業日
+                          {evaluationDirectionLabel(item.payload?.evaluationDirection ?? item.direction)} / {item.horizonDays}営業日{item.payload?.modelType ? ` / ${evaluationModelKind(item.payload.modelType)}` : ''}
                         </strong>
                         <p>
                           上位20 {precision == null ? '-' : `${Math.round(precision * 100)}%`}

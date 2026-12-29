@@ -1,6 +1,9 @@
+import type { EvaluationWindow } from '@/lib/ml/evaluation-labels'
+
 export type JpMlReliabilityStatusSource = {
   latestFeatureDate: string | null
   latestEvaluationDate: string | null
+  latestEvaluationWindow?: EvaluationWindow | null
   models: Array<{
     modelType: string
     trainedAt: number | string | null
@@ -18,6 +21,9 @@ export type JpMlReliabilityStatus = {
   featureDate: string | null
   modelDate: string | null
   evaluationDate: string | null
+  evaluationComputedDate: string | null
+  validationStartDate: string | null
+  validationEndDate: string | null
   validationRuns: number
   validationSamples: number
   healthIssueCount: number
@@ -53,6 +59,9 @@ export function summarizeJpMlReliabilityStatus(source: JpMlReliabilityStatusSour
     featureDate: source.latestFeatureDate,
     modelDate: latestEpoch == null ? null : epochDate(latestEpoch),
     evaluationDate: source.latestEvaluationDate,
+    evaluationComputedDate: source.latestEvaluationWindow?.computedDate ?? null,
+    validationStartDate: source.latestEvaluationWindow?.validationStartDate ?? null,
+    validationEndDate: source.latestEvaluationWindow?.validationEndDate ?? null,
     validationRuns: source.evaluations.length,
     validationSamples,
     healthIssueCount: relevantHealth.filter((check) => check.status !== 'ok').length,
