@@ -115,6 +115,8 @@ type MlBackendStatus = {
   evaluationComputedDate?: string | null
   validationStartDate?: string | null
   validationEndDate?: string | null
+  validationMixed?: boolean
+  validationUnknownEnd?: boolean
   validationRuns?: number | null
   validationSamples?: number | null
   healthIssueCount?: number | null
@@ -154,6 +156,8 @@ function backendReliability(status: MlBackendStatus | null, market: 'JP' | 'US')
     evaluationComputedDate: status?.evaluationComputedDate ?? null,
     validationStartDate: status?.validationStartDate ?? null,
     validationEndDate: status?.validationEndDate ?? null,
+    validationMixed: status?.validationMixed ?? false,
+    validationUnknownEnd: status?.validationUnknownEnd ?? false,
     validationRuns: status?.validationRuns ?? null,
     validationSamples: status?.validationSamples ?? null,
     healthIssueCount: status?.healthIssueCount ?? 0,
@@ -768,6 +772,8 @@ export function StockMlInsights({
     evaluationComputedDate: 'evaluationComputedDate' in reliabilityBackend ? reliabilityBackend.evaluationComputedDate : null,
     validationStartDate: 'validationStartDate' in reliabilityBackend ? reliabilityBackend.validationStartDate : null,
     validationEndDate: 'validationEndDate' in reliabilityBackend ? reliabilityBackend.validationEndDate : null,
+    validationMixed: 'validationMixed' in reliabilityBackend ? reliabilityBackend.validationMixed : false,
+    validationUnknownEnd: 'validationUnknownEnd' in reliabilityBackend ? reliabilityBackend.validationUnknownEnd : false,
     similarityScores: rows.map((row) => row.similarityScore),
     completedPredictions: completedPredictions.length,
     hitPredictions: completedPredictions.filter((prediction) => prediction.outcome?.hitLabel).length,

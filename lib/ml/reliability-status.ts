@@ -25,6 +25,8 @@ export type JpMlReliabilityStatus = {
   evaluationComputedDate: string | null
   validationStartDate: string | null
   validationEndDate: string | null
+  validationMixed: boolean
+  validationUnknownEnd: boolean
   validationRuns: number
   validationSamples: number
   healthIssueCount: number

@@ -13,6 +13,8 @@ export type JpMlPitAvailability = {
   evaluationComputedDate: string | null
   validationStartDate: string | null
   validationEndDate: string | null
+  validationMixed: boolean
+  validationUnknownEnd: boolean
   validationRuns: number
   validationSamples: number
   healthIssueCount: number
@@ -70,6 +72,8 @@ export async function getJpMlPitAvailability(asOf: string): Promise<JpMlPitAvail
     evaluationComputedDate: window.computedDate,
     validationStartDate: window.validationStartDate,
     validationEndDate: window.validationEndDate,
+    validationMixed: window.mixed ?? false,
+    validationUnknownEnd: window.unknownEnd ?? false,
     validationRuns: Number(evaluations?.count ?? 0),
     validationSamples: Number(evaluations?.samples ?? 0),
     healthIssueCount: 0,

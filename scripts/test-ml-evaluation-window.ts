@@ -20,7 +20,11 @@ function assertOwnTestDatabase(): void {
   }
   fs.mkdirSync(path.dirname(database), { recursive: true })
   const outside = !fs.realpathSync(path.dirname(database)).startsWith(fs.realpathSync(isolationRoot) + path.sep)
-  const linked = ['', '-wal', '-shm'].some((suffix) => fs.lstatSync(`${database}${suffix}`, { throwIfNoEntry: false })?.isSymbolicLink())
+  // A symbolic link, or a hard link (more than one name for the file, Codex 12/30), could share a file outside the root.
+  const linked = ['', '-wal', '-shm'].some((suffix) => {
+    const stat = fs.lstatSync(`${database}${suffix}`, { throwIfNoEntry: false })
+    return Boolean(stat && (stat.isSymbolicLink() || stat.nlink > 1))
+  })
   if (outside || linked) throw new Error(`test:ml-evaluation-window refuses ${database}: outside the isolated test root or a link`)
 }
 
@@ -61,6 +65,8 @@ async function main() {
   assert.equal(past.evaluationComputedDate, '2026-01-05')
   assert.equal(past.validationStartDate, '2025-01-01')
   assert.equal(past.validationEndDate, '2025-12-31')
+  assert.equal(past.validationMixed, false)
+  assert.equal(past.validationUnknownEnd, false)
 
   // 2026-01-04: the 2025 fold has its date but was computed on 01-05, so nothing is shown.
   const beforeComputed = await getJpMlPitAvailability('2026-01-04')

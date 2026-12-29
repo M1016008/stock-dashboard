@@ -170,6 +170,9 @@ const windowStatus = summarizeJpMlReliabilityStatus({
 })
 assert.equal(windowStatus.evaluationComputedDate, '2026-12-27')
 assert.equal(windowStatus.validationEndDate, '2026-12-31')
+// The flags reach the status the stock screen reads (Codex 12/30, round 2).
+assert.equal(windowStatus.validationMixed, true)
+assert.equal(windowStatus.validationUnknownEnd, false)
 
 // The training day is the day in Japan (owner 12/30, Q-E): 15:30 UTC on 12/26 is 00:30 on 12/27 in Tokyo.
 const trainedStatus = (trainedAt: number) => summarizeJpMlReliabilityStatus({
