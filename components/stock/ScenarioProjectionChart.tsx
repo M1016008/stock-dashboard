@@ -168,8 +168,8 @@ function confidenceLabel(score: number): string {
 
 function scenarioTone(direction: ProjectionDirection, rank: number) {
   const opacity = rank <= 3 ? 1 : rank <= 5 ? 0.74 : 0.55
-  if (direction === 'up') return { color: `rgba(220, 38, 38, ${opacity})`, bg: 'rgba(220, 38, 38, 0.06)', border: 'rgba(220, 38, 38, 0.24)' }
-  if (direction === 'down') return { color: `rgba(37, 99, 235, ${opacity})`, bg: 'rgba(37, 99, 235, 0.06)', border: 'rgba(37, 99, 235, 0.24)' }
+  if (direction === 'up') return { color: `rgba(198, 40, 40, ${opacity})`, bg: 'rgba(220, 38, 38, 0.06)', border: 'rgba(220, 38, 38, 0.24)' }
+  if (direction === 'down') return { color: `rgba(21, 101, 192, ${opacity})`, bg: 'rgba(37, 99, 235, 0.06)', border: 'rgba(37, 99, 235, 0.24)' }
   return { color: `rgba(107, 114, 128, ${opacity})`, bg: 'rgba(245, 158, 11, 0.08)', border: 'rgba(245, 158, 11, 0.26)' }
 }
 
@@ -194,8 +194,8 @@ function toTradeDirection(direction: ProjectionDirection): 'bullish' | 'bearish'
 }
 
 function summaryTone(direction: SummaryDirection) {
-  if (direction === 'up') return { color: '#dc2626', bg: 'rgba(220, 38, 38, 0.07)', border: 'rgba(220, 38, 38, 0.24)' }
-  if (direction === 'down') return { color: '#2563eb', bg: 'rgba(37, 99, 235, 0.07)', border: 'rgba(37, 99, 235, 0.24)' }
+  if (direction === 'up') return { color: '#c62828', bg: 'rgba(220, 38, 38, 0.07)', border: 'rgba(220, 38, 38, 0.24)' }
+  if (direction === 'down') return { color: '#1565c0', bg: 'rgba(37, 99, 235, 0.07)', border: 'rgba(37, 99, 235, 0.24)' }
   if (direction === 'range') return { color: '#b45309', bg: 'rgba(245, 158, 11, 0.10)', border: 'rgba(245, 158, 11, 0.28)' }
   return { color: 'var(--text-secondary)', bg: 'var(--surface-muted)', border: 'var(--border-subtle)' }
 }
@@ -258,12 +258,12 @@ function ScenarioCanvas({ data, market }: { data: ProjectionResponse; market: Ma
     })
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#dc2626',
-      downColor: '#2563eb',
-      borderUpColor: '#dc2626',
-      borderDownColor: '#2563eb',
-      wickUpColor: '#dc2626',
-      wickDownColor: '#2563eb',
+      upColor: '#c62828',
+      downColor: '#1565c0',
+      borderUpColor: '#c62828',
+      borderDownColor: '#1565c0',
+      wickUpColor: '#c62828',
+      wickDownColor: '#1565c0',
     })
     candleSeries.setData(data.chart.candles.map((row) => ({
       time: dateToTime(row.date),
@@ -613,9 +613,9 @@ export function ScenarioProjectionChart({
               )}
               <ScenarioCanvas data={data} market={market} />
               <div style={legendStyle}>
-                <span><i style={{ background: '#dc2626' }} />上昇</span>
+                <span><i style={{ background: '#c62828' }} />上昇</span>
                 <span><i style={{ background: '#f59e0b' }} />横ばい</span>
-                <span><i style={{ background: '#2563eb' }} />下落</span>
+                <span><i style={{ background: '#1565c0' }} />下落</span>
                 {data.realized?.points.length ? <span><i style={{ background: '#047857' }} />事後実績</span> : null}
                 <span>#n = 下のシナリオ順位</span>
               </div>
@@ -686,9 +686,9 @@ function DirectionSummaryPanel({ data }: { data: ProjectionResponse }) {
       </div>
       <StackedShareBar
         segments={[
-          { key: 'up', label: '上昇', value: summary.totals.up, color: '#dc2626' },
+          { key: 'up', label: '上昇', value: summary.totals.up, color: '#c62828' },
           { key: 'range', label: '横ばい', value: summary.totals.range, color: '#b45309' },
-          { key: 'down', label: '下落', value: summary.totals.down, color: '#2563eb' },
+          { key: 'down', label: '下落', value: summary.totals.down, color: '#1565c0' },
         ]}
       />
     </div>
@@ -742,7 +742,7 @@ function ScoreRow({ part }: { part: ScenarioScoreBreakdown }) {
     <div className="grid h-6 grid-cols-[minmax(0,1fr)_minmax(56px,.8fr)_56px] items-center gap-2" title={part.detail}>
       <span className="truncate text-[10px] font-bold text-[var(--text-secondary)]">{part.label}</span>
       <span className="block h-2 bg-[var(--bg-elevated)]" aria-hidden="true">
-        <span className="block h-full" style={{ width: `${ratio * 100}%`, background: positive ? 'rgba(220, 38, 38, 0.7)' : 'rgba(37, 99, 235, 0.7)' }} />
+        <span className="block h-full" style={{ width: `${ratio * 100}%`, background: positive ? 'rgba(198, 40, 40, 0.7)' : 'rgba(21, 101, 192, 0.7)' }} />
       </span>
       <strong className="text-right font-mono text-[10px] font-black" style={{ color: positive ? 'var(--price-up)' : 'var(--price-down)' }}>
         {fmtContribution(part.value)}<span className="font-semibold text-[var(--text-muted)]">/{part.max}</span>

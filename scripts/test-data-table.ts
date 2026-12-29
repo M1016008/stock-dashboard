@@ -110,11 +110,12 @@ const views = jp.match(/const RESULT_VIEW_COLUMNS[^=]*= \{([\s\S]*?)\n}\n/)?.[1]
 const viewKeys = [...views.matchAll(/'([A-Za-z0-9]+)'/g)].map((match) => match[1])
 assert.ok(viewKeys.length > 20)
 const columnList = jp.slice(jp.indexOf('  const columns: Array<DataColumn<StockRow>> = ['), jp.indexOf("  if (view === 'all') return columns"))
-const defined = new Set([...columnList.matchAll(/(?:\bkey: |^\s{4}(?:pct|text|large|score|angle)\()'([A-Za-z0-9]+)'/gm)].map((match) => match[1]))
+const defined = new Set([...columnList.matchAll(/(?:\bkey: |^\s{4}(?:pct|text|large|score|angle|prob)\()'([A-Za-z0-9]+)'/gm)].map((match) => match[1]))
 assert.ok(defined.size >= 33)
 for (const key of viewKeys) assert.ok(defined.has(key), `view column ${key} is defined`)
 const core = views.match(/core: new Set\(\[([\s\S]*?)\]\)/)?.[1] ?? ''
-assert.match(core.replace(/\s+/g, ' '), /'stock', 'marketSegment', 'sectorLarge', 'sector33', 'majorCategory', 'stage', 'price', 'changePercent', 'volume', 'turnover', 'marketCap'/)
+// T4 で 20日の値動き・20日騰落を見本の案D の位置に足した
+assert.match(core.replace(/\s+/g, ' '), /'stock', 'marketSegment', 'sectorLarge', 'sector33', 'majorCategory', 'stage', 'sparkline20d', 'price', 'changePercent', 'return20d', 'volume', 'turnover', 'marketCap'/)
 // 銘柄の欄: 広い画面（1600 以上）では幅を広げ、切れた名前は欄の title（コードと全部の名前）で読める
 assert.match(jp, /key: 'stock',[^\n]*width: 'w-\[248px\] min-\[1600px\]:w-\[360px\]',\n\s+title: \(row\) => `\$\{row\.ticker\} \$\{row\.name\}`/)
 
