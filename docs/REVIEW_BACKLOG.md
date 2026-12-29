@@ -64,3 +64,5 @@
 | 2026-12-30 | `scripts/test-ml-train-row-cache.ts`（PR #208） | 偽物の外付けが落ちる理由、`PRAGMA data_version` を本物の 2 つの接続で、行が 0 のページ、を試していない | 細かい。data_version は 1/3 の写しの比べで見る |
 | 2026-12-30 | `lib/us-derived-generation.ts`・`scripts/update-us-latest.ts`（PR #209） | 接続の閉じ忘れ、`analogDoneFor` の重なり、新しい試験が CI に入っていない | 細かい。短い道は既定で切 |
 | 2026-12-30 | `scripts/test-us-derived-generation.ts`（PR #209） | lib/backtest の readdir が落ちる場合の試験が無い | 細かい。落ちたときは決まりを読めないとして全期間の道になる（安全側） |
+| 2026-12-30 | `scripts/batch-ml-physics-evaluate.ts:169`・`scripts/run-ml-horizon-backfill.ts:122`（PR #212） | 評価の ID に学習の開始日・標本の選び方が入らない。開始日を設定で変えた回や 200 日の補充が、同じ ID に別の条件の値を INSERT OR REPLACE する。古い選び方の年と新しい年が混ざり、劣化の判定が別の方式を比べうる | 配置の後の最初の週次は全期間の道（#209 の決まりのファイル）で、全部の年を新しい選び方で評価し直す。ID に条件の版を入れる案は評価の表の形を変える | Codex 12/30 1 周目 |
+| 2026-12-30 | `lib/ml/sample-order.ts:16`（PR #212） | 鍵が先頭 6 文字しか見ないので、`ABCDEF.A` と `ABCDEF.B` は同じ日に同じ鍵になる（LIMIT の境では ticker の順） | 米国株の 7 文字以上の銘柄は少ない（推測）。全部の文字を混ぜる案、長い共通の頭の試験 | Codex 12/30 1 周目 |

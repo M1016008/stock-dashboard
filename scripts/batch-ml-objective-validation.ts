@@ -5,6 +5,7 @@
 
 import { execAll, execBatch, execGet } from '@/lib/db/client'
 import { dot, sigmoid } from '@/lib/backtest/ml'
+import { sampleOrderSql } from '@/lib/ml/sample-order'
 import {
   ML_PHYSICS_DEFAULT_HORIZON_LIST,
   ML_PHYSICS_FEATURE_NAMES,
@@ -247,7 +248,7 @@ async function loadRowsForYear(
       AND l.horizon_days = ?
       AND f.date >= ?
       AND f.date <= ?
-    ORDER BY ((CAST(f.ticker AS INTEGER) * 1009 + CAST(strftime('%j', f.date) AS INTEGER) * 917) % 1000003), f.date, f.ticker
+    ${sampleOrderSql('f.ticker', 'f.date')}
     ${limitSql}
     `,
     args,

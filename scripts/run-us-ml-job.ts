@@ -601,8 +601,6 @@ async function runFullHistory(
       ML_PHYSICS_TRAIN_LIMIT: env.US_ML_PHYSICS_TRAIN_LIMIT ?? (baseline ? '0' : '240000'),
       ML_PHYSICS_TRAIN_PER_YEAR_LIMIT: env.US_ML_PHYSICS_TRAIN_PER_YEAR_LIMIT ?? '5000',
       ML_PHYSICS_TRAIN_EPOCHS: env.US_ML_PHYSICS_TRAIN_EPOCHS ?? (baseline ? '8' : '6'),
-      ML_PHYSICS_TRAIN_FAST_YEARLY_MODULO:
-        env.US_ML_PHYSICS_TRAIN_FAST_YEARLY_MODULO ?? (baseline ? '2' : '10'),
     })
   }
   if (env.US_ML_SKIP_PHYSICS_CANDIDATES === '1') {
@@ -634,8 +632,9 @@ async function runFullHistory(
   })
   await runNpm('batch:ml-physics-evaluate', env, {
     ML_PHYSICS_HORIZONS: horizons,
-    ML_PHYSICS_EVAL_TRAIN_START_DATE:
-      env.US_ML_PHYSICS_EVAL_TRAIN_START_DATE ?? physicsEvalWindow.trainStartDate,
+    // Both paths train the walk-forward models from the full-history start: evaluation_id leaves the start out, so the
+    // short path's recent start would overwrite the full path's rows of the same years with values of another condition.
+    ML_PHYSICS_EVAL_TRAIN_START_DATE: env.US_ML_PHYSICS_EVAL_TRAIN_START_DATE ?? startDate,
     ML_PHYSICS_EVAL_START_YEAR:
       env.US_ML_PHYSICS_EVAL_START_YEAR ?? physicsEvalWindow.startYear,
     ML_PHYSICS_EVAL_END_YEAR:
