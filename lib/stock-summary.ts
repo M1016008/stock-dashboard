@@ -154,8 +154,14 @@ export function formatLargeJp(value: number | null | undefined): string {
   }
   for (;;) {
     const scaled = abs / LARGE_UNITS[index].size
-    const digits = scaled >= 1000 ? 0 : scaled >= 10 ? 1 : 2
-    const rounded = Math.round(scaled * 10 ** digits) / 10 ** digits
+    const digitsFor = (n: number) => (n >= 1000 ? 0 : n >= 10 ? 1 : 2)
+    let digits = digitsFor(scaled)
+    let rounded = Math.round(scaled * 10 ** digits) / 10 ** digits
+    // 丸めて桁が 1 つ増えたら（999.95万 → 1,000.0万）、増えた後の桁数で丸め直す（有効数字 3〜4 桁のまま。Codex 前の見直し 12/30）
+    if (digitsFor(rounded) < digits) {
+      digits = digitsFor(rounded)
+      rounded = Math.round(scaled * 10 ** digits) / 10 ** digits
+    }
     // 9,999.6万 は 1.00億 にする（上の単位が有るとき）
     if (rounded >= 10000 && index < LARGE_UNITS.length - 1) {
       index += 1

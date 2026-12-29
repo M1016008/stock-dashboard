@@ -45,7 +45,10 @@ export function WatchlistButton({ ticker, market = 'JP', size = 'sm', withLabel 
         else toggleJp(normalizedTicker)
       }}
       title={active ? 'ウォッチリストから削除' : 'ウォッチリストに追加'}
-      aria-label={`${market} ${normalizedTicker}を${active ? 'ウォッチリストから削除' : 'ウォッチリストに追加'}`}
+      // 字を出すときは、読み上げの名前に見える字を入れる（声で「監視に追加」と言えば押せる。WCAG 2.5.3）
+      aria-label={withLabel
+        ? `${active ? '監視中' : '監視に追加'}（${market} ${normalizedTicker}）`
+        : `${market} ${normalizedTicker}を${active ? 'ウォッチリストから削除' : 'ウォッチリストに追加'}`}
       aria-pressed={active}
       className={withLabel ? 'min-h-11 gap-1.5 px-2.5 text-[12px] font-semibold sm:min-h-8' : undefined}
       style={{
