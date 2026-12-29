@@ -58,7 +58,7 @@ export async function countMissingPhysicsFeatures(priceDate: string, minHistoryD
 }
 
 // 「そろった日」を決めるための Physics の入力の抜け（Codex 12/30）。その日の株価がある日本株（active。daily_snapshots を作る対象と同じ）のうち、
-// Physics の特徴量が無い銘柄。毎日の処理の countMissingPhysicsFeatures は daily_snapshots から数えるので、snapshot 自体が抜けた銘柄を数えない。
+// Physics の特徴量か daily_snapshots のどちらかが無い銘柄。毎日の処理の countMissingPhysicsFeatures は daily_snapshots から数えるので、snapshot 自体が抜けた銘柄を数えない。
 // Physics は業種の順位や市場の騰落も特徴量に使うので、snapshot が抜けた日は complete にしない（毎日の処理の数え方は変えない）
 export async function countMissingPhysicsInputs(priceDate: string, minHistoryDays: number): Promise<number> {
   const row = await execGet<CountRow>(
@@ -67,12 +67,16 @@ export async function countMissingPhysicsInputs(priceDate: string, minHistoryDay
     FROM ohlcv_daily o
     WHERE o.date = ?
       AND EXISTS (SELECT 1 FROM ticker_universe u WHERE u.ticker = o.ticker AND u.active = 1)
-      AND NOT EXISTS (
-        SELECT 1
-        FROM ml_feature_vectors_v2 f
-        WHERE f.feature_set = ?
-          AND f.ticker = o.ticker
-          AND f.date = o.date
+      AND (
+        NOT EXISTS (
+          SELECT 1
+          FROM ml_feature_vectors_v2 f
+          WHERE f.feature_set = ?
+            AND f.ticker = o.ticker
+            AND f.date = o.date
+        )
+        -- 特徴量は daily_snapshots を LEFT JOIN して作る（scripts/batch-ml-physics-features.ts）ので、snapshot が無くても行ができる（Codex #202 R2）
+        OR NOT EXISTS (SELECT 1 FROM daily_snapshots d WHERE d.ticker = o.ticker AND d.date = o.date)
       )
       AND ${ohlcvHistoryAtLeastSql('o.ticker', minHistoryDays)}
     `,

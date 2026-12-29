@@ -217,12 +217,11 @@ async function main(): Promise<void> {
   assert.equal(Number(raceRun?.written_rows), winner === 0 ? 2 : 3)
 
   // Physics: 入力の抜けは、その日の株価がある日本株（active）のうち Physics の特徴量が無い銘柄（Codex 12/30）。
-  // 3333 は snapshot も無い。毎日の処理の数え方（daily_snapshots から数える）では 0 になり、complete と見えてしまう
+  // 3333 は特徴量はあるが snapshot が無い（特徴量は snapshot を LEFT JOIN して作るので、snapshot が無くても行ができる。Codex #202 R2）。
+  // 毎日の処理の数え方（daily_snapshots から数える）でも、特徴量だけを見る数え方でも 0 になり、complete と見えてしまう
   for (const ticker of ['1111', '2222', '3333']) {
     await client.execute({ sql: 'INSERT INTO ticker_universe (ticker, active) VALUES (?, 1)', args: [ticker] })
-  }
-  for (const ticker of ['1111', '2222']) {
-    await client.execute({ sql: 'INSERT INTO daily_snapshots (ticker, date) VALUES (?, ?)', args: [ticker, D] })
+    if (ticker !== '3333') await client.execute({ sql: 'INSERT INTO daily_snapshots (ticker, date) VALUES (?, ?)', args: [ticker, D] })
     await client.execute({
       sql: `INSERT INTO ml_feature_vectors_v2 (ticker, date, feature_set, feature_json, vector_json) VALUES (?, ?, ?, '{}', '[]')`,
       args: [ticker, D, ML_PHYSICS_FEATURE_SET],
