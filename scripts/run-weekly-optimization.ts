@@ -528,7 +528,7 @@ async function main(): Promise<void> {
   const { line: frozenLine, ...usExpectedDate } = freezeUsExpectedDate(previousState?.usExpectedDate)
   console.log(`[weekly-optimization] ${frozenLine}`)
   const usStep = configuredSteps.find((step) => step.id === 'us-features-models')
-  if (usStep) usStep.env = { ...usStep.env, US_ANALYTICS_EXPECTED_DATE: usExpectedDate.date, US_ANALYTICS_EXPECTED_DATE_SOURCE: WEEKLY_FROZEN_SOURCE }
+  if (usStep) usStep.env = { ...usStep.env, US_ANALYTICS_EXPECTED_DATE: usExpectedDate.date, US_ANALYTICS_EXPECTED_DATE_SOURCE: WEEKLY_FROZEN_SOURCE } as NodeJS.ProcessEnv
   const reusableSteps = previousState?.runKey === runKey
     ? new Map(
         previousState.steps
