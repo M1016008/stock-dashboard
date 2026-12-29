@@ -11,6 +11,7 @@ import path from 'node:path'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
+import { currentJstWeek, freezeUsExpectedDate, type FrozenUsDate, WEEKLY_FROZEN_SOURCE, weeklyStatePath } from '@/lib/us-weekly-practice'
 
 type StepStatus = 'pending' | 'running' | 'completed' | 'failed'
 
@@ -42,6 +43,8 @@ type RunState = {
   finishedAt: string | null
   status: 'running' | 'completed' | 'failed'
   steps: StepResult[]
+  /** report-15 5-1: kept apart from the steps, so a new run key in the same week keeps it (Codex 5). */
+  usExpectedDate?: FrozenUsDate
 }
 
 type ModelSnapshotRow = {
@@ -58,7 +61,7 @@ type ModelSnapshotRow = {
 
 const supportDir = path.join(os.homedir(), 'Library', 'Application Support', 'StockBoard')
 const lockPath = path.join(supportDir, 'weekly-optimization.lock')
-const statePath = path.join(supportDir, 'weekly-optimization-state.json')
+const statePath = weeklyStatePath()
 const dryRun = process.argv.includes('--dry-run') || process.env.WEEKLY_OPTIMIZATION_DRY_RUN === '1'
 const defaultUsDb = '/Volumes/OWC Express 1M2 80G/stockboard-data/us/stockboard-us.db'
 let lockOwned = false
@@ -109,18 +112,6 @@ function sqliteScalar(dbPath: string, sql: string): string {
   } catch {
     return 'missing'
   }
-}
-
-function currentJstWeek(): string {
-  const formatted = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Tokyo',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(new Date())
-  const date = new Date(`${formatted}T00:00:00Z`)
-  date.setUTCDate(date.getUTCDate() - date.getUTCDay())
-  return date.toISOString().slice(0, 10)
 }
 
 function implementationFingerprint(): string {
@@ -532,6 +523,12 @@ async function main(): Promise<void> {
 
   const runKey = buildRunKey(configuredSteps)
   const previousState = readState()
+  // report-15 5-1: the US validates compare with the date frozen at this week's first start (a long run does not fail by the
+  // clock alone). The daily never gets it.
+  const { line: frozenLine, ...usExpectedDate } = freezeUsExpectedDate(previousState?.usExpectedDate)
+  console.log(`[weekly-optimization] ${frozenLine}`)
+  const usStep = configuredSteps.find((step) => step.id === 'us-features-models')
+  if (usStep) usStep.env = { ...usStep.env, US_ANALYTICS_EXPECTED_DATE: usExpectedDate.date, US_ANALYTICS_EXPECTED_DATE_SOURCE: WEEKLY_FROZEN_SOURCE }
   const reusableSteps = previousState?.runKey === runKey
     ? new Map(
         previousState.steps
@@ -546,6 +543,7 @@ async function main(): Promise<void> {
     heartbeatAt: isoNow(),
     finishedAt: null,
     status: 'running',
+    usExpectedDate,
     steps: configuredSteps.map((step) => {
       const reusable = reusableSteps.get(step.id)
       return reusable

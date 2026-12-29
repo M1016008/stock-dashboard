@@ -1,6 +1,8 @@
 // scripts/test-us-weekly-practice.ts
 //
-// report-15 13-4 の P2〜P8（P1 は最後の部分の段ができてから）。npm run test:us-weekly-practice（隔離した試験の実行）で動かす。
+// report-15 13-4 の P2〜P8（P1 は最後の部分の段ができてから）と、部品 6（週次が固定する期待する日付、weekly-frozen）。
+// npm run test:us-weekly-practice（隔離した試験の実行）で動かす。週次（scripts/run-weekly-optimization.ts）は本物のまま、段だけを
+// 試験の中の偽の package.json の偽の段（渡された日付を書くだけ）にして動かす。週次の状態は隔離した HOME の下に書く。
 // - 小さな米国株の分析 DB を作る。表の形は本物の定義から: lib/db/migrate.ts の ensureSchema と、
 //   scripts/build-us-analytics-db.ts:412-429（us_analytics_copy_state・us_analytics_metadata）。値は作ったもの（2 銘柄 × 6 日）。
 // - 「本番の場所」は試験の中の偽物だけ（STOCKBOARD_PRACTICE_TEST_PRODUCTION_PLACES、試験の scope でだけ足せる）。
@@ -14,9 +16,9 @@ import { createClient } from '@libsql/client'
 
 import { ensureSchema } from '@/lib/db/migrate'
 import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
-import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
+import { expectedLatestUsTradingDate, getNextUsTradingDate, getPreviousUsTradingDate } from '@/lib/server/us-data-freshness'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
-import { PRACTICE_ROOT_MARKER } from '@/lib/us-weekly-practice'
+import { currentJstWeek, PRACTICE_ROOT_MARKER, weeklyStatePath } from '@/lib/us-weekly-practice'
 
 // It deletes and rewrites the database at US_ANALYTICS_DB_PATH and a folder beside it: only inside the temporary root of the
 // isolated test runtime, compared by real paths (a link inside the root cannot lead out).
@@ -41,7 +43,7 @@ const CLOCK = expectedLatestUsTradingDate()
 const LOW = { US_ANALYTICS_MIN_COPY_DONE: '1', US_ANALYTICS_MIN_OHLCV_TICKERS: '1', US_ANALYTICS_MIN_SNAPSHOT_TICKERS: '1',
   US_ANALYTICS_MIN_OHLCV_ROWS: '1', US_ANALYTICS_MIN_SNAPSHOT_ROWS: '1' }
 
-async function buildAnalytics(file: string): Promise<void> {
+async function buildAnalytics(file: string, dates = DATES): Promise<void> {
   const client = createClient({ url: `file:${file}` })
   await ensureSchema(client)
   await client.executeMultiple(`
@@ -52,8 +54,8 @@ async function buildAnalytics(file: string): Promise<void> {
     { sql: `INSERT INTO us_analytics_metadata (key, value) VALUES ('ohlcv_price_basis', ?)`, args: [US_ADJUSTED_PRICE_BASIS] }]
   for (const ticker of ['AAPL', 'MSFT']) {
     statements.push({ sql: `INSERT INTO ticker_universe (ticker, active) VALUES (?, 1)`, args: [ticker] },
-      { sql: `INSERT INTO us_analytics_copy_state (ticker, status, ohlcv_rows, snapshot_rows) VALUES (?, 'done', ?, ?)`, args: [ticker, DATES.length, DATES.length] })
-    DATES.forEach((date, i) => statements.push(
+      { sql: `INSERT INTO us_analytics_copy_state (ticker, status, ohlcv_rows, snapshot_rows) VALUES (?, 'done', ?, ?)`, args: [ticker, dates.length, dates.length] })
+    dates.forEach((date, i) => statements.push(
       { sql: `INSERT INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, 1000)`, args: [ticker, date, 50 + i, 51 + i, 49 + i, 50 + i] },
       { sql: `INSERT INTO daily_snapshots (ticker, date) VALUES (?, ?)`, args: [ticker, date] }))
   }
@@ -95,7 +97,7 @@ async function testValidate(base: string): Promise<void> {
   // P5: a date without its source stops before the database is opened (18130fc used it as given and passed).
   result = validate({ US_ANALYTICS_EXPECTED_DATE: D })
   assert.equal(result.status, 1, result.out)
-  assert.match(result.out, /needs US_ANALYTICS_EXPECTED_DATE_SOURCE=practice-entry \(given: none\); not falling back to the wall clock/)
+  assert.match(result.out, /needs US_ANALYTICS_EXPECTED_DATE_SOURCE=practice-entry or weekly-frozen \(given: none\); not falling back to the wall clock/)
   assert.doesNotMatch(result.out, /US analytics validation:/, 'P5: stopped before opening')
   // The same DB with the source passes: the rule, not the fixture, stopped P5.
   result = validate({ US_ANALYTICS_EXPECTED_DATE: D, US_ANALYTICS_EXPECTED_DATE_SOURCE: 'practice-entry' })
@@ -107,7 +109,9 @@ async function testValidate(base: string): Promise<void> {
   assert.equal(result.status, 1, result.out)
   assert.match(result.out, new RegExp(`ohlcvMaxDate: ${D} < 2026-12-28`))
   for (const [name, env, message] of [
-    ['weekly-frozen is not accepted yet', { US_ANALYTICS_EXPECTED_DATE: D, US_ANALYTICS_EXPECTED_DATE_SOURCE: 'weekly-frozen' }, /given: weekly-frozen/],
+    ['weekly-frozen without the weekly\'s state', { US_ANALYTICS_EXPECTED_DATE: D, US_ANALYTICS_EXPECTED_DATE_SOURCE: 'weekly-frozen' },
+      /weekly-frozen 2026-12-24 refused \(the weekly's state holds no frozen date\); not falling back/],
+    ['another source', { US_ANALYTICS_EXPECTED_DATE: D, US_ANALYTICS_EXPECTED_DATE_SOURCE: 'manual' }, /given: manual/],
     ['a source without a date', { US_ANALYTICS_EXPECTED_DATE_SOURCE: 'practice-entry' }, /US_ANALYTICS_EXPECTED_DATE=\(none\) needs/],
     ['a holiday', { US_ANALYTICS_EXPECTED_DATE: '2026-12-25', US_ANALYTICS_EXPECTED_DATE_SOURCE: 'practice-entry' }, /2026-12-25 is not a US trading date/],
     ['no such day', { US_ANALYTICS_EXPECTED_DATE: '2026-02-30', US_ANALYTICS_EXPECTED_DATE_SOURCE: 'practice-entry' }, /2026-02-30 is not a US trading date/],
@@ -262,11 +266,91 @@ function testNoProductionUse(): void {
   const users = (pattern: RegExp) => files.filter((file) => pattern.test(fs.readFileSync(path.join(root, file), 'utf8'))).sort()
   assert.deepEqual(users(/practice-entry|PRACTICE_ENTRY_SOURCE/), ['lib/us-weekly-practice.ts', 'scripts/test-us-weekly-practice.ts'])
   assert.deepEqual(users(/practice-us-weekly-tail/).filter((file) => !practiceFiles.includes(file)), [])
-  assert.deepEqual(users(/US_ANALYTICS_EXPECTED_DATE/).filter((file) => !practiceFiles.includes(file)), [], 'only the practice gives an expected date')
-  assert.ok(users(/['"]weekly-frozen['"]/).filter((file) => !practiceFiles.includes(file)).length <= 1, 'weekly-frozen: the weekly only')
+  const weekly = ['scripts/run-weekly-optimization.ts']
+  assert.deepEqual(users(/US_ANALYTICS_EXPECTED_DATE/).filter((file) => !practiceFiles.includes(file)), weekly, 'only the practice and the weekly give a date')
+  assert.deepEqual(users(/WEEKLY_FROZEN_SOURCE|['"]weekly-frozen['"]/).filter((file) => !practiceFiles.includes(file)), weekly, 'weekly-frozen: the weekly only')
   const commands = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts as Record<string, string>
   assert.deepEqual(Object.keys(commands).filter((name) => /practice-us-weekly-tail|practice:us-weekly-tail/.test(commands[name])), ['practice:us-weekly-tail'])
   assert.match(commands['practice:us-weekly-tail'], /^tsx scripts\/run-isolated-runtime\.ts development --root "\$\{PRACTICE_ROOT:\?/)
+}
+
+const writeState = (state: object | null) => {
+  fs.mkdirSync(path.dirname(weeklyStatePath()), { recursive: true })
+  if (state) fs.writeFileSync(weeklyStatePath(), JSON.stringify(state))
+  else fs.rmSync(weeklyStatePath(), { force: true })
+}
+const daysBefore = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10)
+
+/** report-15 part 6: validate with the date the weekly froze (13-3 4). The copy is one trading day behind the wall clock. */
+async function testWeeklyFrozenValidate(): Promise<void> {
+  const latest = getPreviousUsTradingDate(CLOCK)!
+  const old = getPreviousUsTradingDate(daysBefore(CLOCK, 7))!
+  const base = path.join(folder, 'frozen-base.db')
+  const dates = [latest]
+  while (dates.length < 5) dates.unshift(getPreviousUsTradingDate(dates[0])!)
+  await buildAnalytics(base, dates)
+  for (const suffix of ['', '-wal', '-shm', '-journal']) fs.rmSync(pinned + suffix, { force: true })
+  fs.copyFileSync(base, pinned)
+  const frozen = (date: string) => ({ week: currentJstWeek(), date, frozenAt: '2026-12-27T15:30:00.000Z' })
+  const validate = (date: string) => run('scripts/validate-us-analytics-db.ts', [], { ...LOW, US_ANALYTICS_EXPECTED_DATE: date, US_ANALYTICS_EXPECTED_DATE_SOURCE: 'weekly-frozen' })
+  writeState({ usExpectedDate: frozen(latest) })
+  let result = validate(latest)
+  assert.equal(result.status, 0, result.out)
+  assert.match(result.out, new RegExp(`expected date ${latest} frozen by the weekly at 2026-12-27T15:30:00.000Z; wall clock ${CLOCK}`))
+  assert.match(result.out, /US analytics validation passed/)
+  // By the wall clock the same copy fails (what a run past the next 06:30 met before part 6).
+  assert.match(run('scripts/validate-us-analytics-db.ts', [], LOW).out, new RegExp(`ohlcvMaxDate: ${latest} < ${CLOCK}`))
+  for (const [name, state, date, message] of [
+    ['the state holds another date', frozen(CLOCK), latest, new RegExp(`refused \\(the weekly's state holds ${CLOCK}\\)`)],
+    ['more than 7 days before the clock', frozen(old), old, /days before the wall clock's .* \(0 to 7\)/],
+    ['after the clock', frozen(getNextUsTradingDate(CLOCK)!), getNextUsTradingDate(CLOCK)!, /-\d+ days before the wall clock's/],
+  ] as const) {
+    writeState({ usExpectedDate: state })
+    const before = fingerprint(pinned)
+    result = validate(date)
+    assert.equal(result.status, 1, `${name}\n${result.out}`)
+    assert.match(result.out, message, name)
+    assert.equal(fingerprint(pinned), before, `${name}: not opened`)
+  }
+}
+
+/** report-15 5-1 and Codex 5: the weekly freezes the date at the week's first start and keeps it under another run key. */
+function testWeeklyFreezes(): void {
+  const work = path.join(folder, 'weekly')
+  fs.mkdirSync(work)
+  const given = path.join(work, 'given.txt')
+  const steps = ['batch:ml-learning-daily', 'batch:us-ml-weekly-efficient', 'batch:analog-index:jp', 'batch:analog-index:us', 'batch:dashboard-cache', 'db:maintenance:all']
+  const scripts = Object.fromEntries(steps.map((step) => [step, 'node -e 0']))
+  scripts['batch:us-ml-weekly-efficient'] = `node -e "require('fs').writeFileSync(process.env.FAKE_GIVEN, process.env.US_ANALYTICS_EXPECTED_DATE + ' ' + process.env.US_ANALYTICS_EXPECTED_DATE_SOURCE)"`
+  fs.writeFileSync(path.join(work, 'package.json'), JSON.stringify({ name: 'fake-weekly', private: true, scripts }))
+  const weekly = (state: object | null) => {
+    writeState(state)
+    fs.rmSync(given, { force: true })
+    const result = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['--tsconfig', path.join(root, 'tsconfig.json'), path.join(root, 'scripts', 'run-weekly-optimization.ts')], {
+      cwd: work, env: { ...process.env, STOCKBOARD_MEMORY_GUARD: '0', FAKE_GIVEN: given }, encoding: 'utf8', timeout: 120_000 })
+    assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
+    return { given: fs.readFileSync(given, 'utf8'), out: String(result.stdout), state: JSON.parse(fs.readFileSync(weeklyStatePath(), 'utf8')) }
+  }
+  const week = currentJstWeek()
+  const earlier = getPreviousUsTradingDate(CLOCK)!
+  let result = weekly(null)
+  assert.equal(result.given, `${CLOCK} weekly-frozen`)
+  assert.match(result.out, new RegExp(`US expected date ${CLOCK} frozen now from the wall clock \\(none frozen\\)`))
+  assert.deepEqual([result.state.usExpectedDate.week, result.state.usExpectedDate.date], [week, CLOCK])
+  // Codex 5: started again in the same week under another run key (a daily moved a price date): the frozen date is kept.
+  const kept = { week, date: earlier, frozenAt: '2026-12-27T15:30:00.000Z' }
+  result = weekly({ runKey: 'another', steps: [], usExpectedDate: kept })
+  assert.equal(result.given, `${earlier} weekly-frozen`)
+  assert.match(result.out, new RegExp(`US expected date ${earlier} frozen at 2026-12-27T15:30:00.000Z \\(this week's first start\\); wall clock ${CLOCK}`))
+  assert.deepEqual(result.state.usExpectedDate, kept)
+  // Another week, or more than 7 days before the clock: the clock's date again.
+  for (const [state, why] of [[{ ...kept, week: daysBefore(week, 7) }, `frozen in the week of ${daysBefore(week, 7)}`],
+    [{ ...kept, date: getPreviousUsTradingDate(daysBefore(CLOCK, 7))! }, `before the wall clock's ${CLOCK} (0 to 7))`]] as const) {
+    result = weekly({ runKey: 'another', steps: [], usExpectedDate: state })
+    assert.equal(result.given, `${CLOCK} weekly-frozen`)
+    assert.ok(result.out.includes(`US expected date ${CLOCK} frozen now from the wall clock (`) && result.out.includes(why), result.out)
+  }
+  writeState(null)
 }
 
 async function main(): Promise<void> {
@@ -275,8 +359,11 @@ async function main(): Promise<void> {
   testNoProductionUse()
   await testValidate(base)
   await testEntry(base)
+  await testWeeklyFrozenValidate()
+  testWeeklyFreezes()
   fs.rmSync(folder, { recursive: true, force: true })
-  console.log('ok: us-weekly-practice (P2-P8: validate 12 runs, entry 25 runs, no production use; P1 waits for the tail)')
+  console.log('ok: us-weekly-practice (P2-P8: validate 13 runs, entry 25 runs, no production use; P1 waits for the tail; '
+    + 'weekly-frozen: validate 5 runs, the weekly 4 runs)')
 }
 
 main().catch((error) => {
