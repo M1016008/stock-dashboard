@@ -13,6 +13,7 @@ import {
   ML_PHYSICS_VERSION,
   type PhysicsDirection,
 } from '@/lib/backtest/ml-physics'
+import { ledgerFromEnv, ledgerPartQuery, ledgerPartWrite } from '@/lib/us-weekly-ledger'
 
 type ScoredRow = {
   score: number
@@ -33,6 +34,14 @@ const TRAIN_LIMIT = Number(process.env.ML_PHYSICS_EVAL_TRAIN_LIMIT ?? 60000)
 const VALIDATION_LIMIT = Number(process.env.ML_PHYSICS_EVAL_VALIDATION_LIMIT ?? 25000)
 const EPOCHS = Number(process.env.ML_PHYSICS_EVAL_EPOCHS ?? 40)
 const LR = Number(process.env.ML_PHYSICS_EVAL_LR ?? 0.05)
+/** report-15 4-2: set by the US full history's step ledger (lib/us-weekly-ledger.ts); a year done with its signature is skipped. */
+const LEDGER = ledgerFromEnv()
+const DIRECTIONS: PhysicsDirection[] = ['up', 'down', 'wait']
+
+function foldName(direction: PhysicsDirection, horizon: number, year: number): { modelName: string; evaluationId: string } {
+  const modelName = `walkforward_physics_v${ML_PHYSICS_VERSION}_${direction}_h${horizon}_${year}`
+  return { modelName, evaluationId: `${modelName}:${year}-01-01:${year + 1}-01-01` }
+}
 
 function parseVector(value: string): number[] {
   try {
@@ -165,7 +174,7 @@ async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql:
   if (parsedTrain.length === 0 || parsedValidation.length === 0) return []
 
   const statements: Array<{ sql: string; args: Array<string | number | null> }> = []
-  for (const direction of ['up', 'down', 'wait'] as PhysicsDirection[]) {
+  for (const direction of DIRECTIONS) {
     const model = train(parsedTrain.map((row) => ({ vector: row.vector, label: labelFor(row, direction) })))
     const scored = parsedValidation
       .map((row) => ({
@@ -177,7 +186,7 @@ async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql:
       }))
       .sort((a, b) => b.score - a.score)
     const summary = summarize(scored)
-    const modelName = `walkforward_physics_v${ML_PHYSICS_VERSION}_${direction}_h${horizon}_${year}`
+    const { modelName, evaluationId } = foldName(direction, horizon, year)
     statements.push({
       sql: `
         INSERT OR REPLACE INTO ml_model_evaluations
@@ -188,7 +197,7 @@ async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql:
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
       `,
       args: [
-        `${modelName}:${validationStart}:${validationEnd}`,
+        evaluationId,
         modelName,
         `${ML_PHYSICS_MODEL_TYPE}_walkforward`,
         direction,
@@ -228,18 +237,26 @@ async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql:
 async function main() {
   const started = Date.now()
   await checkHintedIndexes()
-  const statements: Array<{ sql: string; args: Array<string | number | null> }> = []
   for (const horizon of HORIZONS) {
     const maxYear = END_YEAR_ENV ?? await maxLabelYear(horizon)
     if (!maxYear) continue
     const endYear = Math.max(START_YEAR, maxYear)
     for (let year = START_YEAR; year <= endYear; year += 1) {
-      statements.push(...await evaluateFold(horizon, year))
-      if (statements.length >= 45) await execBatch(statements.splice(0, statements.length))
+      const part = `h${horizon}:${year}`
+      if (LEDGER && (await execGet<{ signature: string }>(ledgerPartQuery(LEDGER, part).sql, ledgerPartQuery(LEDGER, part).args))?.signature === LEDGER.signature) {
+        console.log(`ml physics evaluate: RESUME horizon=${horizon}, year=${year} (done with the same signature)`)
+        continue
+      }
+      // One transaction a year (report-15 4-2): the year's rows go first, so a year with nothing to write now leaves no
+      // older row behind (found-issues 15); with the ledger, the year's record comes in with its rows (an empty year too).
+      await execBatch([
+        ...DIRECTIONS.map((direction) => ({ sql: `DELETE FROM ml_model_evaluations WHERE evaluation_id = ?`, args: [foldName(direction, horizon, year).evaluationId] })),
+        ...await evaluateFold(horizon, year),
+        ...(LEDGER ? [ledgerPartWrite(LEDGER, part)] : []),
+      ])
       console.log(`ml physics evaluate: horizon=${horizon}, year=${year}`)
     }
   }
-  if (statements.length > 0) await execBatch(statements)
   if (missingIndexes().length > 0) {
     warnBoth(`finished in ${((Date.now() - started) / 60000).toFixed(1)} minutes without ${missingIndexes().join(', ')}`)
   }
