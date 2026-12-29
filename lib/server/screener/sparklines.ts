@@ -28,7 +28,7 @@ export function parseSparklineRequest(params: URLSearchParams): SparklineRequest
 
 export type ScreenerSparklines = {
   date: string
-  // 線の始まりの日（20 営業日前）。その日より前に株価が無いときは null
+  // 線の始まりの日（20 営業日前）。その日までの日が 21 本に満たないときは null（20日騰落と同じく出さない）
   startDate: string | null
   // 銘柄ごとの終値（古い順）。株価の無い銘柄は入れない
   series: Record<string, number[]>
@@ -36,9 +36,8 @@ export type ScreenerSparklines = {
 
 export async function loadScreenerSparklines(date: string, tickers: string[]): Promise<ScreenerSparklines> {
   const start = await execGet<{ date: string | null }>(
-    `SELECT date FROM (
-       SELECT DISTINCT date FROM ohlcv_daily WHERE date <= ? ORDER BY date DESC LIMIT ${SPARKLINE_POINTS}
-     ) ORDER BY date ASC LIMIT 1`,
+    `SELECT CASE WHEN COUNT(*) = ${SPARKLINE_POINTS} THEN MIN(date) END AS date
+     FROM (SELECT DISTINCT date FROM ohlcv_daily WHERE date <= ? ORDER BY date DESC LIMIT ${SPARKLINE_POINTS})`,
     [date],
   )
   const startDate = start?.date ?? null
