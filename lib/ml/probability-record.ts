@@ -95,6 +95,14 @@ export function probabilityRows(scores: MlProbabilityScore[]): Array<{ ticker: s
   return rows
 }
 
+// 確率を残してよい入力か: 特徴量と重みが学習と同じ数で、どれも数（Codex 12/30）。
+// 数が違うと dot が短い方で切れて、確率らしい値でも中身が違う（学習も数が違う行は使わない: batch-ml-train.ts）
+export function modelInputsUsable(vector: unknown, weights: unknown, featureCount: number): boolean {
+  const full = (values: unknown) => Array.isArray(values) && values.length === featureCount
+    && values.every((value) => typeof value === 'number' && Number.isFinite(value))
+  return featureCount > 0 && full(vector) && full(weights)
+}
+
 export function isProbabilityHorizon(horizon: number): horizon is (typeof ML_PROBABILITY_HORIZONS)[number] {
   return (ML_PROBABILITY_HORIZONS as readonly number[]).includes(horizon)
 }
