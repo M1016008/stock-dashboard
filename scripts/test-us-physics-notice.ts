@@ -17,6 +17,8 @@ const CALLERS: Record<string, string[]> = {
   'app/us/trade/workbench/page.tsx': ['prediction'],
   'app/us/analysis/backtest/page.tsx': ['evaluation'],
   'components/us/stock-detail/UsMlDataStatus.tsx': ['prediction'],
+  // The chart tab's observation plan shows the Physics ML direction and candidates (Codex 12/30).
+  'components/us/stock-detail/UsPhysicalMomentumSection.tsx': ['prediction'],
 }
 for (const [file, kinds] of Object.entries(CALLERS)) {
   const source = read(file)

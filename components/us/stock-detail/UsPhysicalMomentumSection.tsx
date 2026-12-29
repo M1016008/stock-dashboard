@@ -10,6 +10,7 @@ import {
 import { physicalPlanDirectionLabel, physicalPlanStatisticsLabel } from '@/lib/physical-plan'
 import { selectPhysicalMomentumScoreRow } from '@/lib/stock-decision-summary'
 import { ScoreThresholdBar } from '@/components/stock/ScoreThresholdBar'
+import { UsPhysicsNotice } from '@/components/us/UsPhysicsNotice'
 import {
   buildMaFieldInsight,
   directionLabelJa,
@@ -606,6 +607,8 @@ function PhysicalTradePlanRows({
           特徴量 {plan.featureAsOfDate ?? '-'} ・ 価格 {plan.priceAsOfDate ?? '-'}{analysisDate ? ` ・ ${analysisDate}時点で再構成` : ''}
         </span>
       </div>
+      {/* The plan shows the Physics ML direction and candidates (Codex 12/30, #213). */}
+      <UsPhysicsNotice kind="prediction" className="border-t border-[var(--color-border-soft)] px-3 py-1.5" />
       <div className="divide-y divide-[var(--color-border-soft)] border-t border-[var(--color-border-soft)]">
         {plan.horizons.map((horizon) => (
           <PhysicalTradePlanRow key={`${horizon.label}-${horizon.horizonDays}`} horizon={horizon} />

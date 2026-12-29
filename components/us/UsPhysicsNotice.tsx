@@ -1,6 +1,6 @@
 // 米国株の Physics ML の注意書き（2026-12-28 オーナー）。
 // 学習の行の選び方の直し（PR #212）が本番に入り、その後の最初の週次が済んだら、US_PHYSICS_NOTICE_ON を false にする。
-// 文と、出す・出さないは、このファイルだけで決まる（呼び出しは app/us の 5 画面と UsMlDataStatus）。
+// 文と、出す・出さないは、このファイルだけで決まる（呼び出しは app/us の 5 画面と UsMlDataStatus・UsPhysicalMomentumSection の観察プラン）。
 export const US_PHYSICS_NOTICE_ON = true
 
 export const US_PHYSICS_NOTICE_TEXT = {
