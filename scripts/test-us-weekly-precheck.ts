@@ -164,6 +164,14 @@ async function main(): Promise<void> {
     cwd: root, env: { ...process.env, US_WEEKLY_PRECHECK_HORIZON_HOURS: '' }, encoding: 'utf8', timeout: 60_000,
   })
   assert.match(blank.stdout, /\(this check \+ 72 h\)/, 'the tool reads an empty horizon as 72 hours')
+  // Codex 12/30 (#215 round 2): a missing source database stops the tool, and no empty database is made in its place.
+  const missingSource = path.join(path.dirname(pinned), 'missing-source.db')
+  const missing = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/check-us-weekly-inputs.ts'], {
+    cwd: root, env: { ...process.env, STOCKBOARD_SOURCE_DB_PATH: missingSource }, encoding: 'utf8', timeout: 60_000,
+  })
+  assert.notEqual(missing.status, 0, missing.stdout)
+  assert.match(missing.stderr, /is not a database file; nothing opened or made/, missing.stderr)
+  assert.equal(fs.existsSync(missingSource), false, 'no database is made for a missing source')
   // Codex 12/30 (#215): on a restart of the same run, the precheck runs again unless the US step is completed too.
   assert.equal(reuseCompletedWeeklyStep('us-inputs-precheck', new Set(['jp-features-models', 'us-inputs-precheck'])), false)
   assert.equal(reuseCompletedWeeklyStep('us-inputs-precheck', new Set(['us-inputs-precheck', 'us-features-models'])), true)

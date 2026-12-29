@@ -1,6 +1,7 @@
 // npm run batch:us-weekly-precheck: the weekly's step right before the US step (scripts/run-weekly-optimization.ts). Reads
 // only, in seconds: the universe gate of the US step's final health check, as it will be at the end of the run
 // (lib/us-weekly-precheck.ts). Exit 1 stops the weekly before the US step.
+import fs from 'node:fs'
 import path from 'node:path'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
 import { precheckHorizonHours, runUsWeeklyInputPrecheck } from '@/lib/us-weekly-precheck'
@@ -8,6 +9,10 @@ import { precheckHorizonHours, runUsWeeklyInputPrecheck } from '@/lib/us-weekly-
 const sourceDbPath = process.env.STOCKBOARD_SOURCE_DB_PATH?.trim()
 if (!sourceDbPath) throw new Error('STOCKBOARD_SOURCE_DB_PATH is required: the DB that holds market_universe')
 const horizonHours = precheckHorizonHours(process.env.US_WEEKLY_PRECHECK_HORIZON_HOURS)
+// Opening a missing file would make an empty database at its place (Codex 12/30, #215 round 2): stop first.
+if (!fs.statSync(path.resolve(sourceDbPath), { throwIfNoEntry: false })?.isFile()) {
+  throw new Error(`US weekly input precheck: ${path.resolve(sourceDbPath)} is not a database file; nothing opened or made`)
+}
 const client = openExistingGuardedClient(path.resolve(sourceDbPath), 'us-weekly-precheck')
 
 async function main(): Promise<void> {
