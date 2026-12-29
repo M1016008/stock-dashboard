@@ -532,6 +532,18 @@ function checkDiagram(diagram: Drawn, where: string) {
   // 4494 files its standalone statements in both standards: only the IFRS ones are read, in whatever order the
   // facts come. Before the fix the first fact of each item was taken, so the order decided the standard.
   const twoRow = rows.find((item) => item.ticker === '4494')!
+  // The same period in either order, and no trade or inventory total (they would be made from both standards' lines).
+  assert.deepEqual(periodOf(twoRow, factsOf(twoRow).reverse()), periodOf(twoRow))
+  for (const facts of [factsOf(twoRow), factsOf(twoRow).reverse()]) {
+    const [period] = periodOf(twoRow, facts)
+    assert.deepEqual([period.items.receivables.value, period.items.payables.value, period.items.inventories.value, period.days.receivables, period.days.payables], [null, null, null, null, null])
+  }
+  // A Japanese GAAP total assets of another period end (a note of the year before, say) is not two standards: 4005's
+  // IFRS period keeps its items with one added.
+  const ifrsRow = row('S100YAUO')
+  const noted = factsOf(ifrsRow).find((fact) => fact.metric === 'total_assets')!
+  const otherEnd = { ...noted, sourceConcept: 'jppfs_cor:Assets', periodEnd: '2019-03-31' }
+  assert.deepEqual(periodOf(ifrsRow, [...factsOf(ifrsRow), otherEnd]), periodOf(ifrsRow))
   for (const facts of [factsOf(twoRow), factsOf(twoRow).reverse()]) {
     const period = periodOf(twoRow, facts)[0]
     assert.equal(period.standard, 'ifrs')

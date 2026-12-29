@@ -189,13 +189,14 @@ export function flowPeriods(filing: { documentId: string; publishedAt: string; s
   const isIfrs = (fact: TurnoverFact) => localName(fact.sourceConcept).endsWith('IFRS')
   const assets = onStatement.filter((fact) => fact.metric === 'total_assets')
   const ifrs = assets.some(isIfrs)
-  // One scope can carry both standards (4494 files its standalone statements in Japanese GAAP and in IFRS): then only
-  // the elements of the standard taken are read, so no item comes from the other; a value the parser added up (no
-  // element) cannot tell its standard and is left out.
-  const twoStandards = ifrs && assets.some((fact) => !isIfrs(fact))
+  // One scope can carry both standards at one period end (4494 files its standalone statements in Japanese GAAP and
+  // in IFRS): then only the elements of the standard taken are read, so no item comes from the other; a value the
+  // parser added up (no element) cannot tell its standard and is left out. The trade and inventory totals are made from
+  // all of the scope's lines, both standards together: there are none then, whatever the order of the lines.
+  const twoStandards = ifrs && assets.some((fact) => !isIfrs(fact) && assets.some((other) => isIfrs(other) && other.periodEnd === fact.periodEnd))
   const own = twoStandards ? onStatement.filter((fact) => fact.sourceConcept.includes(':') && isIfrs(fact)) : onStatement
-  const trade = filingTradeTurnover(filing.facts, scope, check)
-  const inventory = filingInventoryTotals(filing.facts, scope, check)
+  const trade: ReturnType<typeof filingTradeTurnover> = twoStandards ? [] : filingTradeTurnover(filing.facts, scope, check)
+  const inventory: ReturnType<typeof filingInventoryTotals> = twoStandards ? [] : filingInventoryTotals(filing.facts, scope, check)
   const durationEnds = [...new Set(own.filter((fact) => fact.periodStart).map((fact) => fact.periodEnd))].sort().reverse()
   const instantEnds = [...new Set(own.map((fact) => fact.periodEnd))].sort()
   const none = (concepts: string[] = []): FlowValue => ({ value: null, kind: 'not_filed', concepts, documentId, publishedAt })
@@ -250,13 +251,6 @@ export function flowPeriods(filing: { documentId: string; publishedAt: string; s
       ? of(stock.value, stock.lines.length > 1 ? 'sum_of_parts' : 'filed', stock.lines.map((line) => line.sourceConcept))
       : none()
 
-    // The trade and inventory totals are made from all the scope's lines: with two standards, one with a line of the
-    // other is not this standard's item (4494's 買掛金 is its Japanese GAAP line).
-    const otherStandard = (key: 'receivables' | 'payables' | 'inventories') => twoStandards
-      && items[key].concepts.some((concept) => !localName(concept).endsWith('IFRS'))
-    for (const key of ['receivables', 'payables', 'inventories'] as const) if (otherStandard(key)) items[key] = none()
-    const tradeDays = (name: 'receivables' | 'payables') => (items[name].value != null ? side(name)?.days ?? null : null)
-
     // Inventory days as the payables ones are told: a cost of sales of the same standard as the lines, from a statement.
     const costOfSales = items.cost_of_sales
     const sameStandard = costOfSales.concepts.length > 0 && items.inventories.concepts.length > 0
@@ -277,7 +271,7 @@ export function flowPeriods(filing: { documentId: string; publishedAt: string; s
     }
     return {
       periodEnd, documentId, publishedAt, scope, standard: ifrs ? 'ifrs' : 'japan', items,
-      days: { receivables: tradeDays('receivables'), inventories: inventoryDays, payables: tradeDays('payables') },
+      days: { receivables: side('receivables')?.days ?? null, inventories: inventoryDays, payables: side('payables')?.days ?? null },
       equityMethodOnStatement: scopeCheck.equityMethod, deductions: scopeCheck.deductions[periodEnd] ?? [],
     }
   })
