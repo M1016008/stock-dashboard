@@ -10,6 +10,13 @@ export interface SummaryOhlcvRow {
   volume: number
 }
 
+/** /api/history?meta=1&calendar=1 の応答。個別銘柄の画面で 1 回だけ読み、カードとチャートで分け合う（③ S2） */
+export interface SummaryHistory {
+  rows: SummaryOhlcvRow[]
+  marketSessions: string[]
+  marketAsOfDate: string | null
+}
+
 export type SessionReturn =
   | { value: number; reason: null }
   | { value: null; reason: string }

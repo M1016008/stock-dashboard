@@ -24,6 +24,7 @@ import { CandlestickChart } from '@/components/charts/CandlestickChart'
 import { PerformanceCard } from '@/components/stock/PerformanceCard'
 import { EarningsCard } from '@/components/stock/EarningsCard'
 import { StockSummaryCard } from '@/components/stock/StockSummaryCard'
+import { StockChartStagePanels, useStockFirstScreenData } from '@/components/stock/StockChartStagePanels'
 import { formatPrice as formatSummaryPrice, formatSignedPercent, toneClass as summaryTone } from '@/lib/stock-summary'
 import { Notice } from '@/components/ui/EmptyState'
 import { StageTimeline, type StageTimelineSnapshot } from '@/components/stock/StageTimeline'
@@ -288,6 +289,9 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
   const [activeTab, setActiveTab] = useState<StockDetailTab>('overview')
   const [fundamentalTab, setFundamentalTab] = useState<FundamentalTab>('summary')
   const [summaryOutOfView, setSummaryOutOfView] = useState(false)
+  // 最初の画面の「すべて見る」→ チャートのタブのステージの変遷まで動かす（動かし終えたら false）
+  const [stageTimelineFocus, setStageTimelineFocus] = useState(false)
+  const finishStageTimelineFocus = useCallback(() => setStageTimelineFocus(false), [])
 
   const hardcoded = findTicker(ticker)
 
@@ -348,6 +352,9 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
 
   const displayCode = ticker.replace('.T', '')
   const name = smaster?.name ?? hardcoded?.name ?? quote?.name ?? '---'
+  // /api/history（カード・チャート）と /api/stage-history（6ステージ・帯・概要のタブ）は、ここで 1 回ずつ読む
+  const firstScreen = useStockFirstScreenData(displayCode, analysisDate, analysisParamsReady)
+  const latestStage = firstScreen.stage.status === 'ready' ? firstScreen.stage.entries.at(-1) ?? null : null
   const displayedQuote = useMemo<StockQuote | null>(() => {
     if (!analysisParamsReady) return null
     if (!analysisDate) return quote
@@ -464,7 +471,21 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
         analysisParamsReady={analysisParamsReady}
         loading={loading}
         shikiho={shikihoInfo?.profile ?? null}
+        history={firstScreen.history}
+        historyFailed={firstScreen.historyFailed}
         onOutOfViewChange={setSummaryOutOfView}
+      />
+
+      <StockChartStagePanels
+        code={displayCode}
+        history={firstScreen.history}
+        historyFailed={firstScreen.historyFailed}
+        stage={firstScreen.stage}
+        analysisDate={analysisDate}
+        onShowAllStages={() => {
+          selectTab('chart')
+          setStageTimelineFocus(true)
+        }}
       />
 
       {/* 固定の帯（1440 以上で固定、今と同じ）。概要のカードが上に隠れたら、タブの左に細い 1 行（オーナー Q5） */}
@@ -524,6 +545,8 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
             subIndustry: displaySubIndustry,
           }}
           shikihoInfo={shikihoInfo}
+          latestStage={latestStage}
+          stageLoading={firstScreen.stage.status === 'loading'}
         />
       )}
 
@@ -533,6 +556,8 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
           companyName={name === '---' ? null : name}
           analysisDate={analysisDate}
           showActual={showActual}
+          focusStageTimeline={stageTimelineFocus}
+          onStageTimelineFocused={finishStageTimelineFocus}
         />
       )}
 
@@ -632,11 +657,15 @@ function ChartWorkspace({
   companyName,
   analysisDate,
   showActual,
+  focusStageTimeline,
+  onStageTimelineFocused,
 }: {
   ticker: string
   companyName: string | null
   analysisDate: string | null
   showActual: boolean
+  focusStageTimeline: boolean
+  onStageTimelineFocused: () => void
 }) {
   const [stageSnapshot, setStageSnapshot] = useState<StageTimelineSnapshot>({
     status: 'loading',
@@ -660,6 +689,13 @@ function ChartWorkspace({
     setStageSnapshot({ status: 'loading', date: null, stages: null, message: null })
     setMomentumSnapshot({ ...EMPTY_MOMENTUM_SNAPSHOT, status: 'loading', message: null })
   }, [analysisDate, ticker])
+
+  // 「すべて見る」から来たとき：開いてすぐと、変遷を読み終えたとき（上の欄の高さが変わる）に動かす
+  useEffect(() => {
+    if (!focusStageTimeline) return
+    document.getElementById('stage-timeline')?.scrollIntoView({ block: 'start' })
+    if (stageSnapshot.status !== 'loading') onStageTimelineFocused()
+  }, [focusStageTimeline, onStageTimelineFocused, stageSnapshot.status])
 
   const chartHeight = useChartHeight()
   const smaLinkIntent = useSmaLinkIntent(`JP:${ticker}`)
@@ -696,11 +732,13 @@ function ChartWorkspace({
 
       <SmaDynamicsSection market="JP" ticker={ticker.replace('.T', '')} name={companyName} analysisDate={analysisDate} linkIntent={smaLinkIntent} />
 
-      <StageTimeline
-        ticker={ticker}
-        analysisDate={analysisDate}
-        onSnapshotChange={handleStageSnapshot}
-      />
+      <div id="stage-timeline" className="min-[1440px]:scroll-mt-[180px]">
+        <StageTimeline
+          ticker={ticker}
+          analysisDate={analysisDate}
+          onSnapshotChange={handleStageSnapshot}
+        />
+      </div>
 
       <div id="chart-long-term" className="scroll-mt-28">
         <Ma25mMonitorSummary ticker={ticker} analysisDate={analysisDate} />
@@ -873,6 +911,8 @@ function OverviewWorkspace({
   loading,
   classifications,
   shikihoInfo,
+  latestStage,
+  stageLoading,
 }: {
   ticker: string
   quote: StockQuote | null
@@ -890,6 +930,8 @@ function OverviewWorkspace({
     subIndustry?: string | null
   }
   shikihoInfo: ShikihoInfo | null
+  latestStage: StageEntry | null
+  stageLoading: boolean
 }) {
   const [physicalMomentum, setPhysicalMomentum] = useState<PhysicalMomentumResponse | null>(null)
   const [physicalMomentumLoading, setPhysicalMomentumLoading] = useState(true)
@@ -939,6 +981,8 @@ function OverviewWorkspace({
         physicalMomentumLoading={physicalMomentumLoading}
         shikihoInfo={shikihoInfo}
         loading={loading}
+        latestStage={latestStage}
+        stageLoading={stageLoading}
       />
       <StockDecisionSummary
         ticker={ticker}
@@ -965,6 +1009,8 @@ function OverviewBasicInfoPanel({
   physicalMomentumLoading,
   shikihoInfo,
   loading,
+  latestStage,
+  stageLoading,
 }: {
   ticker: string
   quote: StockQuote | null
@@ -982,6 +1028,8 @@ function OverviewBasicInfoPanel({
   physicalMomentumLoading: boolean
   shikihoInfo: ShikihoInfo | null
   loading: boolean
+  latestStage: StageEntry | null
+  stageLoading: boolean
 }) {
   return (
     <>
@@ -1011,6 +1059,8 @@ function OverviewBasicInfoPanel({
             analysisDate={analysisDate}
             physical={physicalMomentum}
             physicalLoading={physicalMomentumLoading}
+            latestStage={latestStage}
+            stageLoading={stageLoading}
             embedded
             marketSnapshot={(
               <div className="min-w-0 lg:contents" data-overview-market-column>
@@ -2866,6 +2916,8 @@ function BasicInfoCard({
   analysisDate,
   physical,
   physicalLoading,
+  latestStage,
+  stageLoading,
   embedded = false,
   earnings,
   marketSnapshot,
@@ -2875,13 +2927,15 @@ function BasicInfoCard({
   analysisDate: string | null
   physical: PhysicalMomentumResponse | null
   physicalLoading: boolean
+  /** 画面で 1 回読んだ /api/stage-history の最新の 1 行（最初の画面の 6ステージと同じ） */
+  latestStage: StageEntry | null
+  stageLoading: boolean
   embedded?: boolean
   /** 判断シート「次回決算」行に置く内容 */
   earnings?: ReactNode
   /** 二次レイヤー「市場データ・需給」に続けて置く行(変化率・信用取引) */
   marketSnapshot?: ReactNode
 }) {
-  const [latestStage, setLatestStage] = useState<StageEntry | null>(null)
   const [ml, setMl] = useState<BasicMlResponse | null>(null)
   const [summaryLoading, setSummaryLoading] = useState(true)
   const [showSignalDetails, setShowSignalDetails] = useState(false)
@@ -2891,29 +2945,16 @@ function BasicInfoCard({
     const code = ticker.replace(/\.T$/i, '')
     setSummaryLoading(true)
 
-    const stageParams = new URLSearchParams({ granularity: 'daily', count: '1' })
     const mlParams = new URLSearchParams({ ticker: code, limit: '6' })
     if (analysisDate) {
-      stageParams.set('startDate', '1900-01-01')
-      stageParams.set('endDate', analysisDate)
       mlParams.set('date', analysisDate)
       mlParams.set('fallback', '1')
     }
 
-    Promise.allSettled([
-      fetch(`/api/stage-history/${encodeURIComponent(code)}?${stageParams.toString()}`, { cache: 'no-store' }).then((res) => res.ok ? res.json() : null),
-      fetch(`/api/ml/current-similars?${mlParams.toString()}`, { cache: 'no-store' }).then((res) => res.ok ? res.json() : null),
-    ])
-      .then(([stageResult, mlResult]) => {
-        if (cancelled) return
-        if (stageResult.status === 'fulfilled') {
-          const history = Array.isArray(stageResult.value?.history) ? stageResult.value.history : []
-          setLatestStage(history[history.length - 1] ?? null)
-        } else {
-          setLatestStage(null)
-        }
-        setMl(mlResult.status === 'fulfilled' ? mlResult.value as BasicMlResponse | null : null)
-      })
+    fetch(`/api/ml/current-similars?${mlParams.toString()}`, { cache: 'no-store' })
+      .then((res) => res.ok ? res.json() : null)
+      .then((value) => { if (!cancelled) setMl(value as BasicMlResponse | null) })
+      .catch(() => { if (!cancelled) setMl(null) })
       .finally(() => {
         if (!cancelled) setSummaryLoading(false)
       })
@@ -2973,7 +3014,7 @@ function BasicInfoCard({
   // 52週の高値・安値は判断シートの「52週の位置」行で、位置バー・高値比・安値比と一緒に1回だけ表示する
   const fiftyTwoWeekHighText = quote?.fiftyTwoWeekHigh != null ? `¥${quote.fiftyTwoWeekHigh.toLocaleString('ja-JP', { maximumFractionDigits: 1 })}` : '---'
   const fiftyTwoWeekLowText = quote?.fiftyTwoWeekLow != null ? `¥${quote.fiftyTwoWeekLow.toLocaleString('ja-JP', { maximumFractionDigits: 1 })}` : '---'
-  const combinedLoading = summaryLoading || physicalLoading
+  const combinedLoading = summaryLoading || stageLoading || physicalLoading
   const decision = buildBasicDecisionSummary(latestStage, physical, ml, quote)
   const physics = buildBasicPhysicsSummary(ml, summaryLoading)
 

@@ -1,0 +1,139 @@
+// ③ S2：個別銘柄の最初の画面の「チャート」と「6ステージ」。lib/stock-first-screen.ts の計算と、画面の作りを読む試験。
+// DB・API は使わない（計算は作った行だけ、画面はソースを読むだけ）。
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import {
+  buildStageBandSegments,
+  currentStageRun,
+  formatStageDate,
+  recentStageTransitions,
+  stageCodeOf,
+  stageDigit,
+  summarizeStageCode,
+  type StageCodeEntry,
+} from '../lib/stock-first-screen'
+
+const KEYS = ['daily_a_stage', 'daily_b_stage', 'weekly_a_stage', 'weekly_b_stage', 'monthly_a_stage', 'monthly_b_stage'] as const
+// '211111' の形の 6 桁から 1 行を作る（'-' は未判定 = null）
+const row = (date: string, code: string): StageCodeEntry => Object.assign(
+  { date },
+  Object.fromEntries(KEYS.map((key, index) => [key, code[index] === '-' ? null : Number(code[index])])),
+) as StageCodeEntry
+const rows = (codes: string[]) => codes.map((code, index) => row(`2026-10-${String(index + 1).padStart(2, '0')}`, code))
+
+// 6 桁
+assert.equal(stageDigit(3), '3')
+for (const value of [null, undefined, 0, 7, 2.5, Number.NaN]) assert.equal(stageDigit(value), '-')
+assert.equal(stageCodeOf(row('2026-10-01', '21-456')), '21-456')
+
+// 続いた日数：始まりの日を含めて数える。上限まで読めたときだけ、最初の日から続く状態を「以上」にする
+const sample = rows(['111111', '211111', '211111', '111111', '111111', '111111'])
+assert.deepEqual(currentStageRun(sample, false), { code: '111111', startDate: '2026-10-04', length: 3, truncated: false })
+assert.equal(currentStageRun(sample, true)?.truncated, false, '途中で始まった状態は「以上」にしない')
+assert.deepEqual(currentStageRun(rows(['444444', '444444']), true), { code: '444444', startDate: '2026-10-01', length: 2, truncated: true })
+assert.equal(currentStageRun(rows(['444444', '444444']), false)?.truncated, false, '上限に届かない = 最初の日が本当の始まり')
+assert.equal(currentStageRun([], true), null)
+
+// 直前の遷移：新しい順に 2 件、変わった桁、変わった桁ごとの向き（lib/hex-stage.ts の正本）、前の状態とこの状態の長さ
+const [latest, older, ...rest] = recentStageTransitions(sample, true)
+assert.equal(rest.length, 0)
+assert.equal(latest.date, '2026-10-04')
+assert.equal(latest.from, '211111')
+assert.equal(latest.to, '111111')
+assert.deepEqual(latest.changed, [true, false, false, false, false, false])
+assert.deepEqual(latest.changes, [{ axis: '日A', from: 2, to: 1, direction: 'improve' }])
+assert.deepEqual([latest.previousLength, latest.previousTruncated, latest.length, latest.current], [2, false, 3, true])
+assert.deepEqual(older.changes, [{ axis: '日A', from: 1, to: 2, direction: 'deteriorate' }])
+assert.deepEqual([older.previousLength, older.previousTruncated, older.length, older.current], [1, true, 2, false], '一番古い状態は上限まで読めたら「以上」')
+assert.equal(recentStageTransitions(sample, false)[1].previousTruncated, false)
+assert.equal(recentStageTransitions(sample, true, 1).length, 1)
+const multi = recentStageTransitions(rows(['613111', '132111', '13211-']), false)
+assert.deepEqual(multi[1].changes.map((change) => [change.axis, change.direction]), [['日A', 'improve'], ['日B', 'jump_deteriorate'], ['週A', 'improve']], '6→1・3→2 は改善、1→3 は飛び越し')
+assert.deepEqual(multi[0].changes, [{ axis: '月B', from: 1, to: null, direction: 'invalid' }], '未判定になった桁は「不明」')
+assert.deepEqual(recentStageTransitions(rows(['111111', '111111']), true), [])
+
+// 1 行の要約：呼び名は STAGE_LABELS（見本の「安定上昇」「上昇の終わり」は使わない）
+assert.equal(summarizeStageCode('111111'), 'すべて「1 安定上昇期」')
+assert.equal(summarizeStageCode('211111'), '日A「2 上昇変化期①」、ほかは「1 安定上昇期」')
+assert.equal(summarizeStageCode('221111'), '日A・日B「2 上昇変化期①」、ほかは「1 安定上昇期」')
+assert.equal(summarizeStageCode('231111'), '日A「2 上昇変化期①」・日B「3 下降変化期①」、ほかは「1 安定上昇期」')
+assert.equal(summarizeStageCode('432211'), '「2 上昇変化期①」2つ・「1 安定上昇期」2つ・「4 安定下降期」1つ・「3 下降変化期①」1つ')
+assert.equal(summarizeStageCode('11111-'), '「1 安定上昇期」（月Bは未判定）')
+assert.equal(summarizeStageCode('------'), '判定できる足がありません')
+
+// 日付：基準の日と同じ年は月/日
+assert.equal(formatStageDate('2026-10-28', '2026-11-10'), '10/28')
+assert.equal(formatStageDate('2025-12-26', '2026-01-09'), '2025/12/26')
+assert.equal(formatStageDate('2026-10-28', null), '10/28')
+
+// 帯：足の位置に合わせて同じステージをまとめる。チャートに無い日・未判定・見えない日は切れ目、端で切る
+const xByDate = new Map([['d1', -5], ['d2', 5], ['d3', 15], ['d4', 25], ['d6', 45], ['d7', 55], ['d8', 65]])
+const band = (stages: Array<[string, number | null]>, plotWidth = 60) =>
+  buildStageBandSegments(stages.map(([date, stage]) => ({ date, stage })), { plotWidth, barSpacing: 10, xByDate })
+assert.deepEqual(band([['d2', 1], ['d3', 1], ['d4', 2]]), [
+  { stage: 1, startDate: 'd2', endDate: 'd3', x: 0, width: 20 },
+  { stage: 2, startDate: 'd4', endDate: 'd4', x: 20, width: 10 },
+])
+assert.deepEqual(band([['d1', 1], ['d2', 1]]).map((s) => [s.startDate, s.x, s.width]), [['d2', 0, 10]], '左の見えない足は切れ目')
+assert.deepEqual(band([['d4', 3], ['d5', 3], ['d6', 3]]).map((s) => s.startDate), ['d4', 'd6'], 'チャートに無い日は前の色で埋めない')
+assert.deepEqual(band([['d2', 3], ['d3', null], ['d4', 3]]).map((s) => s.startDate), ['d2', 'd4'], '未判定は切れ目')
+assert.deepEqual(band([['d6', 4], ['d7', 4], ['d8', 4]]).map((s) => [s.x, s.width]), [[40, 20]], '右の端（価格の目盛りの手前）で切る')
+assert.deepEqual(band([['d2', 0], ['d3', 7]]), [])
+
+// 画面の作り
+const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
+const panels = read('components/stock/StockChartStagePanels.tsx')
+const bandSource = read('components/stock/DailyStageBand.tsx')
+const client = read('app/stock/[ticker]/StockDetailClient.tsx')
+const chart = read('components/charts/CandlestickChart.tsx')
+assert.equal((panels.match(/fetch\(`\/api\/history\//g) ?? []).length, 1, '/api/history は 1 回')
+assert.equal((panels.match(/fetch\(`\/api\/stage-history\//g) ?? []).length, 1, '/api/stage-history は 1 回')
+assert.match(panels, /period: '1y', meta: '1', calendar: '1'/, '1年の表示に足りる長さ')
+assert.match(panels, /if \(analysisDate\) historyParams\.set\('asOfDate', analysisDate\)/)
+assert.match(panels, /STAGE_HISTORY_COUNT = MAX_STAGE_TIMELINE_DISPLAY_COUNTS\.daily/)
+assert.match(panels, /stageParams\.set\('endDate', analysisDate\)/, '過去の日はその日まで')
+assert.match(panels, /windowFull: entries\.length >= STAGE_HISTORY_COUNT/)
+assert.equal((client.match(/useStockFirstScreenData\(/g) ?? []).length, 1)
+assert.doesNotMatch(client, /fetch\(`\/api\/(stage-history|history)\//, '画面は自分で読まない（前は概要のタブが count=1 で読んでいた）')
+assert.doesNotMatch(read('components/stock/StockSummaryCard.tsx'), /fetch\(/, 'カードは渡された値だけ')
+// 並び：携帯は結論 1 行 → チャート → 6ステージの残り。広い画面は横に並べて高さをそろえる
+const order = ['data-stage-conclusion', '<ChartPanel', '<SixStagePanel'].map((marker) => panels.indexOf(marker))
+assert.ok(order.every((index, i) => index > 0 && (i === 0 || index > order[i - 1])), '携帯の並び')
+assert.match(panels, /className="card flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2\.5 sm:hidden" data-stage-conclusion/)
+assert.match(panels, /sm:flex-row sm:flex-wrap sm:items-stretch/)
+assert.match(panels, /sm:flex-\[999_1_560px\]/)
+assert.match(panels, /sm:flex-\[1_1_360px\]/)
+assert.match(panels, /min-h-\[240px\] flex-1 sm:min-h-\[400px\]/, '携帯のチャートは 240 前後')
+assert.match(panels, /<div className="flex items-end gap-3 max-sm:hidden" role="img"/, '大きな 6 桁は携帯では結論の 1 行に任せる')
+const buttons = panels.split('<button').slice(1).map((part) => part.slice(0, part.indexOf('</button>')))
+assert.equal(buttons.length, 3)
+for (const button of buttons) assert.match(button, /className=\{?[`"]min-h-11 /, '押す所は携帯で 44px')
+// チャート：今の CandlestickChart を使う。出来高・5/25/75日線・期間の切り替え
+assert.match(panels, /<CandlestickChart[\s\S]*?compact[\s\S]*?initialVisiblePeriod=\{range\}[\s\S]*?analysisDate=\{analysisDate\}[\s\S]*?onTimeScaleLayoutChange=\{setLayout\}/)
+assert.match(panels, /const MA_LINES = \[5, 25, 75\]/)
+assert.match(panels, /movingAverageColor\(period, index\)/, '凡例の色は線と同じ')
+assert.match(panels, /formatPrice\(smaAt\(rows, period\)\)/, '凡例に最新の値')
+for (const label of ['3か月', '6か月', '1年']) assert.match(panels, new RegExp(`label: '${label}'`))
+assert.doesNotMatch(chart, /onTimeScaleLayoutChange = /, '既定は何もしない（米国株・ほかの画面は変わらない）')
+assert.match(chart, /const notify = onTimeScaleLayoutChangeRef\.current\n\s+if \(!notify\) return/)
+assert.doesNotMatch(read('components/us/stock-detail/UsChartWorkspace.tsx'), /onTimeScaleLayoutChange/)
+// 帯：色は lib/stage-colors.ts、呼び名は STAGE_LABELS
+assert.match(bandSource, /fill=\{STAGE_BORDER_COLORS\[segment\.stage\]\}/)
+assert.match(bandSource, /aria-label="日足ステージの推移（日足A）"/)
+assert.match(panels, /background: STAGE_BORDER_COLORS\[stage\]/, '帯の凡例は帯と同じ色')
+for (const source of [panels, bandSource]) {
+  assert.doesNotMatch(source, /#[0-9a-fA-F]{6}\b/, '色を新しく作らない')
+  assert.doesNotMatch(source, /上昇の終わり|下降の入口|上昇の入口|下降の終わり/, '見本の呼び名は使わない')
+}
+// 6ステージ：向きは STAGE_DIRECTION_META、注記、すべて見る → チャートのタブの StageTimeline
+assert.match(panels, /STAGE_DIRECTION_META\[change\.direction\]/)
+assert.match(panels, /週・月は形成途中の足を含む（暫定）/)
+assert.match(panels, /黒枠＝変化した桁/)
+assert.match(panels, /営業日\{run\.truncated \? '以上' : ''\} 継続中/)
+assert.match(client, /onShowAllStages=\{\(\) => \{\n\s+selectTab\('chart'\)\n\s+setStageTimelineFocus\(true\)/)
+assert.match(client, /<div id="stage-timeline"[^>]*>\n\s+<StageTimeline\n/, 'StageTimeline は消さずに印を付ける')
+assert.match(client, /getElementById\('stage-timeline'\)\?\.scrollIntoView/)
+// 最初の画面はカードの下、固定の帯（タブ）の上
+assert.ok(client.indexOf('<StockSummaryCard') < client.indexOf('<StockChartStagePanels') && client.indexOf('<StockChartStagePanels') < client.indexOf('<div className="stock-detail-sticky'))
+
+console.log('stock-first-screen tests passed')

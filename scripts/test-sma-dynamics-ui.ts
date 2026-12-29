@@ -74,11 +74,14 @@ assert.match(SMA_DYNAMICS_PREMISE, /現在の傾きの延長ではなく、株�
   assert.ok(chartTitle > 0 && section > chartSectionEnd && stage > section, 'JP: chart section -> SMA lab -> StageTimeline')
   assert.equal(workspace.slice(chartSectionEnd + '</section>'.length, section).trim(), '', 'JP: lab immediately follows the chart')
   assert.equal((workspace.match(/<SmaDynamicsSection/g) ?? []).length, 1)
-  assert.ok(workspace.includes(`      <StageTimeline
-        ticker={ticker}
-        analysisDate={analysisDate}
-        onSnapshotChange={handleStageSnapshot}
-      />`), 'JP StageTimeline props unchanged')
+  // ③ S2：最初の画面の「すべて見る」から動かす先の印（id）で包んだ。props は前と同じ
+  assert.ok(workspace.includes(`      <div id="stage-timeline" className="min-[1440px]:scroll-mt-[180px]">
+        <StageTimeline
+          ticker={ticker}
+          analysisDate={analysisDate}
+          onSnapshotChange={handleStageSnapshot}
+        />
+      </div>`), 'JP StageTimeline props unchanged')
   assert.ok(workspace.includes('maLinesByInterval={{ M: [3, 5, 10, 15, 20, 25] }}'), 'JP main chart MA config unchanged')
   assert.ok(workspace.includes('revealAfterAnalysis={showActual}'), 'JP main chart reveal behavior unchanged')
   assert.match(jp, /companyName=\{name === '---' \? null : name\}/, 'JP page hands the security name to the workspace')

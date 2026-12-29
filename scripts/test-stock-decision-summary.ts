@@ -548,6 +548,10 @@ const basicInfoCard = stockDetailSource.slice(
   stockDetailSource.indexOf('function buildBasicDecisionSummary'),
 )
 assert.doesNotMatch(basicInfoCard, /\/api\/physical-momentum/, 'BasicInfoCard must not issue a duplicate physical request')
+// ③ S2：6ステージの最新の 1 行は画面で 1 回読んだ /api/stage-history から（概要のタブは読まない）
+assert.doesNotMatch(basicInfoCard, /fetch\(`\/api\/stage-history/, 'BasicInfoCard must not issue a duplicate stage-history request')
+assert.match(basicInfoCard, /const combinedLoading = summaryLoading \|\| stageLoading \|\| physicalLoading/)
+assert.match(stockDetailSource, /const latestStage = firstScreen\.stage\.status === 'ready' \? firstScreen\.stage\.entries\.at\(-1\) \?\? null : null/)
 const marketSnapshotCard = stockDetailSource.slice(
   stockDetailSource.indexOf('function MarketSnapshotCard'),
   stockDetailSource.indexOf('function CurrentOnlyDataNotice'),
@@ -639,8 +643,12 @@ assert.match(summaryCardSource, /note="終値×出来高"/, '売買代金は代�
 assert.match(summaryCardSource, /const turnover = quote \? quote\.price \* quote\.volume : null/)
 assert.match(summaryCardSource, /RETURN_DAYS = \[5, 20, 60\] as const/)
 assert.match(summaryCardSource, /sessionReturn\(history\.rows, history\.marketSessions, anchorDate, days\)/)
-assert.match(summaryCardSource, /period: '6mo', meta: '1', calendar: '1'/)
-assert.match(summaryCardSource, /if \(analysisDate\) params\.set\('asOfDate', analysisDate\)/, '過去の日はその日までの値で数える')
+// ③ S2：/api/history は画面で 1 回（1年）読み、カードとチャートで分け合う。過去の日はその日までの値で数える
+const firstScreenSource = readFileSync(new URL('../components/stock/StockChartStagePanels.tsx', import.meta.url), 'utf8')
+assert.match(firstScreenSource, /period: '1y', meta: '1', calendar: '1'/)
+assert.match(firstScreenSource, /if \(analysisDate\) historyParams\.set\('asOfDate', analysisDate\)/, '過去の日はその日までの値で数える')
+assert.doesNotMatch(summaryCardSource, /fetch\(/)
+assert.match(stockHeader, /history=\{firstScreen\.history\}\n\s+historyFailed=\{firstScreen\.historyFailed\}/)
 assert.match(summaryCardSource, /analysisDate \? '—' : formatYenCompact\(quote\?\.marketCap\)/, '過去の日の時価総額は今の株数で作らない')
 assert.match(summaryCardSource, /特色・連結事業は現在情報のため、過去の日では表示していません/)
 assert.match(summaryCardSource, /出典：会社四季報/)

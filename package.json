@@ -196,6 +196,7 @@
     "test:stock-decision-summary": "tsx scripts/test-stock-decision-summary.ts",
     "test:stock-sector-context": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-stock-sector-context.ts",
     "test:stock-summary": "tsx scripts/test-stock-summary.ts",
+    "test:stock-first-screen": "tsx scripts/test-stock-first-screen.ts",
     "test:historical-sector-universe": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-historical-sector-universe.ts",
     "verify:financial-foundation:toyota": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-financial-foundation-toyota.ts",
     "verify:financial-foundation:backfill": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-financial-foundation-backfill.ts",

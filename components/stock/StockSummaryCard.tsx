@@ -14,7 +14,7 @@ import {
   parseConsolidatedBusiness,
   sessionReturn,
   toneClass,
-  type SummaryOhlcvRow,
+  type SummaryHistory,
 } from '@/lib/stock-summary'
 import type { StockQuote } from '@/types/stock'
 
@@ -22,12 +22,6 @@ const RETURN_DAYS = [5, 20, 60] as const
 // 見本の 4 色の後に、似ない 2 色を足した（部門が 5 つ以上のとき）
 const SEGMENT_COLORS = ['#334155', '#64748b', '#a8b4c4', '#dbe2ea', '#94a3b8', '#cbd5e1']
 const LABEL = 'text-[11px] text-[var(--color-text-tertiary)]'
-
-interface HistoryMeta {
-  rows: SummaryOhlcvRow[]
-  marketSessions: string[]
-  marketAsOfDate: string | null
-}
 
 export interface StockSummaryShikiho {
   companyFeature: string | null
@@ -49,6 +43,8 @@ export function StockSummaryCard({
   analysisParamsReady,
   loading,
   shikiho,
+  history,
+  historyFailed,
   onOutOfViewChange,
 }: {
   code: string
@@ -65,26 +61,13 @@ export function StockSummaryCard({
   analysisParamsReady: boolean
   loading: boolean
   shikiho: StockSummaryShikiho | null
+  /** /api/history（1年・営業日の暦つき）。画面で 1 回だけ読み、下のチャートと分け合う（③ S2） */
+  history: SummaryHistory | null
+  historyFailed: boolean
   /** カードが上へ出て見えなくなったとき（固定の帯に細い 1 行を出す） */
   onOutOfViewChange?: (outOfView: boolean) => void
 }) {
   const cardRef = useRef<HTMLElement | null>(null)
-  const [history, setHistory] = useState<HistoryMeta | null>(null)
-  const [historyFailed, setHistoryFailed] = useState(false)
-
-  useEffect(() => {
-    if (!analysisParamsReady) return
-    const controller = new AbortController()
-    setHistory(null)
-    setHistoryFailed(false)
-    const params = new URLSearchParams({ period: '6mo', meta: '1', calendar: '1' })
-    if (analysisDate) params.set('asOfDate', analysisDate)
-    fetch(`/api/history/${encodeURIComponent(code)}?${params}`, { cache: 'no-store', signal: controller.signal })
-      .then((response) => response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`)))
-      .then((value: HistoryMeta) => { if (!controller.signal.aborted) setHistory(value) })
-      .catch(() => { if (!controller.signal.aborted) setHistoryFailed(true) })
-    return () => controller.abort()
-  }, [analysisDate, analysisParamsReady, code])
 
   useEffect(() => {
     const element = cardRef.current
@@ -188,7 +171,7 @@ export function StockSummaryCard({
   )
 }
 
-function missingRowReason(history: HistoryMeta | null, failed: boolean): string | null {
+function missingRowReason(history: SummaryHistory | null, failed: boolean): string | null {
   if (failed) return '値動きを読めませんでした'
   return history ? 'この日の四本値がありません' : null
 }
