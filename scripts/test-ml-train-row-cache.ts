@@ -11,7 +11,7 @@ import path from 'node:path'
 import { createClient, type Client, type InValue } from '@libsql/client'
 import { ML_FEATURE_NAMES } from '@/lib/backtest/ml'
 import { createModelState, evaluateModelState, labelMapKey, minDate, parseVector, resetMetrics, updateModelState, type ModelState } from '@/lib/ml/online-logistic'
-import { CACHE_FILE_NAME, planRowCache, RunRowCache, SKIP, type CachedRow } from '@/lib/ml/train-row-cache'
+import { CACHE_FILE_NAME, planRowCache, RunRowCache, SKIP, verifyCopyProblem, type CachedRow } from '@/lib/ml/train-row-cache'
 
 if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
   throw new Error('Run with npm run test:ml-train-row-cache (the isolated test runtime)')
@@ -263,9 +263,34 @@ async function testCache(): Promise<void> {
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { ML_TRAIN_FEATURE_CACHE: '0' }), 'ML_TRAIN_FEATURE_CACHE=0')
   assert.equal(reason('/Users/someone/dev/stock-dashboard/data/stockboard.db', {}), 'the database is not on an external volume')
   assert.match(reason('/Volumes/Fake Volume/StockBoard/stockboard.db', {}), /^storage check: /)
-  assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { STOCKBOARD_RUNTIME_SCOPE: 'development' }), 'runtime scope development')
+  assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { STOCKBOARD_RUNTIME_SCOPE: 'development' }), 'runtime scope development (not a stockboard-verify- copy)')
+  assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { STOCKBOARD_RUNTIME_SCOPE: 'development', STOCKBOARD_ISOLATION_ROOT: path.join(folder, 'stockboard-verify-1') }),
+    'runtime scope development (not a stockboard-verify- copy)')
+  assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { STOCKBOARD_RUNTIME_SCOPE: 'preview' }), 'runtime scope preview')
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, process.env), place.file)
   assert.match(reason('/private/tmp/elsewhere/stockboard.db', process.env), /^storage check: /)
+
+  // The real-copy comparison's development root (OWC StockBoard Development/stockboard-verify-*), with a stand-in for the
+  // OWC folder inside the test root: after realpath, only a stockboard-verify-<name> folder and a file below it pass.
+  const base = path.join(folder, 'owc-dev')
+  const made = (...parts: string[]) => { const dir = path.join(...parts); fs.mkdirSync(dir, { recursive: true }); return dir }
+  const copy = made(base, 'stockboard-verify-20270103', 'new')
+  const elsewhere = made(folder, 'elsewhere', 'new')
+  fs.symlinkSync(path.join(folder, 'elsewhere'), path.join(base, 'stockboard-verify-link'))
+  fs.symlinkSync(path.join(folder, 'elsewhere'), path.join(copy, 'data'))
+  made(base, 'stockboard-verify-', 'new')
+  made(base, 'stockboard-verifyx-1', 'new')
+  made(`${base}-2`, 'stockboard-verify-1', 'new')
+  const problem = (root: string | undefined, file = path.join(root ?? '/', 'stockboard.db')) => verifyCopyProblem(root, file, base)
+  assert.equal(problem(copy), null)
+  assert.equal(problem(path.join(base, 'stockboard-verify-20270103')), null)
+  assert.equal(problem(path.join(base, 'stockboard-verify-link', 'new')), 'not a stockboard-verify- copy') // a link out of the folder
+  assert.equal(problem(copy, path.join(copy, 'data', 'stockboard.db')), 'outside the isolation root') // the file's folder links out
+  assert.equal(problem(copy, path.join(elsewhere, 'stockboard.db')), 'outside the isolation root')
+  for (const root of [path.join(base, 'stockboard-verify-', 'new'), path.join(base, 'stockboard-verifyx-1', 'new'), path.join(`${base}-2`, 'stockboard-verify-1', 'new'),
+    path.join(base, 'stockboard-verify-20270103', '..', '..', 'elsewhere'), base, 'stockboard-verify-1/new', undefined]) {
+    assert.equal(problem(root), 'not a stockboard-verify- copy', String(root))
+  }
   console.log('ml-train-row-cache: file cases ok')
 }
 

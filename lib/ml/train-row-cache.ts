@@ -5,7 +5,8 @@
 // 読む。学習（lib/ml/online-logistic.ts）は変えず、同じ行を同じ順に同じ値（64 ビットのまま）で渡すので、結果は同じ。
 //
 // - 置き場: DB と同じフォルダの決まった名前。開いたらすぐ名前を消す（中身は開いている間だけあり、強く止められても残らない）。
-//   外付けの置き場（/Volumes、置き場の確かめが通る、DB と同じ装置）か、隔離した試験の中だけ。本体の開発の DB では使わない。
+//   外付けの置き場（/Volumes、置き場の確かめが通る、DB と同じ装置）か、隔離した試験の中か、本当の DB の写しの比べの根
+//   （OWC の StockBoard Development/stockboard-verify-* の下、隔離した development）の中だけ。本体の開発の DB では使わない。
 // - 空き: 書く前に、残りが「置き場の確かめの最小（50 GiB か 5%）」と「週次のバックアップが残す 300 GB」の大きい方を
 //   下回らないことを確かめる。足りなければ、それより後は書かない（書いたページは読む）。
 // - 次のときは、それより後は DB から読むだけ: DB が途中で変わった（PRAGMA data_version）、読めない、大きさ・行の数・
@@ -14,6 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
 
+import { assertOwcDevelopmentVolume, OWC_WORKTREE_ROOT, resolveThroughExistingAncestor } from '@/lib/runtime/isolation'
 import { assertWritableTargetPath, requiresExternalStorageGuard } from '@/lib/storage/external-storage-guard'
 import { MINIMUM_SOURCE_RESERVE_BYTES } from '@/lib/storage/weekly-backup-policy'
 
@@ -24,6 +26,28 @@ export const CACHE_FILE_NAME = '.ml-train-cache.bin'
 
 export type CachePlace = { file: string; floorBytes: number; floorPercent: number } | { file: null; reason: string }
 type Space = { bavail: number; bsize: number; blocks: number }
+
+const VERIFY_COPY_PREFIX = 'stockboard-verify-'
+
+/** The "strictly below" test of resolvedIsolationRoot (lib/runtime/isolation.ts:149-157). */
+function below(parent: string, child: string): boolean {
+  const relative = path.relative(parent, child)
+  return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+}
+
+/**
+ * Why the run's file may not go into this isolated development root, or null: the root must be, after realpath, below
+ * `<base>/stockboard-verify-<name>`, and the file below the root. `base` is only given by the test.
+ */
+export function verifyCopyProblem(root: string | undefined, file: string, base = OWC_WORKTREE_ROOT): string | null {
+  if (!root || !path.isAbsolute(root) || !below(path.resolve(base), path.resolve(root))) return 'not a stockboard-verify- copy'
+  const realBase = resolveThroughExistingAncestor(base)
+  const realRoot = resolveThroughExistingAncestor(root)
+  const first = below(realBase, realRoot) ? path.relative(realBase, realRoot).split(path.sep)[0] : ''
+  if (first.length <= VERIFY_COPY_PREFIX.length || !first.startsWith(VERIFY_COPY_PREFIX)) return 'not a stockboard-verify- copy'
+  if (!below(realRoot, resolveThroughExistingAncestor(file))) return 'outside the isolation root'
+  return null
+}
 
 /** Where the run's file goes, or why there is none (then every page is read from the database, as before). */
 export function planRowCache(dbPath: string, env: NodeJS.ProcessEnv = process.env): CachePlace {
@@ -36,7 +60,13 @@ export function planRowCache(dbPath: string, env: NodeJS.ProcessEnv = process.en
       if (requiresExternalStorageGuard(file)) return { file: null, reason: 'outside the test root' }
       return { file, floorBytes: 0, floorPercent: 0 }
     }
-    if (scope) return { file: null, reason: `runtime scope ${scope}` }
+    if (scope === 'development') {
+      // Only for the real-copy comparison (real-copy-compare-plan-20261228.md, VR3): a copy on the OWC, below
+      // StockBoard Development/stockboard-verify-*. The free-space floor is the production one.
+      const problem = verifyCopyProblem(env.STOCKBOARD_ISOLATION_ROOT, file)
+      if (problem) return { file: null, reason: `runtime scope development (${problem})` }
+      assertOwcDevelopmentVolume()
+    } else if (scope) return { file: null, reason: `runtime scope ${scope}` }
     if (!file.startsWith('/Volumes/')) return { file: null, reason: 'the database is not on an external volume' }
     assertWritableTargetPath(file, 'ml-train-cache')
     if (fs.statSync(path.dirname(file)).dev !== fs.statSync(dbPath).dev) return { file: null, reason: 'not on the database device' }
