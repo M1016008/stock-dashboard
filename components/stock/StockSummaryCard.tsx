@@ -11,6 +11,7 @@ import {
   formatPrice,
   formatSignedPercent,
   formatYenCompact,
+  businessKindOf,
   parseConsolidatedBusiness,
   sessionReturn,
   toneClass,
@@ -339,7 +340,7 @@ function ShikihoRow({
         )}
       </div>
       <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1.5">
-        <span className={LABEL}>{parsed?.kind ?? '連結'}事業（売上の構成）</span>
+        <span className={LABEL}>{parsed?.kind ?? businessKindOf(business)}事業（売上の構成）</span>
         {parsed ? (
           <>
             <div

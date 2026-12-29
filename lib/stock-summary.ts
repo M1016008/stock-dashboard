@@ -63,14 +63,9 @@ export interface ConsolidatedBusiness {
 
 const SEGMENT_PATTERN = /^(.+?)\s*(\d+(?:\.\d+)?)\s*(?:\(\s*([▲△-]?)\s*(\d+(?:\.\d+)?)\s*\))?$/
 
-/**
- * 四季報の連結事業（「精密主軸48(12)，減速機31(9)【海外】52」の形）を部門ごとに分ける。
- * 読めない形（数の無い部門・合計が 90〜120 の外）は null を返し、画面は今の文のまま出す。
- */
-export function parseConsolidatedBusiness(text: string | null | undefined): ConsolidatedBusiness | null {
+/** 先頭の【連結事業】【単独事業】「連結事業:」と決算期の〈26・3〉を、順と間の空白によらず外す。単独かどうかも返す */
+function splitBusinessHeading(text: string | null | undefined): { kind: ConsolidatedBusiness['kind']; body: string } {
   let body = text?.normalize('NFKC').trim() ?? ''
-  if (!body) return null
-  // 先頭の【連結事業】【単独事業】「連結事業:」と決算期の〈26・3〉は、順と間の空白によらず外す
   let kind: ConsolidatedBusiness['kind'] = '連結'
   let previous = ''
   while (previous !== body) {
@@ -78,6 +73,23 @@ export function parseConsolidatedBusiness(text: string | null | undefined): Cons
     if (/^(?:【単独事業】|単独事業:)/.test(body)) kind = '単独'
     body = body.replace(/^【(?:連結|単独)事業】/, '').replace(/^(?:連結|単独)事業:/, '').replace(/^[<〈《][^>〉》]*[>〉》]/, '').trim()
   }
+  return { kind, body }
+}
+
+/** 見出しの「連結事業」「単独事業」。読めずに文のまま出すときも、文の先頭で決める（Codex 前の見直し 12/30） */
+export function businessKindOf(text: string | null | undefined): ConsolidatedBusiness['kind'] {
+  return splitBusinessHeading(text).kind
+}
+
+/**
+ * 四季報の連結事業（「精密主軸48(12)，減速機31(9)【海外】52」の形）を部門ごとに分ける。
+ * 読めない形（数の無い部門・合計が 90〜120 の外）は null を返し、画面は今の文のまま出す。
+ */
+export function parseConsolidatedBusiness(text: string | null | undefined): ConsolidatedBusiness | null {
+  const heading = splitBusinessHeading(text)
+  const kind = heading.kind
+  let body = heading.body
+  if (!body) return null
   let overseas: number | null = null
   let overseasLabel: ConsolidatedBusiness['overseasLabel'] = null
   const overseasAt = body.search(/【(?:海外|輸出)】/)
