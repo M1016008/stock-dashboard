@@ -9,9 +9,10 @@ import path from 'node:path'
 import { createClient, type Client } from '@libsql/client'
 import { ML_PHYSICS_FEATURE_NAMES } from '@/lib/backtest/ml-physics'
 import { latestLabelDateQuery, loadWalkforwardRows, type ReadRows, type RowsQuery } from '@/lib/ml/physics-walkforward-rows'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { buildPhysicsFixture, FIXTURE_FEATURE_SET as FEATURE_SET, FIXTURE_OTHER_SET, weekdays } from './lib/physics-walkforward-fixture'
 
-if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_PATH?.includes('stockboard-test-')) {
   throw new Error('Run with npm run test:physics-evaluate-rows (the isolated test runtime)')
 }
 const root = process.cwd()
