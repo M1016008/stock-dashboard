@@ -5,7 +5,7 @@
 import { execAll, execBatch, execGet } from '@/lib/db/client'
 import { ML_FEATURE_NAMES, dot, sigmoid } from '@/lib/backtest/ml'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
-import { purgedTrainEnd, trainSpan } from '@/lib/ml/physics-walkforward-rows'
+import { purgedTrainEnd, trainSpan, walkforwardGuardSetting } from '@/lib/ml/physics-walkforward-rows'
 import { sampleOrderSql } from '@/lib/ml/sample-order'
 
 type LabeledRow = {
@@ -38,9 +38,9 @@ const VALIDATION_LIMIT = Number(process.env.ML_EVAL_VALIDATION_LIMIT ?? 20000)
 const EPOCHS = Number(process.env.ML_EVAL_EPOCHS ?? 50)
 const LR = Number(process.env.ML_EVAL_LR ?? 0.05)
 // A fold that trains on fewer rows or dates than this is not evaluated (thin fold; proposal A, owner 2026-12-28).
-const MIN_TRAIN = { rows: Number(process.env.ML_EVAL_MIN_TRAIN_ROWS ?? 5000), days: Number(process.env.ML_EVAL_MIN_TRAIN_DAYS ?? 60) }
+const MIN_TRAIN = { rows: walkforwardGuardSetting('ML_EVAL_MIN_TRAIN_ROWS', 5000), days: walkforwardGuardSetting('ML_EVAL_MIN_TRAIN_DAYS', 60) }
 // Only an old year can be thin: a thin fold among the newest years of the labels is taken for broken data.
-const THIN_PROTECTED_YEARS = Number(process.env.ML_EVAL_THIN_PROTECTED_YEARS ?? 10)
+const THIN_PROTECTED_YEARS = walkforwardGuardSetting('ML_EVAL_THIN_PROTECTED_YEARS', 10)
 const DIRECTIONS = ['up', 'down'] as const
 const thinFolds: string[] = []
 const thinRemovals: Array<{ sql: string; args: Array<string | number | null> }> = []

@@ -3,7 +3,7 @@
 // 現行 ma_physics 特徴量セットの短期モデルをウォークフォワード検証する。
 
 import { execAll, execBatch, execGet } from '@/lib/db/client'
-import { latestLabelDateQuery, loadWalkforwardRows, purgedTrainEnd, trainSpan, type WalkforwardLabeledRow } from '@/lib/ml/physics-walkforward-rows'
+import { latestLabelDateQuery, loadWalkforwardRows, purgedTrainEnd, trainSpan, walkforwardGuardSetting, type WalkforwardLabeledRow } from '@/lib/ml/physics-walkforward-rows'
 import { dot, sigmoid } from '@/lib/backtest/ml'
 import {
   ML_PHYSICS_FEATURE_NAMES,
@@ -34,9 +34,9 @@ const VALIDATION_LIMIT = Number(process.env.ML_PHYSICS_EVAL_VALIDATION_LIMIT ?? 
 const EPOCHS = Number(process.env.ML_PHYSICS_EVAL_EPOCHS ?? 40)
 const LR = Number(process.env.ML_PHYSICS_EVAL_LR ?? 0.05)
 // A fold that trains on fewer rows or dates than this is not evaluated (thin fold; proposal A, owner 2026-12-28).
-const MIN_TRAIN = { rows: Number(process.env.ML_PHYSICS_EVAL_MIN_TRAIN_ROWS ?? 5000), days: Number(process.env.ML_PHYSICS_EVAL_MIN_TRAIN_DAYS ?? 60) }
+const MIN_TRAIN = { rows: walkforwardGuardSetting('ML_PHYSICS_EVAL_MIN_TRAIN_ROWS', 5000), days: walkforwardGuardSetting('ML_PHYSICS_EVAL_MIN_TRAIN_DAYS', 60) }
 // Only an old year can be thin: a thin fold among the newest years of the labels is taken for broken data.
-const THIN_PROTECTED_YEARS = Number(process.env.ML_PHYSICS_EVAL_THIN_PROTECTED_YEARS ?? 10)
+const THIN_PROTECTED_YEARS = walkforwardGuardSetting('ML_PHYSICS_EVAL_THIN_PROTECTED_YEARS', 10)
 const DIRECTIONS: PhysicsDirection[] = ['up', 'down', 'wait']
 const thinFolds: string[] = []
 const thinRemovals: Array<{ sql: string; args: Array<string | number | null> }> = []

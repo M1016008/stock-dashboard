@@ -12,8 +12,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { createClient, type Client, type InValue } from '@libsql/client'
 import { ML_FEATURE_NAMES } from '@/lib/backtest/ml'
-import { purgedTrainEnd, trainSpan, type ReadRows } from '@/lib/ml/physics-walkforward-rows'
-import { weekdays } from './lib/physics-walkforward-fixture'
+import { purgedTrainEnd, trainSpan, walkforwardGuardSetting, type ReadRows } from '@/lib/ml/physics-walkforward-rows'
+import { isolatedFixtureTarget, weekdays } from './lib/physics-walkforward-fixture'
 
 if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
   throw new Error('Run with npm run test:walkforward-purge (the isolated test runtime)')
@@ -89,7 +89,9 @@ function vectorJson(seed: number): string {
   return JSON.stringify(ML_FEATURE_NAMES.map((_, k) => Number((((seed * 7919 + k * 104729) % 1000) / 500 - 1).toFixed(3))))
 }
 
-async function buildClassicFixture(file: string): Promise<void> {
+async function buildClassicFixture(path_: string): Promise<void> {
+  // #214 Codex 1: it deletes the file, so only inside the isolated test root (a wrong STOCKBOARD_DB_PATH is refused first).
+  const file = isolatedFixtureTarget(path_, 'walkforward-purge fixture')
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(`${file}${suffix}`, { force: true })
   const client = createClient({ url: `file:${file}` })
   await client.batch([
@@ -211,11 +213,28 @@ async function testClassicScript(): Promise<void> {
   client.close()
 }
 
+/** #214 Codex 1 and 4: the fixture deletes only inside the test root; the thin-fold settings are fixed outside the tests. */
+async function testGuards(): Promise<void> {
+  const outside = path.join(path.dirname(fs.realpathSync(process.env.STOCKBOARD_ISOLATION_ROOT!)), 'walkforward-purge-refused.db')
+  await assert.rejects(buildClassicFixture(outside), /walkforward-purge fixture refuses/, 'Codex 1: a path outside the test root')
+  assert.equal(fs.existsSync(outside), false)
+  assert.equal(walkforwardGuardSetting('ML_EVAL_THIN_PROTECTED_YEARS', 10, {}), 10, 'unset: the fixed value')
+  assert.throws(() => walkforwardGuardSetting('ML_EVAL_THIN_PROTECTED_YEARS', 10, { ML_EVAL_THIN_PROTECTED_YEARS: '0' }), /only the isolated test runtime/,
+    'Codex 4: outside the isolated runtime, no lower value')
+  assert.throws(() => walkforwardGuardSetting('ML_EVAL_THIN_PROTECTED_YEARS', 10, { ...process.env, ML_EVAL_THIN_PROTECTED_YEARS: 'ten' }), /whole number/,
+    'Codex 4: a typo does not turn the guard off (NaN)')
+  assert.equal(walkforwardGuardSetting('ML_EVAL_THIN_PROTECTED_YEARS', 10, { ...process.env, ML_EVAL_THIN_PROTECTED_YEARS: '0' }), 0)
+  const run = runClassic('30', 'x')
+  assert.notEqual(run.status, 0, 'Codex 4: the script stops on a bad setting')
+  assert.match(`${run.stdout}${run.stderr}`, /ML_EVAL_THIN_PROTECTED_YEARS=x: fixed at 10/)
+}
+
 async function main(): Promise<void> {
+  await testGuards()
   await testBoundary()
   await testClassicScript()
   await testClassicNewestYearThin()
-  console.log('walk-forward purge test OK: boundary (2 label tables, 4 horizons, 5 cuts, index plans), classic script, thin fold, thin newest year')
+  console.log('walk-forward purge test OK: guards (Codex 1, 4), boundary (2 label tables, 4 horizons, 5 cuts, index plans), classic script, thin fold, thin newest year')
 }
 
 main()

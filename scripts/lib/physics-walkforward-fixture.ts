@@ -55,16 +55,22 @@ function vectorJson(seed: number): string {
  * second day. Labels for horizons 5 and 10 stop `horizon` days before the end, except one horizon-5 label on the last day
  * for 72030 (inactive) and BRK-B (not listed).
  */
-export async function buildPhysicsFixture(file: string, days: string[]): Promise<void> {
-  // It deletes `file`: only inside the temporary root of the isolated test runtime (scripts/run-isolated-runtime.ts).
-  // Real paths, so that a symbolic link inside the root cannot lead the deletion outside it.
-  const refuse = () => new Error(`physics fixture refuses ${file}: run the test through npm run (the isolated test runtime)`)
+/**
+ * A fixture deletes the file it builds: only inside the temporary root of the isolated test runtime
+ * (scripts/run-isolated-runtime.ts). Real paths, so that a symbolic link inside the root cannot lead the deletion outside it.
+ */
+export function isolatedFixtureTarget(file: string, who = 'physics fixture'): string {
+  const refuse = () => new Error(`${who} refuses ${file}: run the test through npm run (the isolated test runtime)`)
   const rootSetting = process.env.STOCKBOARD_ISOLATION_ROOT?.trim()
   if (assertIsolatedRuntimeEnvironment() !== 'test' || !rootSetting || !path.basename(rootSetting).startsWith('stockboard-test-')) throw refuse()
   const root = fs.realpathSync(rootSetting)
   const parent = fs.realpathSync(path.dirname(path.resolve(file)))
   if (parent !== root && !parent.startsWith(root + path.sep)) throw refuse()
-  const target = path.join(parent, path.basename(file))
+  return path.join(parent, path.basename(file))
+}
+
+export async function buildPhysicsFixture(file: string, days: string[]): Promise<void> {
+  const target = isolatedFixtureTarget(file)
   for (const suffix of ['', '-wal', '-shm']) fs.rmSync(target + suffix, { force: true })
   // Through the guarded opener (scripts/test-storage-writer-inventory.ts: no raw local client outside the tests).
   const client = openGuardedWritableTargetClient(target, 'physics-walkforward-fixture')
