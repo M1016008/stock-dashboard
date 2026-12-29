@@ -575,6 +575,17 @@ function checkDiagram(diagram: Drawn, where: string) {
     notOnStatement: [...nissanScope.notOnStatement, { metric: 'short_term_debt' as const, element: 'short_term_debt' }] } } }
   const leftOut = flowPeriods({ documentId: nissanRow.docID, publishedAt: '2026-06-30T00:00:00', scope: nissanRow.scope, facts: factsOf(nissanRow), check: unconfirmed })[0]
   assert.equal(leftOut.items.short_debt.value, null)
+
+  // Sales of nine months beside those of the year at one end (made up on 4005's, Codex PRB-r5 4): which row is the
+  // year's is not told, so no duration of that end is taken, in either order. Before the fix the first row was.
+  const sumitomo = row('S100YAUO')
+  const year = factsOf(sumitomo).find((fact) => fact.metric === 'filed_revenue')!
+  const nine = { ...year, periodStart: `${year.periodEnd.slice(0, 4)}-01-01`, value: Math.round(year.value * 0.7) }
+  const [first, last] = [periodOf(sumitomo, [nine, ...factsOf(sumitomo)]), periodOf(sumitomo, [...factsOf(sumitomo), nine])]
+  assert.deepEqual(first, last)
+  assert.deepEqual([first[0].items.sales.value, first[0].items.operating_income.value, first[0].items.total_assets.value != null],
+    [null, null, true])
+  assert.equal(periodOf(sumitomo)[0].items.sales.value, year.value)
 }
 
 console.log('money-flow diagrams: ok')
