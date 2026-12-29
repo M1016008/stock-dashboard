@@ -3,6 +3,7 @@
 // 現行 ma_physics 特徴量セットの短期モデルをウォークフォワード検証する。
 
 import { execAll, execBatch, execGet } from '@/lib/db/client'
+import { latestLabelDateQuery, loadWalkforwardRows, type WalkforwardLabeledRow } from '@/lib/ml/physics-walkforward-rows'
 import { dot, sigmoid } from '@/lib/backtest/ml'
 import {
   ML_PHYSICS_FEATURE_NAMES,
@@ -12,17 +13,6 @@ import {
   ML_PHYSICS_VERSION,
   type PhysicsDirection,
 } from '@/lib/backtest/ml-physics'
-
-type LabeledRow = {
-  date: string
-  vector_json: string
-  up_label: number
-  down_label: number
-  wait_label: number
-  return_pct: number | null
-  max_return_pct: number | null
-  min_return_pct: number | null
-}
 
 type ScoredRow = {
   score: number
@@ -80,34 +70,51 @@ function train(rows: Array<{ vector: number[]; label: number }>) {
   return { weights, intercept }
 }
 
+// The indexes the queries name in INDEXED BY come from lib/db/migrate.ts, which scheduled runs skip (SKIP_SCHEMA_ENSURE=1).
+// A missing one would stop the script (no such index); read without the hint instead: slower, same rows and value.
+const HINTED_INDEXES = ['ml_feature_vectors_v2_feature_ticker_date_idx', 'ml_short_labels_horizon_idx'] as const
+const HINTED_TABLES: Record<(typeof HINTED_INDEXES)[number], string> = {
+  ml_feature_vectors_v2_feature_ticker_date_idx: 'ml_feature_vectors_v2',
+  ml_short_labels_horizon_idx: 'ml_short_labels',
+}
+let presentIndexes = new Set<string>(HINTED_INDEXES)
+
+async function checkHintedIndexes(): Promise<void> {
+  // SQLite names are case-insensitive, and the hint works only on its own table (Codex 12/30, round 2).
+  const rows = await execAll<{ name: string; tbl_name: string }>(
+    `SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND lower(name) IN (${HINTED_INDEXES.map(() => '?').join(', ')})`,
+    [...HINTED_INDEXES],
+  )
+  presentIndexes = new Set(HINTED_INDEXES.filter((index) => rows.some((row) =>
+    row.name.toLowerCase() === index && row.tbl_name.toLowerCase() === HINTED_TABLES[index])))
+  for (const index of HINTED_INDEXES) {
+    // Not silently slower (owner 12/30): the same line on stdout and stderr (the job's .log and .err), and again at the end.
+    if (!presentIndexes.has(index)) warnBoth(`index ${index} is missing: reading without it (same rows, much slower; see PR #207)`)
+  }
+}
+
+function warnBoth(text: string): void {
+  const line = `[physics-evaluate] WARNING ${text}`
+  console.log(line)
+  console.error(line)
+}
+
+function missingIndexes(): string[] {
+  return HINTED_INDEXES.filter((index) => !presentIndexes.has(index))
+}
+
 async function maxLabelYear(horizon: number): Promise<number | null> {
-  const date = (await execGet<{ date: string | null }>(
-    `SELECT MAX(l.date) AS date
-     FROM ml_short_labels l
-     INNER JOIN ticker_universe u ON u.ticker = l.ticker AND u.active = 1
-     WHERE l.horizon_days = ?`,
-    [horizon],
-  ))?.date
+  // This script does not create ml_short_labels_horizon_date_ticker_idx, so it reads the index from lib/db/migrate.ts.
+  const query = latestLabelDateQuery(horizon, presentIndexes.has('ml_short_labels_horizon_idx') ? 'ml_short_labels_horizon_idx' : null)
+  const date = (await execGet<{ date: string | null }>(query.sql, query.args))?.date
   return date ? Number(date.slice(0, 4)) : null
 }
 
-async function loadRows(horizon: number, from: string, to: string, limit: number): Promise<LabeledRow[]> {
-  return execAll<LabeledRow>(
-    `
-    SELECT f.date, f.vector_json, l.up_label, l.down_label, l.wait_label,
-           l.return_pct, l.max_return_pct, l.min_return_pct
-    FROM ml_feature_vectors_v2 f
-    INNER JOIN ml_short_labels l ON l.ticker = f.ticker AND l.date = f.date
-    INNER JOIN ticker_universe u ON u.ticker = f.ticker AND u.active = 1
-    WHERE f.feature_set = ?
-      AND l.horizon_days = ?
-      AND f.date >= ?
-      AND f.date < ?
-    ORDER BY ((CAST(f.ticker AS INTEGER) * 1009 + CAST(strftime('%j', f.date) AS INTEGER) * 917) % 1000003), f.date, f.ticker
-    LIMIT ?
-    `,
-    [ML_PHYSICS_FEATURE_SET, horizon, from, to, limit],
-  )
+async function loadRows(horizon: number, from: string, to: string, limit: number): Promise<WalkforwardLabeledRow[]> {
+  return loadWalkforwardRows(execAll, {
+    featureSet: ML_PHYSICS_FEATURE_SET, horizon, from, to, limit,
+    withoutIndexHint: !presentIndexes.has('ml_feature_vectors_v2_feature_ticker_date_idx'),
+  })
 }
 
 function precisionAt(rows: ScoredRow[], n: number): number | null {
@@ -225,6 +232,8 @@ async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql:
 }
 
 async function main() {
+  const started = Date.now()
+  await checkHintedIndexes()
   const statements: Array<{ sql: string; args: Array<string | number | null> }> = []
   for (const horizon of HORIZONS) {
     const maxYear = END_YEAR_ENV ?? await maxLabelYear(horizon)
@@ -237,6 +246,9 @@ async function main() {
     }
   }
   if (statements.length > 0) await execBatch(statements)
+  if (missingIndexes().length > 0) {
+    warnBoth(`finished in ${((Date.now() - started) / 60000).toFixed(1)} minutes without ${missingIndexes().join(', ')}`)
+  }
   console.log('ml physics evaluate complete')
 }
 

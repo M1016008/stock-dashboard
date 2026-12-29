@@ -486,7 +486,10 @@ for (const evaluatorPath of [
   'scripts/batch-ml-physics-status-evaluate.ts',
   'scripts/batch-ml-similarity-evaluate.ts',
 ]) {
+  // batch-ml-physics-evaluate.ts chooses its rows through the shared queries in lib/ml/physics-walkforward-rows.ts.
+  // The status evaluator keeps its own query, so it is checked alone.
   const evaluator = read(evaluatorPath)
+    + (evaluatorPath === 'scripts/batch-ml-physics-evaluate.ts' ? read('lib/ml/physics-walkforward-rows.ts') : '')
   assert.match(evaluator, /ticker_universe/)
   assert.match(evaluator, /active = 1/)
   assert.match(evaluator, /universeScope: 'current_active'/)
