@@ -4,13 +4,15 @@
 // 3 回の epoch と evaluate の 4 回、DB から読む。1 回目に読んだ行を、その回だけの一時ファイルに書き、2 回目からはそこから
 // 読む。学習（lib/ml/online-logistic.ts）は変えず、同じ行を同じ順に同じ値（64 ビットのまま）で渡すので、結果は同じ。
 //
-// - 置き場: DB と同じフォルダの決まった名前。開いたらすぐ名前を消す（中身は開いている間だけあり、強く止められても残らない）。
+// - 置き場: DB と同じフォルダに、その回だけの名前（決まった名前＋処理の番号＋乱数）で作り、開いたらすぐ名前を消す（中身は
+//   開いている間だけあり、強く止められても残らない）。ほかのファイルは消さない（Codex 12/30、同じ名前を消していた）。
 //   外付けの置き場（/Volumes、置き場の確かめが通る、DB と同じ装置）か、隔離した試験の中か、本当の DB の写しの比べの根
 //   （OWC の StockBoard Development/stockboard-verify-* の下、隔離した development）の中だけ。本体の開発の DB では使わない。
 // - 空き: 書く前に、残りが「置き場の確かめの最小（50 GiB か 5%）」と「週次のバックアップが残す 300 GB」の大きい方を
 //   下回らないことを確かめる。足りなければ、それより後は書かない（書いたページは読む）。
 // - 次のときは、それより後は DB から読むだけ: DB が途中で変わった（PRAGMA data_version）、読めない、大きさ・行の数・
 //   CRC が合わない。
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -52,6 +54,14 @@ export function verifyCopyProblem(root: string | undefined, file: string, base =
 /** Where the run's file goes, or why there is none (then every page is read from the database, as before). */
 export function planRowCache(dbPath: string, env: NodeJS.ProcessEnv = process.env): CachePlace {
   if (env.ML_TRAIN_FEATURE_CACHE === '0') return { file: null, reason: 'ML_TRAIN_FEATURE_CACHE=0' }
+  if (typeof zlib.crc32 !== 'function') return { file: null, reason: 'zlib.crc32 is missing (Node older than 20.15 or 22.2)' }
+  // The development path skips the storage check's own test of these (external-storage-guard.ts:565): NaN would let every page
+  // be written, below the 300 GB floor too (Codex 12/30).
+  const minBytes = Number(env.STOCK_DATA_MIN_FREE_BYTES ?? 50 * 1024 ** 3)
+  const minPercent = Number(env.STOCK_DATA_MIN_FREE_PERCENT ?? 5)
+  if (!Number.isFinite(minBytes) || minBytes < 0 || !Number.isFinite(minPercent) || minPercent < 0 || minPercent > 100) {
+    return { file: null, reason: 'invalid STOCK_DATA_MIN_FREE_BYTES or STOCK_DATA_MIN_FREE_PERCENT' }
+  }
   const file = path.join(path.dirname(path.resolve(dbPath)), CACHE_FILE_NAME)
   const scope = env.STOCKBOARD_RUNTIME_SCOPE
   try {
@@ -73,8 +83,6 @@ export function planRowCache(dbPath: string, env: NodeJS.ProcessEnv = process.en
   } catch (error) {
     return { file: null, reason: `storage check: ${error instanceof Error ? error.message : String(error)}` }
   }
-  const minBytes = Number(env.STOCK_DATA_MIN_FREE_BYTES ?? 50 * 1024 ** 3)
-  const minPercent = Number(env.STOCK_DATA_MIN_FREE_PERCENT ?? 5)
   return { file, floorBytes: Math.max(minBytes, MINIMUM_SOURCE_RESERVE_BYTES), floorPercent: minPercent }
 }
 
@@ -97,13 +105,14 @@ export class RunRowCache {
     private readonly version: () => Promise<number | null>,
     private readonly space: (dir: string) => Space = (dir) => fs.statfsSync(dir),
   ) {
-    fs.rmSync(place.file, { force: true })
-    this.fd = fs.openSync(place.file, 'wx+')
+    // A name of this run only, made new ('wx+'): no other file, and no other run's file, is removed or opened.
+    const file = `${place.file}.${process.pid}.${randomBytes(6).toString('hex')}`
+    this.fd = fs.openSync(file, 'wx+')
     try {
-      fs.unlinkSync(place.file)
+      fs.unlinkSync(file)
     } catch (error) {
       this.close()
-      fs.rmSync(place.file, { force: true })
+      fs.rmSync(file, { force: true })
       throw error
     }
   }

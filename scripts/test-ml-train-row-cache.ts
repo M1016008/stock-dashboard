@@ -223,9 +223,16 @@ async function testCache(): Promise<void> {
   const loads: number[] = []
   const load = (seed: number) => async () => { loads.push(seed); return page(seed) }
 
-  // Written once, read back with the same bits; the name is gone at once, and nothing is left after close.
+  // Written once, read back with the same bits; the name is gone at once, and nothing is left after close. A file already
+  // at the plain name is not this run's: it is kept. Two runs at once each have their own file.
+  fs.writeFileSync(place.file, 'not the run\'s')
   let cache = open()
-  assert.equal(fs.existsSync(place.file), false)
+  const other = open()
+  assert.equal(fs.readFileSync(place.file, 'utf8'), 'not the run\'s')
+  fs.rmSync(place.file)
+  same(await other.rows(1, async () => page(9)), page(9))
+  same(await other.rows(1, async () => page(8)), page(9))
+  other.close()
   same(await cache.rows(1, load(1)), page(1))
   same(await cache.rows(2, load(2)), page(2))
   same(await cache.rows(1, load(1)), page(1))
@@ -272,6 +279,9 @@ async function testCache(): Promise<void> {
     return plan.file ?? plan.reason
   }
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { ML_TRAIN_FEATURE_CACHE: '0' }), 'ML_TRAIN_FEATURE_CACHE=0')
+  for (const bad of [{ STOCK_DATA_MIN_FREE_BYTES: 'abc' }, { STOCK_DATA_MIN_FREE_BYTES: '-1' }, { STOCK_DATA_MIN_FREE_PERCENT: '101' }, { STOCK_DATA_MIN_FREE_PERCENT: 'x' }]) {
+    assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { ...process.env, ...bad }), 'invalid STOCK_DATA_MIN_FREE_BYTES or STOCK_DATA_MIN_FREE_PERCENT', JSON.stringify(bad))
+  }
   assert.equal(reason('/Users/someone/dev/stock-dashboard/data/stockboard.db', {}), 'the database is not on an external volume')
   assert.match(reason('/Volumes/Fake Volume/StockBoard/stockboard.db', {}), /^storage check: /)
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { STOCKBOARD_RUNTIME_SCOPE: 'development' }), 'runtime scope development (not a stockboard-verify- copy)')
