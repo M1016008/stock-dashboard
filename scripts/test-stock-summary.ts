@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createClient } from '@libsql/client'
 import {
-  formatLargeJp, formatPrice, formatSignedPercent, formatSignedPrice, businessKindOf, parseConsolidatedBusiness, sessionReturn, toneClass,
+  formatLargeJp, formatPrice, formatSignedPercent, formatSignedPrice, businessKindOf, parseConsolidatedBusiness, sessionReturn, signedTextTone, toneClass,
   type BusinessSegment, type ConsolidatedBusiness, type SessionReturn, type SummaryOhlcvRow,
 } from '@/lib/stock-summary'
 
@@ -163,8 +163,17 @@ const yenCases: [number | null | undefined, string][] = [
   [99_999_999, '1.00億'], [999_999_999_999, '1.00兆'], [9999.5, '1.00万'], [-15_000, '−1.50万'], [-0.4, '0'],
   // 丸めて桁が増えたら丸め直す（5 桁にしない。Codex 前の見直し 12/30）
   [9_999_500, '1,000万'], [99_995, '10.0万'], [999_950, '100.0万'], [99_995_000_000, '1,000億'], [-9_999_500, '−1,000万'], [9_994_999, '999.5万'],
+  // ちょうど半分の値を小さく丸めない（10,050 は 1.005万 → 1.01万。Codex 12/30）
+  [10_050, '1.01万'], [-10_050, '−1.01万'], [100_500_000, '1.01億'], [1_005_000_000_000, '1.01兆'], [10_250, '1.03万'],
 ]
 for (const [value, expected] of yenCases) assert.equal(formatLargeJp(value), expected, `large ${value}`)
+// 色は出した字の符号で決める（値幅が 0.0 に丸まる、率だけ 0.00% に丸まる日も、字と色が合う。Codex 12/30）
+assert.equal(signedTextTone(formatSignedPrice(1)), 'up')
+assert.equal(signedTextTone(formatSignedPercent(0.002)), 'neutral')
+assert.equal(signedTextTone(formatSignedPrice(-0.5)), 'down')
+assert.equal(signedTextTone(formatSignedPrice(0.04)), 'neutral')
+assert.equal(signedTextTone(formatSignedPercent(-0.004)), 'neutral')
+assert.equal(signedTextTone('—'), 'neutral')
 
 const pctCases: [number | null | undefined, string, string][] = [
   [12.5, '+12.50%', 'up'], [-3.456, '−3.46%', 'down'], [0.01, '+0.01%', 'up'], [-0.01, '−0.01%', 'down'],

@@ -654,6 +654,9 @@ assert.match(summaryCardSource, /\{value === '—' && reason && <dd className="m
 assert.doesNotMatch(summaryCardSource, /title=\{value === '—' && reason/, '理由を hover だけにしない')
 // 監視に追加は字と枠つき、携帯は 44px（見本・決まり 3.1。⑤の読み 12/30）。ほかの画面の星だけの形は変えない
 assert.match(summaryCardSource, /<WatchlistButton ticker=\{ticker\} size="md" withLabel \/>/)
+// 前日比の値幅と率は、それぞれ出した字の符号で色を決める（Codex 12/30）
+assert.match(summaryCardSource, /signedTextTone\(formatSignedPrice\(quote\.change\)\)[\s\S]*<span className=\{signedTextTone\(formatSignedPercent\(quote\.changePercent\)\)\}>/)
+assert.match(readFileSync('app/stock/[ticker]/StockDetailClient.tsx', 'utf8'), /signedTextTone\(formatSignedPrice\(displayedQuote\.change\)\)[\s\S]*<span className=\{signedTextTone\(formatSignedPercent\(displayedQuote\.changePercent\)\)\}>/)
 const watchlistButtonSource = readFileSync('components/ui/WatchlistButton.tsx', 'utf8')
 assert.match(watchlistButtonSource, /withLabel = false/)
 assert.match(watchlistButtonSource, /withLabel \? 'min-h-11 [^']*sm:min-h-8' : undefined/)
