@@ -10,9 +10,12 @@ import {
   SCREENING_METRICS,
   SCREENING_METRIC_MAP,
   SCREENING_PRESETS,
+  isIntegratedScreeningSortKey,
   latestDataPendingNotice,
   type IntegratedScreeningResponse,
+  type IntegratedScreeningResultRow,
   type IntegratedScreeningRow,
+  type IntegratedScreeningSortKey,
   type ScreeningCondition,
   type ScreeningMetricKey,
   type ScreeningOperator,
@@ -44,7 +47,7 @@ const FIXED_COLUMN_METRICS: ReadonlySet<ScreeningMetricKey> = new Set(['marketSe
 interface ScreenState {
   asOf: string
   conditions: ScreeningCondition[]
-  sort: ScreeningMetricKey
+  sort: IntegratedScreeningSortKey
   direction: 'asc' | 'desc'
   columns: ScreeningMetricKey[]
   page: number
@@ -82,7 +85,7 @@ function parseState(value: string | null): ScreenState | null {
     const columns = Array.isArray(parsed.columns) ? parsed.columns.filter((column) => SCREENING_METRIC_MAP.has(column)) : DEFAULT_SCREENING_COLUMNS
     return {
       asOf: typeof parsed.asOf === 'string' ? parsed.asOf : '', conditions,
-      sort: parsed.sort && SCREENING_METRIC_MAP.has(parsed.sort) ? parsed.sort : 'marketCap',
+      sort: isIntegratedScreeningSortKey(parsed.sort) ? parsed.sort : 'marketCap',
       direction: parsed.direction === 'asc' ? 'asc' : 'desc', columns: columns.length > 0 ? columns : DEFAULT_SCREENING_COLUMNS,
       page: Number.isInteger(parsed.page) && Number(parsed.page) >= 0 ? Number(parsed.page) : 0,
     }
@@ -648,9 +651,8 @@ export function IntegratedScreener() {
 
   const visibleColumns = state.columns.filter((column) => SCREENING_METRIC_MAP.has(column) && !FIXED_COLUMN_METRICS.has(column))
   const sortBy = (key: string) => {
-    if (!SCREENING_METRIC_MAP.has(key as ScreeningMetricKey)) return
-    const metric = key as ScreeningMetricKey
-    setState((current) => ({ ...current, page: 0, sort: metric, direction: current.sort === metric && current.direction === 'desc' ? 'asc' : 'desc' }))
+    if (!isIntegratedScreeningSortKey(key)) return
+    setState((current) => ({ ...current, page: 0, sort: key, direction: current.sort === key && current.direction === 'desc' ? 'asc' : 'desc' }))
   }
   // 結果の表の列（見本の案D）。先に案D の列（今の API で出せるもの）、その後ろにユーザーが選んだ指標。並べ替えはサーバー（指標の key）
   // 字の列の見た目は日本株 従来テクニカルの表（JpScreenerClient の案D の列）と同じ

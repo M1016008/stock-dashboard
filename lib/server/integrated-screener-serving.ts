@@ -5,6 +5,7 @@ import {
   SCREENING_METRIC_MAP,
   type IntegratedScreeningResponse,
   type IntegratedScreeningRow,
+  type IntegratedScreeningSortKey,
   type ScreeningCondition,
   type ScreeningCoverage,
   type ScreeningMetricKey,
@@ -13,6 +14,8 @@ import {
 import type { IntegratedScreeningEvaluationSet } from '@/lib/screener-evaluation'
 import { stableCacheKey } from '@/lib/api/serving-cache'
 import { KeyedSingleflight } from '@/lib/server/keyed-singleflight'
+import { ML_PROBABILITY_FAMILY } from '@/lib/ml/probability-record'
+import { loadScreenerProbabilitiesSafely, withProbabilities } from '@/lib/server/screener/ml-probability'
 
 export const SCREENING_SERVING_SOURCE_VERSION = 'integrated-screener-serving-v4'
 const BUILD_WRITE_CHUNK = 80
@@ -80,8 +83,9 @@ export interface IntegratedScreeningReasonData {
   sectorCount: number
 }
 
+// 列の名前は servingFrom の中の SELECT の名前（終値は結んだ ohlcv_daily の ohlcv_close。保存の表の price は見ない）
 const COLUMN_BY_METRIC: Record<ScreeningMetricKey, string> = {
-  marketSegment: 'market_segment', sector17: 'sector17', sector33: 'sector33', majorCategory: 'major_category', subIndustry: 'sub_industry', marketCap: 'market_cap',
+  marketSegment: 'market_segment', sector17: 'sector17', sector33: 'sector33', majorCategory: 'major_category', subIndustry: 'sub_industry', marketCap: 'market_cap', price: 'ohlcv_close',
   revenue: 'revenue', revenueGrowth: 'revenue_growth', epsGrowth: 'eps_growth', revenueCagr3y: 'revenue_cagr_3y', revenueCagr5y: 'revenue_cagr_5y', operatingMargin: 'operating_margin',
   roe: 'roe', roa: 'roa', equityRatio: 'equity_ratio', standardFcf: 'standard_fcf', fcfYield: 'fcf_yield', netDebt: 'net_debt', roic: 'roic',
   per: 'per', forwardPer: 'forward_per', pbr: 'pbr', psr: 'psr', evEbitda: 'ev_ebitda', perPercentile5y: 'per_percentile_5y', pbrPercentile5y: 'pbr_percentile_5y', sectorValuationPercentile: 'sector_valuation_percentile',
@@ -90,11 +94,21 @@ const COLUMN_BY_METRIC: Record<ScreeningMetricKey, string> = {
   dailyAStage: 'daily_a_stage', dailyBStage: 'daily_b_stage', weeklyAStage: 'weekly_a_stage', weeklyBStage: 'weekly_b_stage', monthlyAStage: 'monthly_a_stage', monthlyBStage: 'monthly_b_stage', stageCode: 'stage_code', sectorStructureScore: 'sector_structure_score', sectorRank: 'sector_rank', pms: 'pms', pfs: 'pfs', maStructure: 'ma_structure', shortTermCheck: 'short_term_check',
   creditRatio: 'credit_ratio', longMargin: 'long_margin', shortMargin: 'short_margin', longMarginChange: 'long_margin_change', shortMarginChange: 'short_margin_change',
 }
+// 並べ替えだけの列（③ T3b）。確率は並べ替える 1 列だけを prob_sort として結ぶ
+const SORT_ONLY_COLUMN: Record<Exclude<IntegratedScreeningSortKey, ScreeningMetricKey>, string> = {
+  change1d: 'change_1d', return20d: 'return_20d', volume: 'ohlcv_volume', turnover: 'turnover',
+  probUp10: 'prob_sort', probDown10: 'prob_sort', probUp20: 'prob_sort', probDown20: 'prob_sort',
+}
+const PROBABILITY_SORT: Partial<Record<IntegratedScreeningSortKey, { horizon: 10 | 20; column: 'up_prob_pm' | 'down_prob_pm' }>> = {
+  probUp10: { horizon: 10, column: 'up_prob_pm' }, probDown10: { horizon: 10, column: 'down_prob_pm' },
+  probUp20: { horizon: 20, column: 'up_prob_pm' }, probDown20: { horizon: 20, column: 'down_prob_pm' },
+}
 
 const SELECT_COLUMNS = `
   ticker, as_of AS asOf, snapshot_date AS snapshotDate, valuation_date AS valuationDate, name,
   market_segment AS marketSegment, sector17, sector33, major_category AS majorCategory, sub_industry AS subIndustry,
-  price, market_cap AS marketCap, revenue, revenue_growth AS revenueGrowth, eps_growth AS epsGrowth,
+  ohlcv_close AS price, change_1d AS change1d, return_20d AS return20d, ohlcv_volume AS volume, turnover,
+  market_cap AS marketCap, revenue, revenue_growth AS revenueGrowth, eps_growth AS epsGrowth,
   revenue_cagr_3y AS revenueCagr3y, revenue_cagr_5y AS revenueCagr5y, operating_margin AS operatingMargin,
   roe, roa, equity_ratio AS equityRatio, standard_fcf AS standardFcf, fcf_yield AS fcfYield, net_debt AS netDebt, roic,
   per, forward_per AS forwardPer, pbr, psr, ev_ebitda AS evEbitda, per_percentile_5y AS perPercentile5y,
@@ -870,7 +884,55 @@ export async function buildScreeningServingDate(requestedAsOf?: string | null, f
   return rememberStableServingResult(completed, startingVersion)
 }
 
-function conditionSql(condition: ScreeningCondition, args: Array<string | number>): string | null {
+type PriceDates = { d1: string | null; d20: string | null }
+
+// 前の営業日と 20 営業日前の日。/api/screener の pd.d1（その日より前の最後の日）・pd.d20（その日以前で 21 番目に新しい日）と
+// 同じ決め方で、1 回の読み込みにつき 1 度だけ求める
+async function readPriceDates(snapshotDate: string): Promise<PriceDates> {
+  const row = await execGet<{ d1: string | null; d20: string | null }>(`
+    SELECT (SELECT MAX(date) FROM ohlcv_daily WHERE date < ?) AS d1,
+      (SELECT date FROM (SELECT DISTINCT date FROM ohlcv_daily WHERE date <= ? ORDER BY date DESC LIMIT 21) ORDER BY date ASC LIMIT 1) AS d20
+  `, [snapshotDate, snapshotDate])
+  return { d1: asString(row?.d1), d20: asString(row?.d20) }
+}
+
+// 案 C（③ T3b、12/28 オーナー）: 一覧・保存した条件・理由・列ごとの数は、全部この中の SELECT から読む。保存の表に、その日・前の営業日・
+// 20 営業日前の ohlcv_daily を主キーで結び、終値・前日比・20日騰落・出来高・売買代金（終値×出来高）を同じ行から出す（式は /api/screener と同じ）。
+// 保存の表の price（作った時の終値。株式分割の後に補正された ohlcv_daily とは食い違う）は使わない。時価総額は保存の表のまま（その日の値）。
+// 確率で並べ替える時だけ、その列を ml_probability_daily から結ぶ（記録の表が無い・読めない時は NULL。値は loadScreenerProbabilities と同じ行）
+function servingFrom(
+  serving: ScreeningServingBuildResult,
+  dates: PriceDates,
+  probability: { horizon: 10 | 20; column: 'up_prob_pm' | 'down_prob_pm'; readable: boolean } | null = null,
+): { sql: string; args: Array<string | number | null> } {
+  const joined = probability?.readable === true
+  return {
+    sql: `(
+      SELECT s.*, cur.close AS ohlcv_close, cur.volume AS ohlcv_volume,
+        CASE WHEN d1.close > 0 THEN 100.0 * (cur.close - d1.close) / d1.close END AS change_1d,
+        CASE WHEN d20.close > 0 THEN 100.0 * (cur.close - d20.close) / d20.close END AS return_20d,
+        cur.close * cur.volume AS turnover${probability ? `, ${joined ? `p.${probability.column} / 10.0` : 'NULL'} AS prob_sort` : ''}
+      FROM stock_screening_serving s
+      LEFT JOIN ohlcv_daily cur ON cur.ticker = s.ticker AND cur.date = s.snapshot_date
+      LEFT JOIN ohlcv_daily d1 ON d1.ticker = s.ticker AND d1.date = ?
+      LEFT JOIN ohlcv_daily d20 ON d20.ticker = s.ticker AND d20.date = ?
+      ${joined ? 'LEFT JOIN ml_probability_daily p ON p.as_of_date = s.snapshot_date AND p.model_family = ? AND p.horizon_days = ? AND p.ticker = s.ticker' : ''}
+      WHERE s.as_of = ? AND s.source_version = ?
+    ) s`,
+    args: [dates.d1, dates.d20, ...(joined ? [ML_PROBABILITY_FAMILY.classic, probability!.horizon] : []), serving.asOf, serving.sourceVersion],
+  }
+}
+
+function whereClause(conditions: ScreeningCondition[], args: Array<string | number | null>): string {
+  const where: string[] = []
+  for (const condition of conditions.slice(0, 40)) {
+    const sql = conditionSql(condition, args)
+    if (sql) where.push(sql)
+  }
+  return where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''
+}
+
+function conditionSql(condition: ScreeningCondition, args: Array<string | number | null>): string | null {
   const column = COLUMN_BY_METRIC[condition.metric]
   const definition = SCREENING_METRIC_MAP.get(condition.metric)
   if (!column || !definition || !definition.operators.includes(condition.operator)) return null
@@ -897,8 +959,8 @@ function conditionSql(condition: ScreeningCondition, args: Array<string | number
   return `${column} ${operatorMap[condition.operator as keyof typeof operatorMap]} ?`
 }
 
-function sortSql(metric: ScreeningMetricKey | null | undefined, direction: 'asc' | 'desc'): string {
-  const column = metric ? COLUMN_BY_METRIC[metric] : null
+function sortSql(key: IntegratedScreeningSortKey | null | undefined, direction: 'asc' | 'desc'): string {
+  const column = key ? COLUMN_BY_METRIC[key as ScreeningMetricKey] ?? SORT_ONLY_COLUMN[key as keyof typeof SORT_ONLY_COLUMN] : null
   return column ? `${column} IS NULL ASC, ${column} ${direction.toUpperCase()}, ticker ASC` : 'market_cap IS NULL ASC, market_cap DESC, ticker ASC'
 }
 
@@ -906,7 +968,7 @@ function rowFromDb(row: Record<string, unknown>): IntegratedScreeningRow {
   const numericKeys = new Set<ScreeningMetricKey>([...SCREENING_METRIC_MAP.values()].filter((value) => !['text', 'boolean'].includes(value.valueType)).map((value) => value.key))
   const output = { ...row } as unknown as IntegratedScreeningRow
   for (const key of numericKeys) (output as unknown as Record<string, unknown>)[key] = asNumber(row[key])
-  output.price = asNumber(row.price)
+  for (const key of ['price', 'change1d', 'return20d', 'volume', 'turnover'] as const) output[key] = asNumber(row[key])
   output.hasCurrentForecast = row.hasCurrentForecast == null ? null : Boolean(row.hasCurrentForecast)
   output.hasNextForecast = row.hasNextForecast == null ? null : Boolean(row.hasNextForecast)
   return output
@@ -929,18 +991,12 @@ export async function evaluateIntegratedScreeningSet(input: {
 }, generationRetry = 0): Promise<IntegratedScreeningEvaluationSet> {
   const startedAt = Date.now()
   const serving = await buildScreeningServingDate(input.asOf)
-  const args: Array<string | number> = [serving.asOf, serving.sourceVersion]
-  const where = [
-    's.as_of = ?',
-    's.source_version = ?',
-  ]
-  for (const condition of input.conditions.slice(0, 40)) {
-    const sql = conditionSql(condition, args)
-    if (sql) where.push(sql)
-  }
+  const from = servingFrom(serving, await readPriceDates(serving.snapshotDate))
+  const args = [...from.args]
+  const whereSql = whereClause(input.conditions, args)
   const rows = await execAll<Record<string, unknown>>(`
-    SELECT ${SELECT_COLUMNS} FROM stock_screening_serving s
-    WHERE ${where.join(' AND ')} ORDER BY s.ticker
+    SELECT ${SELECT_COLUMNS} FROM ${from.sql}
+    ${whereSql} ORDER BY s.ticker
   `, args)
   if (!(await servingGenerationMatches(serving))) {
     if (generationRetry >= 1) throw new Error('Integrated screener generation changed while evaluating the saved condition set.')
@@ -963,12 +1019,13 @@ export async function getIntegratedScreeningRowsAtDate(
   const unique = [...new Set(tickers.map((ticker) => ticker.trim()).filter(Boolean))]
   if (unique.length === 0) return output
   const serving = await buildScreeningServingDate(asOf)
+  const from = servingFrom(serving, await readPriceDates(serving.snapshotDate))
   for (let index = 0; index < unique.length; index += 400) {
     const chunk = unique.slice(index, index + 400)
     const rows = await execAll<Record<string, unknown>>(`
-      SELECT ${SELECT_COLUMNS} FROM stock_screening_serving s
-      WHERE s.as_of = ? AND s.source_version = ? AND s.ticker IN (${chunk.map(() => '?').join(',')})
-    `, [asOf, serving.sourceVersion, ...chunk])
+      SELECT ${SELECT_COLUMNS} FROM ${from.sql}
+      WHERE s.ticker IN (${chunk.map(() => '?').join(',')})
+    `, [...from.args, ...chunk])
     for (const row of rows.map(rowFromDb)) output.set(row.ticker, row)
   }
   if (!(await servingGenerationMatches(serving))) {
@@ -984,11 +1041,12 @@ export async function getIntegratedScreeningReasonData(
   generationRetry = 0,
 ): Promise<IntegratedScreeningReasonData | null> {
   const serving = await buildScreeningServingDate(requestedAsOf)
+  const from = servingFrom(serving, await readPriceDates(serving.snapshotDate))
   const rowRecord = await execGet<Record<string, unknown>>(`
-    SELECT ${SELECT_COLUMNS} FROM stock_screening_serving s
-    WHERE s.as_of = ? AND s.source_version = ? AND s.ticker = ?
+    SELECT ${SELECT_COLUMNS} FROM ${from.sql}
+    WHERE s.ticker = ?
     LIMIT 1
-  `, [serving.asOf, serving.sourceVersion, ticker])
+  `, [...from.args, ticker])
   if (!rowRecord) {
     if (!(await servingGenerationMatches(serving))) {
       if (generationRetry >= 1) throw new Error('Integrated screener generation changed while loading reason data.')
@@ -999,14 +1057,13 @@ export async function getIntegratedScreeningReasonData(
   const row = rowFromDb(rowRecord)
   const [peerRecords, sectorCountRow] = await Promise.all([
     execAll<Record<string, unknown>>(`
-      SELECT ${SELECT_COLUMNS} FROM stock_screening_serving s
-      WHERE s.as_of = ? AND s.source_version = ?
-        AND (
+      SELECT ${SELECT_COLUMNS} FROM ${from.sql}
+      WHERE (
           (? IS NOT NULL AND s.sector33 = ?)
           OR (? IS NOT NULL AND s.major_category = ?)
         )
       ORDER BY s.ticker
-    `, [serving.asOf, serving.sourceVersion, row.sector33, row.sector33, row.majorCategory, row.majorCategory]),
+    `, [...from.args, row.sector33, row.sector33, row.majorCategory, row.majorCategory]),
     execGet<{ count: number }>(`
       SELECT COUNT(DISTINCT sector33) AS count FROM stock_screening_serving
       WHERE as_of = ? AND source_version = ? AND sector33 IS NOT NULL AND sector33 <> ''
@@ -1026,10 +1083,11 @@ export async function getIntegratedScreeningReasonData(
   }
 }
 
-async function loadCoverage(asOf: string, sourceVersion: string, universe: number): Promise<ScreeningCoverage[]> {
+// 列の名前をそのまま別名に使うので、終値も一覧と同じ中の SELECT（結んだ ohlcv_daily の終値）から数える（12/28 オーナーの注意）
+async function loadCoverage(from: ReturnType<typeof servingFrom>, universe: number): Promise<ScreeningCoverage[]> {
   const metrics = [...SCREENING_METRIC_MAP.keys()]
   const expressions = metrics.map((metric) => `COUNT(${COLUMN_BY_METRIC[metric]}) AS ${COLUMN_BY_METRIC[metric]}`).join(',')
-  const row = await execGet<Record<string, unknown>>(`SELECT ${expressions} FROM stock_screening_serving WHERE as_of = ? AND source_version = ?`, [asOf, sourceVersion])
+  const row = await execGet<Record<string, unknown>>(`SELECT ${expressions} FROM ${from.sql}`, from.args)
   return metrics.map((metric) => {
     const available = Number(row?.[COLUMN_BY_METRIC[metric]] ?? 0)
     return { metric, available, universe, percent: universe > 0 ? 100 * available / universe : 0 }
@@ -1053,7 +1111,7 @@ async function loadOptions(asOf: string, sourceVersion: string): Promise<Integra
 export async function queryIntegratedScreener(input: {
   asOf?: string | null
   conditions?: ScreeningCondition[]
-  sort?: ScreeningMetricKey | null
+  sort?: IntegratedScreeningSortKey | null
   direction?: 'asc' | 'desc'
   limit?: number
   offset?: number
@@ -1084,23 +1142,28 @@ export async function queryIntegratedScreener(input: {
   })
   const cached = responseCache.get(cacheKey)
   if (cached && cached.expiresAt > Date.now()) return { ...cached.value, elapsedMs: Date.now() - startedAt, cacheHit: true }
-  const args: Array<string | number> = [serving.asOf, serving.sourceVersion]
-  const where = ['s.as_of = ?', 's.source_version = ?']
-  for (const condition of conditions) {
-    const sql = conditionSql(condition, args)
-    if (sql) where.push(sql)
-  }
-  const whereSql = where.join(' AND ')
+  // 確率は参考の列なので、表が無い・読めない日も一覧は出す（T5b と同じ読み方。並べ替えの列も同じ記録から結ぶ）
+  const [dates, probabilities] = await Promise.all([
+    readPriceDates(serving.snapshotDate),
+    loadScreenerProbabilitiesSafely(serving.snapshotDate),
+  ])
+  const from = servingFrom(serving, dates)
+  const probabilitySort = input.sort ? PROBABILITY_SORT[input.sort] : undefined
+  const sorted = probabilitySort
+    ? servingFrom(serving, dates, { ...probabilitySort, readable: !['no_table', 'error'].includes(probabilities.day.status) })
+    : from
+  const conditionArgs: Array<string | number | null> = []
+  const whereSql = whereClause(conditions, conditionArgs)
   const count = await execGet<{ total: number }>(`
-    SELECT COUNT(*) AS total FROM stock_screening_serving s WHERE ${whereSql}
-  `, args)
+    SELECT COUNT(*) AS total FROM ${from.sql} ${whereSql}
+  `, [...from.args, ...conditionArgs])
   const rows = await execAll<Record<string, unknown>>(`
-    SELECT ${SELECT_COLUMNS} FROM stock_screening_serving s
-    WHERE ${whereSql} ORDER BY ${sortSql(input.sort, direction)} LIMIT ? OFFSET ?
-  `, [...args, limit, offset])
+    SELECT ${SELECT_COLUMNS} FROM ${sorted.sql}
+    ${whereSql} ORDER BY ${sortSql(input.sort, direction)} LIMIT ? OFFSET ?
+  `, [...sorted.args, ...conditionArgs, limit, offset])
   const universe = serving.rows
   const [coverage, options] = await Promise.all([
-    loadCoverage(serving.asOf, serving.sourceVersion, universe),
+    loadCoverage(from, universe),
     loadOptions(serving.asOf, serving.sourceVersion),
   ])
   if (!(await servingGenerationMatches(serving))) {
@@ -1110,7 +1173,8 @@ export async function queryIntegratedScreener(input: {
   const response: IntegratedScreeningResponse = {
     contractVersion: 'integrated-screener-v1', asOf: serving.asOf, latestPendingDate, snapshotDate: serving.snapshotDate,
     servingBuiltAt: serving.calculatedAt, total: Number(count?.total ?? 0), universe,
-    rows: rows.map(rowFromDb), coverage, options, limit, offset, elapsedMs: Date.now() - startedAt, cacheHit: false,
+    rows: withProbabilities(rows.map(rowFromDb), probabilities.byTicker), mlProbability: probabilities.day,
+    coverage, options, limit, offset, elapsedMs: Date.now() - startedAt, cacheHit: false,
   }
   responseCache.set(cacheKey, { expiresAt: Date.now() + RESULT_CACHE_TTL_MS, value: response })
   return response
