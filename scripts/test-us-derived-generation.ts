@@ -329,7 +329,8 @@ async function testWeeklyRunner(): Promise<void> {
   ] as const) {
     const files = await fixture(change)
     const before = await Promise.all(['incremental_verified_date', 'derived_price_date'].map((key) => meta(files.us, key)))
-    const run = weekly(files, {})
+    // A value left in the parent's environment changes nothing while it is off.
+    const run = weekly(files, { US_FOUNDATION_ACCEPT_INCREMENTAL_DATE: D })
     assert.equal(run.status, 0, `${name}\n${run.out}`)
     assert.deepEqual(run.npm, steps, name)
     assert.deepEqual(await Promise.all(['incremental_verified_date', 'derived_price_date'].map((key) => meta(PINNED.us, key))), before, `${name}: nothing written`)
@@ -356,7 +357,8 @@ async function testWeeklyRunner(): Promise<void> {
   files = await fixture()
   run = weekly(files, { US_WEEKLY_SHORT_PATH: '1' }, { 'batch:us-ml-weekly-replay': `DELETE FROM ml_predictions` })
   assert.equal(run.status, 1, 'on, the replay left D incomplete: the run fails at the end')
-  assert.deepEqual(run.npm, short, 'every later step still ran')
+  assert.deepEqual(run.npm, short.slice(0, -1), 'the checks still ran; no maintenance')
+  assert.doesNotMatch(run.out, /US promoted backup prune/, 'no backup pruned after a failed short path')
   assert.equal(await meta(PINNED.us, 'derived_price_date'), VERIFIED, 'derived_price_date kept')
   assert.match(run.out, /short path left .* incomplete; derived_price_date kept: predictions 0/)
 

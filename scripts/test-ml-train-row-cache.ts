@@ -11,7 +11,7 @@ import path from 'node:path'
 import { createClient, type Client, type InValue } from '@libsql/client'
 import { ML_FEATURE_NAMES } from '@/lib/backtest/ml'
 import { createModelState, evaluateModelState, labelMapKey, minDate, parseVector, resetMetrics, updateModelState, type ModelState } from '@/lib/ml/online-logistic'
-import { CACHE_FILE_NAME, planRowCache, RunRowCache, SKIP, verifyCopyProblem, type CachedRow } from '@/lib/ml/train-row-cache'
+import { CACHE_FILE_NAME, freeSpaceSetting, planRowCache, RunRowCache, SKIP, verifyCopyProblem, type CachedRow } from '@/lib/ml/train-row-cache'
 import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 
 // The test deletes STOCKBOARD_DB_PATH (and -wal, -shm) and files next to it: only inside the temporary root of the isolated
@@ -223,9 +223,16 @@ async function testCache(): Promise<void> {
   const loads: number[] = []
   const load = (seed: number) => async () => { loads.push(seed); return page(seed) }
 
-  // Written once, read back with the same bits; the name is gone at once, and nothing is left after close.
+  // Written once, read back with the same bits; the name is gone at once, and nothing is left after close. A file already
+  // at the plain name is not this run's: it is kept. Two runs at once each have their own file.
+  fs.writeFileSync(place.file, 'not the run\'s')
   let cache = open()
-  assert.equal(fs.existsSync(place.file), false)
+  const other = open()
+  assert.equal(fs.readFileSync(place.file, 'utf8'), 'not the run\'s')
+  fs.rmSync(place.file)
+  same(await other.rows(1, async () => page(9)), page(9))
+  same(await other.rows(1, async () => page(8)), page(9))
+  other.close()
   same(await cache.rows(1, load(1)), page(1))
   same(await cache.rows(2, load(2)), page(2))
   same(await cache.rows(1, load(1)), page(1))
@@ -272,6 +279,9 @@ async function testCache(): Promise<void> {
     return plan.file ?? plan.reason
   }
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { ML_TRAIN_FEATURE_CACHE: '0' }), 'ML_TRAIN_FEATURE_CACHE=0')
+  for (const bad of [{ STOCK_DATA_MIN_FREE_BYTES: 'abc' }, { STOCK_DATA_MIN_FREE_BYTES: '-1' }, { STOCK_DATA_MIN_FREE_PERCENT: '101' }, { STOCK_DATA_MIN_FREE_PERCENT: 'x' }]) {
+    assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { ...process.env, ...bad }), 'invalid STOCK_DATA_MIN_FREE_BYTES or STOCK_DATA_MIN_FREE_PERCENT', JSON.stringify(bad))
+  }
   assert.equal(reason('/Users/someone/dev/stock-dashboard/data/stockboard.db', {}), 'the database is not on an external volume')
   assert.match(reason('/Volumes/Fake Volume/StockBoard/stockboard.db', {}), /^storage check: /)
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { STOCKBOARD_RUNTIME_SCOPE: 'development' }), 'runtime scope development (not a stockboard-verify- copy)')
@@ -279,6 +289,8 @@ async function testCache(): Promise<void> {
     'runtime scope development (not a stockboard-verify- copy)')
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, { STOCKBOARD_RUNTIME_SCOPE: 'preview' }), 'runtime scope preview')
   assert.equal(reason(process.env.STOCKBOARD_DB_PATH!, process.env), place.file)
+  // Blank settings are the defaults, not 0.
+  assert.deepEqual([freeSpaceSetting('', 5), freeSpaceSetting(' ', 5), freeSpaceSetting(undefined, 5), freeSpaceSetting('7', 5)], [5, 5, 5, 7])
   assert.match(reason('/private/tmp/elsewhere/stockboard.db', process.env), /^storage check: /)
 
   // The real-copy comparison's development root (OWC StockBoard Development/stockboard-verify-*), with a stand-in for the
