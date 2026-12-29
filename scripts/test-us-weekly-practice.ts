@@ -8,7 +8,7 @@
 // - 「本番の場所」は試験の中の偽物だけ（STOCKBOARD_PRACTICE_TEST_PRODUCTION_PLACES、試験の scope でだけ足せる）。
 //   本当の本番の場所（/Volumes）は、試験の中では stat もしない。
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -269,6 +269,31 @@ async function testEntry(base: string): Promise<void> {
     assert.deepEqual(made(), [], `${name}: nothing made in the root`)
   }
   assert.equal(fs.readFileSync(outsideMark, 'utf8'), 'kept', 'the file the owner mark links to is unchanged')
+  // Codex 12/30 (#219, round 2): the test scope is not believed for a root outside the isolated test root (an inherited scope
+  // would skip the OWC rule), and a mark that is a link, a hard link or a pipe is not read.
+  const outsideRoot = fs.mkdtempSync(path.join(path.dirname(fs.realpathSync(isolationRoot)), 'practice-outside-'))
+  try {
+    const real = fs.realpathSync(outsideRoot)
+    fs.writeFileSync(path.join(real, PRACTICE_ROOT_MARKER), JSON.stringify({ createdBy: 'test', root: real }))
+    const result = run('scripts/check-practice-root.ts', [real], {})
+    assert.equal(result.status, 1, result.out)
+    assert.match(result.out, /is outside the isolated test root: a test scope is not believed for it/)
+    assert.deepEqual(fs.readdirSync(real), [PRACTICE_ROOT_MARKER], 'nothing made outside')
+  } finally {
+    fs.rmSync(outsideRoot, { recursive: true, force: true })
+  }
+  for (const [name, prepare] of [
+    ['a link', (file: string) => fs.symlinkSync(outsideMark, file)],
+    ['a hard link', (file: string) => fs.linkSync(outsideMark, file)],
+    ['a pipe', (file: string) => execFileSync('mkfifo', [file])],
+  ] as const) {
+    const dir = fs.mkdtempSync(path.join(folder, 'mark-'))
+    prepare(path.join(dir, PRACTICE_ROOT_MARKER))
+    const result = run('scripts/check-practice-root.ts', [dir], {})
+    assert.equal(result.status, 1, `${name}\n${result.out}`)
+    assert.match(result.out, /is not a small regular file of its own: not read/, name)
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 
   // P4: a malformed date or a holiday stops before anything; an earlier or a later date than the copy's stops at the entry.
   for (const [date, message] of [
