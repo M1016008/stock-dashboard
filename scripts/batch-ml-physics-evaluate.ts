@@ -73,17 +73,34 @@ function train(rows: Array<{ vector: number[]; label: number }>) {
 // The indexes the queries name in INDEXED BY come from lib/db/migrate.ts, which scheduled runs skip (SKIP_SCHEMA_ENSURE=1).
 // A missing one would stop the script (no such index); read without the hint instead: slower, same rows and value.
 const HINTED_INDEXES = ['ml_feature_vectors_v2_feature_ticker_date_idx', 'ml_short_labels_horizon_idx'] as const
+const HINTED_TABLES: Record<(typeof HINTED_INDEXES)[number], string> = {
+  ml_feature_vectors_v2_feature_ticker_date_idx: 'ml_feature_vectors_v2',
+  ml_short_labels_horizon_idx: 'ml_short_labels',
+}
 let presentIndexes = new Set<string>(HINTED_INDEXES)
 
 async function checkHintedIndexes(): Promise<void> {
-  const rows = await execAll<{ name: string }>(
-    `SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (${HINTED_INDEXES.map(() => '?').join(', ')})`,
+  // SQLite names are case-insensitive, and the hint works only on its own table (Codex 12/30, round 2).
+  const rows = await execAll<{ name: string; tbl_name: string }>(
+    `SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND lower(name) IN (${HINTED_INDEXES.map(() => '?').join(', ')})`,
     [...HINTED_INDEXES],
   )
-  presentIndexes = new Set(rows.map((row) => row.name))
+  presentIndexes = new Set(HINTED_INDEXES.filter((index) => rows.some((row) =>
+    row.name.toLowerCase() === index && row.tbl_name.toLowerCase() === HINTED_TABLES[index])))
   for (const index of HINTED_INDEXES) {
-    if (!presentIndexes.has(index)) console.warn(`[physics-evaluate] index ${index} is missing: reading without it (slower, same rows)`)
+    // Not silently slower (owner 12/30): the same line on stdout and stderr (the job's .log and .err), and again at the end.
+    if (!presentIndexes.has(index)) warnBoth(`index ${index} is missing: reading without it (same rows, much slower; see PR #207)`)
   }
+}
+
+function warnBoth(text: string): void {
+  const line = `[physics-evaluate] WARNING ${text}`
+  console.log(line)
+  console.error(line)
+}
+
+function missingIndexes(): string[] {
+  return HINTED_INDEXES.filter((index) => !presentIndexes.has(index))
 }
 
 async function maxLabelYear(horizon: number): Promise<number | null> {
@@ -215,6 +232,7 @@ async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql:
 }
 
 async function main() {
+  const started = Date.now()
   await checkHintedIndexes()
   const statements: Array<{ sql: string; args: Array<string | number | null> }> = []
   for (const horizon of HORIZONS) {
@@ -228,6 +246,9 @@ async function main() {
     }
   }
   if (statements.length > 0) await execBatch(statements)
+  if (missingIndexes().length > 0) {
+    warnBoth(`finished in ${((Date.now() - started) / 60000).toFixed(1)} minutes without ${missingIndexes().join(', ')}`)
+  }
   console.log('ml physics evaluate complete')
 }
 
