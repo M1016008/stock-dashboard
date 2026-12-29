@@ -127,7 +127,7 @@ async function testPlansAndChanges(file: string): Promise<void> {
   client.close()
 }
 
-async function testWholeScript(dropIndexes: string[] = []): Promise<{ evaluations: Array<Record<string, unknown>>; output: string }> {
+async function testWholeScript(dropIndexes: string[] = []): Promise<{ evaluations: Array<Record<string, unknown>>; output: string; stdout: string; stderr: string }> {
   // スクリプトを本当に動かして、各 fold の学習と確かめの行の数が、元の問い合わせで選んだ行（長さの合うベクトル）の数と同じこと。
   // dropIndexes: the indexes the script names in INDEXED BY, removed first (a database where migrate never created them).
   await buildPhysicsFixture(runtimeDatabase, DAYS)
