@@ -167,16 +167,20 @@ assert.match(integrated, /expandedRow=\{\(row\) => \{\n\s+const reasonKey = reas
 assert.match(integrated, /expandedRowClassName="max-\[640px\]:hidden"/, 'スマホでは下からの面で出す（前と同じ）')
 // 列の順は見本の案D（先に今の API で出せる列、その後ろに選んだ指標）
 const resultList = integrated.slice(integrated.indexOf('const resultColumns'), integrated.indexOf('...visibleColumns.map('))
-const order = [...resultList.matchAll(/(?:\bkey: |\btext\()'([A-Za-z0-9]+)'/g)].map((match) => match[1])
-assert.deepEqual(order, ['stock', 'marketSegment', 'sector17', 'sector33', 'majorCategory', 'stage', 'price', 'marketCap'])
+const order = [...resultList.matchAll(/(?:\bkey: |\b(?:text|pct|prob)\()'([A-Za-z0-9]+)'/g)].map((match) => match[1])
+// T3b で見本の案D の残りの列（20日の値動き・前日比・20日騰落・出来高・売買代金・確率 4 列）を足した
+assert.deepEqual(order, [
+  'stock', 'marketSegment', 'sector17', 'sector33', 'majorCategory', 'stage', 'sparkline20d', 'price', 'change1d', 'return20d',
+  'volume', 'turnover', 'marketCap', 'probUp10', 'probDown10', 'probUp20', 'probDown20',
+])
 assert.match(integrated, /key: 'stock', label: 'コード・銘柄名', group: '銘柄', width: 'w-\[248px\] min-\[1600px\]:w-\[360px\]'/)
 // 先に出す列は、選んだ指標の列と列の選び方に重ねない（保存した列の値は state にそのまま残す）
-assert.match(integrated, /const FIXED_COLUMN_METRICS: ReadonlySet<ScreeningMetricKey> = new Set\(\['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'marketCap'\]\)/)
+assert.match(integrated, /const FIXED_COLUMN_METRICS: ReadonlySet<ScreeningMetricKey> = new Set\(\['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'price', 'marketCap'\]\)/)
 assert.match(integrated, /const visibleColumns = state\.columns\.filter\(\(column\) => SCREENING_METRIC_MAP\.has\(column\) && !FIXED_COLUMN_METRICS\.has\(column\)\)/)
 assert.match(integrated, /\.includes\(metric\.category\) && !FIXED_COLUMN_METRICS\.has\(metric\.key\)\)\.map\(/)
 // 先に出す列の並べ替えのキーは、どれもサーバーが並べ替えられる指標
 const serving = readFileSync('lib/server/integrated-screener-serving.ts', 'utf8')
-for (const key of ['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'marketCap']) {
+for (const key of ['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'price', 'marketCap']) {
   assert.match(integrated, new RegExp(`sortKey: '${key}'|text\\('${key}'`), `${key} の列は並べ替えられる`)
   assert.match(serving, new RegExp(`\\b${key}: '[a-z0-9_]+'`), `${key} はサーバーの COLUMN_BY_METRIC に有る`)
 }
@@ -192,7 +196,17 @@ assert.match(integrated, /useEffect\(\(\) => \{\n\s+const box = tableRef\.curren
 assert.match(integrated, /pendingTableScroll\.current = Number\(window\.sessionStorage\.getItem\(TABLE_SCROLL_KEY\) \?\? 0\) \|\| 0\n\s+window\.sessionStorage\.removeItem\(TABLE_SCROLL_KEY\)/)
 // 長い名前の指標の列は広げる（見出しは折り返さない）
 assert.match(integrated, /width: definition\.label\.length > 8 \? 'w-\[152px\]' : 'w-\[112px\]'/)
-// 株価は今と同じく並べ替えなし（終値に替えるのは T3b）
-assert.match(integrated, /\{ key: 'price', label: '株価', group: '値動き', align: 'right', width: 'w-\[84px\]', className: 'font-mono', cell: /)
+// 終値は結んだ ohlcv_daily の終値で並べ替える（T3b）。前日比・20日騰落・出来高・売買代金・確率は並べ替えだけのキー
+assert.match(integrated, /\{ key: 'price', label: '終値', group: '値動き', sortKey: 'price', align: 'right', width: 'w-\[84px\]', className: 'font-mono', cell: \(row\) => formatPrice\(row\.price\) \}/)
+assert.match(serving, /\bprice: 'ohlcv_close'/)
+for (const key of ['change1d', 'return20d', 'volume', 'turnover', 'probUp10', 'probDown10', 'probUp20', 'probDown20']) {
+  assert.match(integrated, new RegExp(`sortKey: '${key}'|\\b(?:pct|prob)\\('${key}'`), `${key} の列は並べ替えられる`)
+  assert.match(serving, new RegExp(`\\b${key}: '[a-z0-9_]+'`), `${key} はサーバーの SORT_ONLY_COLUMN に有る`)
+}
+// 売買代金は終値×出来高（見出しの title と表の下の文）
+assert.match(integrated, /label: <span title="終値×出来高で代用">売買代金<\/span>/)
+assert.match(integrated, /売買代金は終値×出来高で代用/)
+// 20日の値動きは描いている行の銘柄だけを、一覧と同じ日で読む（T4 の API）
+assert.match(integrated, /fetch\(`\/api\/screener\/sparklines\?\$\{new URLSearchParams\(\{ date: response\.snapshotDate, tickers \}\)\}`/)
 
 console.log('data-table tests passed')

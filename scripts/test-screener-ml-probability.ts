@@ -145,19 +145,28 @@ async function main(): Promise<void> {
   assert.ok(route.indexOf("if (area === 'us') return") < route.indexOf('loadScreenerProbabilitiesSafely(date)'), '米国株には付けない')
   assert.ok(route.indexOf('const builtRows = await loadBuiltRows(') < route.indexOf('loadScreenerProbabilitiesSafely(date)'), '一覧の控えの外で付ける')
   const client = read('components/screener/JpScreenerClient.tsx')
+  // 見せ方は 2 つの表（従来テクニカル・統合スクリーナー）で同じ部品（③ T3b で移した）
+  const shared = read('components/screener/MlProbability.tsx')
+  const integrated = read('components/screener/IntegratedScreener.tsx')
+  for (const screen of [client, integrated]) {
+    assert.match(screen, /import \{ MlProbabilityNote, probabilityColumn, type (?:MlProbabilityDay, type )?ProbKey \} from '@\/components\/screener\/MlProbability'/)
+    assert.doesNotMatch(screen, /function ProbabilityCell|const ML_PROBABILITY_MEANING/, '同じものを 2 つ持たない')
+  }
+  assert.match(integrated, /prob\('probUp10', '上昇確率10日', 10, '#d9898a'\),\n\s+prob\('probDown10', '下落確率10日', 10, '#7fa7d6'\),\n\s+prob\('probUp20', '上昇確率20日', 20, '#d9898a', true\),\n\s+prob\('probDown20', '下落確率20日', 20, '#7fa7d6'\),/)
+  assert.match(integrated, /\{response && <MlProbabilityNote probability=\{response\.mlProbability \?\? null\} \/>\}/, '統合スクリーナーでも意味は表の上にいつも出す')
   const classic = ML_PROBABILITY_LABELS.classic
   assert.deepEqual(classic[10], classic[20], '10 日と 20 日の条件が同じ（見出しの文は 1 つ）')
   const meaning = `上昇＝+${classic[20].upPct}% に一度でも届く確率、下落＝−${Math.abs(classic[20].downPct)}% に一度でも届く確率。条件が違うので、2つの大きさは比べられない`
-  assert.ok(client.includes(`const ML_PROBABILITY_MEANING = '${meaning}'`), '見出しの文がラベルの条件と同じ（12/28 オーナーの文）')
+  assert.ok(shared.includes(`export const ML_PROBABILITY_MEANING = '${meaning}'`), '見出しの文がラベルの条件と同じ（12/28 オーナーの文）')
   assert.match(client, /'marketCap',\n\s+'probUp10', 'probDown10', 'probUp20', 'probDown20',/, '主要の列の右端（見本の案D の順）')
   // 表に出る順は列の定義の並び（RESULT_VIEW_COLUMNS は選ぶだけ）。見本の案D の列の最後（時価総額の後）、その後ろに今の表の列
   assert.match(client, /key: 'marketCap',[^\n]*\n(?:[^\n]*\n){1,4}?\s+prob\('probUp10'[^\n]*\n\s+prob\('probDown10'[^\n]*\n\s+prob\('probUp20'[^\n]*\n\s+prob\('probDown20'[^\n]*\n\s+\{ key: 'shortTermCheck'/, '確率 4 列は時価総額のすぐ後、短期チェックの前')
   assert.match(client, /\{tableView !== 'compact' && <MlProbabilityNote probability=\{mlProbability\} \/>\}/, '意味は表の上にいつも出す')
-  assert.match(client, /一部の銘柄がそろう前に計算した値です（精度の確かめには使いません）/)
-  assert.match(client, /width: `\$\{Math\.min\(52, Math\.round\(value \/ 50 \* 52\)\)\}px`/, '見本と同じ棒（50% で 52px）')
+  assert.match(shared, /一部の銘柄がそろう前に計算した値です（精度の確かめには使いません）/)
+  assert.match(shared, /width: `\$\{Math\.min\(52, Math\.round\(value \/ 50 \* 52\)\)\}px`/, '見本と同じ棒（50% で 52px）')
 
-  assert.match(client, /確率を読めませんでした（一覧はそのまま出しています）/)
-  assert.match(client, /確率の記録はまだありません（記録の表が作られる前です）/)
+  assert.match(shared, /確率を読めませんでした（一覧はそのまま出しています）/)
+  assert.match(shared, /確率の記録はまだありません（記録の表が作られる前です）/)
 
   // ─── 読めなくても一覧は出す。読み込みの失敗・表が無い DB・記録の無い日を分ける ───
   // 読み込みの失敗: 表はあるが列が足りない
