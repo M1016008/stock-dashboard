@@ -5,6 +5,7 @@
 // 主キーの頭（as_of_date, model_family）で読むので軽い。米国株には付けない（記録が無い）。
 
 import { execAll } from '@/lib/db/client'
+import { epochDateInTokyo } from '@/lib/date-time'
 import { ML_PROBABILITY_FAMILY } from '@/lib/ml/probability-record'
 
 export type ScreenerProbability = {
@@ -96,7 +97,8 @@ export async function loadScreenerProbabilities(date: string): Promise<Loaded> {
         horizonDays: Number(run.horizon_days),
         upModel: run.up_model_name,
         downModel: run.down_model_name,
-        trainedAt: run.trained_at == null ? null : new Date(Number(run.trained_at) * 1000).toISOString().slice(0, 10),
+        // 学習日は日本の日付（UTC の日付では、日本時間 0:00〜8:59 に学習したモデルが 1 日前に出る）
+        trainedAt: epochDateInTokyo(run.trained_at),
       })),
       resolvedDays: Number(resolved[0]?.n ?? 0),
     },

@@ -53,7 +53,8 @@ async function main(): Promise<void> {
   await execRun(
     `INSERT INTO ml_models (model_name, model_type, direction, horizon_days, feature_names_json, weights_json, metrics_json, trained_at)
      VALUES ('classic-up-20', 'logistic', 'up', 20, '[]', '[]', '{}', ?), ('classic-up-10', 'logistic', 'up', 10, '[]', '[]', '{}', ?)`,
-    [Date.UTC(2026, 11, 20) / 1000, Date.UTC(2026, 11, 19) / 1000],
+    // 日本時間の 0:00・0:30（UTC では前の日の 15:00・15:30）。学習日は日本の日付で出す（UTC の日付だと 1 日前になる）
+    [Date.UTC(2026, 11, 19, 15) / 1000, Date.UTC(2026, 11, 18, 15, 30) / 1000],
   )
   const run = (date: string, family: number, horizon: number, status: string, up: string | null = `classic-up-${horizon}`, written = 2) => ({
     sql: `INSERT INTO ml_probability_runs (as_of_date, model_family, horizon_days, status, up_model_name, down_model_name, written_rows, first_recorded_at, last_recorded_at)
@@ -149,6 +150,8 @@ async function main(): Promise<void> {
   const meaning = `上昇＝+${classic[20].upPct}% に一度でも届く確率、下落＝−${Math.abs(classic[20].downPct)}% に一度でも届く確率。条件が違うので、2つの大きさは比べられない`
   assert.ok(client.includes(`const ML_PROBABILITY_MEANING = '${meaning}'`), '見出しの文がラベルの条件と同じ（12/28 オーナーの文）')
   assert.match(client, /'marketCap',\n\s+'probUp10', 'probDown10', 'probUp20', 'probDown20',/, '主要の列の右端（見本の案D の順）')
+  // 表に出る順は列の定義の並び（RESULT_VIEW_COLUMNS は選ぶだけ）。見本の案D の列の最後（時価総額の後）、その後ろに今の表の列
+  assert.match(client, /key: 'marketCap',[^\n]*\n(?:[^\n]*\n){1,4}?\s+prob\('probUp10'[^\n]*\n\s+prob\('probDown10'[^\n]*\n\s+prob\('probUp20'[^\n]*\n\s+prob\('probDown20'[^\n]*\n\s+\{ key: 'shortTermCheck'/, '確率 4 列は時価総額のすぐ後、短期チェックの前')
   assert.match(client, /\{tableView !== 'compact' && <MlProbabilityNote probability=\{mlProbability\} \/>\}/, '意味は表の上にいつも出す')
   assert.match(client, /一部の銘柄がそろう前に計算した値です（精度の確かめには使いません）/)
   assert.match(client, /width: `\$\{Math\.min\(52, Math\.round\(value \/ 50 \* 52\)\)\}px`/, '見本と同じ棒（50% で 52px）')
