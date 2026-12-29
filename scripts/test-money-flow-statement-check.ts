@@ -458,6 +458,22 @@ async function job() {
   const noDatabase = path.join(emptyDir, 'stockboard.db')
   await assert.rejects(runMoneyFlowStatementCheck({ archiveDir, dbPath: noDatabase }), /does not exist/)
   assert.equal(fs.existsSync(noDatabase), false)
+  // Nor the work folder's database when none is named, nor Turso without USE_LOCAL_DB=1.
+  const env = { ...process.env }
+  try {
+    delete process.env.STOCKBOARD_DB_PATH
+    delete process.env.LOCAL_DB_PATH
+    await assert.rejects(runMoneyFlowStatementCheck({ archiveDir }), /STOCKBOARD_DB_PATH is not set/)
+    process.env.STOCKBOARD_DB_PATH = env.STOCKBOARD_DB_PATH
+    process.env.TURSO_DATABASE_URL = 'libsql://made-up.invalid'
+    delete process.env.USE_LOCAL_DB
+    await assert.rejects(runMoneyFlowStatementCheck({ archiveDir }), /USE_LOCAL_DB=1 is required/)
+  } finally {
+    for (const key of ['STOCKBOARD_DB_PATH', 'LOCAL_DB_PATH', 'TURSO_DATABASE_URL', 'USE_LOCAL_DB']) {
+      if (env[key] === undefined) delete process.env[key]
+      else process.env[key] = env[key]
+    }
+  }
   fs.rmSync(emptyDir, { recursive: true, force: true })
   assert.equal(await saved('S100YD7J'), null)
   const summaryOf = (counts: Partial<Awaited<ReturnType<typeof runMoneyFlowStatementCheck>>>) => ({

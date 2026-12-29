@@ -56,6 +56,11 @@ const completedOnSameRows = (document: DocumentToCheck) => document.check?.statu
 export async function runMoneyFlowStatementCheck(options: StatementCheckOptions) {
   const dbPath = options.dbPath ?? localDbPath
   checkTargets(options.archiveDir, dbPath)
+  // The database named in .env.local, never the work folder's ./data/stockboard.db, nor Turso.
+  if (!options.dbPath && !(process.env.STOCKBOARD_DB_PATH || process.env.LOCAL_DB_PATH)) {
+    throw new Error('STOCKBOARD_DB_PATH is not set (.env.local): the work folder\'s ./data/stockboard.db is not used')
+  }
+  if (process.env.TURSO_DATABASE_URL && process.env.USE_LOCAL_DB !== '1') throw new Error('USE_LOCAL_DB=1 is required: the check reads the local database')
   console.log(`[money-flow-statement-check] database ${dbPath}; kept files ${options.archiveDir}`)
   const summary = { documents: 0, checked: 0, skipped: 0, missingFiles: 0, noRows: 0, failed: 0, kept: 0 }
   // Retried after the others: those whose files were missing or that failed (a stable sort keeps the id order).
