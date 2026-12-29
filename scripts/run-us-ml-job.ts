@@ -17,6 +17,7 @@ import { ohlcvHistoryAtLeastSql } from '@/lib/db/ohlcv-history-sql'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { guardForDatabase, requiresExternalStorageGuard } from '@/lib/storage/external-storage-guard'
 import { sqliteCliReadArgs } from '@/lib/storage/sqlite-cli-read'
+import { dbGeneration } from '@/lib/us-weekly-ledger'
 
 const DEFAULT_US_ANALYTICS_DB = '/Volumes/OWC Express 1M2 80G/stockboard-data/us/stockboard-us.db'
 const US_ML_LOCK_PATH = path.join(
@@ -195,6 +196,8 @@ function chunkCheckpointSignature(
     version: CHUNK_CHECKPOINT_VERSION,
     script,
     database: path.resolve(dbPath),
+    // found-issues 14: the record is kept outside the database; a .building made again at the same path is another file.
+    generation: dbGeneration(dbPath),
     latestDate,
     implementationHash,
     chunkSize,

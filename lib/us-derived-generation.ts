@@ -44,6 +44,7 @@ export const US_DERIVED_NOT_RULES: Record<string, string> = {
   'lib/storage/guarded-libsql-client.ts': 'a connection with storage checks',
   'lib/storage/sqlite-cli-read.ts': 'read-only queries through sqlite3',
   'lib/system/memory-guard.ts': 'the memory watch',
+  'lib/us-weekly-ledger.ts': 'which steps a resumed run skips (report-15 3-2), not how a step computes',
 }
 export const US_GENERATION_KEYS = [
   'ohlcv_price_basis', 'derived_price_basis', 'derived_price_date', 'analog_index_price_basis', 'analog_index_price_date',
