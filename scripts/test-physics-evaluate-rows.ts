@@ -170,15 +170,19 @@ async function testWholeScript(dropIndexes: string[] = []): Promise<{ evaluation
     assert.equal(Number(row.sample_count), full(validation))
   }
   client.close()
-  return { evaluations: evaluations.map((row) => ({ ...row })), output: `${result.stdout}\n${result.stderr}` }
+  return { evaluations: evaluations.map((row) => ({ ...row })), output: `${result.stdout}\n${result.stderr}`, stdout: String(result.stdout), stderr: String(result.stderr) }
 }
 
 async function testWholeScriptWithoutIndexes(withIndexes: Array<Record<string, unknown>>): Promise<void> {
   // A database without the two indexes the script names: it reads without them (slower) and writes the same evaluations.
   const indexes = ['ml_feature_vectors_v2_feature_ticker_date_idx', 'ml_short_labels_horizon_idx']
-  const { evaluations, output } = await testWholeScript(indexes)
+  const { evaluations, output, stdout, stderr } = await testWholeScript(indexes)
   assert.deepStrictEqual(evaluations, withIndexes)
-  for (const index of indexes) assert.match(output, new RegExp(`index ${index} is missing`), output)
+  // Not silently: on both streams (the job's .log and .err), at the start and again at the end.
+  for (const stream of [stdout, stderr]) {
+    for (const index of indexes) assert.match(stream, new RegExp(`\\[physics-evaluate\\] WARNING index ${index} is missing`), output)
+    assert.match(stream, /\[physics-evaluate\] WARNING finished in [\d.]+ minutes without ml_feature_vectors_v2_feature_ticker_date_idx, ml_short_labels_horizon_idx/, output)
+  }
 }
 
 async function main(): Promise<void> {
