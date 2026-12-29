@@ -98,19 +98,15 @@ function parseState(value: string | null): ScreenState | null {
   }
 }
 
+// マイナスは「−」、0 に丸まる値は符号なし（決まり 2.4、⑤の読み 12/30）
 function fmtNumber(value: number | null, digits = 1): string {
   if (value == null || !Number.isFinite(value)) return '—'
-  return value.toLocaleString('ja-JP', { maximumFractionDigits: digits })
+  const text = Math.abs(value).toLocaleString('ja-JP', { maximumFractionDigits: digits })
+  return value < 0 && text !== '0' ? `−${text}` : text
 }
 
-function fmtCurrency(value: number | null): string {
-  if (value == null || !Number.isFinite(value)) return '—'
-  const abs = Math.abs(value)
-  if (abs >= 1e12) return `${(value / 1e12).toFixed(2)}兆円`
-  if (abs >= 1e8) return `${(value / 1e8).toFixed(1)}億円`
-  if (abs >= 1e4) return `${(value / 1e4).toFixed(1)}万円`
-  return `${value.toLocaleString('ja-JP')}円`
-}
+// 大きな数は表の部品の書き方（万・億・兆、有効数字 3〜4 桁、1,820億・1.15兆）。日本株の表（T1）と同じ
+const fmtCurrency = (value: number | null): string => formatLargeJp(value)
 
 function formatValue(row: IntegratedScreeningRow, key: ScreeningMetricKey): string {
   const definition = SCREENING_METRIC_MAP.get(key)!
@@ -730,7 +726,7 @@ export function IntegratedScreener() {
         : '—',
     },
     text('majorCategory', '60分類', 'w-[128px]', 'font-medium'),
-    { key: 'stage', label: 'ステージ 日｜週｜月', group: '状態', sortKey: 'stageCode', width: 'w-[150px]', cell: (row) => <StageCode stages={row.stageCode} size="sm" className="align-middle" /> },
+    { key: 'stage', label: 'ステージ 日｜週｜月', group: '状態', sortKey: 'stageCode', width: 'w-[150px]', cell: (row) => <StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} size="sm" className="align-middle" /> },
     {
       // 20 営業日前からの終値の線。線の両端は 20日騰落と同じ 2 日（どちらかの日の終値が無い銘柄は線も「—」。#204 の 7e1945f）。並べ替えない
       key: 'sparkline20d', label: '20日の値動き', group: '値動き', width: 'w-[104px]',
