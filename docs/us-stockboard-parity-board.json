@@ -71,7 +71,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "0722e26e62f341960ac149f865f8f93036f71558",
+      "git": "57c08b7f4e66b422247b3caa35be8afa573fe7ee",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -145,7 +145,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "d43529e74dd80a128bff25423fd6be5a56d2e481",
+      "git": "8a9897a01f3308a6e9fa9424f5865456610232da",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -291,7 +291,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "a36960125ca0f79d1383be9b20766aded6402c1d",
+      "git": "c6c83620d4c9b170de1146b8030d8f12fa05b058",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -649,7 +649,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "2b00f8a5ee72da1a98d035de054c4efb6eb40994",
+      "git": "8883458e00bd42cd5c70f39086534662751f9ef6",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -725,7 +725,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "d43529e74dd80a128bff25423fd6be5a56d2e481",
+      "git": "8a9897a01f3308a6e9fa9424f5865456610232da",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1181,7 +1181,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "4d123386dfcc2b2292e734a78f80a51f346f23bc",
+      "git": "bb25f24eca38cf1ba60a8aeca9afd223981f9afe",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1399,7 +1399,7 @@
       "remaining": "Calculation, lineage attestation, generation-scoped single-flight cache, retry/loading UI, and source-change fail-closed checks are implemented; Production-scale p95, memory and concurrency remain unverified.",
       "claude": "REVIEWED",
       "codexQa": "PASS",
-      "git": "0722e26e62f341960ac149f865f8f93036f71558",
+      "git": "57c08b7f4e66b422247b3caa35be8afa573fe7ee",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "TECHNICAL: Production-equivalent full-universe load testing is prohibited in this isolated branch.",
       "nextAction": "Run the approved read-only performance gate before Production release and retain the bounded generation contract.",
@@ -1640,7 +1640,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "91a7886330d4384858d4b20c41cf1bec0e16e4a7",
+      "git": "db729676603cc40c107e8dd1bcb27603b74b5466",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [

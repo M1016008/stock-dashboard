@@ -14,7 +14,7 @@ import {
 import {
   intervalToSpec,
   resampleOhlcv,
-  resampleOhlcvWithTradingSessions,
+  resampleOhlcvOnCoveredTradingSessions,
   type ChartIntervalCode,
 } from '@/lib/timeframes'
 import type { OHLCV } from '@/types/stock'
@@ -462,11 +462,12 @@ async function buildTimeframeViews(
   }
 
   for (const interval of ['2D', 'W', 'M'] as const) {
-    if (interval === '2D' && marketSessions.length === 0) continue
     const spec = intervalToSpec(interval as ChartIntervalCode)
+    // 2D follows the benchmark's sessions; history older than them is left out, and a gap leaves 2D out.
     const candles = interval === '2D'
-      ? resampleOhlcvWithTradingSessions(prices, spec, marketSessions)
+      ? resampleOhlcvOnCoveredTradingSessions(prices, spec, marketSessions)
       : resampleOhlcv(prices, spec)
+    if (!candles) continue
     const view = localTimeframeView(interval, candles)
     if (view) views.push(view)
   }

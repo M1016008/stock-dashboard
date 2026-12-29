@@ -20,6 +20,7 @@ import { DashboardHistoricalUnavailable } from '@/components/dashboard/Dashboard
 import { DashboardMarketBrief } from '@/components/dashboard/DashboardMarketBrief'
 import { DASHBOARD_SECTION_META, DashboardSectionFallback } from '@/components/dashboard/DashboardSectionFallback'
 import { KabutanMaterialNews } from '@/components/dashboard/KabutanMaterialNews'
+import { StageDistributionSection } from '@/components/dashboard/StageDistributionSection'
 import { getDashboardAsOfState } from '@/lib/queries/dashboard-as-of'
 import { getUniverseFilterMeta, parseUniverseFilter } from '@/lib/market-universe'
 
@@ -35,12 +36,12 @@ export const fetchCache = 'force-no-store'
 
 // 表示日は getDashboardAsOfState の結果だけを正とする。
 // - latest: 「今日の市場」(Hero) + 全セクションを表示
-// - historical: 当時の内容として検証済みの「売買候補」「市場モメンタム」だけを表示し、
+// - historical: 当時の内容として検証済みの「売買候補」「市場モメンタム」と、その日の「6ステージの分布」だけを表示し、
 //   現在値に依存する他セクションは AS OF 帯の中で「表示しない項目」として説明する
 // - unavailable: 範囲外・不正な日付では最新データを出さず、表示できる期間を案内する
 //
 // 構成 (上から): AS OF → 今日の市場 (状態 / 市場区分 / 今日の変化 / 今日の確認事項)
-//   → 01 市場マップ → 02 売買候補 → 03 シナリオ進捗 → 04 決算・材料
+//   → 01 市場マップ → 02 6ステージの分布 → 03 売買候補 → 04 シナリオ進捗 → 05 決算・材料
 // Hero と各セクションは同じローダー (React cache) を共有するため、取得は 1 リクエストにつき 1 回。
 export default async function DashboardPage({
   searchParams,
@@ -109,6 +110,19 @@ export default async function DashboardPage({
       </Suspense>
     ),
   }
+  // 6 ステージの分布は日本株全体（市場区分の絞り込みは効かない）。過去日表示でもその日の集計を出す
+  const stageDistributionSection = {
+    ...meta('stage-distribution'),
+    content: (
+      <Suspense fallback={<DashboardSectionFallback section="stage-distribution" />}>
+        <StageDistributionSection
+          date={historicalDate}
+          expectedDate={resolvedDate}
+          universeLabel={universeMeta?.shortLabel ?? null}
+        />
+      </Suspense>
+    ),
+  }
   const signalsSection = {
     ...meta('signals'),
     content: (
@@ -150,7 +164,7 @@ export default async function DashboardPage({
           latestDate={asOf.latestDate}
         />
         {brief}
-        <DashboardWorkspace sections={[momentumSection, signalsSection]} />
+        <DashboardWorkspace sections={[momentumSection, stageDistributionSection, signalsSection]} />
       </>
     )
   } else {
@@ -160,6 +174,7 @@ export default async function DashboardPage({
         <DashboardWorkspace
           sections={[
             momentumSection,
+            stageDistributionSection,
             signalsSection,
             {
               ...meta('trade-overview'),

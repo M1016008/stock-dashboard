@@ -31,6 +31,20 @@ const iconButtonClass =
 const textButtonClass =
   'inline-flex h-7 items-center gap-1.5 rounded-[4px] px-2 text-[11px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-brand-500)]'
 
+/**
+ * 保存した並びに無いセクション（後から足したもの）を、既定の並びで 1 つ前にあるセクションのすぐ後に入れる
+ * （前は末尾に足していたので、並べ替え・折りたたみを一度でもした人には新しいセクションがいちばん下に出た）。
+ */
+export function mergeSectionOrder(storedOrder: readonly string[], defaultOrder: readonly string[]): string[] {
+  const order = storedOrder.filter((id, index) => defaultOrder.includes(id) && storedOrder.indexOf(id) === index)
+  defaultOrder.forEach((id, index) => {
+    if (order.includes(id)) return
+    const before = index === 0 ? -1 : order.indexOf(defaultOrder[index - 1])
+    order.splice(before + 1, 0, id)
+  })
+  return order
+}
+
 export function DashboardWorkspace({ sections }: { sections: DashboardWorkspaceSection[] }) {
   const defaultOrder = useMemo(() => sections.map((section) => section.id), [sections])
   const [preferences, setPreferences] = useState<Preferences>({
@@ -44,9 +58,8 @@ export function DashboardWorkspace({ sections }: { sections: DashboardWorkspaceS
       const stored = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}') as Partial<Preferences>
       const valid = new Set(defaultOrder)
       const storedOrder = Array.isArray(stored.order) ? stored.order.filter((id) => valid.has(id)) : []
-      const missing = defaultOrder.filter((id) => !storedOrder.includes(id))
       setPreferences({
-        order: [...storedOrder, ...missing],
+        order: mergeSectionOrder(storedOrder, defaultOrder),
         collapsed: Array.isArray(stored.collapsed) ? stored.collapsed.filter((id) => valid.has(id)) : [],
       })
     } catch {
