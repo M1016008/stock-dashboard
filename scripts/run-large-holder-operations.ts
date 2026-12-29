@@ -93,8 +93,17 @@ async function lastEvents(): Promise<OperationEvent[]> {
   return text.trim().split('\n').filter(Boolean).slice(-100).map((line) => JSON.parse(line) as OperationEvent)
 }
 
-async function defaultDailyFrom(to: string): Promise<string> {
-  return dailyUpdateStart(await lastEvents(), () => sourceState().latestSubmittedAt, to)
+// The whole record, not its last 100 lines: after many failed runs the last recorded ingestion is further back (Codex 12/30).
+async function allEvents(): Promise<OperationEvent[]> {
+  const text = await readFile(join(operationsDir, 'events.ndjson'), 'utf8').catch((error) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''
+    throw error
+  })
+  return text.trim().split('\n').filter(Boolean).map((line) => JSON.parse(line) as OperationEvent)
+}
+
+async function defaultDailyFrom(to: string, catchUp: boolean): Promise<string> {
+  return dailyUpdateStart(await allEvents(), () => sourceState().latestSubmittedAt, to, { requireRecord: catchUp })
 }
 
 async function previousPublication() {
@@ -396,13 +405,15 @@ async function discover(from: string, to: string) {
     const missing: string[] = []
     const changed: string[] = []
     const withdrawals: string[] = []
+    const pending = new Set<string>()
     const days: { date: string; largeHolderDocuments: number; changed: boolean }[] = []
     let requests = 0
     for (let date = from; date <= to; date = dateShift(date, 1)) {
       storagePreflight()
       const documents = await listEdinetDocuments(date)
       requests++
-      const plan = planLargeHolderIndexDay(documents, stored, LARGE_HOLDER_PARSER_VERSION)
+      const plan = planLargeHolderIndexDay(documents, stored, LARGE_HOLDER_PARSER_VERSION, pending)
+      for (const id of [...plan.missing, ...plan.changed]) pending.add(id)
       missing.push(...plan.missing)
       changed.push(...plan.changed)
       withdrawals.push(...plan.withdrawals)
@@ -512,7 +523,7 @@ async function main() {
   if (command === 'update-daily') {
     const to = validatedDate(args.get('--to') || todayJst(), 'to')
     const request = dailyUpdateRequest(process.argv.slice(3))
-    const from = validatedDate(request.from ?? await defaultDailyFrom(to), 'from')
+    const from = validatedDate(request.from ?? await defaultDailyFrom(to, request.catchUp), 'from')
     checkDailyUpdateRange(from, to, todayJst(), { givenFrom: request.from != null, catchUp: request.catchUp })
     const result = dryRun ? await dailyLocked(null as never, from, to)
       : await withLock((lock) => dailyLocked(lock, from, to))
