@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
+import { reuseCompletedWeeklyStep } from '@/lib/us-weekly-precheck'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
 
 type StepStatus = 'pending' | 'running' | 'completed' | 'failed'
@@ -242,6 +243,19 @@ function steps(): Step[] {
         'batch:ml-insights',
         'batch:dashboard-cache',
       ],
+    },
+    {
+      // Seconds, reads only, right before the US step: when it would fail its final universe gate (batch:us-ml-health)
+      // at the end of the run, stop now rather than after hours of work (lib/us-weekly-precheck.ts). The JP step before it
+      // stays completed and is resumed on a restart of the same run key (week, data dates, implementation); the precheck
+      // itself runs again unless the US step is completed too. No model changes, no rollback.
+      id: 'us-inputs-precheck',
+      label: 'US weekly input precheck',
+      npmScript: 'batch:us-weekly-precheck',
+      env: {
+        ...baseEnv,
+        STOCKBOARD_SOURCE_DB_PATH: jpDbPath,
+      },
     },
     {
       id: 'us-features-models',
@@ -535,10 +549,13 @@ async function main(): Promise<void> {
 
   const runKey = buildRunKey(configuredSteps)
   const previousState = readState()
+  const completedIds = new Set(previousState?.runKey === runKey
+    ? previousState.steps.filter((step) => step.status === 'completed').map((step) => step.id)
+    : [])
   const reusableSteps = previousState?.runKey === runKey
     ? new Map(
         previousState.steps
-          .filter((step) => step.status === 'completed')
+          .filter((step) => step.status === 'completed' && reuseCompletedWeeklyStep(step.id, completedIds))
           .map((step) => [step.id, step]),
       )
     : new Map<string, StepResult>()
