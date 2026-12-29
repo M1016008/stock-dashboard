@@ -42,7 +42,7 @@ if (process.env.FAKE_FAIL_AT === step) process.exit(3)
 `)
   // run-us-ml-job.ts reads the two feature scripts for its chunk checkpoint; ml-train's command names its file (followed).
   for (const file of ['batch-ml-features.ts', 'batch-ml-physics-features.ts', 'batch-ml-train.ts']) {
-    if (!fs.existsSync(path.join(work, 'scripts', file))) fs.writeFileSync(path.join(work, 'scripts', file), `// fake ${file}, reads FAKE_TRAIN_SETTING\n`)
+    if (!fs.existsSync(path.join(work, 'scripts', file))) fs.writeFileSync(path.join(work, 'scripts', file), `// fake ${file}, reads FAKE_TRAIN_SETTING and FAKE_API_KEY\n`)
   }
   const scripts = Object.fromEntries(STEPS.map((step) => [step, `node step.mjs ${step}`]))
   scripts['batch:ml-train'] = 'node step.mjs batch:ml-train scripts/batch-ml-train.ts'
@@ -142,6 +142,7 @@ async function testLedger(): Promise<void> {
   assert.deepEqual(job(LEDGER).ran, from('batch:ml-train'))
   assert.deepEqual(job({ ...LEDGER, FAKE_TRAIN_SETTING: '2' }).ran, from('batch:ml-train'))
   assert.deepEqual(job({ ...LEDGER, FAKE_TRAIN_SETTING: '2' }).ran, ['batch:ml-pipeline-state'])
+  assert.deepEqual(job({ ...LEDGER, FAKE_TRAIN_SETTING: '2', FAKE_API_KEY: 'k' }).ran, ['batch:ml-pipeline-state'], 'a key is not in the signature')
   assert.deepEqual(job({ ...LEDGER, FAKE_TRAIN_SETTING: '2', US_ML_FEATURE_TICKER_CHUNK_SIZE: '2' }).ran.slice(0, 2),
     ['batch:ml-features@AAPL', 'batch:ml-labels'], 'other chunks are other steps')
 

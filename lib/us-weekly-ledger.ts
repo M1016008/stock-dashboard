@@ -9,7 +9,8 @@
 //   (Codex 1: a step run again with the same input has the same signature, so a chain of signatures could not do this).
 // - The signature: the file's generation (dbGeneration) and latest price date, the step's npm command and every file it
 //   reaches (imports, the scripts and npm scripts it starts), the values of the settings those files name, and the settings
-//   runFullHistory gives the step. Values the children read from .env.local are not in it (never read here).
+//   runFullHistory gives the step. .env.local is never read here: its values count only as the job's own process has them
+//   (its npm line loads it), and keys, tokens, secrets and passwords are left out (they do not change what a step computes).
 // - '(complete)' is written at the end: the foundation trusts the run by it, not by exit 0 (Codex 4: a run that finds another
 //   US ML job active exits 0 without doing anything).
 import { createHash } from 'node:crypto'
@@ -27,6 +28,7 @@ const COMPLETE = '(complete)'
 const STEP_ENV = 'US_ML_LEDGER_STEP'
 const SIGNATURE_ENV = 'US_ML_LEDGER_SIGNATURE'
 type Settings = Record<string, string | undefined>
+const SECRET = /(?:KEY|TOKEN|SECRET|PASSWORD)$/
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 
@@ -96,7 +98,7 @@ export class StepLedger {
     const code = this.code.get(script) ?? stepCode(this.root, script)
     this.code.set(script, code)
     const merged = { ...env, ...given }
-    const values = code.settings.filter((name) => name !== STEP_ENV && name !== SIGNATURE_ENV && merged[name] !== undefined)
+    const values = code.settings.filter((name) => name !== STEP_ENV && name !== SIGNATURE_ENV && !SECRET.test(name) && merged[name] !== undefined)
       .map((name) => [name, merged[name]])
     const settings = JSON.stringify(Object.entries(given).filter(([, value]) => value !== undefined).sort())
     return {
