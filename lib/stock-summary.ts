@@ -16,9 +16,10 @@ export type SessionReturn =
 
 /**
  * 市場の営業日で n 日前の終値からの騰落率（%）。日本株の表の 20日騰落（③ T4、PR #204 の
- * /api/screener。d20 = 基準日から数えて 21 番目に新しい日、終値は = で結ぶ）と同じ数え方。
- * 基準日か n 日前の日に、この銘柄の終値が無ければ値なし（売買停止の日は前の日で埋めない）。
- * 表の SQL は日が 21 本に満たないと一番古い日で数えるが、ここは値なしにする。
+ * /api/screener。基準の日 = 基準日から数えて 21 番目に新しい日（21 本無ければ NULL、pd.d20_full）、
+ * 終値は = で結ぶ）と同じ数え方。日が足りない日は、表もここも値なし（#204 の d5f31ae から同じ）。
+ * 基準日か n 日前の日に、この銘柄の正の終値が無ければ値なし（売買停止の日は前の日で埋めない。
+ * 基準日の終値が 0 円のときも −100% にしない。#204 の c59954c の表と同じ）。
  */
 export function sessionReturn(
   rows: readonly SummaryOhlcvRow[],
@@ -34,7 +35,7 @@ export function sessionReturn(
   const baseDate = ordered[ordered.length - 1 - n]
   if (!baseDate) return { value: null, reason: `${n}営業日前までの値がありません` }
   const current = closeOn(anchorDate)
-  if (current == null || !Number.isFinite(current)) {
+  if (current == null || !Number.isFinite(current) || current <= 0) {
     return { value: null, reason: `${anchorDate} の終値がありません` }
   }
   const base = closeOn(baseDate)

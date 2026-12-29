@@ -43,7 +43,7 @@ const returnCases: [string, SummaryOhlcvRow[], string[], string | null, number, 
   ['基準日が営業日に無い（週末）', full, S, WEEKEND, 5, ng(`${WEEKEND} の終値がありません`)],
   ['n 日前の終値 0', withClose(49, 0), S, A, 20, base20Missing],
   ['n 日前の終値が負', withClose(49, -5), S, A, 20, base20Missing],
-  ['基準日の終値 0 は -100%（表の SQL と同じ）', withClose(69, 0), S, A, 20, ok(-100)],
+  ['基準日の終値 0 は値なし（表の SQL と同じ、#204 の c59954c）', withClose(69, 0), S, A, 20, ng(`${A} の終値がありません`)],
   ['基準日の終値 NaN', withClose(69, Number.NaN), S, A, 20, ng(`${A} の終値がありません`)],
   ['基準日が分からない', full, S, null, 20, ng('基準の営業日が分かりません')],
   // 営業日と基準日を 2 回に分けて読み、間に日が足された形。表の SQL は行のある日を数えるので、基準日を入れる
@@ -53,16 +53,15 @@ for (const [label, rows, sessions, anchor, n, expected] of returnCases) {
   assert.deepEqual(sessionReturn(rows, sessions, anchor, n), expected, label)
 }
 
-// 表の 20日騰落と同じ数え方かを :memory: の SQLite で確かめる。出どころ:
-//   d20 = app/api/screener/route.ts:302-314（DISTINCT date を新しい順に 21 本取り、その一番古い日）。
-//   20日騰落の列は T4（#204、origin/claude/screens-t4-20261228）の route.ts:352
-//   「CASE WHEN d20c.close > 0 THEN 100.0 * (cur.close - d20c.close) / d20c.close END」と、
-//   :474・:479 の = の結び（cur.date = s.date、d20c.date = pd.d20）。
+// 表の 20日騰落と同じ数え方かを :memory: の SQLite で確かめる。出どころは T4（#204、c59954c）の app/api/screener/route.ts:
+//   :319-324 の pd.d20_full（DISTINCT date を新しい順に 21 本取り、21 本あるときだけ一番古い日。足りなければ NULL）、
+//   :358「CASE WHEN d20c.close > 0 AND cur.close > 0 THEN 100.0 * (cur.close - d20c.close) / d20c.close END」、
+//   :485 などの = の結び（cur.date = s.date、d20c.date = pd.d20_full）。この worktree には #204 が無いので写して使う。
 // 表は daily_snapshots の行だけを並べるが、ここは基準日に行の無い銘柄も見るため ohlcv_daily の銘柄を全部並べる。
 // 5・60 日は LIMIT を n+1 に替えた同じ形。
 const tableSql = (n: number) => `
-  WITH pd AS (SELECT (SELECT date FROM (SELECT DISTINCT date FROM ohlcv_daily WHERE date <= ? ORDER BY date DESC LIMIT ${n + 1}) ORDER BY date ASC LIMIT 1) AS d20)
-  SELECT t.ticker, CASE WHEN d20c.close > 0 THEN 100.0 * (cur.close - d20c.close) / d20c.close END AS ret
+  WITH pd AS (SELECT (SELECT CASE WHEN COUNT(*) = ${n + 1} THEN MIN(date) END FROM (SELECT DISTINCT date FROM ohlcv_daily WHERE date <= ? ORDER BY date DESC LIMIT ${n + 1})) AS d20)
+  SELECT t.ticker, CASE WHEN d20c.close > 0 AND cur.close > 0 THEN 100.0 * (cur.close - d20c.close) / d20c.close END AS ret
   FROM (SELECT DISTINCT ticker FROM ohlcv_daily) t CROSS JOIN pd
   LEFT JOIN ohlcv_daily cur ON cur.ticker = t.ticker AND cur.date = ?
   LEFT JOIN ohlcv_daily d20c ON d20c.ticker = t.ticker AND d20c.date = pd.d20
@@ -100,11 +99,14 @@ async function parity(): Promise<number> {
   // 比べが空（全部 null）にならないよう、最新日の 20 日を値で書く: A・F は 50、B〜E は値なし
   const latest = (await client.execute({ sql: tableSql(20), args: [A, A] })).rows.map((r) => r.ret)
   assert.deepEqual(latest, [50, null, null, null, null, 50])
-  // ここだけ違う: 営業日が 21 本に満たないと、表は一番古い日（S[0]）で計算する（LIMIT 21 が少なく返るため）。
-  // lib は値なしにする。
+  // 営業日が 21 本に満たない日は、表もここも値なし（#204 の d5f31ae の前は、表だけ一番古い日で数えていた）
   const short = (await client.execute({ sql: tableSql(20), args: [S[10], S[10]] })).rows[0]
-  assert.equal(short.ret, (100 * (994 - 1000)) / 1000)
+  assert.equal(short.ret, null)
   assert.deepEqual(sessionReturn(full, sessions, S[10], 20), ng('20営業日前までの値がありません'))
+  // 基準日の終値が 0 円の日も、表もここも値なし（−100% にしない。#204 の c59954c）
+  const zero = (await client.execute({ sql: tableSql(20), args: [S[49], S[49]] })).rows.find((r) => r.ticker === 'D')
+  assert.equal(zero?.ret, null)
+  assert.equal(sessionReturn(tickers.D, sessions, S[49], 20).value, null)
   client.close()
   return compared
 }
