@@ -11,7 +11,7 @@ import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 
 export type UsFoundationPaths = { analytics: string; building: string; analog: string; analogBuilding: string }
 
-export function usFoundationPaths(env: NodeJS.ProcessEnv = process.env): UsFoundationPaths {
+export function usFoundationPaths(env: Record<string, string | undefined> = process.env): UsFoundationPaths {
   const analytics = resolveConfiguredStoragePath(path.resolve(
     env.US_ANALYTICS_DB_PATH?.trim()
     || '/Volumes/OWC Express 1M2 80G/stockboard-data/us/stockboard-us.db',

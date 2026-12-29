@@ -210,6 +210,7 @@ async function testEntry(base: string): Promise<void> {
     ['no mark', await practiceRoot(base, 'none'), {}, /has no \.stockboard-practice-root: not a practice root/],
     ['copied mark', await practiceRoot(base, 'copied'), {}, /names .*elsewhere, not .* \(a copied mark is refused\)/],
     ['outside the root', practice, { '--source-db': other.source }, /source .* is not under the practice root/],
+    ['the same file twice', practice, { '--building-db': practice.analytics }, /building .* is the same file as analytics/],
   ] as const) {
     result = practise(target, change)
     assert.equal(result.status, 1, `${name}\n${result.out}`)
@@ -218,6 +219,9 @@ async function testEntry(base: string): Promise<void> {
   const linked = path.join(practice.dir, 'linked.db')
   fs.symlinkSync(practice.analytics, linked)
   assert.match(practise(practice, { '--analytics-db': linked }).out, /analytics .*linked\.db is a link/)
+  const twin = path.join(practice.dir, 'twin.db')
+  fs.linkSync(practice.analytics, twin)
+  assert.match(practise(practice, { '--building-db': twin }).out, /building .*twin\.db is the same file as analytics/)
 
   // P4: a malformed date or a holiday stops before anything; an earlier or a later date than the copy's stops at the entry.
   for (const [date, message] of [
@@ -272,7 +276,7 @@ async function main(): Promise<void> {
   await testValidate(base)
   await testEntry(base)
   fs.rmSync(folder, { recursive: true, force: true })
-  console.log('ok: us-weekly-practice (P2-P8: validate 12 runs, entry 23 runs, no production use; P1 waits for the tail)')
+  console.log('ok: us-weekly-practice (P2-P8: validate 12 runs, entry 25 runs, no production use; P1 waits for the tail)')
 }
 
 main().catch((error) => {

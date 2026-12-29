@@ -89,6 +89,10 @@ export function checkPracticePlaces(
     if (name !== 'analogBuilding' && name !== 'record' && !fs.statSync(real, { throwIfNoEntry: false })?.isFile()) {
       throw new Error(`${name} ${files[name]} is not a file`)
     }
+    const stat = fs.statSync(real, { throwIfNoEntry: false })
+    const same = Object.entries(places).find(([, other]) => other === real
+      || (stat && fs.statSync(other, { throwIfNoEntry: false })?.ino === stat.ino && fs.statSync(other).dev === stat.dev))
+    if (same) throw new Error(`${name} ${files[name]} is the same file as ${same[0]}`)
     places[name] = real
   }
   const rootHit = productionHit(root, production, env)
