@@ -72,7 +72,12 @@ export function useStockFirstScreenData(code: string, analysisDate: string | nul
     fetch(`/api/history/${encodeURIComponent(code)}?${historyParams}`, { cache: 'no-store', signal })
       .then(readJson)
       .then((value: SummaryHistory) => { if (!signal.aborted) setHistory({ key, value }) })
-      .catch(() => { if (!signal.aborted) setHistoryFailedKey(key) })
+      // 読み直しに失敗したら、同じ銘柄・日付の前の値も消して「読めませんでした」を出す（古い値を黙って出し続けない。ステージと同じ。Codex 12/30 2 周目）
+      .catch(() => {
+        if (signal.aborted) return
+        setHistoryFailedKey(key)
+        setHistory((current) => (current?.key === key ? null : current))
+      })
     // 帯・続いた日数・直前の遷移と、概要のタブの 6ステージ（最新の 1 行）を 1 回で
     const stageParams = new URLSearchParams({ granularity: 'daily', count: String(STAGE_HISTORY_COUNT) })
     if (analysisDate) {
@@ -271,7 +276,7 @@ function SixStagePanel({
           <div className="flex flex-wrap items-end gap-3" data-stage-current>
             <StageDigitGroups code={run.code} />
             <div className="flex min-w-0 flex-col gap-[3px] sm:ml-1 sm:pb-[18px]">
-              <span className="font-mono text-[14px] text-[var(--color-text-primary)] max-sm:hidden">{run.code}</span>
+              <span className="font-mono text-[14px] text-[var(--color-text-primary)] max-sm:hidden">{run.code.replaceAll('-', '—')}</span>
               <span className="text-[12.5px] text-[var(--color-text-primary)]">{summarizeStageCode(run.code)}</span>
               <span className="max-sm:hidden"><RunText run={run} latestDate={latestDate} /></span>
             </div>

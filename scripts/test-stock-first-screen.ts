@@ -162,6 +162,11 @@ assert.match(panels, /\{change\.axis\.startsWith\('日'\) \? '' : '（暫定）'
 assert.match(panels, /\{valid \? digit : '—'\}/)
 assert.match(panels, /—＝未判定。黒枠＝変化した桁/)
 assert.match(panels, /const recentCloses = rows\.slice\(-20\)\.map\(\(row\) => row\.close\)/)
+// 読み直しの失敗では、同じ鍵の前の値も消す（A 成功 → B → A に戻って失敗で、古い A を黙って出さない。Codex 12/30 2 周目）
+assert.match(panels, /setHistoryFailedKey\(key\)\s+setHistory\(\(current\) => \(current\?\.key === key \? null : current\)\)/)
+// 大きな 6 桁の字の並びも、未判定は「—」（札・凡例と同じ）
+assert.match(panels, /\{run\.code\.replaceAll\('-', '—'\)\}/)
+assert.doesNotMatch(panels, />\{run\.code\}</)
 assert.match(panels, /\{formatMovingAverage\(smaAt\(rows, period\), recentCloses\)\}/)
 assert.doesNotMatch(panels, /border-\[var\(--color-border-default\)\] px-3 py-2\.5" data-stage-transition|border-t border-\[var\(--color-border-default\)\] pt-1/, '6ステージの欄の線は薄い色（見本）')
 assert.match(panels, /週・月は形成途中の足を含む（暫定）/)
