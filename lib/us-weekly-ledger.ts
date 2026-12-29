@@ -1,7 +1,34 @@
 // lib/us-weekly-ledger.ts
 //
-// report-15 3-2・4-2（部品 3・5）: what the US full-history ML run has done, kept so that a run started again goes on from there.
+// report-15 3-2・4-2（部品 3・5）: the ledger of the steps the US full-history ML run has done (scripts/run-us-ml-job.ts
+// runFullHistory, when the foundation asks for it with US_ML_STEP_LEDGER=1), so that a run started again goes on from there.
+// - It is a table in the .building database itself: it moves with the generation and goes when the .building goes.
+// - A step is written only after it exited 0; a step that stopped half way is never trusted.
+// - A step is skipped only when its signature is the written one and no step before it ran in this run. The first step that
+//   runs throws away every later record in one statement, physics-evaluate's years included, except its own years
+//   (Codex 1: a step run again with the same input has the same signature, so a chain of signatures could not do this).
+// - The signature: the file's generation (dbGeneration) and latest price date, the step's npm command and every file it
+//   reaches (imports, the scripts and npm scripts it starts), the values of the settings those files name, and the settings
+//   runFullHistory gives the step. Values the children read from .env.local are not in it (never read here).
+// - '(complete)' is written at the end: the foundation trusts the run by it, not by exit 0 (Codex 4: a run that finds another
+//   US ML job active exits 0 without doing anything).
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
+import path from 'node:path'
+import type { Client } from '@libsql/client'
+
+import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
+import { IMPORT, importedFile, US_DERIVED_NOT_RULES } from '@/lib/us-derived-generation'
+
+export const LEDGER_TABLE = 'us_ml_step_ledger'
+const VERSION = 1
+const COMPLETE = '(complete)'
+/** Given to each step's process: its record's key and signature (physics-evaluate writes its years with them). */
+const STEP_ENV = 'US_ML_LEDGER_STEP'
+const SIGNATURE_ENV = 'US_ML_LEDGER_SIGNATURE'
+type Settings = Record<string, string | undefined>
+
+const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 
 /**
  * A database file's generation: its inode. A clone, a copy or a .building made again gets a new one; the same file keeps it
@@ -10,3 +37,123 @@ import fs from 'node:fs'
 export function dbGeneration(dbPath: string): string {
   return `ino:${fs.statSync(dbPath, { bigint: true }).ino}`
 }
+
+async function withClient<T>(dbPath: string, use: (client: Client) => Promise<T>): Promise<T> {
+  const client = openExistingGuardedClient(dbPath, 'us-ml-step-ledger')
+  try { return await use(client) } finally { client.close() }
+}
+
+/** A step's code (its npm command, the files it runs and imports, the npm scripts they start) and the setting names in it. */
+export function stepCode(root: string, script: string): { fingerprint: string; settings: string[] } {
+  let commands: Record<string, string> = {}
+  try { commands = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).scripts ?? {} } catch { /* all missing */ }
+  const found: Record<string, string> = {}
+  const settings = new Set<string>()
+  const pending = [`npm:${script}`]
+  while (pending.length > 0) {
+    const item = pending.pop()!
+    if (item in found || item in US_DERIVED_NOT_RULES) continue
+    const npm = item.startsWith('npm:')
+    let text: string | undefined = npm ? commands[item.slice(4)] : undefined
+    if (!npm) try { text = fs.readFileSync(path.join(root, item), 'utf8') } catch { text = undefined }
+    found[item] = text == null ? 'missing' : sha(text)
+    if (text == null) continue
+    for (const match of text.matchAll(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)) settings.add(match[0])
+    for (const match of text.matchAll(/['"` ](batch:[\w:-]+)/g)) pending.push(`npm:${match[1]}`)
+    if (npm) for (const match of text.matchAll(/scripts\/[\w./-]+\.ts/g)) pending.push(match[0])
+    else for (const match of text.matchAll(IMPORT)) {
+      const next = importedFile(root, item, match.slice(1).find(Boolean)!)
+      if (next) pending.push(next)
+    }
+  }
+  return { fingerprint: sha(JSON.stringify(Object.entries(found).sort())), settings: [...settings].sort() }
+}
+
+const chunk = (given: Settings) => {
+  const start = given.ML_TICKER_START ?? given.ML_PHYSICS_TICKER_START
+  return start ? ` ${start}..${given.ML_TICKER_END ?? given.ML_PHYSICS_TICKER_END}` : ''
+}
+
+export class StepLedger {
+  private readonly seen: string[] = []
+  private ran = false
+  private readonly code = new Map<string, ReturnType<typeof stepCode>>()
+
+  private constructor(readonly dbPath: string, readonly root: string, readonly generation: string, readonly priceDate: string) {}
+
+  static async open(dbPath: string, root: string): Promise<StepLedger> {
+    const priceDate = await withClient(dbPath, async (client) => {
+      await client.execute(`CREATE TABLE IF NOT EXISTS ${LEDGER_TABLE} (step TEXT NOT NULL, part TEXT NOT NULL DEFAULT '',
+        signature TEXT NOT NULL, seconds REAL, finished_at INTEGER NOT NULL DEFAULT (unixepoch()), PRIMARY KEY (step, part))`)
+      return String((await client.execute('SELECT MAX(date) AS date FROM ohlcv_daily')).rows[0]?.date ?? '')
+    })
+    const ledger = new StepLedger(dbPath, root, dbGeneration(dbPath), priceDate)
+    console.log(`US ML step ledger: ${dbPath} (${ledger.generation}, prices to ${priceDate || 'none'})`)
+    return ledger
+  }
+
+  signature(script: string, env: Settings, given: Settings): { key: string; signature: string } {
+    const code = this.code.get(script) ?? stepCode(this.root, script)
+    this.code.set(script, code)
+    const merged = { ...env, ...given }
+    const values = code.settings.filter((name) => name !== STEP_ENV && name !== SIGNATURE_ENV && merged[name] !== undefined)
+      .map((name) => [name, merged[name]])
+    const settings = JSON.stringify(Object.entries(given).filter(([, value]) => value !== undefined).sort())
+    return {
+      key: `${script} ${sha(settings).slice(0, 12)}`,
+      signature: sha(JSON.stringify({ VERSION, script, generation: this.generation, priceDate: this.priceDate, code: code.fingerprint, values, settings })).slice(0, 32),
+    }
+  }
+
+  /** Runs the step unless it may be skipped; `run` gets the settings that name its record. */
+  async step(script: string, env: Settings, given: Settings, run: (extra: Record<string, string>) => Promise<void>): Promise<void> {
+    const { key, signature } = this.signature(script, env, given)
+    if (!this.ran) {
+      const written = await withClient(this.dbPath, async (client) => (await client.execute({
+        sql: `SELECT signature FROM ${LEDGER_TABLE} WHERE step = ? AND part = ''`, args: [key] })).rows[0]?.signature)
+      if (written === signature) {
+        this.seen.push(key)
+        console.log(`US ML ledger: RESUME ${script}${chunk(given)} (done with the same signature)`)
+        return
+      }
+      this.ran = true
+      await withClient(this.dbPath, (client) => client.execute({
+        sql: `DELETE FROM ${LEDGER_TABLE} WHERE step NOT IN (SELECT value FROM json_each(?)) AND NOT (step = ? AND part <> '')`,
+        args: [JSON.stringify(this.seen), key] }))
+      console.log(`US ML ledger: RUN ${script}${chunk(given)} (${written ? 'signature changed' : 'not done'}) and every step after it`)
+    }
+    const started = Date.now()
+    await run({ [STEP_ENV]: key, [SIGNATURE_ENV]: signature })
+    await withClient(this.dbPath, (client) => client.execute({
+      sql: `INSERT OR REPLACE INTO ${LEDGER_TABLE} (step, part, signature, seconds) VALUES (?, '', ?, ?)`,
+      args: [key, signature, (Date.now() - started) / 1000] }))
+  }
+
+  async complete(): Promise<void> {
+    await withClient(this.dbPath, (client) => client.execute({
+      sql: `INSERT OR REPLACE INTO ${LEDGER_TABLE} (step, part, signature) VALUES (?, '', ?)`,
+      args: [COMPLETE, JSON.stringify({ generation: this.generation, priceDate: this.priceDate })] }))
+  }
+}
+
+/** Why the ledger does not show a finished run in this file for this price date (null: it does). */
+export async function ledgerIncomplete(dbPath: string, priceDate: string): Promise<string | null> {
+  const written = await withClient(dbPath, async (client) => {
+    const table = await client.execute({ sql: `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`, args: [LEDGER_TABLE] })
+    return table.rows.length === 0 ? undefined
+      : (await client.execute({ sql: `SELECT signature FROM ${LEDGER_TABLE} WHERE step = ? AND part = ''`, args: [COMPLETE] })).rows[0]?.signature
+  })
+  const expected = JSON.stringify({ generation: dbGeneration(dbPath), priceDate })
+  return written === expected ? null : `the ledger's end is ${written == null ? 'missing' : String(written)}, expected ${expected}`
+}
+
+/** physics-evaluate's years (report-15 4-2): the record given to the step, a year's record, and the statement that writes it. */
+export function ledgerFromEnv(env: Settings = process.env): { step: string; signature: string } | null {
+  const step = env[STEP_ENV]?.trim()
+  const signature = env[SIGNATURE_ENV]?.trim()
+  return step && signature ? { step, signature } : null
+}
+export const ledgerPartQuery = (ledger: { step: string }, part: string) => ({
+  sql: `SELECT signature FROM ${LEDGER_TABLE} WHERE step = ? AND part = ?`, args: [ledger.step, part] })
+export const ledgerPartWrite = (ledger: { step: string; signature: string }, part: string) => ({
+  sql: `INSERT OR REPLACE INTO ${LEDGER_TABLE} (step, part, signature) VALUES (?, ?, ?)`, args: [ledger.step, part, ledger.signature] })

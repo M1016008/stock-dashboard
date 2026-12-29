@@ -17,6 +17,7 @@ import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { fullGenerationMetadata, incrementalProblems, readGenerationMeta, usDerivedRules } from '@/lib/us-derived-generation'
 import { usFoundationPaths } from '@/lib/us-weekly-paths'
+import { ledgerIncomplete } from '@/lib/us-weekly-ledger'
 import { and, eq } from 'drizzle-orm'
 
 const {
@@ -712,7 +713,12 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
       US_ML_SKIP_PHYSICS_CANDIDATES: '0',
       US_ML_SKIP_INSIGHTS: '0',
       US_ML_SKIP_SHORT_LABELS: '0',
+      // report-15 3-2: the steps done are kept in the .building; started again, the run goes on after them.
+      US_ML_STEP_LEDGER: '1',
     })
+    // Codex 4: exit 0 is not enough (a run that finds another US ML job active does nothing and exits 0).
+    const unfinished = await ledgerIncomplete(adjustedShadowDbPath, priceDate)
+    if (unfinished) throw new Error(`US adjusted foundation: the full-history ML did not finish in ${adjustedShadowDbPath} (${unfinished})`)
     await writeAnalyticsMetadata(adjustedShadowDbPath, 'derived_price_basis', US_ADJUSTED_PRICE_BASIS)
     await writeAnalyticsMetadata(adjustedShadowDbPath, 'derived_price_date', priceDate)
     // The record the weekly's short path compares with (lib/us-derived-generation.ts): this full generation's date and rules.

@@ -17,7 +17,7 @@ import { ohlcvHistoryAtLeastSql } from '@/lib/db/ohlcv-history-sql'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { guardForDatabase, requiresExternalStorageGuard } from '@/lib/storage/external-storage-guard'
 import { sqliteCliReadArgs } from '@/lib/storage/sqlite-cli-read'
-import { dbGeneration } from '@/lib/us-weekly-ledger'
+import { dbGeneration, StepLedger } from '@/lib/us-weekly-ledger'
 
 const DEFAULT_US_ANALYTICS_DB = '/Volumes/OWC Express 1M2 80G/stockboard-data/us/stockboard-us.db'
 const US_ML_LOCK_PATH = path.join(
@@ -41,6 +41,8 @@ type ChunkCheckpoint = {
 }
 
 let usMlLockOwned = false
+/** report-15 3-2: the full history's ledger while runFullHistory runs with US_ML_STEP_LEDGER=1; every runNpm goes through it. */
+let activeLedger: StepLedger | null = null
 
 function pidExists(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false
@@ -307,7 +309,9 @@ async function runFeatureJobInTickerChunks(
   const totalChunks = Math.ceil(tickers.length / chunkSize)
   const signature = chunkCheckpointSignature(script, env, overrides, tickers, chunkSize)
   const checkpointFile = chunkCheckpointPath(script, env, signature)
-  const completedChunks = readChunkCheckpoint(checkpointFile, signature)
+  // With the ledger the chunks are its steps: a chunk is skipped only while no step before it ran again, which this checkpoint
+  // cannot see (report-15 3-2, Codex 1).
+  const completedChunks = activeLedger ? new Set<string>() : readChunkCheckpoint(checkpointFile, signature)
   console.log(`${script}: splitting ${tickers.length} active tickers into ${totalChunks} process chunks of up to ${chunkSize}`)
 
   for (let offset = 0; offset < tickers.length; offset += chunkSize) {
@@ -328,7 +332,7 @@ async function runFeatureJobInTickerChunks(
       [options.targetEndEnv]: end,
     })
     completedChunks.add(chunkKey)
-    writeChunkCheckpoint(checkpointFile, signature, completedChunks)
+    if (!activeLedger) writeChunkCheckpoint(checkpointFile, signature, completedChunks)
   }
 }
 
@@ -436,7 +440,10 @@ function earliestPhysicsTrainingDate(env: NodeJS.ProcessEnv): string | null {
   return dates.sort().at(-1) ?? null
 }
 
-async function runNpm(script: string, env: NodeJS.ProcessEnv, overrides: EnvOverrides = {}): Promise<void> {
+async function runNpm(script: string, env: NodeJS.ProcessEnv, overrides: EnvOverrides = {}, viaLedger = true): Promise<void> {
+  if (activeLedger && viaLedger) {
+    return activeLedger.step(script, env, overrides, (extra) => runNpm(script, env, { ...overrides, ...extra }, false))
+  }
   const attempts = numberEnv('US_ML_STEP_MAX_ATTEMPTS', 3)
   const retryDelaySeconds = numberEnv('US_ML_STEP_RETRY_DELAY_SECONDS', 300)
   let lastError: unknown = null
@@ -474,6 +481,7 @@ async function runFullHistory(
     exactForwardExtremaRecomputeBars(horizons.split(',').map(Number)),
   )
   const physicsEvalWindow = physicsEvaluationWindow(env, weeklyRecentDays)
+  activeLedger = env.US_ML_STEP_LEDGER === '1' ? await StepLedger.open(env.STOCKBOARD_DB_PATH!, process.cwd()) : null
 
   if (!options.skipPms) {
     await runNpm('batch:physical-momentum:us-full', env, {
@@ -687,6 +695,8 @@ async function runFullHistory(
   await runNpm('batch:ml-accuracy-health', env, {
     ML_ACCURACY_STRICT: '1',
   })
+  await activeLedger?.complete()
+  activeLedger = null
 }
 
 async function runDailyServing(env: NodeJS.ProcessEnv): Promise<void> {
