@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { createClient } from '@libsql/client'
 import {
-  formatPrice, formatSignedPercent, formatYenCompact, businessKindOf, parseConsolidatedBusiness, sessionReturn, toneClass,
+  formatLargeJp, formatPrice, formatSignedPercent, formatSignedPrice, businessKindOf, parseConsolidatedBusiness, sessionReturn, toneClass,
   type BusinessSegment, type ConsolidatedBusiness, type SessionReturn, type SummaryOhlcvRow,
 } from '@/lib/stock-summary'
 
@@ -152,20 +152,21 @@ for (const [input, kind] of [['【単独事業】ソフト100【海外】52，�
 assert.equal(parseConsolidatedBusiness('【単独事業】ソフト100【海外】52，北米30'), null, '上の 1 つ目は文のまま出る形')
 
 // ---- 3. 表示の形 ----
+// 決まり 2.4 と #200 の lib/table-format.ts と同じ形（マイナスは「−」、0 は符号なし、有効数字 3〜4 桁。⑤の読み 12/30）
 const yenCases: [number | null | undefined, string][] = [
-  [0, '0'], [9999, '9,999'], [1e4, '1万'], [15_000, '2万'], [99_949_999, '9,995万'],
-  [1e8, '1億'], [1.25e8, '1.3億'], [9.94e9, '99.4億'], [1e10, '100億'], [1.234e10, '123億'], [1.82e11, '1,820億'],
-  [1e12, '1兆'], [1.25e12, '1.25兆'], [1.234e13, '12.34兆'],
-  [-9999, '-9,999'], [-1e4, '-1万'], [-1.5e8, '-1.5億'], [-1e12, '-1兆'],
+  [0, '0'], [9999, '9,999'], [1e4, '1.00万'], [15_000, '1.50万'], [1_862_000, '186.2万'], [99_949_999, '9,995万'],
+  [1e8, '1.00億'], [1.25e8, '1.25億'], [5.29e9, '52.9億'], [9.94e9, '99.4億'], [1e10, '100.0億'], [1.234e10, '123.4億'], [1.82e11, '1,820億'],
+  [1e12, '1.00兆'], [1.15e12, '1.15兆'], [1.234e13, '12.3兆'],
+  [-9999, '−9,999'], [-1e4, '−1.00万'], [-1.5e8, '−1.50億'], [-1e12, '−1.00兆'],
   [null, '—'], [undefined, '—'], [Number.NaN, '—'], [Infinity, '—'], [-Infinity, '—'],
-  // 丸めて上の単位に届いたら上の単位。負の数も同じ丸め、-0 は出さない
-  [99_999_999, '1億'], [999_999_999_999, '1兆'], [9999.5, '1万'], [-15_000, '-2万'], [-0.4, '0'],
+  // 丸めて上の単位に届いたら上の単位。負の数も同じ丸め、−0 は出さない
+  [99_999_999, '1.00億'], [999_999_999_999, '1.00兆'], [9999.5, '1.00万'], [-15_000, '−1.50万'], [-0.4, '0'],
 ]
-for (const [value, expected] of yenCases) assert.equal(formatYenCompact(value), expected, `yen ${value}`)
+for (const [value, expected] of yenCases) assert.equal(formatLargeJp(value), expected, `large ${value}`)
 
 const pctCases: [number | null | undefined, string, string][] = [
-  [12.5, '+12.50%', 'up'], [-3.456, '-3.46%', 'down'], [0.01, '+0.01%', 'up'], [-0.01, '-0.01%', 'down'],
-  [0, '0.00%', 'neutral'], [-0, '0.00%', 'neutral'], [100, '+100.00%', 'up'],
+  [12.5, '+12.50%', 'up'], [-3.456, '−3.46%', 'down'], [0.01, '+0.01%', 'up'], [-0.01, '−0.01%', 'down'],
+  [0, '0.00%', 'neutral'], [-0, '0.00%', 'neutral'], [0.004, '0.00%', 'neutral'], [-0.004, '0.00%', 'neutral'], [100, '+100.00%', 'up'],
   [null, '—', 'neutral'], [undefined, '—', 'neutral'], [Number.NaN, '—', 'neutral'], [Infinity, '—', 'neutral'], [-Infinity, '—', 'neutral'],
 ]
 for (const [value, text, tone] of pctCases) {
@@ -174,10 +175,18 @@ for (const [value, text, tone] of pctCases) {
 }
 
 const priceCases: [number | null | undefined, string][] = [
-  [1234.56, '1,234.6'], [1234, '1,234'], [-5.25, '-5.3'], [0.05, '0.1'], [1e6, '1,000,000'], [0, '0'],
-  [null, '—'], [undefined, '—'], [Number.NaN, '—'], [Infinity, '—'], [-0, '0'],
+  [1234.56, '1,234.6'], [1234, '1,234'], [645.5, '645.5'], [-5.25, '−5.3'], [0.05, '0.1'], [1e6, '1,000,000'], [0, '0'],
+  [null, '—'], [undefined, '—'], [Number.NaN, '—'], [Infinity, '—'], [-0, '0'], [-0.04, '0.0'],
 ]
 for (const [value, expected] of priceCases) assert.equal(formatPrice(value), expected, `price ${value}`)
+const signedPriceCases: [number | null | undefined, string][] = [
+  [12, '+12'], [12.34, '+12.3'], [-5.25, '−5.3'], [0, '0'], [-0, '0'], [0.04, '0.0'], [-0.04, '0.0'], [null, '—'],
+]
+for (const [value, expected] of signedPriceCases) assert.equal(formatSignedPrice(value), expected, `signed price ${value}`)
+// マイナスの字は「−」（U+2212）だけ。ASCII の「-」を数の前に出さない
+for (const text of [...yenCases.map(([v]) => formatLargeJp(v)), ...pctCases.map(([v]) => formatSignedPercent(v)), ...priceCases.map(([v]) => formatPrice(v))]) {
+  assert.doesNotMatch(text, /^-/, text)
+}
 
 parity().then((compared) => {
   console.log(`stock-summary tests passed: sessionReturn ${returnCases.length} cases + ${compared} SQL parity checks, `

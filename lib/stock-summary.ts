@@ -122,35 +122,69 @@ export function parseConsolidatedBusiness(text: string | null | undefined): Cons
   return { kind, segments, overseas, overseasLabel }
 }
 
-/** 円の大きな数を見本の形（1,820億・1.25兆・3,400万）に。丸めて上の単位に届いたら上の単位で出す */
-export function formatYenCompact(value: number | null | undefined): string {
+// 数の書き方は決まり 2.4 と、表の部品（#200 の lib/table-format.ts）と同じ形にする（⑤の読み 12/30）。
+// マイナスは「−」、0 は符号なし、大きな数は 万・億・兆で有効数字 3〜4 桁。
+// #200 と S1 の両方が入ったら、ここの関数は lib/table-format.ts に寄せて 1 つにする（docs/REVIEW_BACKLOG.md）
+const MINUS = '−'
+
+function grouped(value: number, digits: number): string {
+  return value.toLocaleString('ja-JP', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+}
+
+/** 0 に丸まった値（0・0.0・0.00）には符号を付けない */
+function signed(text: string, negative: boolean, plus = false): string {
+  if (/^0(?:\.0+)?$/.test(text)) return text
+  return negative ? `${MINUS}${text}` : plus ? `+${text}` : text
+}
+
+const LARGE_UNITS = [
+  { size: 1e4, label: '万' },
+  { size: 1e8, label: '億' },
+  { size: 1e12, label: '兆' },
+] as const
+
+/** 大きな数（出来高・売買代金・時価総額）: 万・億・兆、有効数字 3〜4 桁（186.2万・52.9億・1.15兆・1,820億）。1 万より小さい数は整数 */
+export function formatLargeJp(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—'
   const abs = Math.abs(value)
-  const sign = value < 0 ? '-' : ''
-  const format = (amount: number, digits: number) => {
-    const text = amount.toLocaleString('ja-JP', { maximumFractionDigits: digits })
-    return text === '0' ? '0' : `${sign}${text}`
+  let index = LARGE_UNITS.findLastIndex((unit) => abs >= unit.size)
+  if (index < 0) {
+    const text = grouped(Math.round(abs), 0)
+    return text === '10,000' ? signed('1.00万', value < 0) : signed(text, value < 0)
   }
-  if (abs >= 1e12 || Math.round(abs / 1e8) >= 1e4) return `${format(abs / 1e12, 2)}兆`
-  if (abs >= 1e10 || Number((abs / 1e8).toFixed(1)) >= 100) return `${format(Math.round(abs / 1e8), 0)}億`
-  if (abs >= 1e8 || Math.round(abs / 1e4) >= 1e4) return `${format(abs / 1e8, 1)}億`
-  if (abs >= 1e4 || Math.round(abs) >= 1e4) return `${format(Math.round(abs / 1e4), 0)}万`
-  return format(Math.round(abs), 0)
+  for (;;) {
+    const scaled = abs / LARGE_UNITS[index].size
+    const digits = scaled >= 1000 ? 0 : scaled >= 10 ? 1 : 2
+    const rounded = Math.round(scaled * 10 ** digits) / 10 ** digits
+    // 9,999.6万 は 1.00億 にする（上の単位が有るとき）
+    if (rounded >= 10000 && index < LARGE_UNITS.length - 1) {
+      index += 1
+      continue
+    }
+    return signed(grouped(rounded, digits), value < 0) + LARGE_UNITS[index].label
+  }
 }
 
-/** 表（日本株 従来テクニカル）と同じ、符号つきで小数 2 桁 */
+/** 騰落率: 小数 2 桁、+1.23%／−0.45%／0.00%（0 に丸まる値は符号なし） */
 export function formatSignedPercent(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—'
-  return `${value > 0 ? '+' : ''}${value.toFixed(2)}%`
+  return `${signed(Math.abs(value).toFixed(2), value < 0, value > 0)}%`
 }
 
+/** 株価: 桁区切り、小数なし（小数がある値だけ 1 桁） */
 export function formatPrice(value: number | null | undefined): string {
   if (value == null || !Number.isFinite(value)) return '—'
-  return (value || 0).toLocaleString('ja-JP', { maximumFractionDigits: 1 })
+  return signed(grouped(Math.abs(value), Number.isInteger(value) ? 0 : 1), value < 0)
 }
 
-/** 上昇＝赤・下落＝青（globals.css の .up・.down、決まり 12/26） */
+/** 前日比の値幅: +12／−5.3／0 */
+export function formatSignedPrice(value: number | null | undefined): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return signed(grouped(Math.abs(value), Number.isInteger(value) ? 0 : 1), value < 0, value > 0)
+}
+
+/** 上昇＝赤・下落＝青（globals.css の .up・.down、決まり 12/26）。小数 2 桁で 0 になる値は変化なし（formatSignedPercent と同じ丸め） */
 export function toneClass(value: number | null | undefined): string {
-  if (value == null || !Number.isFinite(value) || value === 0) return 'neutral'
+  if (value == null || !Number.isFinite(value) || Math.abs(value).toFixed(2) === '0.00') return 'neutral'
   return value > 0 ? 'up' : 'down'
 }
