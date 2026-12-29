@@ -356,7 +356,7 @@ async function loadBaseSnapshotRows(date: string): Promise<BaseSnapshotRow[]> {
       u.shares_outstanding,
       CASE WHEN w1.close > 0 THEN 100.0 * (cur.close - w1.close) / w1.close END AS perf_pct_1w,
       CASE WHEN m1.close > 0 THEN 100.0 * (cur.close - m1.close) / m1.close END AS perf_pct_1m,
-      CASE WHEN d20c.close > 0 THEN 100.0 * (cur.close - d20c.close) / d20c.close END AS return_20d,
+      CASE WHEN d20c.close > 0 AND cur.close > 0 THEN 100.0 * (cur.close - d20c.close) / d20c.close END AS return_20d,
       CASE WHEN m3.close > 0 THEN 100.0 * (cur.close - m3.close) / m3.close END AS perf_pct_3m,
       CASE WHEN m6.close > 0 THEN 100.0 * (cur.close - m6.close) / m6.close END AS perf_pct_6m,
       CASE WHEN ytd.close > 0 THEN 100.0 * (cur.close - ytd.close) / ytd.close END AS perf_pct_ytd,
