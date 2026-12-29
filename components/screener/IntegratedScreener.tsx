@@ -732,7 +732,7 @@ export function IntegratedScreener() {
     text('majorCategory', '60分類', 'w-[128px]', 'font-medium'),
     { key: 'stage', label: 'ステージ 日｜週｜月', group: '状態', sortKey: 'stageCode', width: 'w-[150px]', cell: (row) => <StageCode stages={row.stageCode} size="sm" className="align-middle" /> },
     {
-      // 20 営業日前からの終値の線。20 営業日前に株価がある銘柄は、線の両端が 20日騰落と同じ 2 日（新しく上場した銘柄は、株価のある日からの短い線。#204 の試験 NEW1）。並べ替えない
+      // 20 営業日前からの終値の線。線の両端は 20日騰落と同じ 2 日（どちらかの日の終値が無い銘柄は線も「—」。#204 の 7e1945f）。並べ替えない
       key: 'sparkline20d', label: '20日の値動き', group: '値動き', width: 'w-[104px]',
       cell: (row) => sparklines?.response !== response
         ? <span className="inline-block h-[24px] w-[92px]" aria-hidden="true" />

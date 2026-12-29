@@ -270,13 +270,15 @@ export function interpretNaturalLanguageLocally(query: string): RawNaturalLangua
     assume('大型株', '時価総額 >= 5,000億円を推奨閾値として提案', ['marketCap'])
   }
 
-  // 終値（③ T3b）。「終値1,000円以下」「株価 500円以上」のように、円と向き（以上・以下など）があるときだけ（Codex 12/30）
-  const priceMatch = text.match(/(?:終値|株価)[^0-9]{0,8}(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s*円/)
+  // 終値（③ T3b）。「終値1,000円以下」「株価は500円未満」のように、円のすぐ後に向きがあるときだけ（Codex 12/30 1・2 周目）。
+  // 「株価」と数の間は「が・は・:」だけ（「株価が上昇、配当100円以上」の配当や、後ろの別の条件の「以下」を拾わない）。
+  // 未満・超は境い目を含めない
+  const priceMatch = text.match(/(?:終値|株価)\s*(?:が|は|[:：])?\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)\s*円\s*(以下|以内|未満|以上|超|を超える|より高い?)/)
   const priceValue = priceMatch ? finiteNumber(priceMatch[1].replaceAll(',', '')) : null
   if (priceMatch && priceValue != null) {
-    const start = priceMatch.index ?? 0
-    const context = text.slice(start, start + priceMatch[0].length + 8)
-    if (/以下|未満|以内|以上|超|より高/.test(context)) add({ metric: 'price', operator: comparisonOperator(context, 'gte'), value: priceValue })
+    const word = priceMatch[2]
+    const operator = word === '未満' ? 'lt' : word === '以下' || word === '以内' ? 'lte' : word === '以上' ? 'gte' : 'gt'
+    add({ metric: 'price', operator, value: priceValue })
   }
 
   const revenueGrowth = explicit(/(?:売上|売上高)[^0-9]{0,12}(\d+(?:\.\d+)?)\s*%/)
