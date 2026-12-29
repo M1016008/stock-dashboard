@@ -116,6 +116,7 @@ assert.match(panels, /formatPrice\(smaAt\(rows, period\)\)/, '凡例に最新の
 for (const label of ['3か月', '6か月', '1年']) assert.match(panels, new RegExp(`label: '${label}'`))
 assert.doesNotMatch(chart, /onTimeScaleLayoutChange = /, '既定は何もしない（米国株・ほかの画面は変わらない）')
 assert.match(chart, /const notify = onTimeScaleLayoutChangeRef\.current\n\s+if \(!notify\) return/)
+assert.match(chart, /if \(reportsLayout\) chart\.timeScale\(\)\.subscribeSizeChange/, '幅の購読も渡したときだけ')
 assert.doesNotMatch(read('components/us/stock-detail/UsChartWorkspace.tsx'), /onTimeScaleLayoutChange/)
 // 帯：色は lib/stage-colors.ts、呼び名は STAGE_LABELS
 assert.match(bandSource, /fill=\{STAGE_BORDER_COLORS\[segment\.stage\]\}/)

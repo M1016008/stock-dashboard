@@ -745,10 +745,12 @@ export function CandlestickChart({
     }
     paintSelectedRange()
     paintTwoYearLineExtensions()
-    scheduleTwoYearLineExtensionPaint()
+    // 足の位置を知らせるのは、onTimeScaleLayoutChange を渡されたときだけ（ほかの画面の動きは変えない）
+    const reportsLayout = Boolean(onTimeScaleLayoutChangeRef.current)
+    if (reportsLayout) scheduleTwoYearLineExtensionPaint()
     chart.timeScale().subscribeVisibleTimeRangeChange(emitVisibleRange)
     chart.timeScale().subscribeVisibleLogicalRangeChange(repaintTwoYearLineExtensions)
-    chart.timeScale().subscribeSizeChange(repaintTwoYearLineExtensions)
+    if (reportsLayout) chart.timeScale().subscribeSizeChange(repaintTwoYearLineExtensions)
     chartRef.current = chart
     const readyTimer = window.setTimeout(() => {
       applyingRangeRef.current = false
@@ -784,7 +786,7 @@ export function CandlestickChart({
       window.clearTimeout(readyTimer)
       chart.timeScale().unsubscribeVisibleTimeRangeChange(emitVisibleRange)
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(repaintTwoYearLineExtensions)
-      chart.timeScale().unsubscribeSizeChange(repaintTwoYearLineExtensions)
+      if (reportsLayout) chart.timeScale().unsubscribeSizeChange(repaintTwoYearLineExtensions)
       paintTwoYearLineExtensionsRef.current = () => {}
       twoYearSeriesEntriesRef.current = []
       twoYearLineExtensionRef.current?.replaceChildren()
