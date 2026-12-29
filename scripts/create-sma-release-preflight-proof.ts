@@ -170,6 +170,9 @@ export function acceptEndedEmpties(pendingEmpty: number, target: string, source:
   if (payload?.tickers != null || payload?.limit != null || payload?.slaTargetDate !== target || payload?.pendingEmpty !== pendingEmpty
     || payload?.pendingTargetMissing !== logged.pendingTargetMissing || payload?.temporaryNotFound !== logged.temporaryNotFound
     || payload?.deferred !== logged.deferred || String(payload?.promotionGuardTriggered) !== logged.promotionGuardTriggered) return null
+  // 日次の末尾の取り込みの回だけ (scripts/update-us-latest.ts が US_HISTORY_FROM・US_TARGET_END_DATE を期待する日にする)。前の期間 (US_BACKFILL_EARLY) や
+  // 全期間 (US_OHLCV_FORCE_FULL_REFRESH) を頼んで空になった銘柄は、持っている最後の日と end_date だけでは分けられないので通さない (12/30 の Codex の指摘 3)。
+  if (payload?.historyFrom !== target || payload?.targetEndDate !== target || payload?.forceFullRefresh !== false) return null
   if (rows.length !== pendingEmpty || new Set(rows.map((row) => row.ticker)).size !== rows.length) return null
   const accepted: UsEmptyEndedTicker[] = []
   for (const row of rows) {

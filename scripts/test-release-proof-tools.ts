@@ -68,8 +68,9 @@ import { DatabaseSync } from 'node:sqlite'
   // 合成の銘柄は、どれも「最終日の 1 日分だけ足りない」形 (12/29 の直しの前は IBO の最後の値が 11-20 だった。足りない 4 取引日は今は止まる、下の試験)。
   const ibo = { ticker: 'IBO', status: 'PENDING', statusReason: 'EMPTY_RESPONSE', lastObservedTargetDate: '2026-11-27', lastSuccessDataDate: '2026-11-25', endDate: '2026-11-26', heldLastDate: '2026-11-25' }
   const runLog = { targets: 11571, activeInvestable: 11571, slaTargetDate: '2026-11-27', succeeded: 11467, rows: 11591 }
-  const payload = (over: Record<string, unknown> = {}) => JSON.stringify({ limit: null, tickers: null, slaTargetDate: '2026-11-27', pendingEmpty: 1,
-    pendingTargetMissing: 83, temporaryNotFound: 0, deferred: 0, promotionGuardTriggered: false, ...over })
+  // payload の historyFrom・targetEndDate・forceFullRefresh は、12/29 の本物の回 1635 の payload の形 (日次の回は対象の日・false) を当てた。
+  const payload = (over: Record<string, unknown> = {}) => JSON.stringify({ historyFrom: '2026-11-27', targetEndDate: '2026-11-27', forceFullRefresh: false,
+    limit: null, tickers: null, slaTargetDate: '2026-11-27', pendingEmpty: 1, pendingTargetMissing: 83, temporaryNotFound: 0, deferred: 0, promotionGuardTriggered: false, ...over })
   const run = { id: 1532, status: 'partial', startedAt: 100, finishedAt: 200, totalTickers: 11571, succeeded: 11467, failed: 0, rowsInserted: 11591, payloadJson: payload() }
   const ev = (rows: any[], over: Record<string, unknown> = {}) => ({ run: { ...run, payloadJson: payload({ pendingEmpty: rows.length }), ...over }, rows })
   const withEmpty = (n: number) => ({ ...completion, pendingEmpty: n })
@@ -125,7 +126,7 @@ import { DatabaseSync } from 'node:sqlite'
     const at = (target: string, endDate: string, heldLastDate: string) => {
       const row = { ...ibo, lastObservedTargetDate: target, endDate, heldLastDate, lastSuccessDataDate: heldLastDate }
       const log1 = { ...runLog, slaTargetDate: target }
-      const run1 = { ...run, payloadJson: payload({ slaTargetDate: target, pendingEmpty: 1 }) }
+      const run1 = { ...run, payloadJson: payload({ historyFrom: target, targetEndDate: target, slaTargetDate: target, pendingEmpty: 1 }) }
       return acceptEndedEmpties(1, target, { run: run1, rows: [row] }, log1, { ...withEmpty(1), latest: target })
     }
     assert.equal(at('2026-12-29', '2026-12-28', '2026-12-24')?.tickers.length, 1, 'across 12/25 and the weekend')
@@ -139,7 +140,8 @@ import { DatabaseSync } from 'node:sqlite'
   // JATT・SYY end 12-17 / 最後 12-16、その日の行が無い 74)。回の数 (対象の数・成功・行) は合わせて作った。
   {
     const target = '2026-12-18'; const log19 = { targets: 11563, activeInvestable: 11563, slaTargetDate: target, succeeded: 11486, rows: 11500 }
-    const pay19 = (n: number) => JSON.stringify({ limit: null, tickers: null, slaTargetDate: target, pendingEmpty: n, pendingTargetMissing: 74, temporaryNotFound: 0, deferred: 0, promotionGuardTriggered: false })
+    const pay19 = (n: number) => JSON.stringify({ historyFrom: target, targetEndDate: target, forceFullRefresh: false, limit: null, tickers: null, slaTargetDate: target,
+      pendingEmpty: n, pendingTargetMissing: 74, temporaryNotFound: 0, deferred: 0, promotionGuardTriggered: false })
     const run19 = (n: number) => ({ id: 1603, status: 'partial', startedAt: 100, finishedAt: 200, totalTickers: 11563, succeeded: 11486, failed: 0, rowsInserted: 11500, payloadJson: pay19(n) })
     const c19 = (n: number) => ({ status: 'partial', failed: 0, pendingEmpty: n, pendingTargetMissing: 74, temporaryNotFound: 0, deferred: 0, promotionGuardTriggered: 'false', latest: target })
     const r = (ticker: string, endDate: string, lastSuccessDataDate: string) => ({ ticker, status: 'PENDING', statusReason: 'EMPTY_RESPONSE', lastObservedTargetDate: target, lastSuccessDataDate, endDate, heldLastDate: lastSuccessDataDate })
@@ -195,6 +197,10 @@ import { DatabaseSync } from 'node:sqlite'
       () => { reads += 1; return { run: run29(9), rows: nine } }, log29), /us_partial_coverage_below_98/)
     assert.equal(reads, 0, 'coverage fails before the DB read')
     assert.throws(() => checkFreshness(f29, new Date(), c29(13), { run: run29(13), rows: [...nine, ...oneDay.slice(0, 4)] }, log29), /not_only_target_missing/)
+    // 同じ 9 件でも、回が前の期間 (historyFrom が対象の日より前) や全期間の取り込みなら落ちる (空が末尾の期間の答えとは限らないため)。
+    const run29with = (over: Record<string, unknown>) => ({ ...run29(9), payloadJson: JSON.stringify({ ...JSON.parse(run29(9).payloadJson), ...over }) })
+    for (const over of [{ historyFrom: '2026-12-01' }, { forceFullRefresh: true }, { targetEndDate: '2026-12-29' }])
+      assert.equal(acceptEndedEmpties(9, target, { run: run29with(over), rows: nine }, log29, c29(9)), null, JSON.stringify(over))
   }
   for (const endDate of ['2026-11-27', '2026-11-28', null, '2026/11/26']) stop(withEmpty(1), ev([{ ...ibo, endDate }]))
   stop(withEmpty(1), ev([{ ...ibo, lastObservedTargetDate: '2026-11-26' }])); stop(withEmpty(1), ev([{ ...ibo, status: 'PERMANENTLY_UNAVAILABLE' }]))
@@ -207,7 +213,11 @@ import { DatabaseSync } from 'node:sqlite'
   for (const over of [{ totalTickers: 11570 }, { succeeded: 11466 }, { rowsInserted: 11590 }, { status: 'success' }, { payloadJson: '{' },
     { payloadJson: payload({ tickers: ['AAPL'] }) }, { payloadJson: payload({ limit: 100 }) }, { payloadJson: payload({ slaTargetDate: '2026-11-26' }) },
     { payloadJson: payload({ pendingEmpty: 2 }) }, { failed: 1 }, { payloadJson: payload({ pendingTargetMissing: 82 }) }, { payloadJson: payload({ temporaryNotFound: 1 }) },
-    { payloadJson: payload({ deferred: 1 }) }, { payloadJson: payload({ promotionGuardTriggered: true }) }, { payloadJson: payload({ pendingTargetMissing: undefined }) }])
+    { payloadJson: payload({ deferred: 1 }) }, { payloadJson: payload({ promotionGuardTriggered: true }) }, { payloadJson: payload({ pendingTargetMissing: undefined }) },
+    // 日次の末尾の取り込みでない回 (前の期間・全期間・対象の終わりの日が違う・記録が無い) も止まる (12/30 の Codex の指摘 3)。
+    { payloadJson: payload({ historyFrom: '2026-11-01' }) }, { payloadJson: payload({ historyFrom: '1900-01-01' }) }, { payloadJson: payload({ historyFrom: undefined }) },
+    { payloadJson: payload({ targetEndDate: '2026-11-26' }) }, { payloadJson: payload({ targetEndDate: null }) }, { payloadJson: payload({ forceFullRefresh: true }) },
+    { payloadJson: payload({ forceFullRefresh: undefined }) }, { payloadJson: payload({ forceFullRefresh: 'false' }) }])
     stop(withEmpty(1), ev([ibo], over))
   // 空の例外があっても、ほかの失敗は今までどおり止まる (取り込みの失敗・残り・一時的な 404・昇格の歯止め・最新日・その日の行が無い 0 件・状態)。
   for (const change of [{ failed: 1 }, { deferred: 1 }, { temporaryNotFound: 1 }, { promotionGuardTriggered: 'true' }, { latest: '2026-11-26' }, { pendingTargetMissing: 0 }, { status: 'failed' }])
@@ -237,6 +247,7 @@ import { DatabaseSync } from 'node:sqlite'
   assert.equal(parseUsRunLog(log.split('\n').filter((row) => !row.startsWith('US OHLCV fetch start: targets=11571')).join('\n')), null, 'must not reach across the previous run')
   assert.equal(parseUsRunLog('nothing\n'), null)
   // 本物の SQLite で、11/19 の本番の値そのもの (回 1532・IBO・対象の日 2026-11-18・end_date 2026-11-17・最後の値 2026-11-11) を読み、そのまま通ることを確かめる。
+  // 回 1532 の payload の historyFrom・targetEndDate・forceFullRefresh は 11/19 の写しに無かったので、12/29 の本物の回 1635 の形 (日次の回は対象の日・false) を当てた。
   // 同じ日に別の回で空になった銘柄 (OLD2、今は止まっている) は、回の時間の外なので混ざらない。
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'proof-us-empty-'))
   const dbPath = path.join(dir, 'stockboard.db')
@@ -252,7 +263,7 @@ import { DatabaseSync } from 'node:sqlite'
       rows_inserted INTEGER NOT NULL DEFAULT 0, error_summary TEXT, payload_json TEXT NOT NULL DEFAULT '{}');
     INSERT INTO market_data_runs VALUES (1530,'US','tiingo_ohlcv','partial',1795037424,1795037535,11566,0,0,303,NULL,'{"limit":null,"tickers":null,"slaTargetDate":"2026-11-18","pendingEmpty":0,"pendingTargetMissing":11566,"temporaryNotFound":0,"deferred":0,"promotionGuardTriggered":false}');
     INSERT INTO market_data_runs VALUES (1531,'US','tiingo_universe','success',1795051700,1795051800,0,0,0,0,NULL,'{}');
-    INSERT INTO market_data_runs VALUES (1532,'US','tiingo_ohlcv','partial',1795051815,1795056708,11571,11498,0,11657,NULL,'{"limit":null,"tickers":null,"slaTargetDate":"2026-11-18","pendingEmpty":1,"pendingTargetMissing":72,"temporaryNotFound":0,"deferred":0,"promotionGuardTriggered":false}');
+    INSERT INTO market_data_runs VALUES (1532,'US','tiingo_ohlcv','partial',1795051815,1795056708,11571,11498,0,11657,NULL,'{"historyFrom":"2026-11-18","targetEndDate":"2026-11-18","forceFullRefresh":false,"limit":null,"tickers":null,"slaTargetDate":"2026-11-18","pendingEmpty":1,"pendingTargetMissing":72,"temporaryNotFound":0,"deferred":0,"promotionGuardTriggered":false}');
     INSERT INTO market_source_availability VALUES ('US','IBO','tiingo','PENDING','EMPTY_RESPONSE',0,NULL,NULL,NULL,'EMPTY','2026-11-18','2026-11-11',200,1795056707);
     INSERT INTO market_source_availability VALUES ('US','OLD2','tiingo','PENDING','EMPTY_RESPONSE',0,NULL,NULL,NULL,'EMPTY','2026-11-18','2026-11-01',200,1795037500);
     INSERT INTO market_source_availability VALUES ('US','OLD3','tiingo','PENDING','EMPTY_RESPONSE',0,NULL,NULL,NULL,'EMPTY','2026-11-18','2026-11-01',200,1795051814);
