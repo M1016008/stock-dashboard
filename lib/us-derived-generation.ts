@@ -82,7 +82,7 @@ export function usDerivedRules(root = process.cwd()): UsDerivedRules & { skipped
   let backtest: string[] = []
   try {
     backtest = fs.readdirSync(path.join(root, 'lib/backtest')).filter((name) => name.endsWith('.ts')).map((name) => `lib/backtest/${name}`)
-  } catch { /* none: the roots below still count */ }
+  } catch { found['lib/backtest/'] = 'missing' } // unreadable: counts as a change (Codex 12/30)
   const pending = [...backtest, ...US_DERIVED_ROOTS]
   while (pending.length > 0) {
     const file = pending.pop()!

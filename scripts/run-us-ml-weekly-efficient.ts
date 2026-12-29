@@ -254,7 +254,7 @@ async function shortPathDate(auditedBaselineExists: boolean): Promise<string | n
       console.log(`US weekly path check: ${verification.note}`)
       console.log(decision.short
         ? `US weekly path: the short path is possible for ${verification.priceDate}${enabled ? '; taking it' : ' (US_WEEKLY_SHORT_PATH is off: not taking it)'}`
-        : `US weekly path: full; the short path is not possible: ${decision.reasons.join('; ')}`)
+        : `US weekly path: the short path is not possible: ${decision.reasons.join('; ')} (the usual path follows)`)
       return enabled && decision.short ? verification.priceDate : null
     } finally {
       db.close()
@@ -282,6 +282,9 @@ async function finishShortPath(priceDate: string): Promise<string[]> {
 }
 
 async function main(): Promise<void> {
+  // Only this script sets it, for the foundation and only on its short path: a value left in the parent's environment must
+  // not make the foundation accept while the switch is off (Codex 12/30).
+  delete process.env.US_FOUNDATION_ACCEPT_INCREMENTAL_DATE
   const [foundationWasCurrent, auditedBaselineExists] = await Promise.all([
     adjustedFoundationIsCurrent(),
     auditedFullHistoryBaselineExists(),
@@ -324,9 +327,10 @@ async function main(): Promise<void> {
   await runNpm('batch:ml-accuracy-health', {
     ML_ACCURACY_STRICT: '1',
   })
+  // A short path that left D incomplete fails here, before any backup is pruned (Codex 12/30).
+  if (shortPathProblems.length > 0) throw new Error(`US weekly short path incomplete for ${shortDate}`)
   pruneValidatedPromotedBackups()
   await runNpm('db:maintenance', { DB_MAINT_TARGETS: 'us' })
-  if (shortPathProblems.length > 0) throw new Error(`US weekly short path incomplete for ${shortDate}`)
 }
 
 main().catch((error) => {
