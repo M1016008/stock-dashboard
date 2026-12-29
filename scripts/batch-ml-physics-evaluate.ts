@@ -70,15 +70,34 @@ function train(rows: Array<{ vector: number[]; label: number }>) {
   return { weights, intercept }
 }
 
+// The indexes the queries name in INDEXED BY come from lib/db/migrate.ts, which scheduled runs skip (SKIP_SCHEMA_ENSURE=1).
+// A missing one would stop the script (no such index); read without the hint instead: slower, same rows and value.
+const HINTED_INDEXES = ['ml_feature_vectors_v2_feature_ticker_date_idx', 'ml_short_labels_horizon_idx'] as const
+let presentIndexes = new Set<string>(HINTED_INDEXES)
+
+async function checkHintedIndexes(): Promise<void> {
+  const rows = await execAll<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'index' AND name IN (${HINTED_INDEXES.map(() => '?').join(', ')})`,
+    [...HINTED_INDEXES],
+  )
+  presentIndexes = new Set(rows.map((row) => row.name))
+  for (const index of HINTED_INDEXES) {
+    if (!presentIndexes.has(index)) console.warn(`[physics-evaluate] index ${index} is missing: reading without it (slower, same rows)`)
+  }
+}
+
 async function maxLabelYear(horizon: number): Promise<number | null> {
   // This script does not create ml_short_labels_horizon_date_ticker_idx, so it reads the index from lib/db/migrate.ts.
-  const query = latestLabelDateQuery(horizon, 'ml_short_labels_horizon_idx')
+  const query = latestLabelDateQuery(horizon, presentIndexes.has('ml_short_labels_horizon_idx') ? 'ml_short_labels_horizon_idx' : null)
   const date = (await execGet<{ date: string | null }>(query.sql, query.args))?.date
   return date ? Number(date.slice(0, 4)) : null
 }
 
 async function loadRows(horizon: number, from: string, to: string, limit: number): Promise<WalkforwardLabeledRow[]> {
-  return loadWalkforwardRows(execAll, { featureSet: ML_PHYSICS_FEATURE_SET, horizon, from, to, limit })
+  return loadWalkforwardRows(execAll, {
+    featureSet: ML_PHYSICS_FEATURE_SET, horizon, from, to, limit,
+    withoutIndexHint: !presentIndexes.has('ml_feature_vectors_v2_feature_ticker_date_idx'),
+  })
 }
 
 function precisionAt(rows: ScoredRow[], n: number): number | null {
@@ -196,6 +215,7 @@ async function evaluateFold(horizon: number, year: number): Promise<Array<{ sql:
 }
 
 async function main() {
+  await checkHintedIndexes()
   const statements: Array<{ sql: string; args: Array<string | number | null> }> = []
   for (const horizon of HORIZONS) {
     const maxYear = END_YEAR_ENV ?? await maxLabelYear(horizon)

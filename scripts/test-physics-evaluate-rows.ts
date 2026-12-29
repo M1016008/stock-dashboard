@@ -10,9 +10,10 @@ import { createClient, type Client } from '@libsql/client'
 import { ML_PHYSICS_FEATURE_NAMES } from '@/lib/backtest/ml-physics'
 import { latestLabelDateQuery, loadWalkforwardRows, type ReadRows, type RowsQuery } from '@/lib/ml/physics-walkforward-rows'
 import { sampleKeySql, sampleOrderSql } from '@/lib/ml/sample-order'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { buildPhysicsFixture, FIXTURE_FEATURE_SET as FEATURE_SET, FIXTURE_OTHER_SET, weekdays } from './lib/physics-walkforward-fixture'
 
-if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_PATH?.includes('stockboard-test-')) {
   throw new Error('Run with npm run test:physics-evaluate-rows (the isolated test runtime)')
 }
 const root = process.cwd()
@@ -139,9 +140,15 @@ async function testPlansAndChanges(file: string): Promise<void> {
   client.close()
 }
 
-async function testWholeScript(): Promise<void> {
+async function testWholeScript(dropIndexes: string[] = []): Promise<{ evaluations: Array<Record<string, unknown>>; output: string }> {
   // スクリプトを本当に動かして、各 fold の学習と確かめの行の数が、元の問い合わせで選んだ行（長さの合うベクトル）の数と同じこと。
+  // dropIndexes: the indexes the script names in INDEXED BY, removed first (a database where migrate never created them).
   await buildPhysicsFixture(runtimeDatabase, DAYS)
+  if (dropIndexes.length > 0) {
+    const setup = createClient({ url: `file:${runtimeDatabase}` })
+    for (const index of dropIndexes) await setup.execute(`DROP INDEX ${index}`)
+    setup.close()
+  }
   const result = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), ['scripts/batch-ml-physics-evaluate.ts'], {
     cwd: root,
     env: { ...process.env, SKIP_SCHEMA_ENSURE: '1', ML_PHYSICS_FEATURE_SET: FEATURE_SET, ML_PHYSICS_HORIZONS: '5,10', ML_PHYSICS_EVAL_START_YEAR: '2023',
@@ -176,6 +183,15 @@ async function testWholeScript(): Promise<void> {
     assert.equal(Number(row.sample_count), full(validation))
   }
   client.close()
+  return { evaluations: evaluations.map((row) => ({ ...row })), output: `${result.stdout}\n${result.stderr}` }
+}
+
+async function testWholeScriptWithoutIndexes(withIndexes: Array<Record<string, unknown>>): Promise<void> {
+  // A database without the two indexes the script names: it reads without them (slower) and writes the same evaluations.
+  const indexes = ['ml_feature_vectors_v2_feature_ticker_date_idx', 'ml_short_labels_horizon_idx']
+  const { evaluations, output } = await testWholeScript(indexes)
+  assert.deepStrictEqual(evaluations, withIndexes)
+  for (const index of indexes) assert.match(output, new RegExp(`index ${index} is missing`), output)
 }
 
 async function main(): Promise<void> {
@@ -186,8 +202,9 @@ async function main(): Promise<void> {
   client.close()
   await testPlansAndChanges(file)
   await testLatestYear(file)
-  await testWholeScript()
-  console.log(`physics evaluate rows test OK: cases=${cases}, plans, a change between the steps, latest year, whole script`)
+  const { evaluations } = await testWholeScript()
+  await testWholeScriptWithoutIndexes(evaluations)
+  console.log(`physics evaluate rows test OK: cases=${cases}, plans, a change between the steps, latest year, whole script, without the indexes`)
 }
 
 main()

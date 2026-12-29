@@ -22,12 +22,24 @@ import {
   derivedRangeProblems, fullGenerationMetadata, reader, US_DERIVED_NOT_RULES, usDerivedRules, usWeeklyPath, verifyUsDerivedRange,
   type UsDerivedRules,
 } from '@/lib/us-derived-generation'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 
-if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
+// It deletes the databases at STOCKBOARD_DB_PATH, US_ANALYTICS_DB_PATH and ANALOG_US_DB_PATH and files next to them: only
+// inside the temporary root of the isolated test runtime, compared by real paths (a link inside the root cannot lead out).
+const isolationRoot = process.env.STOCKBOARD_ISOLATION_ROOT?.trim() ?? ''
+const deletedPaths = [process.env.STOCKBOARD_DB_PATH, process.env.US_ANALYTICS_DB_PATH, process.env.ANALOG_US_DB_PATH]
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !path.basename(isolationRoot).startsWith('stockboard-test-')
+  || deletedPaths.some((file) => !file || !path.resolve(file).startsWith(path.resolve(isolationRoot) + path.sep))) {
   throw new Error('Run with npm run test:us-derived-generation (the isolated test runtime)')
 }
+for (const file of deletedPaths as string[]) {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  if (!fs.realpathSync(path.dirname(file)).startsWith(fs.realpathSync(isolationRoot) + path.sep)) {
+    throw new Error(`test:us-derived-generation refuses ${file}: outside the isolated test root`)
+  }
+}
 const root = process.cwd()
-const folder = path.join(path.dirname(process.env.STOCKBOARD_DB_PATH), 'us-derived-generation')
+const folder = path.join(path.dirname(process.env.STOCKBOARD_DB_PATH!), 'us-derived-generation')
 fs.rmSync(folder, { recursive: true, force: true })
 fs.mkdirSync(folder)
 
@@ -60,7 +72,7 @@ async function buildFixture(dir: string): Promise<void> {
   const add = (text: string, ...args: Array<string | number | null>) => statements.push({ sql: text, args })
   for (const [ticker, active, days, copyRows] of TICKERS) {
     add(`INSERT INTO ticker_universe (ticker, active) VALUES (?, ?)`, ticker, active)
-    add(`INSERT INTO us_analytics_copy_state (ticker, status, ohlcv_rows) VALUES (?, 'complete', ?)`, ticker, copyRows)
+    add(`INSERT INTO us_analytics_copy_state (ticker, status, ohlcv_rows) VALUES (?, 'done', ?)`, ticker, copyRows)
     DATES.slice(240 - days).forEach((date, i) => {
       const close = 50 + ticker.length * 7 + i * 0.25
       add(`INSERT INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, 1000)`, ticker, date, close, close + 1, close - 1, close)
@@ -149,7 +161,10 @@ function testWeeklyPathRules(): void {
     ['fingerprint', { metaChange: { full_generation_rules_fp: 'old' } }, /rules changed .*: fingerprint/],
     ['35 days', { now: new Date('2027-01-05T00:00:00Z') }, /is 36 days old \(limit 35\)/],
     ['limit from env', { env: { US_WEEKLY_FULL_MAX_AGE_DAYS: '20' } }, /limit 20/],
+    ['empty limit setting is the default', { env: { US_WEEKLY_FULL_MAX_AGE_DAYS: '' }, now: new Date('2027-01-05T00:00:00Z') }, /limit 35\)/],
     ['no price date', { priceDate: null }, /no price date/],
+    ['unreadable rule file', { rules: { fingerprint: 'fp', files: { ...rules.files, 'lib/backtest/ml.ts': 'missing' } },
+      metaChange: { full_generation_rules_json: JSON.stringify({ ...rules.files, 'lib/backtest/ml.ts': 'missing' }) } }, /rules unreadable: lib\/backtest\/ml\.ts/],
   ]
   for (const [name, change, reason] of cases) {
     const result = usWeeklyPath({ ...good, ...change, meta: { ...good.meta, ...change.metaChange } })
@@ -259,7 +274,7 @@ async function testDailyVerification(): Promise<void> {
     assert.equal(await meta(broken.us, 'incremental_verified_date'), name === 'no verified date' ? null : VERIFIED, `${name}: not moved`)
   }
   const us = createClient({ url: `file:${files.us}` })
-  assert.deepEqual(await derivedRangeProblems(reader(us), null, DATES[200], D, 30), [`39 price dates since ${DATES[200]} (more than 30)`])
+  assert.deepEqual(await derivedRangeProblems(reader(us), null, DATES[200], D, 30), [`more than 30 price dates since ${DATES[200]}`])
   assert.deepEqual(await derivedRangeProblems(reader(us), null, VERIFIED, '2026-12-25'), ['no prices on 2026-12-25'])
   us.close()
 }
@@ -314,11 +329,12 @@ async function testWeeklyRunner(): Promise<void> {
   ] as const) {
     const files = await fixture(change)
     const before = await Promise.all(['incremental_verified_date', 'derived_price_date'].map((key) => meta(files.us, key)))
-    const run = weekly(files, {})
+    // A value left in the parent's environment changes nothing while it is off.
+    const run = weekly(files, { US_FOUNDATION_ACCEPT_INCREMENTAL_DATE: D })
     assert.equal(run.status, 0, `${name}\n${run.out}`)
     assert.deepEqual(run.npm, steps, name)
     assert.deepEqual(await Promise.all(['incremental_verified_date', 'derived_price_date'].map((key) => meta(PINNED.us, key))), before, `${name}: nothing written`)
-    if (name === 'off, short path possible') assert.match(run.out, new RegExp(`short path is possible for ${D} \\(US_WEEKLY_SHORT_PATH is off`))
+    if (name === 'off, short path possible') assert.match(run.out, new RegExp(`short path is possible for ${D} \\(US_WEEKLY_SHORT_PATH is off: not taking it\\)`))
     if (name === 'off, rules changed') assert.match(run.out, /the short path is not possible: rules changed since the full generation of [-\d]+: lib\/backtest\/ml\.ts/)
   }
 
@@ -341,7 +357,8 @@ async function testWeeklyRunner(): Promise<void> {
   files = await fixture()
   run = weekly(files, { US_WEEKLY_SHORT_PATH: '1' }, { 'batch:us-ml-weekly-replay': `DELETE FROM ml_predictions` })
   assert.equal(run.status, 1, 'on, the replay left D incomplete: the run fails at the end')
-  assert.deepEqual(run.npm, short, 'every later step still ran')
+  assert.deepEqual(run.npm, short.slice(0, -1), 'the checks still ran; no maintenance')
+  assert.doesNotMatch(run.out, /US promoted backup prune/, 'no backup pruned after a failed short path')
   assert.equal(await meta(PINNED.us, 'derived_price_date'), VERIFIED, 'derived_price_date kept')
   assert.match(run.out, /short path left .* incomplete; derived_price_date kept: predictions 0/)
 

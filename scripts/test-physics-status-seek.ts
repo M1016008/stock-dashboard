@@ -9,9 +9,10 @@ import path from 'node:path'
 import { createClient, type Client } from '@libsql/client'
 import { analyzePhysicsProfile, type PhysicsStatus } from '@/lib/ml/physics-analysis'
 import { latestLabelDateQuery, missingStatusRowsQuery, type RowsQuery } from '@/lib/ml/physics-walkforward-rows'
+import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { buildPhysicsFixture, FIXTURE_FEATURE_SET as FEATURE_SET, weekdays } from './lib/physics-walkforward-fixture'
 
-if (process.env.STOCKBOARD_RUNTIME_SCOPE !== 'test' || !process.env.STOCKBOARD_DB_PATH) {
+if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_PATH?.includes('stockboard-test-')) {
   throw new Error('Run with npm run test:physics-status-seek (the isolated test runtime)')
 }
 const root = process.cwd()
@@ -178,13 +179,24 @@ async function testWholeScript(recentDays: number, endDate: string | null): Prom
   assert.ok(new Set(after.evaluations.map((row) => row.status_label)).size >= 3, 'several statuses are evaluated')
 }
 
+// The fixture deletes the file it is given, so it refuses a path that leaves the isolated root through a symbolic link.
+// The probe name is new, so nothing outside the root could be deleted even if the refusal failed.
+async function testFixtureRefusesOutside(): Promise<void> {
+  const link = path.join(workDirectory, 'outside')
+  fs.symlinkSync(path.dirname(fs.realpathSync(process.env.STOCKBOARD_ISOLATION_ROOT ?? '')), link)
+  const probe = path.join(link, `physics-fixture-probe-${process.pid}-${Date.now()}.db`)
+  await assert.rejects(buildFixture(probe), /physics fixture refuses/)
+  assert.equal(fs.existsSync(probe), false)
+}
+
 async function main(): Promise<void> {
+  await testFixtureRefusesOutside()
   const pagingCases = await testPaging()
   await testLatestAndPlans()
   await testWholeScript(0, null)
   await testWholeScript(15, null)
   await testWholeScript(15, '2024-02-29')
-  console.log(`physics status seek test OK: paging cases=${pagingCases}, latest+plans, whole script js / sql / sql with an end date`)
+  console.log(`physics status seek test OK: fixture refuses a link outside, paging cases=${pagingCases}, latest+plans, whole script js / sql / sql with an end date`)
 }
 
 main()
