@@ -7,7 +7,7 @@
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { TURNOVER_INPUT_UNIT, type TurnoverMarket } from '@/lib/turnover-bands'
-import { TURNOVER_FLOOR_PARAM, turnoverFloorFromInput, type TurnoverFloor } from '@/lib/turnover-floor'
+import { TURNOVER_FLOOR_PARAM, turnoverFloorFromInput, turnoverFloorInputText, type TurnoverFloor } from '@/lib/turnover-floor'
 
 const FLOOR_STORAGE_KEY = 'stockboard.turnover-floor.v1'
 
@@ -28,13 +28,12 @@ export function TurnoverFloorInput({ floor }: { floor: TurnoverFloor }) {
   const [dirty, setDirty] = useState(false)
   const [invalid, setInvalid] = useState(false)
 
-  // 今が自分で入れた額ならその値、そうでなければ覚えている字を入れる（localStorage は描画の後に読む）
+  // 段が選ばれているときは空（見本どおり）。自分で入れた額のときだけ字を入れる（localStorage は描画の後に読む）
   useEffect(() => {
-    const stored = readStoredText()[market]
-    setText(floor.custom ? String(floor.min / unit.value) : typeof stored === 'string' ? stored : '')
+    setText(turnoverFloorInputText(market, floor.custom ? floor.min : null, readStoredText()[market]))
     setDirty(false)
     setInvalid(false)
-  }, [floor.custom, floor.min, market, unit.value])
+  }, [floor.custom, floor.min, market])
 
   const apply = () => {
     setDirty(false)

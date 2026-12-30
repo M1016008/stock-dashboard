@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TurnoverFloorSelect } from '@/components/ui/TurnoverFloorSelect'
-import { parseTurnoverFloor, TURNOVER_FLOOR_PARAM, TURNOVER_FLOOR_STEPS, turnoverFloorFromInput } from '@/lib/turnover-floor'
+import { parseTurnoverFloor, TURNOVER_FLOOR_PARAM, TURNOVER_FLOOR_STEPS, turnoverFloorFromInput, turnoverFloorInputText } from '@/lib/turnover-floor'
 
 // 段と初めの段（オーナー 12/30: 日本株 1・5・10・50・100 億円、米国株 $1M〜$100M、初めは一番下）
 assert.deepEqual(TURNOVER_FLOOR_STEPS.JP, [1e8, 5e8, 1e9, 5e9, 1e10])
@@ -38,8 +38,14 @@ assert.equal(turnoverFloorFromInput('JP', '9999999'), 999999900000000, '15 digit
 for (const text of ['', '  ', '-1', 'abc', '1e300', '10000000']) assert.equal(turnoverFloorFromInput('JP', text), null, JSON.stringify(text))
 assert.deepEqual(parseTurnoverFloor('JP', String(turnoverFloorFromInput('JP', '5'))), parseTurnoverFloor('JP', '500000000'), '5 億円 typed in is the 5 億 step')
 assert.equal(parseTurnoverFloor('US', String(turnoverFloorFromInput('US', '0.25'))).label, '$0.25M以上')
+// 欄に入れておく字: 段が選ばれているときは空（見本どおり）。覚えた字は自分で入れた額で、同じ額のときだけ
+assert.equal(turnoverFloorInputText('JP', null, '2.5'), '', 'the field is empty while a step is chosen')
+assert.equal(turnoverFloorInputText('JP', 2.5e8, '2.50'), '2.50')
+assert.equal(turnoverFloorInputText('JP', 3e8, '2.5'), '3', 'the URL decides, not the remembered text')
+assert.equal(turnoverFloorInputText('US', 2.5e6, undefined), '2.5')
+assert.equal(turnoverFloorInputText('US', 2.5e6, 2.5), '2.5', 'a non-string in storage is not used')
 
-// 5 段の部品: Link・aria-pressed・URL は呼ぶ側の hrefFor
+// 5 段の部品: Link・aria-current・URL は呼ぶ側の hrefFor
 const render = (floor: ReturnType<typeof parseTurnoverFloor>, children?: string) => renderToStaticMarkup(createElement(
   TurnoverFloorSelect,
   { floor, hrefFor: (min: number) => `/today?${TURNOVER_FLOOR_PARAM[floor.market]}=${min}` },
@@ -49,15 +55,16 @@ const jp = render(parseTurnoverFloor('JP', '1000000000'), '[欄]')
 assert.match(jp, /role="group" aria-label="売買代金の下限（①と③）"/)
 assert.match(jp, />売買代金の下限</)
 assert.equal(jp.match(/<a /g)?.length, 5)
-assert.equal(jp.match(/aria-pressed="true"/g)?.length, 1)
-assert.match(jp, /<a aria-pressed="true" [^>]*href="\/today\?jpMinTurnover=1000000000">10億<\/a>/)
+assert.equal(jp.match(/aria-current="true"/g)?.length, 1)
+assert.doesNotMatch(jp, /aria-pressed/, 'links mark the chosen step like the other Link tabs')
+assert.match(jp, /<a aria-current="true" [^>]*href="\/today\?jpMinTurnover=1000000000">10億<\/a>/)
 for (const [min, text] of [[1e8, '1億'], [5e8, '5億'], [5e9, '50億'], [1e10, '100億']] as const) {
-  assert.match(jp, new RegExp(`<a aria-pressed="false" [^>]*href="/today\\?jpMinTurnover=${min}">${text}</a>`))
+  assert.match(jp, new RegExp(`<a class="[^"]*" href="/today\\?jpMinTurnover=${min}">${text}</a>`))
 }
 assert.match(jp, /100億<\/a>\[欄\]<\/div>$/, 'the amount field goes after the steps')
-assert.doesNotMatch(render(parseTurnoverFloor('JP', '250000000')), /aria-pressed="true"/, 'a typed amount presses no step')
+assert.doesNotMatch(render(parseTurnoverFloor('JP', '250000000')), /aria-current/, 'a typed amount marks no step')
 const us = render(parseTurnoverFloor('US', undefined))
-assert.match(us, /<a aria-pressed="true" [^>]*href="\/today\?usMinTurnover=1000000">\$1M<\/a>/)
+assert.match(us, /<a aria-current="true" [^>]*href="\/today\?usMinTurnover=1000000">\$1M<\/a>/)
 assert.match(us, />\$5M<.*>\$10M<.*>\$50M<.*>\$100M</)
 assert.doesNotMatch(us, /億|jpMinTurnover/)
 
@@ -71,6 +78,7 @@ assert.match(input, /const FLOOR_STORAGE_KEY = 'stockboard\.turnover-floor\.v1'/
 assert.doesNotMatch(input, /stockboard\.turnover-custom\.v1/, 'not the trade-signal tabs key')
 assert.match(input, /url\.searchParams\.set\(TURNOVER_FLOOR_PARAM\[market\], String\(min\)\)\s+router\.push\(`\$\{url\.pathname\}\$\{url\.search\}`, \{ scroll: false \}\)/, 'only this market\'s floor changes in the URL')
 assert.match(input, /if \(min == null\) return/, 'an unreadable amount does not move the page')
+assert.match(input, /setText\(turnoverFloorInputText\(market, floor\.custom \? floor\.min : null, readStoredText\(\)\[market\]\)\)/, 'a chosen step empties the field')
 for (const source of [select, input, lib]) assert.doesNotMatch(source, /import \{[^}]*\b(TURNOVER_BANDS|formatTurnover|parseTurnoverSelection)\b/, 'bands are ranges, not floors')
 
 console.log('turnover floor: PASS')

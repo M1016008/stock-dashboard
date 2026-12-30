@@ -53,3 +53,11 @@ export function turnoverFloorFromInput(market: TurnoverMarket, text: string): nu
   const id = customTurnoverIdFromInput(market, text, '')
   return id == null ? null : Number(id.slice(0, -1))
 }
+
+/** 金額の欄に入れておく字。段が選ばれている（customMin が null）ときは空。自分で入れた額のときは、
+ * 覚えた字が同じ額ならその字、違えば URL の額（表示を決めるのは URL だけ） */
+export function turnoverFloorInputText(market: TurnoverMarket, customMin: number | null, stored: unknown): string {
+  if (customMin == null) return ''
+  if (typeof stored === 'string' && turnoverFloorFromInput(market, stored) === customMin) return stored
+  return String(customMin / TURNOVER_INPUT_UNIT[market].value)
+}

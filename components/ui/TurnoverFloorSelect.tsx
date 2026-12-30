@@ -1,4 +1,5 @@
 // 「今日」の上の帯の「売買代金の下限」の 5 段（見本 01-today.html の tvBar）。サーバーで描く Link だけの部品。
+// 選ばれた段はほかの Link のタブと同じ aria-current で示す。
 // 金額の欄（TurnoverFloorInput、'use client'）は children で受ける。useRouter を持たないので試験でそのまま描ける。
 
 import Link from 'next/link'
@@ -36,7 +37,7 @@ export function TurnoverFloorSelect({
             href={hrefFor(min)}
             prefetch={false}
             scroll={false}
-            aria-pressed={active}
+            aria-current={active ? 'true' : undefined}
             className={`${STEP_CLASS} ${active
               ? 'border-[var(--color-brand-700)] bg-[var(--color-brand-700)] text-white'
               : 'border-[var(--color-border-default)] bg-white text-[var(--color-text-secondary)] hover:border-[var(--color-brand-500)]'}`}
