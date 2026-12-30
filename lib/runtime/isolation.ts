@@ -226,14 +226,14 @@ export function createIsolatedRuntimeEnvironment(
 export const PRACTICE_ROOT_MARKER = '.stockboard-practice-root'
 
 /**
- * Whether the folder `dir` (a real path) holds a practice root mark of its own; false when it has none. The mark is read only
+ * The practice root mark the folder `dir` (a real path) holds of its own; null when it has none. The mark is read only
  * as a small regular file of its own (no link, no other name, no pipe): opened without following a link or waiting, checked
  * again on the open file, read up to 4 KiB (Codex 12/30, #219). It must name `dir`: a copied mark is refused (throws).
  */
-export function hasPracticeRootMark(dir: string): boolean {
+export function practiceRootMark(dir: string): { root: string; token?: unknown } | null {
   const markerFile = path.join(dir, PRACTICE_ROOT_MARKER)
   const markerStat = fs.lstatSync(markerFile, { throwIfNoEntry: false })
-  if (!markerStat) return false
+  if (!markerStat) return null
   if (!markerStat.isFile() || markerStat.nlink > 1 || markerStat.size > 4_096) {
     throw new Error(`${markerFile} is not a small regular file of its own: not read`)
   }
@@ -251,9 +251,13 @@ export function hasPracticeRootMark(dir: string): boolean {
   } finally {
     fs.closeSync(markerHandle)
   }
-  const marker = JSON.parse(markerText) as { root?: unknown }
+  const marker = JSON.parse(markerText) as { root?: unknown; token?: unknown }
   if (marker.root !== dir) throw new Error(`${PRACTICE_ROOT_MARKER} names ${String(marker.root)}, not ${dir} (a copied mark is refused)`)
-  return true
+  return { ...marker, root: dir }
+}
+
+export function hasPracticeRootMark(dir: string): boolean {
+  return practiceRootMark(dir) !== null
 }
 
 /**
@@ -262,17 +266,23 @@ export function hasPracticeRootMark(dir: string): boolean {
  * that pinned place (the pinned path + `.<basis>.building`, as lib/us-weekly-paths.ts names it) when: a folder from the copy's
  * folder up to the isolation root holds a practice root mark of its own; no folder on the way is a link (the folder's real
  * path is its path, and the root is a real path); the copy and its -wal, -shm and -journal are no symbolic link and no hard
- * link (a regular file with one name, or absent). The role and every other place stay pinned.
+ * link (a regular file with one name, or absent). The role and every other place stay pinned. Only during the practice
+ * (owner, 「練習のときの」): the mark holds the token the practice entry made for this run, and this process has the same one in
+ * STOCKBOARD_PRACTICE_TOKEN; a missing or empty token means no exception.
  */
-function practiceBuildingAllowed(kind: IsolatedRuntimeKind, root: string, name: string, given: string, pinned: string): boolean {
+function practiceBuildingAllowed(kind: IsolatedRuntimeKind, root: string, name: string, given: string, pinned: string, token?: string): boolean {
   if ((kind !== 'development' && kind !== 'test') || (name !== 'US_ANALYTICS_DB_PATH' && name !== 'ANALOG_US_DB_PATH')
     || given !== `${pinned}.${US_ADJUSTED_PRICE_BASIS}.building`) return false
   try {
     const folder = path.dirname(given)
     if (fs.realpathSync(folder) !== folder) return false
-    for (let dir = folder; !hasPracticeRootMark(dir); dir = path.dirname(dir)) {
+    let dir = folder
+    let mark = practiceRootMark(dir)
+    for (; !mark; mark = practiceRootMark(dir)) {
       if (dir === root || dir === path.dirname(dir)) return false
+      dir = path.dirname(dir)
     }
+    if (!token || typeof mark.token !== 'string' || mark.token !== token) return false
     return [given, `${given}-wal`, `${given}-shm`, `${given}-journal`].every((file) => {
       const stat = fs.lstatSync(file, { throwIfNoEntry: false })
       return !stat || (stat.isFile() && stat.nlink === 1)
@@ -292,7 +302,7 @@ export function assertIsolatedRuntimeEnvironment(environment: NodeJS.ProcessEnv 
   const expected = expectedEnvironment(kind, root)
   for (const [name, value] of Object.entries(expected)) {
     const given = environment[name] ?? ''
-    if (given !== value && !practiceBuildingAllowed(kind, root, name, given, value)) {
+    if (given !== value && !practiceBuildingAllowed(kind, root, name, given, value, environment.STOCKBOARD_PRACTICE_TOKEN)) {
       throw new Error(`Unsafe isolated runtime environment: ${name} must be pinned by the isolation launcher`)
     }
   }

@@ -10,10 +10,11 @@
 // tail's children read their places from the pinned settings, and only the two .building copies may differ
 // (lib/runtime/isolation.ts, owner 12/30 ②-9 plan 1).
 import { execFileSync, spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
-import { assertIsolatedRuntimeEnvironment, createIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
+import { assertIsolatedRuntimeEnvironment, createIsolatedRuntimeEnvironment, PRACTICE_ROOT_MARKER, practiceRootMark } from '@/lib/runtime/isolation'
 import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
@@ -93,6 +94,14 @@ async function main(): Promise<void> {
   const steps: Array<{ step: string; result: string }> = []
   let failure: string | null = null
   let result: 'passed' | 'not_practised' | 'failed' = 'failed'
+  // Owner 12/30 (②-9, 「練習のときの .building の場所だけ」): the .building exception needs this run's token in the mark and in the
+  // children's settings. The mark (made by hand) is replaced by a copy with the token, and put back without it at the end.
+  const markFile = path.join(places.root, PRACTICE_ROOT_MARKER)
+  const writeMark = (mark: object) => {
+    fs.writeFileSync(`${markFile}.${process.pid}`, JSON.stringify(mark), { flag: 'wx', mode: 0o600 })
+    fs.renameSync(`${markFile}.${process.pid}`, markFile)
+  }
+  let mark: Record<string, unknown> | null = null
   console.log(`US weekly tail practice: expected date ${args.expectedDate} from the practice entry (--expected-date); wall clock ${wallClock}`)
   try {
     // 13-5: a lock that was live in production when the copy was made would stop the foundation or the maintenance: stop here,
@@ -127,9 +136,13 @@ async function main(): Promise<void> {
     // C: the source copy under both pinned names (the foundation reads STOCKBOARD_DB_PATH, us-ml-health STOCKBOARD_SOURCE_DB_PATH;
     // the weekly gives both the same file).
     cloneDb(places.source, process.env.STOCKBOARD_SOURCE_DB_PATH!)
+    const { token: _stale, ...handMade } = practiceRootMark(places.root)!
+    const token = randomBytes(16).toString('hex')
+    writeMark({ ...handMade, token })
+    mark = handMade
     // npm's update check is off: the runtime's fresh home would make every child ask the registry.
     const env = { ...process.env, US_ANALYTICS_EXPECTED_DATE: args.expectedDate, US_ANALYTICS_EXPECTED_DATE_SOURCE: PRACTICE_ENTRY_SOURCE,
-      npm_config_update_notifier: 'false' }
+      npm_config_update_notifier: 'false', STOCKBOARD_PRACTICE_TOKEN: token }
     const step = async (name: string, script: string, extra: Record<string, string | undefined> = {}) => {
       const out = await npm(project, script, { ...env, ...extra })
       steps.push({ step: name, result: 'passed' })
@@ -176,6 +189,7 @@ async function main(): Promise<void> {
       expectedDate: args.expectedDate, wallClockDate: wallClock, root: places.root, result, steps, failure, finishedAt: new Date().toISOString(),
     }, null, 2)}\n`)
     fs.closeSync(record)
+    if (mark) writeMark(mark)
   }
 }
 

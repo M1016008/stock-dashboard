@@ -355,7 +355,9 @@ async function testBuildingException(base: string): Promise<void> {
   const outside = path.join(folder, 'outside.db')
   fs.copyFileSync(base, outside)
   let runtimes = 0
-  const runtime = (mark: 'data' | 'root' | 'none' | 'copied' | 'inner' = 'data', kind: 'test' | 'preview' = 'test') => {
+  // The practice entry's token for this run, in the mark and in the child's settings (only during the practice).
+  const token = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
+  const runtime = (mark: 'data' | 'root' | 'none' | 'copied' | 'inner' = 'data', kind: 'test' | 'preview' = 'test', markToken: string | null = token) => {
     const dir = path.join(folder, `runtime-${runtimes += 1}`)
     for (const sub of ['data', 'tmp', 'home', 'cache', 'storage-incidents']) fs.mkdirSync(path.join(dir, sub), { recursive: true })
     const env = createIsolatedRuntimeEnvironment(kind, dir, process.env)
@@ -363,13 +365,14 @@ async function testBuildingException(base: string): Promise<void> {
     const marked = mark === 'root' ? path.dirname(data) : mark === 'inner' ? path.join(data, 'inner') : data
     fs.mkdirSync(marked, { recursive: true })
     if (mark !== 'none') {
-      fs.writeFileSync(path.join(marked, PRACTICE_ROOT_MARKER), JSON.stringify({ createdBy: 'test', root: mark === 'copied' ? outside : marked }))
+      fs.writeFileSync(path.join(marked, PRACTICE_ROOT_MARKER), JSON.stringify({ createdBy: 'test', root: mark === 'copied' ? outside : marked,
+        ...(markToken === null ? {} : { token: markToken }) }))
     }
     const building = env.US_ANALYTICS_DB_PATH + suffix
     fs.copyFileSync(base, building)
     // TMPDIR (not pinned) stays the test's own: tsx's socket path under this deeper root would pass the length limit.
     const child = { ...env, ...LOW, US_ANALYTICS_DB_PATH: building, ANALOG_US_DB_PATH: env.ANALOG_US_DB_PATH + suffix,
-      US_ANALYTICS_EXPECTED_DATE: D, US_ANALYTICS_EXPECTED_DATE_SOURCE: 'practice-entry', TMPDIR: process.env.TMPDIR }
+      US_ANALYTICS_EXPECTED_DATE: D, US_ANALYTICS_EXPECTED_DATE_SOURCE: 'practice-entry', TMPDIR: process.env.TMPDIR, STOCKBOARD_PRACTICE_TOKEN: token }
     return { env, data, building, child }
   }
   const validate = (env: Record<string, string | undefined>) => run('scripts/validate-us-analytics-db.ts', [], env)
@@ -394,7 +397,7 @@ async function testBuildingException(base: string): Promise<void> {
   }
   const above = runtime('none')
   const aboveMark = path.join(path.dirname(path.dirname(above.data)), PRACTICE_ROOT_MARKER)
-  fs.writeFileSync(aboveMark, JSON.stringify({ createdBy: 'test', root: path.dirname(aboveMark) }))
+  fs.writeFileSync(aboveMark, JSON.stringify({ createdBy: 'test', root: path.dirname(aboveMark), token }))
   refused('a mark above the isolation root', above.building, above.child, [above.building])
   fs.rmSync(aboveMark)
   const named = runtime()
@@ -402,6 +405,16 @@ async function testBuildingException(base: string): Promise<void> {
   refused('another name', named.building, { ...named.child, US_ANALYTICS_DB_PATH: named.building.replace(suffix, '.other.building') }, [named.building.replace(suffix, '.other.building')])
   const preview = runtime('data', 'preview')
   refused('preview', preview.building, preview.child, [preview.building])
+  // Not during the practice (owner 「練習のときの」): a mark with the right place but no token, no token or another one in the
+  // settings, an empty token in both.
+  const untokened = runtime('data', 'test', null)
+  refused('a mark with no token', untokened.building, untokened.child, [untokened.building])
+  for (const [name, given] of [['no token in the settings', undefined], ['another token in the settings', 'wrong']] as const) {
+    const { building, child } = runtime()
+    refused(name, building, { ...child, STOCKBOARD_PRACTICE_TOKEN: given }, [building])
+  }
+  const empty = runtime('data', 'test', '')
+  refused('an empty token in both', empty.building, { ...empty.child, STOCKBOARD_PRACTICE_TOKEN: '' }, [empty.building])
   // Links: the copy, its folder, a second name, a -wal or -shm that is a link. The file it would reach is not opened.
   for (const [name, prepare] of [
     ['a symbolic link as the copy', (building: string) => { fs.rmSync(building); fs.symlinkSync(outside, building) }],
@@ -417,7 +430,7 @@ async function testBuildingException(base: string): Promise<void> {
   const realData = path.join(path.dirname(folderLink.data), 'real-data')
   fs.renameSync(folderLink.data, realData)
   fs.symlinkSync(realData, folderLink.data)
-  fs.writeFileSync(path.join(realData, PRACTICE_ROOT_MARKER), JSON.stringify({ createdBy: 'test', root: folderLink.data }))
+  fs.writeFileSync(path.join(realData, PRACTICE_ROOT_MARKER), JSON.stringify({ createdBy: 'test', root: folderLink.data, token }))
   refused('a symbolic link as the folder', folderLink.building, folderLink.child, [folderLink.building])
   // The role and every other place stay pinned, with a practice root and its copy in place.
   const pinnedCase = runtime()
@@ -565,6 +578,7 @@ async function testTail(base: string): Promise<void> {
   // B2 and C: the empty .env.local only in the practice's own folder, the source under its second pinned name.
   assert.equal(fs.readFileSync(path.join(real, 'practice-project', '.env.local'), 'utf8'), '')
   assert.ok(fs.statSync(env.STOCKBOARD_SOURCE_DB_PATH!).isFile())
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(real, PRACTICE_ROOT_MARKER), 'utf8')), { createdBy: 'test', root: real }, 'the mark is put back')
   // Codex 12/30 (#219 round 1): on copies that are already current (the ones P1 promoted) the foundation exits 0 having promoted
   // nothing: the practice records not_practised, runs nothing after it, and removes no backup.
   const currentCopy = async (name: string) => {
@@ -613,7 +627,7 @@ async function main(): Promise<void> {
   testWeeklyPrune()
   await testTail(base)
   fs.rmSync(folder, { recursive: true, force: true })
-  console.log('ok: us-weekly-practice (P2-P8: validate 12 runs, entry 25 runs, no production use; the .building exception 17 runs; F9 prune; P1 the tail)')
+  console.log('ok: us-weekly-practice (P2-P8: validate 12 runs, entry 25 runs, no production use; the .building exception 21 runs; F9 prune; P1 the tail)')
 }
 
 main().catch((error) => {
