@@ -7,12 +7,13 @@ import os from 'node:os'
 import path from 'node:path'
 
 import {
-  assertIsolatedRuntimeEnvironment, assertOwcDevelopmentVolume, OWC_DEVELOPMENT_ROOT, OWC_WORKTREE_ROOT, resolveThroughExistingAncestor,
+  assertIsolatedRuntimeEnvironment, assertOwcDevelopmentVolume, hasPracticeRootMark, OWC_DEVELOPMENT_ROOT, OWC_WORKTREE_ROOT,
+  PRACTICE_ROOT_MARKER, resolveThroughExistingAncestor,
 } from '@/lib/runtime/isolation'
 import { expectedLatestUsTradingDate, isUsMarketTradingDate } from '@/lib/server/us-data-freshness'
 import { usFoundationPaths } from '@/lib/us-weekly-paths'
 
-export const PRACTICE_ROOT_MARKER = '.stockboard-practice-root'
+export { PRACTICE_ROOT_MARKER }
 /** The two accepted US_ANALYTICS_EXPECTED_DATE_SOURCE values: the practice entry's, and the weekly's (report-15 5-1, 13-3 4). */
 export const PRACTICE_ENTRY_SOURCE = 'practice-entry'
 export const WEEKLY_FROZEN_SOURCE = 'weekly-frozen'
@@ -80,41 +81,18 @@ export function checkPracticeRoot(givenRoot: string, env: NodeJS.ProcessEnv = pr
   if (!givenRoot.trim()) throw new Error('no practice root given')
   const root = fs.realpathSync(givenRoot)
   // Codex 12/30 (#219, round 2): a test scope is believed only with the whole isolated test runtime, and only for a root inside
-  // its temporary root (stockboard-test-*). A test scope that is not believed is refused, not taken as development: unset it
+  // its temporary root (stockboard-test-*) or that root itself (P1: the development shape, where the root is the runtime's). A test scope that is not believed is refused, not taken as development: unset it
   // to practise (the development rules, the OWC development area, apply without it).
   let testRoot = false
   if (env.STOCKBOARD_RUNTIME_SCOPE === 'test') {
     const isolationRoot = assertIsolatedRuntimeEnvironment(env) === 'test' ? fs.realpathSync(env.STOCKBOARD_ISOLATION_ROOT ?? '') : ''
-    if (!path.basename(isolationRoot).startsWith('stockboard-test-') || !inside(isolationRoot, root)) {
+    if (!path.basename(isolationRoot).startsWith('stockboard-test-') || (root !== isolationRoot && !inside(isolationRoot, root))) {
       throw new Error(`the practice root ${root} is outside the isolated test root: a test scope is not believed for it`)
     }
     testRoot = true
   }
-  // The mark is read only as a small regular file of its own (no link, no other name, no pipe), never through a link.
-  const markerFile = path.join(root, PRACTICE_ROOT_MARKER)
-  const markerStat = fs.lstatSync(markerFile, { throwIfNoEntry: false })
-  if (!markerStat) throw new Error(`${root} has no ${PRACTICE_ROOT_MARKER}: not a practice root`)
-  if (!markerStat.isFile() || markerStat.nlink > 1 || markerStat.size > 4_096) {
-    throw new Error(`${markerFile} is not a small regular file of its own: not read`)
-  }
-  // Opened without waiting (a pipe put in its place after the check does not block) and checked again on the open file: the
-  // same file as checked, still small and of its own; read up to the limit only (Codex 12/30, #219 fix check).
-  const markerHandle = fs.openSync(markerFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
-  let markerText: string
-  try {
-    const opened = fs.fstatSync(markerHandle)
-    if (!opened.isFile() || opened.nlink > 1 || opened.dev !== markerStat.dev || opened.ino !== markerStat.ino) {
-      throw new Error(`${markerFile} changed while it was checked: not read`)
-    }
-    const buffer = Buffer.alloc(4_097)
-    const length = fs.readSync(markerHandle, buffer, 0, buffer.length, 0)
-    if (length > 4_096) throw new Error(`${markerFile} grew past 4 KiB while it was read: not used`)
-    markerText = buffer.subarray(0, length).toString('utf8')
-  } finally {
-    fs.closeSync(markerHandle)
-  }
-  const marker = JSON.parse(markerText) as { root?: unknown }
-  if (marker.root !== root) throw new Error(`${PRACTICE_ROOT_MARKER} names ${String(marker.root)}, not ${root} (a copied mark is refused)`)
+  // The mark (lib/runtime/isolation.ts): a small regular file of its own, read never through a link, naming this root.
+  if (!hasPracticeRootMark(root)) throw new Error(`${root} has no ${PRACTICE_ROOT_MARKER}: not a practice root`)
   if (!testRoot) {
     assertOwcDevelopmentVolume()
     if (![OWC_DEVELOPMENT_ROOT, OWC_WORKTREE_ROOT].some((top) => inside(top, root))) throw new Error(`the practice root ${root} is not on the OWC development area`)
