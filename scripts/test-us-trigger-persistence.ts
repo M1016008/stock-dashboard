@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execRun } from '@/lib/db/client'
