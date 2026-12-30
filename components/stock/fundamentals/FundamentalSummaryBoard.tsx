@@ -157,6 +157,71 @@ interface GlanceItem {
   sub: string
 }
 
+function percentOf(value: number | null | undefined) {
+  return value == null ? null : `過去5年の${value.toFixed(0)}%水準`
+}
+
+/** 株価の位置：予想PER（無ければ PBR）の自社過去5年・33業種の位置 */
+function valuationPosition(valuationModel: ValuationDetailReadModel | null) {
+  const valuationMetric: (ValuationHistoryMetric & ValuationPeerMetric) | null = valuationModel
+    ? (['forward_per', 'pbr'] as const).find((metric) => valuationModel.history[metric].statistics['5y'].current != null) ?? null
+    : null
+  const history = valuationModel && valuationMetric ? valuationModel.history[valuationMetric] : null
+  const stats = history ? history.statistics['5y'] : null
+  const peer = valuationModel && valuationMetric ? valuationModel.peers.sector33.metrics[valuationMetric] : null
+  return { history, stats, peer }
+}
+
+/** 5軸の現在地（成長・収益性・財務安全性・株価の位置・株主還元）。値が無いときは「読み込み中」「取得不可」「—」 */
+function buildFundamentalGlance({ financial, pending, detail, valuation }: {
+  financial: FinancialOverviewReadModel | null
+  pending: boolean
+  detail: Remote<FinancialDetailReadModel>
+  valuation: Remote<ValuationDetailReadModel>
+}): GlanceItem[] {
+  const growth = financial?.performanceAndGrowth
+  const overviewReturns = financial?.shareholderReturns
+  const health = detail.status === 'ready' ? detail.data.summary.financialHealth : undefined
+  const { stats } = valuationPosition(valuation.status === 'ready' ? valuation.data : null)
+  return [
+    (() => {
+      const v = overviewText(growth?.ltmRevenueGrowth, 'percent', { signed: true })
+      return { id: 'growth' as const, label: '成長', icon: TrendingUp, value: pending ? '読み込み中' : v.text, unavailable: pending || v.unavailable, sub: '売上 直近1年(LTM)' }
+    })(),
+    (() => {
+      const v = overviewText(growth?.operatingMargin, 'percent')
+      return { id: 'profitability' as const, label: '収益性', icon: BadgeCheck, value: pending ? '読み込み中' : v.text, unavailable: pending || v.unavailable, sub: '営業利益率' }
+    })(),
+    (() => {
+      const v = detailText(health?.equityRatio)
+      const wait = detail.status === 'loading'
+      return {
+        id: 'safety' as const,
+        label: '財務安全性',
+        icon: ShieldCheck,
+        value: wait ? '読み込み中' : detail.status === 'error' ? '取得不可' : v.text,
+        unavailable: wait || detail.status === 'error' || v.unavailable,
+        sub: '自己資本比率',
+      }
+    })(),
+    (() => {
+      const v = overviewText(financial?.valuation.forwardPer, 'multiple', { forecast: true })
+      return {
+        id: 'valuation' as const,
+        label: '株価の位置',
+        icon: CircleDollarSign,
+        value: pending ? '読み込み中' : v.text,
+        unavailable: pending || v.unavailable,
+        sub: percentOf(stats?.percentile) ?? '予想PER',
+      }
+    })(),
+    (() => {
+      const v = overviewText(overviewReturns?.dividendYield, 'percent', { forecast: true })
+      return { id: 'returns' as const, label: '株主還元', icon: HandCoins, value: pending ? '読み込み中' : v.text, unavailable: pending || v.unavailable, sub: '予想配当利回り' }
+    })(),
+  ]
+}
+
 export function FundamentalSummaryBoard({
   ticker,
   analysisDate,
@@ -207,12 +272,7 @@ export function FundamentalSummaryBoard({
 
   // ---- 株価の位置 ----
   const valuationModel = valuation.status === 'ready' ? valuation.data : null
-  const valuationMetric: (ValuationHistoryMetric & ValuationPeerMetric) | null = valuationModel
-    ? (['forward_per', 'pbr'] as const).find((metric) => valuationModel.history[metric].statistics['5y'].current != null) ?? null
-    : null
-  const history = valuationModel && valuationMetric ? valuationModel.history[valuationMetric] : null
-  const stats = history ? history.statistics['5y'] : null
-  const peer = valuationModel && valuationMetric ? valuationModel.peers.sector33.metrics[valuationMetric] : null
+  const { history, stats, peer } = valuationPosition(valuationModel)
   const historyDirection = stats ? directionFromMedianComparison(stats.medianComparison) : null
   const peerDirection = peer && peer.displayable ? directionFromMedianComparison(peer.medianComparison) : null
   const valuationReads: Reading[] = []
@@ -235,45 +295,7 @@ export function FundamentalSummaryBoard({
     })
   }
 
-  const percentOf = (value: number | null | undefined) => (value == null ? null : `過去5年の${value.toFixed(0)}%水準`)
-
-  const glance: GlanceItem[] = [
-    (() => {
-      const v = overviewText(growth?.ltmRevenueGrowth, 'percent', { signed: true })
-      return { id: 'growth' as const, label: '成長', icon: TrendingUp, value: pending ? '読み込み中' : v.text, unavailable: pending || v.unavailable, sub: '売上 直近1年(LTM)' }
-    })(),
-    (() => {
-      const v = overviewText(growth?.operatingMargin, 'percent')
-      return { id: 'profitability' as const, label: '収益性', icon: BadgeCheck, value: pending ? '読み込み中' : v.text, unavailable: pending || v.unavailable, sub: '営業利益率' }
-    })(),
-    (() => {
-      const v = detailText(health?.equityRatio)
-      const wait = detail.status === 'loading'
-      return {
-        id: 'safety' as const,
-        label: '財務安全性',
-        icon: ShieldCheck,
-        value: wait ? '読み込み中' : detail.status === 'error' ? '取得不可' : v.text,
-        unavailable: wait || detail.status === 'error' || v.unavailable,
-        sub: '自己資本比率',
-      }
-    })(),
-    (() => {
-      const v = overviewText(financial?.valuation.forwardPer, 'multiple', { forecast: true })
-      return {
-        id: 'valuation' as const,
-        label: '株価の位置',
-        icon: CircleDollarSign,
-        value: pending ? '読み込み中' : v.text,
-        unavailable: pending || v.unavailable,
-        sub: percentOf(stats?.percentile) ?? '予想PER',
-      }
-    })(),
-    (() => {
-      const v = overviewText(overviewReturns?.dividendYield, 'percent', { forecast: true })
-      return { id: 'returns' as const, label: '株主還元', icon: HandCoins, value: pending ? '読み込み中' : v.text, unavailable: pending || v.unavailable, sub: '予想配当利回り' }
-    })(),
-  ]
+  const glance = buildFundamentalGlance({ financial, pending, detail, valuation })
 
   const jump = (id: AxisId) => {
     document.getElementById(`fundamental-axis-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
