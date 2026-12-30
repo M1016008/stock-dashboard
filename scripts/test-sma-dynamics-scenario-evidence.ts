@@ -525,7 +525,9 @@ const fmt = priceFormatter(1)
   for (const file of ['components/stock/sma-dynamics/SmaDynamicsView.tsx', 'components/stock/sma-dynamics/SmaDynamicsSection.tsx', 'components/stock/sma-dynamics/SmaScenarioEvidence.tsx']) {
     assert.doesNotMatch(read(file), /sma-dynamics-scenario-fixtures|sma-dynamics-fixtures/, `${file}: fixtures never reach the shared UI`)
   }
-  for (const file of ['app/stock/[ticker]/StockDetailClient.tsx', 'components/stock/TechnicalChartSnapshot.tsx', 'components/us/stock-detail/UsChartWorkspace.tsx', 'app/us/stock/[ticker]/UsStockDetailClient.tsx']) {
+  // ③ S4a：日本株の個別銘柄のタブは components/stock/tabs/ に分かれた（SMA Dynamics・2年足のタブも本番の画面）
+  const jpTabFiles = ['SmaTab', 'ChartTab', 'sma/PhysicalMomentumSection', 'sma/MaStateRows', 'chart/ChartParts'].map((name) => `components/stock/tabs/${name}.tsx`)
+  for (const file of ['app/stock/[ticker]/StockDetailClient.tsx', ...jpTabFiles, 'components/stock/TechnicalChartSnapshot.tsx', 'components/us/stock-detail/UsChartWorkspace.tsx', 'app/us/stock/[ticker]/UsStockDetailClient.tsx']) {
     assert.doesNotMatch(read(file), /externalScenarios|scenario-evidence|scenario-fixtures/, `${file}: no scenario evidence in live Stock Detail`)
   }
   const view = stripComments(read('components/stock/sma-dynamics/SmaDynamicsView.tsx'))

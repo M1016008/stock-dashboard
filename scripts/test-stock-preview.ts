@@ -117,8 +117,14 @@ async function main() {
     const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
     assert.match(source, /StockPreviewTrigger/, `${file} must use the shared stock preview trigger`)
   }
-  const stockDetailSource = fs.readFileSync(path.join(process.cwd(), 'app/stock/[ticker]/StockDetailClient.tsx'), 'utf8')
-  assert.doesNotMatch(stockDetailSource, /StockPreviewTrigger/, 'individual stock pages must not mount quick previews')
+  // ③ S4a：日本株の個別銘柄のタブは components/stock/tabs/ に分かれた。どのタブも同じ決まり
+  const stockDetailFiles = ['app/stock/[ticker]/StockDetailClient.tsx', ...fs.readdirSync(path.join(process.cwd(), 'components/stock/tabs'), { recursive: true })
+    .map(String).filter((name) => /\.tsx?$/.test(name)).map((name) => `components/stock/tabs/${name}`)]
+  assert.ok(stockDetailFiles.includes('components/stock/tabs/SimilarTab.tsx'))
+  for (const file of stockDetailFiles) {
+    const stockDetailSource = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
+    assert.doesNotMatch(stockDetailSource, /StockPreviewTrigger/, `${file}: individual stock pages must not mount quick previews`)
+  }
   const previewSource = fs.readFileSync(path.join(process.cwd(), 'components/stock-preview/StockPreviewTrigger.tsx'), 'utf8')
   assert.match(
     previewSource,
