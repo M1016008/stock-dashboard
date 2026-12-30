@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { directionLabelJa, fmtLift, fmtPct, fmtRate } from '@/components/stock/technical-view'
-import { physicalPlanDirectionLabel, physicalPlanStatisticsLabel } from '@/lib/physical-plan'
+import { directionLabelJa, fmtPct } from '@/components/stock/technical-view'
+import { physicalPlanDirectionLabel } from '@/lib/physical-plan'
 import type { PhysicalPlanLevel, PhysicalPlanHorizon, PhysicalPlanResponse } from '@/components/stock/tabs/types'
 
 /** 観察プラン。/api/stock-physical-plan は ML予測のタブだけが読む（今は Physical Momentum の欄の中で読んでいた） */
@@ -87,6 +87,8 @@ function PhysicalTradePlanCards({
       <div className={headerClass}>
         <h3 className={titleClass}>短期・中期・長期の観察プラン</h3>
         <span className={`${metaClass} font-mono`}>{plan.featureAsOfDate ? `特徴量 ${plan.featureAsOfDate}` : '特徴量日付 -'}</span>
+        {/* 見出しの言い方は今の計算のまま（的中率なども使う）。値は出さず、そう書く（⑤-13） */}
+        <span className={`${metaClass} basis-full`}>測り直す前の値も使った計算</span>
       </div>
       <div className="divide-y divide-[var(--color-border-soft)] border-t border-[var(--color-border-soft)]">
         {plan.horizons.map((horizon) => (
@@ -108,15 +110,15 @@ function PhysicalTradePlanCard({ horizon }: { horizon: PhysicalPlanHorizon }) {
     .slice(0, 3)
   const decision = horizon.suggestion.decision
   const levels = horizon.levels
-  const liftMark = horizon.lift == null || !Number.isFinite(horizon.lift) ? '' : horizon.lift >= 1 ? '▲' : '▼'
   const [open, setOpen] = useState(false)
   const detailsId = `physical-plan-detail-${horizon.horizonDays}`
   const chipClass = 'border border-[var(--color-border-soft)] px-1.5'
-  // 狭い画面は縦積み / sm: 左に期間・右に内容 / lg: 期間・結論と構造・統計・価格の4列 + 下段に条件(全幅)。行の高さは内容なり
+  // 狭い画面は縦積み / sm: 左に期間・右に内容 / lg: 期間・結論と構造・価格の3列 + 下段に条件(全幅)。行の高さは内容なり
+  // 的中率・基準率・Lift と「信頼」の列は出さない（理由はタブの要点。オーナー 12/30）
   return (
     <article className="min-w-0 px-3 py-2" style={{ boxShadow: `inset 3px 0 0 ${tone.color}` }}>
-      <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[6rem_minmax(0,1fr)] lg:grid-cols-[6rem_minmax(0,1.5fr)_minmax(0,.9fr)_minmax(0,1.3fr)]">
-        <div className="flex items-baseline gap-2 sm:col-start-1 sm:row-span-4 sm:row-start-1 sm:block lg:col-start-1 lg:row-span-2 lg:row-start-1">
+      <div className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[6rem_minmax(0,1fr)] lg:grid-cols-[6rem_minmax(0,1.5fr)_minmax(0,1.3fr)]">
+        <div className="flex items-baseline gap-2 sm:col-start-1 sm:row-span-3 sm:row-start-1 sm:block lg:col-start-1 lg:row-span-2 lg:row-start-1">
           <span className="block text-[12px] font-bold text-[var(--color-text-primary)]">{horizon.label}</span>
           <span className="font-mono text-[11px] font-medium text-[var(--color-text-tertiary)]">{horizon.horizonDays}営業日</span>
         </div>
@@ -128,33 +130,19 @@ function PhysicalTradePlanCard({ horizon }: { horizon: PhysicalPlanHorizon }) {
             {decision.candidateDirection !== 'wait' && (
               <span className={chipClass}>物理ML {physicalPlanDirectionLabel(decision.candidateDirection)}</span>
             )}
-            <span className={chipClass}>{physicalPlanStatisticsLabel(decision.statisticsQuality)}</span>
+            <span className={chipClass}>統計 —</span>
           </div>
         </div>
-        <dl className="m-0 flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] sm:col-start-2 sm:row-start-2 lg:col-start-3 lg:row-start-1 lg:grid lg:grid-cols-1 lg:content-start">
-          <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-[11px] font-medium text-[var(--color-text-tertiary)]">的中率(同状態)</dt>
-            <dd className="m-0 font-mono font-bold tabular-nums text-[var(--color-text-primary)]">{fmtRate(horizon.hitRate)}</dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-[11px] font-medium text-[var(--color-text-tertiary)]">基準率(市場全体)</dt>
-            <dd className="m-0 font-mono font-bold tabular-nums text-[var(--color-text-primary)]">{fmtRate(horizon.baseRate)}</dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-[11px] font-medium text-[var(--color-text-tertiary)]">Lift ・ 信頼 {horizon.confidenceLabel}</dt>
-            <dd className="m-0 font-mono font-bold tabular-nums text-[var(--color-text-primary)]">{liftMark}{fmtLift(horizon.lift)}</dd>
-          </div>
-        </dl>
         {levels ? (
-          <div className="grid max-w-md grid-cols-3 gap-2 sm:col-start-2 sm:row-start-3 lg:col-start-4 lg:row-start-1 lg:max-w-none">
+          <div className="grid max-w-md grid-cols-3 gap-2 sm:col-start-2 sm:row-start-2 lg:col-start-3 lg:row-start-1 lg:max-w-none">
             <PhysicalPlanLevelChip label="支持" level={levels.support} tone="support" />
             <PhysicalPlanLevelChip label="抵抗" level={levels.resistance} tone="resistance" />
             <PhysicalPlanLevelChip label="割れ注意" level={levels.breakdown} tone="breakdown" />
           </div>
         ) : (
-          <span className="text-[11px] font-medium text-[var(--color-text-tertiary)] sm:col-start-2 sm:row-start-3 lg:col-start-4 lg:row-start-1">価格の目安は未算出</span>
+          <span className="text-[11px] font-medium text-[var(--color-text-tertiary)] sm:col-start-2 sm:row-start-2 lg:col-start-3 lg:row-start-1">価格の目安は未算出</span>
         )}
-        <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 sm:col-start-2 sm:row-start-4 lg:col-span-3 lg:col-start-2 lg:row-start-2">
+        <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 sm:col-start-2 sm:row-start-3 lg:col-span-2 lg:col-start-2 lg:row-start-2">
           <span className="min-w-0 flex-1 basis-[18rem] text-[12px] font-medium leading-5 text-[var(--color-text-secondary)]">
             <b className="font-bold text-[var(--color-text-primary)]">{horizon.suggestion.conditionLabel}</b> {horizon.suggestion.invalidation}
           </span>

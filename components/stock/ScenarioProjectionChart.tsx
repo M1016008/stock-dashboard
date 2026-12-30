@@ -122,7 +122,23 @@ interface ScenarioProjectionChartProps {
   showActual?: boolean
   market?: MarketCode
   onUseLatest?: () => void
+  /** 方向の割合と「過去検証（保存値）」の欄を出すか。日本株のシナリオのタブは false（要点へ。ATR は図の下の 1 行。オーナー B5）。米国株は今のまま */
+  showSummaryPanels?: boolean
+  /** 選んだ期間の方向の割合と検証日（タブの要点へ） */
+  onDirectionSummary?: (summary: ScenarioDirectionSummary) => void
 }
+
+export interface ScenarioDirectionSummary {
+  /** 例「週足 20営業日」。message は error・empty の時の部品の文 */
+  periodLabel: string
+  status: 'loading' | 'error' | 'empty' | 'ready'
+  message: string | null
+  primary: SummaryDirection | null
+  totals: Record<ProjectionDirection, number> | null
+  calibrationDate: string | null
+}
+
+const NO_SCENARIO_MESSAGE = '価格データが不足しているため、シナリオを表示できません。'
 
 const TABS: Array<{ interval: ScenarioInterval; label: string; horizonDays: number; note: string }> = [
   { interval: 'D', label: '日足', horizonDays: 5, note: '5営業日' },
@@ -379,6 +395,8 @@ export function ScenarioProjectionChart({
   showActual = false,
   market = 'JP',
   onUseLatest,
+  showSummaryPanels = true,
+  onDirectionSummary,
 }: ScenarioProjectionChartProps) {
   const [activeTab, setActiveTab] = useState(TABS[0])
   const [data, setData] = useState<ProjectionResponse | null>(null)
@@ -464,6 +482,19 @@ export function ScenarioProjectionChart({
 
   const scenarios = Array.isArray(data?.scenarios) ? data.scenarios : []
   const topScenario = scenarios[0] ?? null
+  useEffect(() => {
+    if (!onDirectionSummary) return
+    const status = loading ? 'loading' : error ? 'error' : !data || !Array.isArray(data.scenarios) || data.scenarios.length === 0 ? 'empty' : 'ready'
+    const direction = status === 'ready' && data ? buildDirectionSummary(data) : null
+    onDirectionSummary({
+      periodLabel: `${activeTab.label} ${activeTab.note}`,
+      status,
+      message: status === 'error' ? `シナリオを取得できませんでした(${error})` : status === 'empty' ? data?.message ?? NO_SCENARIO_MESSAGE : null,
+      primary: direction?.primary ?? null,
+      totals: direction?.totals ?? null,
+      calibrationDate: data?.sourceDates?.calibration ?? null,
+    })
+  }, [activeTab, data, error, loading, onDirectionSummary])
   const realizedDirection: ProjectionDirection | null = data?.realized?.returnPct == null
     ? null
     : data.realized.returnPct > 1
@@ -578,10 +609,10 @@ export function ScenarioProjectionChart({
       ) : error ? (
         <div style={{ ...emptyStyle, color: 'var(--price-down)' }}>シナリオを取得できませんでした({error})</div>
       ) : !data || scenarios.length === 0 ? (
-        <div style={emptyStyle}>{data?.message ?? '価格データが不足しているため、シナリオを表示できません。'}</div>
+        <div style={emptyStyle}>{data?.message ?? NO_SCENARIO_MESSAGE}</div>
       ) : (
         <div style={loadedStackStyle}>
-          <DirectionSummaryPanel data={data} />
+          {showSummaryPanels && <DirectionSummaryPanel data={data} />}
           <div style={chartPanelStyle}>
               <div style={summaryBarStyle}>
                 <strong>{data.statusLabel}</strong>
@@ -621,9 +652,12 @@ export function ScenarioProjectionChart({
                 {data.realized?.points.length ? <span><i style={{ background: '#047857' }} />事後実績</span> : null}
                 <span>#n = 下のシナリオ順位</span>
               </div>
+              {!showSummaryPanels && data.stats.atrPct != null && (
+                <p style={noteStyle}>ATR {data.stats.atrPct.toFixed(2)}%（値動きから計算）</p>
+              )}
               <p style={noteStyle}>{data.note}</p>
           </div>
-          <CalibrationStrip stats={data.stats} calibrationDate={data.sourceDates.calibration} />
+          {showSummaryPanels && <CalibrationStrip stats={data.stats} calibrationDate={data.sourceDates.calibration} />}
           {message && <div style={messageStyle}>{message}</div>}
           {topScenario && (
             <LeadScenarioMatrix

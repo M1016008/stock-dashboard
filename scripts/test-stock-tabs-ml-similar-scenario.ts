@@ -1,7 +1,18 @@
-// ML予測・類似局面・シナリオのタブ。S4a では今の部品を移した先で、前からの確かめ（scripts/test-stock-decision-summary.ts から移した分）だけ。
-// S4d が要点の段・的中率などの「—」と理由・シナリオの確かめをここに足す。DB は開かない
+// ML予測・類似局面・シナリオのタブ（S4d）。要点の段・的中率などの「—」と理由・部品から外した数・シナリオの並びを確かめる。
+// 部品は renderToStaticMarkup で描き、並びはソースを読んで確かめる。DB は開かない。値はどれも架空（型に合わせて作った）
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { KeyPoints } from '@/components/stock/tabs/StockTabFrame'
+import { HIT_RATE_HIDDEN_REASON, mlKeyPoints, similarKeyPoints } from '@/components/stock/tabs/ml/key-points'
+import { buildShortTermView, ShortTermEvidencePart } from '@/components/stock/tabs/ml/ShortTermCheck'
+import { PhysicalTradePlanCards } from '@/components/stock/tabs/ml/PhysicalTradePlanCards'
+import { ScenarioKeyPoints } from '@/components/stock/tabs/scenario/ScenarioKeyPoints'
+import { MlReliabilityStrip } from '@/components/ml/MlReliabilityStrip'
+import type { StockMlSummary } from '@/components/stock/StockMlInsights'
+import type { PhysicalPlanHorizon, PhysicalPlanResponse } from '@/components/stock/tabs/types'
+import type { MlReliabilityAssessment } from '@/lib/ml/reliability'
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
 const client = read('app/stock/[ticker]/StockDetailClient.tsx')
@@ -11,6 +22,14 @@ const shortTermSource = read('components/stock/tabs/ml/ShortTermCheck.tsx')
 const planSource = read('components/stock/tabs/ml/PhysicalTradePlanCards.tsx')
 const mlInsights = read('components/stock/StockMlInsights.tsx')
 const physicsPanel = read('components/stock/PhysicsAnalysisPanel.tsx')
+const reliabilityStrip = read('components/ml/MlReliabilityStrip.tsx')
+const comparison = read('components/stock/SimilarityComparisonDetail.tsx')
+const analogs = read('components/stock/HistoricalAnalogExplorer.tsx')
+const projection = read('components/stock/ScenarioProjectionChart.tsx')
+const movePeriods = read('components/stock/StockMovePeriods.tsx')
+const notebook = read('components/stock/TradeScenarioNotebook.tsx')
+const scenarioKeyPointsSource = read('components/stock/tabs/scenario/ScenarioKeyPoints.tsx')
+const usClient = read('app/us/stock/[ticker]/UsStockDetailClient.tsx')
 
 function inOrder(source: string, markers: string[], label: string) {
   let previous = -1
@@ -26,41 +45,105 @@ const slice = (source: string, from: string, to: string) => {
   assert.ok(start >= 0 && end > start, `${from} → ${to}`)
   return source.slice(start, end)
 }
+const html = (items: Parameters<typeof KeyPoints>[0]['items']) => renderToStaticMarkup(createElement(KeyPoints, { items }))
+const HIDDEN = '学習と同じ期間の行で数えた値なので、別の期間で測り直すまで出さない'
+assert.equal(HIT_RATE_HIDDEN_REASON, HIDDEN, 'オーナー 12/30 の文のまま')
 
-// ML予測：短期チェック（今の概要の判断シートの行）→ 観察プラン → 値動きの近い銘柄・過去の ML 予測
-inOrder(mlTab, ['<TabHeading tab="ml" />', '<ShortTermCheck', '<PhysicalTradePlanPart ticker={ticker} analysisDate={analysisDate} />', '<StockMlInsights ticker={ticker} analysisDate={analysisDate} showPhysicsPanel={false} loadSimilars={loadSimilars} />'], 'ML tab order')
+// ---------- ML予測 ----------
+// 要点 → 短期チェックの根拠と条件（たたむ）→ 観察プラン → 値動きの近い銘柄・過去の ML 予測と実績
+inOrder(mlTab, [
+  '<TabHeading tab="ml" asOf=',
+  '<KeyPoints items={mlKeyPoints(shortTerm, ml)} />',
+  '<ShortTermEvidencePart view={shortTerm} />',
+  '<PhysicalTradePlanPart ticker={ticker} analysisDate={analysisDate} />',
+  '<StockMlInsights ticker={ticker} analysisDate={analysisDate} showPhysicsPanel={false} loadSimilars={loadSimilars} showReading={false} onSummary={setMl} />',
+], 'ML tab order')
+assert.match(mlTab, /`特徴量 \$\{ml\.featureDate \?\? '—'\}・モデル学習 \$\{ml\.modelDate \?\? '—'\}`/, 'いつの値か（特徴量日・モデル学習日）は見出しの横')
+assert.doesNotMatch(mlTab, /次の 6 ステージ[^']*'[^']*FoldedPart|<FoldedPart title="次の 6 ステージ/, '次の 6 ステージのたたむ部品は S5 まで作らない')
+
 // 物理ステータスは SMA Dynamics のタブに出す（日本株の個別銘柄だけ）。米国株・商品は今のまま ML の部品の中
 assert.match(mlInsights, /showPhysicsPanel = true,/)
 assert.match(mlInsights, /\{showPhysicsPanel && data\?\.physicsAnalysis && <PhysicsAnalysisPanel analysis=\{data\.physicsAnalysis\} \/>\}/)
 assert.match(mlInsights, /import \{ PhysicsAnalysisPanel \} from '@\/components\/stock\/PhysicsAnalysisPanel'/)
 assert.doesNotMatch(mlInsights, /^function PhysicsAnalysisPanel/m, '物理ステータスの部品は 1 つのファイルだけ')
 assert.match(physicsPanel, /^function PhysicsAnalysisPanel\(/m)
-assert.match(read('app/us/stock/[ticker]/UsStockDetailClient.tsx'), /<StockMlInsights ticker=\{quote\.ticker\} market="US" analysisDate=\{analysisDate\} \/>/)
+// 米国株・商品は新しい props を渡さない（読み方の段・日付・類似候補は今のまま出る）
+assert.match(usClient, /<StockMlInsights ticker=\{quote\.ticker\} market="US" analysisDate=\{analysisDate\} \/>/)
 assert.match(read('app/commodities/[market]/[ticker]/page.tsx'), /<StockMlInsights ticker=\{metric\.ticker\} \/>/)
+assert.match(mlInsights, /showReading = true,/)
+assert.match(mlInsights, /\{showReading && mlReading && \(/, '読み方の段は日本株の ML予測のタブだけ外す')
+assert.match(mlInsights, /<MlReliabilityStrip assessment=\{reliability\} showDatesAndCandidates=\{showReading\} \/>/)
+assert.match(reliabilityStrip, /showDatesAndCandidates = true \}/)
+// 要点へ渡す値は早めの return（当時のモデルなし）より前の hook で渡す（hook の数を変えない）
+assert.ok(mlInsights.indexOf('    if (!onSummary) return\n    onSummary(data ? {') < mlInsights.indexOf('  if (unavailableText) {'), 'onSummary の useEffect は早めの return より前')
 // 親で読んだ類似を渡したときは自分では読まない（同じ URL を 2 回読まない）
 assert.match(mlInsights, /loadSimilars \? loadSimilars\(\) as Promise<Partial<ApiResponse>> : requiredJson<Partial<ApiResponse>>\(`\$\{similarEndpoint\}\?\$\{similarParams\.toString\(\)\}`\)/)
 assert.match(mlInsights, /\}, \[analysisDate, loadSimilars, market, ticker\]\)/)
 
-// 短期チェック・根拠と条件：中身は今のまま。自分で API を読まない
-const shortTerm = slice(shortTermSource, 'function ShortTermCheck', 'export {')
-assert.doesNotMatch(shortTermSource, /fetch\(/)
-assert.match(shortTerm, /const combinedLoading = summaryLoading \|\| stageLoading \|\| physicalLoading/)
-assert.match(shortTerm, /const ml = similarsRead\.data/)
-assert.match(shortTerm, /data-overview-signal-row/)
-assert.match(shortTerm, /shortTerm\.reading/)
-// 短期/中期の根拠の一文化は JP/US 共通の technical-view（JP はそれを呼んで reading を作る）
-assert.match(shortTermSource, /shortTermSideReading\('短期', shortSide\)/)
-const signalDisclosure = shortTerm.slice(shortTerm.indexOf('<SheetRow label="根拠と条件"'))
-assert.ok(shortTerm.includes('<SheetRow label="根拠と条件"'), 'Evidence and conditions live in one sheet row')
-assert.match(signalDisclosure, /aria-expanded=\{showSignalDetails\}/)
-assert.match(signalDisclosure, /aria-controls=\{signalDetailsId\}/)
-assert.match(signalDisclosure, /id=\{signalDetailsId\} hidden=\{!showSignalDetails\}/)
+// 信頼性チェック：日本株の ML予測のタブは特徴量日・学習日・類似候補を外す。銘柄別の過去一致率は今のまま（B6）
+{
+  const assessment: MlReliabilityAssessment = {
+    tone: 'good', label: '架空', summary: '架空の評価', outOfDistribution: false,
+    featureDate: '2026-11-10', modelDate: '2026-11-08', similarCount: 24, topSimilarity: 0.91,
+    completedPredictions: 10, hitPredictions: 6, historicalAccuracy: 0.6, validationRuns: 3, validationSamples: 1200,
+    warnings: [], notes: [],
+  }
+  const full = renderToStaticMarkup(createElement(MlReliabilityStrip, { assessment }))
+  for (const text of ['特徴量基準日', 'モデル学習日', '類似候補', '銘柄別の過去一致率', '全体検証']) assert.ok(full.includes(text), `米国株・商品は今のまま: ${text}`)
+  const jp = renderToStaticMarkup(createElement(MlReliabilityStrip, { assessment, showDatesAndCandidates: false }))
+  for (const text of ['特徴量基準日', 'モデル学習日', '類似候補']) assert.ok(!jp.includes(text), `日本株は外す: ${text}`)
+  for (const text of ['銘柄別の過去一致率', '60% (6/10)', '全体検証']) assert.ok(jp.includes(text), `日本株も残す: ${text}`)
+}
+
+// 短期チェック：判定と上昇強度は要点、根拠と条件はたたむ部品。自分で API を読まない
+assert.doesNotMatch(shortTermSource, /fetch\(|useState/)
+const shortTermBuild = slice(shortTermSource, 'function buildShortTermView', 'type ShortTermView')
+assert.match(shortTermBuild, /const combinedLoading = summaryLoading \|\| stageLoading \|\| physicalLoading/)
+assert.match(shortTermBuild, /const ml = similarsRead\.data/)
+const evidence = slice(shortTermSource, 'function ShortTermEvidencePart', 'export {')
+assert.match(evidence, /<FoldedPart\n\s+title="短期チェック：根拠と条件"/)
+assert.match(evidence, /data-overview-signal-row/)
+assert.match(evidence, /shortTerm\.reading/)
+assert.match(shortTermSource, /shortTermSideReading\('短期', shortSide\)/, '短期/中期の根拠の一文化は JP/US 共通の technical-view')
+const signalDisclosure = evidence.slice(evidence.indexOf('<SheetRow label="根拠と条件"'))
+assert.ok(evidence.includes('<SheetRow label="根拠と条件"'), 'Evidence and conditions live in one sheet row')
+assert.doesNotMatch(evidence, /aria-expanded|hidden=\{/, '開け閉めは <details>（今のボタンは要らない）')
 assert.match(signalDisclosure, /shortTerm\.sides\.map/, 'Short/mid evidence keeps every side')
 assert.match(signalDisclosure, /aria-label="見方が変わる条件"/)
 assert.match(signalDisclosure, /<ConditionList conditions=\{changeConditions\} \/>/)
 assert.match(signalDisclosure, /<ConditionList conditions=\{shortTerm\.conditions\} \/>/)
+{
+  const idle = { loading: false, data: null, error: '' }
+  const view = buildShortTermView({ quote: null, physicalRead: idle, similarsRead: idle, latestStage: null, stageLoading: false })
+  const part = renderToStaticMarkup(createElement(ShortTermEvidencePart, { view }))
+  assert.match(part, /^<details/, 'たたんで置く')
+  for (const text of ['短期チェック：根拠と条件', '変わる条件', '見方が変わる条件', '短期と中期']) assert.ok(part.includes(text), text)
+  const points = html(mlKeyPoints(view, null))
+  assert.ok(points.includes(`<dd class="m-0 text-[15px] font-bold text-[var(--color-text-primary)]">${view.decision.label}</dd>`), '短期チェックの判定は要点')
+  assert.ok(points.includes('決まりの点（学習したモデルではない）'))
+  const loadingView = buildShortTermView({ quote: null, physicalRead: { ...idle, loading: true }, similarsRead: idle, latestStage: null, stageLoading: false })
+  assert.equal(mlKeyPoints(loadingView, null)[1].reason, '読み込み中')
+}
 
-// 観察プラン：/api/stock-physical-plan は ML予測のタブだけが 1 回読む
+// 要点：次の 6 ステージはいつも「—」、観察プランの的中率などは「—」と理由、値動きの近い銘柄は部品が読んだ値
+{
+  const idle = { loading: false, data: null, error: '' }
+  const view = buildShortTermView({ quote: null, physicalRead: idle, similarsRead: idle, latestStage: null, stageLoading: false })
+  const base: StockMlSummary = { featureDate: '2026-11-10', modelDate: '2026-11-08', unavailable: null, reading: '類似形状は上方向寄り', up: 6, down: 2, reference: 16, similarCount: 24, topSimilarity: 0.91 }
+  const ready = mlKeyPoints(view, base)
+  assert.deepEqual(ready.map((item) => item.label), ['次の 6 ステージ', '短期チェック', '値動きの近い銘柄', '観察プランの的中率・基準率・Lift'])
+  assert.deepEqual([ready[0].value, ready[0].reason], [null, '次の 6 ステージの見込みは準備中'])
+  assert.deepEqual([ready[3].value, ready[3].reason], [null, `${HIDDEN}（「信頼」「統計」の印も同じ）`])
+  assert.equal(ready[2].value, '類似形状は上方向寄り')
+  assert.equal(ready[2].sub, '上昇寄り 6・下落寄り 2・参考類似 16（類似候補 24 件・最高 91%）')
+  const rendered = html(ready)
+  assert.ok(rendered.includes('次の 6 ステージの見込みは準備中') && rendered.includes('—'))
+  assert.equal(mlKeyPoints(view, null)[2].reason, '読み込み中')
+  assert.equal(mlKeyPoints(view, { ...base, reading: null, up: 0, down: 0 })[2].reason, '該当する銘柄はありません(特徴量が未生成、または十分に近いMA形状がないため)')
+  assert.equal(mlKeyPoints(view, { ...base, unavailable: '当時利用可能なモデルなし' })[2].reason, '当時利用可能なモデルなし')
+}
+
+// 観察プラン：/api/stock-physical-plan は ML予測のタブだけが 1 回読む。的中率・基準率・Lift と「信頼」は出さない
 assert.equal((planSource.match(/fetch\(`\/api\/stock-physical-plan\//g) ?? []).length, 1)
 assert.match(planSource, /return <PhysicalTradePlanCards loading=\{planLoading\} error=\{planError\} plan=\{plan\} \/>/)
 const physicalPlanCards = slice(planSource, 'function PhysicalTradePlanCards', 'function tradePlanToneStyle')
@@ -68,22 +151,141 @@ assert.doesNotMatch(physicalPlanCards, /tone\.background|rgba\(245, 158, 11/, 'O
 assert.doesNotMatch(physicalPlanCards, /<details|<summary/, 'The plan row toggles candidates inline instead of spending a separate row on a <details> summary')
 assert.match(physicalPlanCards, /aria-expanded=\{open\}/, 'Candidates and verification dates open from a button inside the condition line')
 assert.match(physicalPlanCards, /aria-controls=\{detailsId\}/)
-assert.match(physicalPlanCards, /lg:grid-cols-\[6rem_minmax\(0,1\.5fr\)_minmax\(0,\.9fr\)_minmax\(0,1\.3fr\)\]/, 'Plan rows use one compact 4-column row on wide screens')
+assert.match(physicalPlanCards, /lg:grid-cols-\[6rem_minmax\(0,1\.5fr\)_minmax\(0,1\.3fr\)\]/, '広い画面は期間・結論と構造・価格の 3 列')
+assert.doesNotMatch(physicalPlanCards, /hitRate|baseRate|horizon\.lift|confidenceLabel|physicalPlanStatisticsLabel/)
 {
   const planVisible = physicalPlanCards.slice(0, physicalPlanCards.indexOf('{open && ('))
   assert.doesNotMatch(planVisible, /\{horizon\.suggestion\.stance\}/, 'The stance sentence only repeats the chips and headline; it lives in the expanded detail')
 }
 assert.doesNotMatch(physicalPlanCards, /text-\[(?:8|9|10)px\]/)
+{
+  const level = (label: string, value: number) => ({ label, value, distancePct: -0.02 })
+  const horizon: PhysicalPlanHorizon = {
+    label: '短期', horizonDays: 5, description: '架空', statusLabel: '上昇継続', targetDirection: 'up',
+    hitRate: 0.61, baseRate: 0.52, lift: 1.17, confidenceScore: 0.7, confidenceLabel: '中', sampleCount: 3200,
+    adverseRate: 0.2, avgReturnPct: 1.2, avgMaxReturnPct: 3.4, avgMinReturnPct: -2.1, medianReturnPct: 0.9,
+    evaluationDate: '2026-11-01', candidates: [],
+    levels: { baseDate: '2026-11-10', close: 2900, support: level('支持', 2800), resistance: level('抵抗', 3050), breakdown: level('割れ注意', 2700) },
+    suggestion: {
+      tone: 'positive', stance: '架空の見方', headline: '上昇継続を観察', summary: '架空', checklist: [], conditionLabel: '支持の上', invalidation: '割れ注意を割ったら見直す',
+      decision: { direction: 'up', structureDirection: 'up', momentumDirection: 'up', candidateDirection: 'wait', calibrationDirection: 'up', statisticsQuality: 'supportive', caution: false },
+    },
+  }
+  const plan: PhysicalPlanResponse = { ok: true, available: true, ticker: '7203.T', featureAsOfDate: '2026-11-10', horizons: [horizon] }
+  const rendered = renderToStaticMarkup(createElement(PhysicalTradePlanCards, { loading: false, error: '', plan }))
+  for (const text of ['的中率', '基準率', 'Lift', '信頼', '61.0%', '52.0%', '1.17', '統計も同方向']) assert.ok(!rendered.includes(text), `出さない: ${text}`)
+  for (const text of ['統計 —', '測り直す前の値も使った計算', '支持', '抵抗', '割れ注意', '候補・検証日', '上昇継続を観察']) assert.ok(rendered.includes(text), `残す: ${text}`)
+}
 
-// 類似局面：同業・財務の比較 → 過去の近い局面（今の「類似・比較」の上の 2 つ）
-inOrder(similarTab, ['<TabHeading tab="similar" />', '<SimilarityComparisonDetail ticker={ctx.ticker} analysisDate={ctx.analysisDate} />', '<HistoricalAnalogExplorer ticker={ctx.ticker} analysisDate={ctx.analysisDate} />'], 'similar tab order')
+// ---------- 類似局面 ----------
+inOrder(similarTab, [
+  '<TabHeading tab="similar" />',
+  '<KeyPoints items={similarKeyPoints(peer, analog)} />',
+  '<SimilarityComparisonDetail ticker={ctx.ticker} analysisDate={ctx.analysisDate} showSummaryCounts={false} onSummary={setPeer} />',
+  '<HistoricalAnalogExplorer ticker={ctx.ticker} analysisDate={ctx.analysisDate} showSummaryCounts={false} onSummary={setAnalog} />',
+], 'similar tab order')
 assert.doesNotMatch(similarTab, /<StockMlInsights/, '値動きの近い銘柄は ML予測のタブ（同じ中身を 2 回出さない）')
+// 同業・財務の比較：要約の数は要点へ。近い銘柄の並び・「比較候補が少ない」の注意・定義の文は残す。米国株は使わない
+assert.match(comparison, /showSummaryCounts = true, onSummary \}: SimilarityComparisonDetailProps/)
+assert.equal((comparison.match(/\{showSummaryCounts && <SummaryList /g) ?? []).length, 3)
+assert.match(comparison, /hidden=\{!showSummaryCounts && !fewCandidates\}/)
+assert.match(comparison, /\{fewCandidates && <span className="border border-amber-300 bg-amber-50 px-1\.5 text-amber-800">比較候補が少ないため参考値<\/span>\}/)
+assert.match(comparison, /\{model\.sectorDistribution\.definition\}/)
+assert.match(comparison, /近い銘柄 <span/)
+assert.match(comparison, /#similar`\} className=/, '比較の表の銘柄へのリンクは類似局面のタブへ')
+assert.doesNotMatch(comparison, /#ml`/)
+// 過去の近い局面：同一・他・中央値の段を外し、「表示 N 件」「最新の類似局面」は 1 行で残す。米国株は今のまま
+assert.match(analogs, /showSummaryCounts = true,\n\s+onSummary,/)
+assert.match(analogs, /\{showSummaryCounts \? \(\n\s+<div className="mx-3 mt-3 grid grid-cols-2/)
+assert.match(analogs, /表示 <b className="font-mono">\{data\.summary\.displayedCount\}<\/b>件 ・ 最新の類似局面 <span className="font-mono">\{data\.summary\.latestMatchEndDate \?\? '-'\}<\/span>/)
+assert.match(usClient, /<HistoricalAnalogExplorer ticker=\{quote\.ticker\} market="US" analysisDate=\{analysisDate\} \/>/)
+{
+  const loading = similarKeyPoints(null, null)
+  assert.deepEqual(loading.map((item) => item.label), ['33業種の分布と比べた位置', '比べた母集団', '過去の近い局面', '類似度の中央値'])
+  assert.deepEqual(loading.map((item) => item.reason), ['読み込み中', '読み込み中', '検索すると出る（下の「過去の近い局面を検索」）', '検索すると出る（下の「過去の近い局面を検索」）'])
+  const peer = {
+    loading: false, error: null, sectorName: '機械',
+    position: { above: 4, below: 2, typical: 2, total: 8 },
+    coverage: { sectorPeers: 52, metricPercent: 93.4, candidates: 12 },
+  }
+  const summary = { matchCount: 38, displayedCount: 20, sameTickerCount: 6, otherTickerCount: 32, latestMatchEndDate: '2026-10-01', medianSimilarity: 0.46 }
+  const ready = similarKeyPoints(peer, { started: true, loading: false, error: '', summary })
+  assert.deepEqual(ready.map((item) => [item.value, item.sub]), [
+    ['P75 超 4・P25 未満 2', '業種並み 2・比較できた 8 指標'],
+    ['52 社', '33業種 機械・指標の充足 93%・類似候補 12 件'],
+    ['38 件', '同一銘柄 6・他銘柄 32'],
+    ['46%', '38 件の真ん中'],
+  ])
+  const empty = similarKeyPoints(
+    { ...peer, position: { above: 0, below: 0, typical: 0, total: 0 }, coverage: { ...peer.coverage, sectorPeers: 0 } },
+    { started: true, loading: false, error: '', summary: { ...summary, matchCount: 0, sameTickerCount: 0, otherTickerCount: 0, medianSimilarity: null } },
+  )
+  assert.deepEqual(empty.map((item) => item.value ?? item.reason), ['比べる業種の値が無い', '比べる業種の値が無い', '0 件', '該当が無い'])
+  assert.equal(empty[2].sub, '指定条件に合う過去の近い局面は見つかりませんでした')
+  const failed = similarKeyPoints({ ...peer, position: null, coverage: null, error: 'HTTP 500' }, { started: true, loading: false, error: '過去の近い局面を検索できませんでした。', summary: null })
+  assert.deepEqual(failed.map((item) => item.reason), ['HTTP 500', 'HTTP 500', '過去の近い局面を検索できませんでした。', '過去の近い局面を検索できませんでした。'])
+  assert.ok(html(ready).includes('P75 超 4・P25 未満 2'))
+}
 
-// シナリオ：SDC の ScenarioTabBody のまま（新しいファイルから書く API の部品を読まない。S4d だけがこの関数の中を変える）
+// ---------- シナリオ ----------
+// SDC の ScenarioTabBody のまま（新しいファイルから書く API の部品を読まない。S4d だけがこの関数の中を変える）
 const scenario = slice(client, 'function ScenarioTabBody', 'const STOCK_TAB_BODIES')
-inOrder(scenario, ['<TabHeading tab="scenario" />', '<ScenarioProjectionChart', '<StockMovePeriods ticker={ticker} analysisDate={analysisDate} />', '<TradeScenarioNotebook'], 'scenario tab order')
+inOrder(scenario, [
+  '<TabHeading tab="scenario" />',
+  '<ScenarioKeyPoints direction={direction} moves={moves} memos={memos} />',
+  '<ScenarioProjectionChart',
+  'showSummaryPanels={false}',
+  'onDirectionSummary={setDirection}',
+  '<StockMovePeriods ticker={ticker} analysisDate={analysisDate} onCount={setMoves} />',
+  '<TradeScenarioNotebook',
+  'onCount={setMemos}',
+], 'scenario tab order')
 assert.match(scenario, /onUseLatest=\{\(\) => ctx\.updateAnalysisDate\(null\)\}/)
 assert.match(scenario, /context=\{\{\n\s+marketSegment: classifications\.marketSegment,\n\s+marginType: ctx\.marginType,\n\s+sector17: classifications\.sector17,\n\s+sector33: classifications\.sector33,\n\s+\}\}/)
 assert.match(scenario, /selectedRange=\{null\}/)
+assert.match(client, /^import \{ ScenarioKeyPoints, type ScenarioKeyPointsProps \} from '@\/components\/stock\/tabs\/scenario\/ScenarioKeyPoints'$/m)
+assert.doesNotMatch(scenarioKeyPointsSource, /fetch\(|ScenarioProjection|TradeScenario/, '要点は表示だけ（読み込み・書き込みの部品を読まない）')
+// 方向の割合の欄と「過去検証（保存値）」の欄は日本株だけ外す（B5）。ATR は図の下の 1 行。米国株は今のまま
+assert.match(projection, /showSummaryPanels = true,\n\s+onDirectionSummary,/)
+assert.match(projection, /\{showSummaryPanels && <DirectionSummaryPanel data=\{data\} \/>\}/)
+assert.match(projection, /\{showSummaryPanels && <CalibrationStrip stats=\{data\.stats\} calibrationDate=\{data\.sourceDates\.calibration\} \/>\}/)
+assert.match(projection, /\{!showSummaryPanels && data\.stats\.atrPct != null && \(\n\s+<p style=\{noteStyle\}>ATR \{data\.stats\.atrPct\.toFixed\(2\)\}%（値動きから計算）<\/p>/)
+assert.match(projection, /periodLabel: `\$\{activeTab\.label\} \$\{activeTab\.note\}`/, '方向は下で選んだ期間')
+assert.doesNotMatch(slice(usClient, '<ScenarioProjectionChart', '/>'), /showSummaryPanels/)
+// 件数は今の一覧の数（書く形は足さない）
+assert.match(movePeriods, /onCount\?\.\(loading \? null : \{/)
+assert.match(notebook, /onCount\?\.\(\{ loading, count: scenarios\.length, error \}\)/)
+// S4d は読む・書く数を変えない（S4a の時と同じ fetch の数）
+for (const [source, count, label] of [[notebook, 3, 'TradeScenarioNotebook'], [movePeriods, 1, 'StockMovePeriods'], [projection, 2, 'ScenarioProjectionChart'], [comparison, 1, 'SimilarityComparisonDetail'], [analogs, 2, 'HistoricalAnalogExplorer'], [mlInsights, 2, 'StockMlInsights']] as const) {
+  assert.equal((source.match(/fetch\(/g) ?? []).length, count, label)
+}
+{
+  const render = (props: Parameters<typeof ScenarioKeyPoints>[0]) => renderToStaticMarkup(createElement(ScenarioKeyPoints, props))
+  const loading = render({ direction: null, moves: null, memos: null })
+  assert.ok(loading.includes('方向（下で選んだ期間）') && loading.includes('読み込み中'))
+  assert.ok(loading.includes(`${HIDDEN}（的中率・基準率・Lift・平均最大上昇・平均最大下落）`), '過去検証（保存値）はいつも「—」と理由')
+  const ready = render({
+    direction: { periodLabel: '週足 20営業日', status: 'ready', message: null, primary: 'up', totals: { up: 46.2, range: 30.8, down: 23 }, calibrationDate: '2026-11-01' },
+    moves: { up: 2, down: 2 },
+    memos: { loading: false, count: 2, error: '' },
+  })
+  for (const text of [
+    '方向（下で選んだ期間：週足 20営業日）', '上昇 46%', '横ばい 31%・下落 23%・測り直す前の値も使った計算',
+    `${HIDDEN}（的中率・基準率・Lift・平均最大上昇・平均最大下落。検証 2026-11-01）`,
+    '上昇 2・下落 2', 'この銘柄の過去の事実', '2 件', '自分のメモ（DB に保存、端末をまたいで残る）',
+  ]) assert.ok(ready.includes(text), text)
+  const mixed = render({
+    direction: { periodLabel: '日足 5営業日', status: 'ready', message: null, primary: 'mixed', totals: { up: 36, range: 34, down: 30 }, calibrationDate: null },
+    moves: { up: 0, down: 0 },
+    memos: { loading: false, count: 0, error: '' },
+  })
+  for (const text of ['方向は拮抗', '上昇 36%・横ばい 34%・下落 30%・測り直す前の値も使った計算', '0 件']) assert.ok(mixed.includes(text), text)
+  const failed = render({
+    direction: { periodLabel: '日足 5営業日', status: 'empty', message: '価格データが不足しているため、シナリオを表示できません。', primary: null, totals: null, calibrationDate: null },
+    moves: null,
+    memos: { loading: false, count: 0, error: 'HTTP 500' },
+  })
+  for (const text of ['価格データが不足しているため、シナリオを表示できません。', 'シナリオメモを読めませんでした（HTTP 500）']) assert.ok(failed.includes(text), text)
+}
 
 console.log('stock tabs ML / 類似局面 / シナリオ tests passed')

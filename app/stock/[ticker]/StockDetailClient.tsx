@@ -29,6 +29,7 @@ import { SimilarTab } from '@/components/stock/tabs/SimilarTab'
 import { HoldersTab } from '@/components/stock/tabs/HoldersTab'
 import { EarningsTab } from '@/components/stock/tabs/EarningsTab'
 import { FundamentalTabBody } from '@/components/stock/tabs/FundamentalTab'
+import { ScenarioKeyPoints, type ScenarioKeyPointsProps } from '@/components/stock/tabs/scenario/ScenarioKeyPoints'
 
 interface StockDetailClientProps {
   ticker: string
@@ -365,17 +366,24 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
 function ScenarioTabBody({ ctx }: { ctx: StockTabContext }) {
   const { ticker, analysisDate, showActual, displayedQuote, classifications } = ctx
   const name = ctx.name ?? '---'
+  // 要点の値は下の 3 つの部品が読んだもの（方向は選んだ期間の割合、数は今の一覧の数）
+  const [direction, setDirection] = useState<ScenarioKeyPointsProps['direction']>(null)
+  const [moves, setMoves] = useState<ScenarioKeyPointsProps['moves']>(null)
+  const [memos, setMemos] = useState<ScenarioKeyPointsProps['memos']>(null)
   return (
     <>
       <TabHeading tab="scenario" />
+      <ScenarioKeyPoints direction={direction} moves={moves} memos={memos} />
       <ScenarioProjectionChart
         ticker={ticker}
         name={name}
         analysisDate={analysisDate}
         showActual={showActual}
         onUseLatest={() => ctx.updateAnalysisDate(null)}
+        showSummaryPanels={false}
+        onDirectionSummary={setDirection}
       />
-      <StockMovePeriods ticker={ticker} analysisDate={analysisDate} />
+      <StockMovePeriods ticker={ticker} analysisDate={analysisDate} onCount={setMoves} />
       <TradeScenarioNotebook
         ticker={ticker}
         name={name}
@@ -387,6 +395,7 @@ function ScenarioTabBody({ ctx }: { ctx: StockTabContext }) {
           sector17: classifications.sector17,
           sector33: classifications.sector33,
         }}
+        onCount={setMemos}
       />
     </>
   )

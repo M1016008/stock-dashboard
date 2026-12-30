@@ -36,7 +36,11 @@ function Metric({ icon: Icon, label, value, detail }: {
   )
 }
 
-export function MlReliabilityStrip({ assessment }: { assessment: MlReliabilityAssessment }) {
+export function MlReliabilityStrip({ assessment, showDatesAndCandidates = true }: {
+  assessment: MlReliabilityAssessment
+  /** 特徴量基準日・モデル学習日・類似候補を出すか。日本株の ML予測のタブは見出しと要点に出すので false。米国株・商品は今のまま */
+  showDatesAndCandidates?: boolean
+}) {
   const tone = toneStyle(assessment.tone)
   const accuracy = assessment.historicalAccuracy == null
     ? '実績確定待ち'
@@ -82,9 +86,9 @@ export function MlReliabilityStrip({ assessment }: { assessment: MlReliabilityAs
         )}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px 14px' }}>
-        <Metric icon={CalendarClock} label="特徴量基準日" value={assessment.featureDate ?? '-'} />
-        <Metric icon={Gauge} label="モデル学習日" value={assessment.modelDate ?? '-'} />
-        <Metric icon={Database} label="類似候補" value={similarValue} />
+        {showDatesAndCandidates && <Metric icon={CalendarClock} label="特徴量基準日" value={assessment.featureDate ?? '-'} />}
+        {showDatesAndCandidates && <Metric icon={Gauge} label="モデル学習日" value={assessment.modelDate ?? '-'} />}
+        {showDatesAndCandidates && <Metric icon={Database} label="類似候補" value={similarValue} />}
         <Metric icon={History} label="銘柄別の過去一致率" value={accuracy} />
         <Metric icon={ShieldCheck} label="全体検証" value={validationValue} detail={validationDetail} />
       </div>

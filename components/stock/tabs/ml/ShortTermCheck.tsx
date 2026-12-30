@@ -1,7 +1,5 @@
 'use client'
 
-import { useState } from 'react'
-import { ChevronRight } from 'lucide-react'
 import {
   buildMaFieldInsight,
   directionColor,
@@ -29,12 +27,13 @@ import {
   type ShortTermEvidenceSide,
   type StageEntry,
 } from '@/components/stock/technical-view'
-import { buildShortTermCheck, formatShortTermStrength, type ShortTermCheckTone } from '@/lib/short-term-check'
+import { buildShortTermCheck, type ShortTermCheckTone } from '@/lib/short-term-check'
 import { physicsStatusTone, type PhysicsStatus } from '@/lib/ml/physics-analysis'
 import type { StockQuote } from '@/types/stock'
 import type { PhysicalMomentumResponse, BasicMlResponse } from '@/components/stock/tabs/types'
 import type { StockTabRead } from '@/components/stock/tabs/useStockTabData'
 import { ConditionList, SheetRow } from '@/components/stock/tabs/shared'
+import { FoldedPart } from '@/components/stock/tabs/StockTabFrame'
 
 function buildBasicDecisionSummary(
   stage: StageEntry | null,
@@ -231,23 +230,20 @@ function physicsToneStyle(status: PhysicsStatus) {
   return { color: 'var(--text-secondary)', border: 'var(--border-subtle)', background: 'var(--bg-elevated)' }
 }
 
-/** ML予測の「短期チェック」「根拠と条件」の 2 行（今の概要の判断シートの行。中身は今のまま） */
-function ShortTermCheck({
-  ticker,
+/** ML予測の短期チェックの値。タブの要点（判定・上昇強度）と「根拠と条件」で 1 回だけ作る */
+function buildShortTermView({
   quote,
   physicalRead,
   similarsRead,
   latestStage,
   stageLoading,
 }: {
-  ticker: string
   quote: StockQuote | null
   physicalRead: StockTabRead<PhysicalMomentumResponse>
   similarsRead: StockTabRead<BasicMlResponse>
   latestStage: StageEntry | null
   stageLoading: boolean
 }) {
-  const [showSignalDetails, setShowSignalDetails] = useState(false)
   const physical = physicalRead.data
   const physicalLoading = physicalRead.loading
   const ml = similarsRead.data
@@ -262,28 +258,31 @@ function ShortTermCheck({
   const fieldInputs = angles ? maFieldInputs(angles) : null
   const changeConditions = field && fieldInputs ? maFieldChangeConditions(field.label, fieldInputs) : []
   const shortTerm = buildShortTermEvidence(latestStage, physical, ml, quote, decision)
+  return { combinedLoading, decision, physics, field, changeConditions, shortTerm }
+}
 
-  const rowId = ticker.replace(/[^a-zA-Z0-9_-]/g, '-')
-  const signalDetailsId = `overview-signal-details-${rowId}`
+type ShortTermView = ReturnType<typeof buildShortTermView>
+
+/**
+ * 短期チェックの「根拠と条件」（たたむ。開けば今の「根拠と条件を見る」の中身が全部）。
+ * 判定と上昇強度はタブの要点に出し、ここは短期と中期の一致・根拠・見方が変わる条件
+ */
+function ShortTermEvidencePart({ view }: { view: ShortTermView }) {
+  const { combinedLoading, decision, physics, field, changeConditions, shortTerm } = view
   const conditionCount = changeConditions.length + shortTerm.conditions.length
   const evidenceSummary = shortTerm.sides
     .map((side) => `${side.key === 'short' ? '短期' : '中期'} ${directionWord(side.direction)}(▲${side.up} ▼${side.down})`)
     .join(' ・ ')
 
   return (
-    <div className="card" style={{ padding: '12px' }}>
+    <FoldedPart
+      title="短期チェック：根拠と条件"
+      summary={combinedLoading ? '読み込み中' : <>{evidenceSummary} ・ 変わる条件 <b className="font-mono tabular-nums">{conditionCount}</b>件</>}
+    >
       <div className="@container min-w-0">
         <SheetRow label="短期チェック" note="現在">
           <div data-overview-signal-row>
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <strong className="text-[15px] font-black leading-tight" style={{ color: decision.color }}>
-                {combinedLoading ? '読み込み中' : decision.label}
-              </strong>
-              {!combinedLoading && (
-                <span className="font-mono text-[11px] font-bold tabular-nums" style={{ color: decision.color }}>
-                  {formatShortTermStrength(decision.label, decision.score)}
-                </span>
-              )}
               <span className="text-[11px] font-semibold text-[var(--color-text-secondary)]">
                 短期と中期 <b style={{ color: shortTerm.agreement.color }}>{shortTerm.agreement.label}</b>
               </span>
@@ -295,22 +294,7 @@ function ShortTermCheck({
         </SheetRow>
 
         <SheetRow label="根拠と条件" note="短期・中期・見方が変わる条件">
-          <button
-            type="button"
-            className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-0.5 py-1 text-left hover:bg-[var(--color-surface-subtle)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-700)] sm:min-h-9"
-            aria-expanded={showSignalDetails}
-            aria-controls={signalDetailsId}
-            onClick={() => setShowSignalDetails((current) => !current)}
-          >
-            <span className="min-w-0 text-[11px] font-semibold text-[var(--color-text-secondary)]">
-              {combinedLoading ? '読み込み中' : <>{evidenceSummary} ・ 変わる条件 <b className="font-mono tabular-nums">{conditionCount}</b>件</>}
-            </span>
-            <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-[var(--color-brand-700)]">
-              {showSignalDetails ? '閉じる' : '根拠と条件を見る'}
-              <ChevronRight size={13} className={`transition-transform ${showSignalDetails ? 'rotate-90' : ''}`} aria-hidden="true" />
-            </span>
-          </button>
-          <div id={signalDetailsId} hidden={!showSignalDetails} className="mt-2 grid gap-x-8 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-x-8 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
             {shortTerm.sides.map((side) => (
               <section key={side.key} className="min-w-0" aria-label={side.label}>
                 <div className="flex items-baseline justify-between gap-2 border-b border-[var(--color-border-soft)] pb-1">
@@ -351,8 +335,9 @@ function ShortTermCheck({
           </div>
         </SheetRow>
       </div>
-    </div>
+    </FoldedPart>
   )
 }
 
-export { ShortTermCheck }
+export { buildShortTermView, ShortTermEvidencePart }
+export type { ShortTermView }
