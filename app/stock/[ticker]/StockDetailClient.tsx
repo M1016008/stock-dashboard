@@ -608,6 +608,15 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
   )
 }
 
+// 選んだタブを、横に並んだタブの中だけで真ん中へ動かす。scrollIntoView は縦にも動くので、
+// 携帯で開いたとき（タブが画面の下にある）にページがタブまで下がり、銘柄名と終値が隠れていた
+function centerTabInStrip(tab: HTMLElement | null) {
+  const strip = tab?.parentElement
+  if (!tab || !strip || strip.scrollWidth <= strip.clientWidth) return
+  const offset = tab.getBoundingClientRect().left - strip.getBoundingClientRect().left
+  strip.scrollTo({ left: strip.scrollLeft + offset - (strip.clientWidth - tab.offsetWidth) / 2, behavior: 'auto' })
+}
+
 function StockDetailTabs({
   active,
   onSelect,
@@ -617,7 +626,7 @@ function StockDetailTabs({
 }) {
   const activeTabRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
-    activeTabRef.current?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
+    centerTabInStrip(activeTabRef.current)
   }, [active])
   const tabs = [
     { id: 'overview' as const, label: '概要', icon: LayoutDashboard },
@@ -844,7 +853,7 @@ function FundamentalWorkspace({
 }) {
   const activeTabRef = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
-    activeTabRef.current?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
+    centerTabInStrip(activeTabRef.current)
   }, [active])
   const tabs = [
     { id: 'summary' as const, label: 'サマリー', icon: LayoutDashboard },
