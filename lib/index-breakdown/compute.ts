@@ -19,11 +19,13 @@ export interface BreakdownInput {
   factors: Map<string, number> // 銘柄 → CSV の係数
   anchorIndex: number // CSV の係数をそのまま使う日（dates の番号）
   officialCloses: Map<string, number>
+  previousDayMissing?: Set<string> // 前の取引日の J-Quants の行が無かった日。古い日と比べないので計算しない（設計書 3-7）
 }
 
 export interface BreakdownDay {
   date: string
-  status: 'computed' | 'no_previous_official' | 'no_base_prices'
+  // computed_incomplete: 値は出すが、基準価格の無い銘柄（要確認、設計書 6-2）を外して計算した日
+  status: 'computed' | 'computed_incomplete' | 'no_previous_official' | 'previous_day_missing' | 'no_base_prices'
   computed: number | null
   officialClose: number | null
   previousOfficialClose: number | null
@@ -109,12 +111,14 @@ export function computeBreakdown(input: BreakdownInput): BreakdownDay[] {
     const previousOfficialClose = officialCloses.get(dates[index - 1]) ?? null
     const officialClose = officialCloses.get(date) ?? null
     const sumBase = rows.reduce((sum, row) => sum + row.factor * row.base, 0)
-    const status = previousOfficialClose === null ? 'no_previous_official' : sumBase > 0 ? 'computed' : 'no_base_prices'
+    const status = input.previousDayMissing?.has(date) ? 'previous_day_missing'
+      : previousOfficialClose === null ? 'no_previous_official' : sumBase <= 0 ? 'no_base_prices'
+        : noBase.length > 0 ? 'computed_incomplete' : 'computed'
     const day: BreakdownDay = {
       date, status, computed: null, officialClose, previousOfficialClose, diff: null, contributionSum: null,
       divisor: null, contributions: new Map(), missingPrice, noBase, provisionalFactor,
     }
-    if (status === 'computed') {
+    if (status === 'computed' || status === 'computed_incomplete') {
       const divisor = sumBase / previousOfficialClose!
       day.divisor = divisor
       day.computed = rows.reduce((sum, row) => sum + row.factor * row.price, 0) / divisor

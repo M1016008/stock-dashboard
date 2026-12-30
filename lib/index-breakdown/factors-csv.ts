@@ -4,7 +4,7 @@
 // 係数は「計算に使う係数（キャップ調整済み）」の列とみなす。キャップ調整比率が別の列なら、ここで掛ける形に直す。
 import { readFileSync } from 'node:fs'
 import { fromJQuantsCode } from '@/lib/jquants'
-import { csvDataLines, decodeCsvBytes, parseCsvNumber } from '@/lib/index-breakdown/official-csv'
+import { countNumericCells, csvDataLines, decodeCsvBytes, parseCsvNumber } from '@/lib/index-breakdown/official-csv'
 
 /** 【未確認・仮の名前】D1 で本物の列名に直す。 */
 export const FACTOR_CSV_COLUMNS = { code: 'コード', factor: '株価換算係数' } as const
@@ -24,8 +24,9 @@ export interface FactorTable {
 }
 
 export function parseFactorsCsv(text: string): FactorTable {
+  // 最後の行は、コードらしい列も無く、数の列も 2 つ（コードと係数）に足りないときだけ注意書きとして飛ばす。
   const { header, rows, noticeSkipped } = csvDataLines(text, (cells, names) =>
-    normalizeConstituentCode(cells[names.indexOf(FACTOR_CSV_COLUMNS.code)] ?? '') !== null)
+    /^[0-9A-Z]{4,5}$/i.test(cells[names.indexOf(FACTOR_CSV_COLUMNS.code)] ?? '') || countNumericCells(cells) >= 2)
   const codeIndex = header.indexOf(FACTOR_CSV_COLUMNS.code)
   const factorIndex = header.indexOf(FACTOR_CSV_COLUMNS.factor)
   if (codeIndex < 0 || factorIndex < 0) {
@@ -36,7 +37,7 @@ export function parseFactorsCsv(text: string): FactorTable {
   rows.forEach((cells, index) => {
     const line = index + 1
     const code = normalizeConstituentCode(cells[codeIndex] ?? '')
-    if (!code) throw new Error(`係数の CSV のデータの ${line} 行目の銘柄コードが読めません（最後の行だけ飛ばします）`)
+    if (!code) throw new Error(`係数の CSV のデータの ${line} 行目の銘柄コードが読めません（データの行に見えない最後の行だけ飛ばします）`)
     const factor = parseCsvNumber(cells[factorIndex] ?? '')
     if (factor === null || factor <= 0) throw new Error(`係数の CSV のデータの ${line} 行目の係数が正の数ではありません`)
     if (factors.has(code)) throw new Error(`係数の CSV に同じ銘柄が 2 回あります: ${code}`)

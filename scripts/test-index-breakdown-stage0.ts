@@ -14,7 +14,7 @@ import ts from 'typescript'
 import { computeBreakdown, factorPath, type ConstituentBar } from '@/lib/index-breakdown/compute'
 import { FACTOR_CSV_COLUMNS, parseFactorsCsv } from '@/lib/index-breakdown/factors-csv'
 import { decodeCsvBytes, parseOfficialCsv, OFFICIAL_CSV_HEADER } from '@/lib/index-breakdown/official-csv'
-import { main, parseCheckArgs, type FetchRows } from './check-index-breakdown'
+import { crossedReviewDate, main, parseCheckArgs, type FetchRows } from './check-index-breakdown'
 
 const root = path.resolve(__dirname, '..')
 const directory = mkdtempSync(path.join(os.tmpdir(), 'stockboard-index-breakdown-'))
@@ -36,6 +36,10 @@ function csvChecks(): void {
   assert.equal(parseOfficialCsv(OFFICIAL_CSV_HEADER.join(',') + body).noticeSkipped, false)
   assert.throws(() => parseOfficialCsv(`データ日付,終値,始値,高値${body}`), /見出しが想定と違います/)
   assert.throws(() => parseOfficialCsv(`${OFFICIAL_CSV_HEADER.join(',')}\nnote\n${body}`), /日付で始まりません/)
+  // データの形の最後の行（日付らしい・数の列がそろう）は注意書きとして飛ばさず、読めなければ止まる。
+  for (const last of ['2026/13/45,50300,1,1,1', 'x,50300,1,1,1']) {
+    assert.throws(() => parseOfficialCsv(`${OFFICIAL_CSV_HEADER.join(',')}${body}${last}`), /日付で始まりません/)
+  }
   // 係数: 200〜240 銘柄だけ。5 けたのコードは 4 けたに。最後の注意書きの行を飛ばす。列が無ければ止まる。
   const factors = parseFactorsCsv(factorCsv(200, SENTINEL))
   assert.equal(factors.factors.size, 200)
@@ -46,6 +50,7 @@ function csvChecks(): void {
   assert.throws(() => parseFactorsCsv(factorCsv(241)), /銘柄の数が 241/)
   assert.throws(() => parseFactorsCsv(factorCsv(200).replace(FACTOR_CSV_COLUMNS.factor, 'x')), /列.*未確認/)
   assert.throws(() => parseFactorsCsv(`${factorCsv(200)}\n20000,1\n`), /同じ銘柄/)
+  for (const last of ['ABCD0,1.5', 'x,1.5,2']) assert.throws(() => parseFactorsCsv(factorCsv(200, last)), /銘柄コードが読めません/)
 }
 
 function computeChecks(): void {
@@ -75,7 +80,8 @@ function computeChecks(): void {
     factors: new Map([['P', 2.5], ['Q', 1], ['R', 0.3], ['N', 1]]),
     bars: barsOf({ d0: { P: bar(4000), Q: bar(9000), R: bar(30000) }, d1: { P: bar(4100), Q: bar(8900) },
       d2: { P: bar(4050), Q: bar(9100), R: bar(30500) }, d3: { P: bar(4200), Q: bar(9050), R: bar(29900) } }) })
-  assert.deepEqual(days.map((day) => day.status), ['computed', 'computed', 'no_previous_official'])
+  // N は一度も値が無い（要確認）ので、値は出すが computed_incomplete。値が無く基準価格で埋めただけの日（CLI の試験）は computed。
+  assert.deepEqual(days.map((day) => day.status), ['computed_incomplete', 'computed_incomplete', 'no_previous_official'])
   assert.deepEqual([days[0].contributions.get('R'), days[0].missingPrice, days[0].noBase], [0, ['R'], ['N']])
   for (const day of days.slice(0, 2)) {
     assert.ok(Math.abs(day.contributionSum! - (day.computed! - day.previousOfficialClose!)) < 1e-9)
@@ -94,31 +100,37 @@ async function cliChecks(): Promise<void> {
   const factorsPath = path.join(directory, 'factors.csv')
   const officialPath = path.join(directory, 'official.csv')
   writeFileSync(factorsPath, factorCsv(200, SENTINEL))
-  writeFileSync(officialPath, Buffer.concat([HEADER_SJIS, Buffer.from(['', '2026/12/22,50000,1,1,1',
-    '2026/12/23,50100,1,1,1', '2026/12/24,50050,1,1,1', '2026/12/25,50300,1,1,1', `${SENTINEL},2026`].join('\r\n'))]))
+  writeFileSync(officialPath, Buffer.concat([HEADER_SJIS, Buffer.from(['', '2026/12/18,49800,1,1,1', '2026/12/19,49900,1,1,1',
+    '2026/12/21,49950,1,1,1', '2026/12/22,50000,1,1,1', '2026/12/23,50100,1,1,1', '2026/12/24,50050,1,1,1',
+    '2026/12/25,50300,1,1,1', `${SENTINEL},2026`].join('\r\n'))]))
   const fakeKey = 'stage0-fake-jquants-key-for-redaction'
   process.env.JQUANTS_API_KEY = fakeKey // 隔離の中では空。偽の値で「キーを出さない」を確かめる
   const asked: string[] = []
-  // 12/28 は J-Quants に行が無い（まだ）ので本当の取引日にしない。12/24 は 150 銘柄だけ（225 に足りなくても止まらない）。
+  // 12/28 は新しい側の端で行が無い（まだ）。12/23 は間で行が無い（データの抜け）ので、12/24 は 12/22 と比べない。
+  // 12/19（土）は終値の CSV にだけある日で、これも抜けとして 12/21 を計算しない。12/22 は 150 銘柄だけ（止まらない）。
   const fetchRows: FetchRows = async (date) => {
     asked.push(date)
-    if (date === '2026-12-28') return []
-    const count = date === '2026-12-24' ? 150 : 200
+    if (date === '2026-12-28' || date === '2026-12-23') return []
+    const count = date === '2026-12-22' ? 150 : 200
     return Array.from({ length: count }, (_, index) => ({ Code: `${2000 + index}0`, C: 1000 + index + Number(date.slice(8)), AdjFactor: 1 }))
   }
   const out = path.join(directory, 'out.json')
   const logs: string[] = []
-  assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', out, '--days', '3', '--to', '2026-12-28'],
+  assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', out, '--days', '4', '--to', '2026-12-28'],
     fetchRows, (line) => logs.push(line), (line) => logs.push(line)), 0)
-  assert.deepEqual(asked, ['2026-12-28', '2026-12-25', '2026-12-24', '2026-12-23', '2026-12-22'])
+  assert.deepEqual(asked, ['2026-12-28', '2026-12-25', '2026-12-24', '2026-12-23', '2026-12-22', '2026-12-21', '2026-12-18'])
   const text = readFileSync(out, 'utf8')
   const report = JSON.parse(text)
-  assert.deepEqual(report.tradingDates, ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25'])
-  assert.deepEqual(report.datesWithoutJQuantsRows, ['2026-12-28'])
-  assert.deepEqual(report.days.map((day: { status: string }) => day.status), ['computed', 'computed', 'computed'])
-  assert.equal(report.days[1].missingPriceCount, 50)
-  for (const day of report.days) assert.ok(Math.abs(day.contributionSum - (day.computed - day.previousOfficialClose)) <= 0.011)
+  assert.deepEqual(report.tradingDates, ['2026-12-18', '2026-12-21', '2026-12-22', '2026-12-24', '2026-12-25'])
+  assert.deepEqual([report.notYetDates, report.jquantsMissingDates], [['2026-12-28'], ['2026-12-19', '2026-12-23']])
+  assert.deepEqual(report.days.map((day: { status: string }) => day.status),
+    ['previous_day_missing', 'computed', 'previous_day_missing', 'computed'])
+  assert.deepEqual([report.days[0].computed, report.days[1].missingPriceCount], [null, 50]) // 埋めただけの日は computed
+  for (const day of report.days.filter((item: { computed: number | null }) => item.computed !== null)) {
+    assert.ok(Math.abs(day.contributionSum - (day.computed - day.previousOfficialClose)) <= 0.011)
+  }
   assert.equal(report.inputs.factors.columnsConfirmed, false)
+  assert.deepEqual([report.constituentsAssumedConstant, report.factorsAssumedAsOf], [true, '2026-12-25'])
   assert.equal(report.inputs.official.noticeSkipped, true)
   for (const output of [text, logs.join('\n')]) {
     assert.ok(!output.includes(SENTINEL) && !output.includes(fakeKey) && !output.includes('20010,1.5'), 'CSV の中身やキーが出力にある')
@@ -132,6 +144,13 @@ async function cliChecks(): Promise<void> {
   assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', path.join(directory, 'b.json')],
     failing, () => {}, (line) => logs.push(line)), 1)
   assert.deepEqual([logs.at(-1), existsSync(path.join(directory, 'b.json'))], ['J-Quants 失敗 key=[redacted]', false])
+  // 窓が定期見直しの日（10 月の最初の取引日 2026-10-01）をまたぐなら、J-Quants を呼ぶ前に断る。見直しの日から始まる窓は使える。
+  asked.length = 0
+  assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', path.join(directory, 'c.json'),
+    '--days', '4', '--to', '2026-10-05'], fetchRows, () => {}, (line) => logs.push(line)), 1)
+  assert.deepEqual([asked, /定期見直し.*2026-10-01/.test(logs.at(-1) ?? '')], [[], true])
+  assert.deepEqual([crossedReviewDate('2026-09-30', '2026-10-05'), crossedReviewDate('2026-10-01', '2026-10-05'),
+    crossedReviewDate('2027-03-30', '2027-04-02')], ['2026-10-01', null, '2027-04-01'])
   delete process.env.JQUANTS_API_KEY
 }
 
@@ -155,10 +174,13 @@ function importGraphChecks(): void {
   assert.ok(files.includes('lib/jquants.ts') && files.includes('lib/index-breakdown/compute.ts'), files.join(','))
   assert.deepEqual(files.filter((file) => file.includes('lib/db/')), [])
   assert.deepEqual([...external].sort(), ['node:crypto', 'node:fs', 'node:path'])
-  for (const file of files) {
-    const source = readFileSync(path.join(root, file), 'utf8')
-    assert.ok(!source.includes('nikkei.co.jp') && (file === 'lib/jquants.ts' || !/\bfetch\(/.test(source)), file)
-  }
+  // import では見えないファイルの読み書き・ネットワークを、文の上で確かめる。ネットワークに出るのは lib/jquants.ts だけ。
+  const source = (file: string) => readFileSync(path.join(root, file), 'utf8')
+  const own = files.filter((file) => file === 'scripts/check-index-breakdown.ts' || file.startsWith('lib/index-breakdown/'))
+  assert.equal(own.length, 4, own.join(','))
+  for (const file of own) assert.doesNotMatch(source(file), /libsql|sqlite|createClient|\.db'|fetch\(|http/i, file)
+  assert.deepEqual(files.filter((file) => /\bfetch\(|https?:\/\/|nikkei\.co\.jp/.test(source(file))), ['lib/jquants.ts'])
+  assert.doesNotMatch(source('lib/jquants.ts'), /nikkei\.co\.jp/)
   const scripts = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).scripts
   assert.equal(scripts['check:index-breakdown'], 'tsx --env-file=.env.local scripts/check-index-breakdown.ts') // USE_LOCAL_DB なし
 }

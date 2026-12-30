@@ -8,11 +8,13 @@
 //   日次の時間帯（平日 16:30〜17:40・21:00〜21:55）と、配置・週次・塊の時間は外す。
 // - 【未確認】係数の CSV の列（lib/index-breakdown/factors-csv.ts）と、終値の CSV の最後の注意書きの行の文。
 // - 係数の CSV は、窓の最後の取引日の係数とみなす（それより前の分割は「後の係数 × AdjFactor」で仮に直す）。
+//   構成銘柄は窓の中で変わらないとみなす。定期見直しの日（4 月・10 月の最初の取引日、設計書 4-2）をまたぐ窓は断る。
+//   臨時の入れ替えは見つけられず、公式との差が大きく出ることでしか分からない。
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fetchJQuantsDailyBarsRawByDate, fromJQuantsCode, type JBarRow } from '@/lib/jquants'
-import { getJpTradingDates } from '@/lib/server/jp-market-calendar'
+import { getJpTradingDates, getNextJpTradingDate } from '@/lib/server/jp-market-calendar'
 import { computeBreakdown, type ConstituentBar } from '@/lib/index-breakdown/compute'
 import { FACTOR_CSV_COLUMNS, FACTOR_CSV_COLUMNS_CONFIRMED, readFactorsCsvFile } from '@/lib/index-breakdown/factors-csv'
 import { readOfficialCsvFile } from '@/lib/index-breakdown/official-csv'
@@ -21,7 +23,7 @@ export const USAGE = 'Usage: npm run -s check:index-breakdown -- --factors <係�
   + ' --out <新しい JSON> [--days 20] [--to YYYY-MM-DD]'
 const OPTION_NAMES = ['--factors', '--official', '--out', '--days', '--to']
 const MAX_DAYS = 60
-const MAX_EMPTY_DATES = 5 // カレンダーでは取引日でも J-Quants に行が無い日（まだ・臨時の休み）を、いくつまで聞くか
+const MAX_EMPTY_DATES = 5 // カレンダーでは取引日でも J-Quants に行が無い日（まだ・データの抜け）を、いくつまで聞くか
 
 export interface CheckOptions { factors: string; official: string; out: string; days: number; to: string }
 export type FetchRows = (date: string) => Promise<Pick<JBarRow, 'Code' | 'C' | 'AdjFactor'>[]>
@@ -47,6 +49,24 @@ function shiftDate(date: string, days: number): string {
   return value.toISOString().slice(0, 10)
 }
 
+/** 定期見直しの日のうち、first より後で last までに入る最初の日（無ければ null）。first がその日なら使える。 */
+export function crossedReviewDate(first: string, last: string): string | null {
+  for (let year = Number(first.slice(0, 4)); year <= Number(last.slice(0, 4)); year += 1) {
+    for (const review of [getNextJpTradingDate(`${year}-03-31`), getNextJpTradingDate(`${year}-09-30`)]) {
+      if (review && review > first && review <= last) return review
+    }
+  }
+  return null
+}
+
+function refuseReviewCrossing(first: string, last: string): void {
+  const review = crossedReviewDate(first, last)
+  if (review) {
+    throw new Error(`窓（${first}〜${last}）が定期見直しの日 ${review} をまたぎます。係数の CSV は 1 つの日の構成銘柄だけなので、`
+      + `--to か --days を変えて、窓の最初の日を ${review} 以後にしてください`)
+  }
+}
+
 const sha256 = (filePath: string) => createHash('sha256').update(readFileSync(filePath)).digest('hex')
 const round2 = (value: number | null) => (value === null ? null : Math.round(value * 100) / 100)
 
@@ -57,13 +77,20 @@ export async function runCheck(options: CheckOptions, fetchRows: FetchRows, log:
 
   // 本当の取引日は J-Quants に行がある日（設計書 3-7）。カレンダーは、どの日を聞くかの目安だけ。
   const candidates = getJpTradingDates(shiftDate(options.to, -(options.days * 2 + 20)), options.to).reverse()
+  refuseReviewCrossing(candidates[Math.min(options.days, candidates.length) - 1], options.to) // J-Quants を呼ぶ前の目安
   const dates: string[] = []
-  const emptyDates: string[] = []
+  const notYetDates: string[] = [] // 新しい側の端で、まだ行が無い日
+  const jquantsMissingDates: string[] = [] // 間の日で、J-Quants の行が無い日（データの抜け、設計書 3-7）
+  const previousDayMissing = new Set<string>() // 抜けの次の日。古い日と比べて計算しない
   const bars = new Map<string, Map<string, ConstituentBar>>()
   for (const date of candidates) {
-    if (dates.length > options.days || emptyDates.length >= MAX_EMPTY_DATES) break
+    if (dates.length > options.days || notYetDates.length + jquantsMissingDates.length >= MAX_EMPTY_DATES) break
     const rows = await fetchRows(date)
-    if (rows.length === 0) { emptyDates.push(date); continue }
+    if (rows.length === 0) { // カレンダーでは取引日なのに行が無い
+      if (dates.length === 0) notYetDates.push(date)
+      else { jquantsMissingDates.push(date); previousDayMissing.add(dates[0]) }
+      continue
+    }
     const dayBars = new Map<string, ConstituentBar>()
     for (const row of rows) {
       const ticker = fromJQuantsCode(row.Code)
@@ -73,9 +100,14 @@ export async function runCheck(options: CheckOptions, fetchRows: FetchRows, log:
     bars.set(date, dayBars)
   }
   if (dates.length < 2) throw new Error('J-Quants に行がある日が 2 日に足りません')
+  refuseReviewCrossing(dates[1], dates[dates.length - 1])
+  for (let index = 1; index < dates.length; index += 1) { // 終値の CSV にあるのに、カレンダーが休みとして聞かなかった日も抜け
+    const gaps = [...official.closes.keys()].filter((date) => date > dates[index - 1] && date < dates[index])
+    if (gaps.length > 0) { jquantsMissingDates.push(...gaps); previousDayMissing.add(dates[index]) }
+  }
 
   const days = computeBreakdown({
-    dates, bars, factors: factorTable.factors, anchorIndex: dates.length - 1, officialCloses: official.closes,
+    dates, bars, factors: factorTable.factors, anchorIndex: dates.length - 1, officialCloses: official.closes, previousDayMissing,
   })
   const report = {
     kind: 'nk225-breakdown-stage0-check',
@@ -85,16 +117,20 @@ export async function runCheck(options: CheckOptions, fetchRows: FetchRows, log:
       factors: {
         file: path.basename(options.factors), sha256: sha256(options.factors), count: factorTable.factors.size,
         noticeSkipped: factorTable.noticeSkipped, columns: FACTOR_CSV_COLUMNS, columnsConfirmed: FACTOR_CSV_COLUMNS_CONFIRMED,
-        assumedAsOf: dates[dates.length - 1],
       },
       official: {
         file: path.basename(options.official), sha256: sha256(options.official), days: official.closes.size,
         noticeSkipped: official.noticeSkipped, noticeTextConfirmed: false,
       },
     },
+    constituentsAssumedConstant: true,
+    factorsAssumedAsOf: dates[dates.length - 1],
+    constituentsNote: 'The factor CSV membership is used for every day. Windows crossing a regular review (first trading day'
+      + ' of April or October) are refused; irregular changes show up only as a large diff.',
     requestedDays: options.days,
     tradingDates: dates,
-    datesWithoutJQuantsRows: emptyDates.sort(),
+    notYetDates: notYetDates.sort(),
+    jquantsMissingDates: [...new Set(jquantsMissingDates)].sort(),
     days: days.map((day) => ({
       date: day.date,
       status: day.status,

@@ -1,7 +1,8 @@
 // 日経平均の公式の終値の CSV（手で置いたもの）を読む。段 0（scripts/check-index-breakdown.ts）と、後の PR A で使う。
 // 形は設計書 2-3・3-6（plan-20261230/nikkei-breakdown）: Shift_JIS、列は「データ日付, 終値, 始値, 高値, 安値」、
 // 最後の行は著作権の注意書き。注意書きの文は、本物の CSV が手で置かれるまで未確認なので、
-// 「日付で始まらない最後の行」を飛ばす形にしている。DB は開かない。
+// 「データの行に見えない最後の行（最初の列が日付らしくなく、数の列も足りない）」だけを飛ばす。データの行に見えるのに
+// 読めない最後の行は、飛ばさずに止まる。DB は開かない。
 import { readFileSync } from 'node:fs'
 
 export const OFFICIAL_CSV_HEADER = ['データ日付', '終値', '始値', '高値', '安値'] as const
@@ -36,14 +37,14 @@ export function splitCsvLine(line: string): string[] {
   return cells
 }
 
-/** 空の行を除いた行。最後の行が `isData` に合わなければ注意書きとして外す（途中の行は外さない）。 */
-export function csvDataLines(text: string, isData: (cells: string[], header: string[]) => boolean):
+/** 空の行を除いた行。最後の行が `looksLikeData` に合わなければ注意書きとして外す（途中の行は外さない）。 */
+export function csvDataLines(text: string, looksLikeData: (cells: string[], header: string[]) => boolean):
   { header: string[]; rows: string[][]; noticeSkipped: boolean } {
   const lines = text.split(/\r?\n/).filter((line) => line.trim() !== '')
   if (lines.length === 0) throw new Error('CSV が空です')
   const header = splitCsvLine(lines[0])
   const rows = lines.slice(1).map(splitCsvLine)
-  const noticeSkipped = rows.length > 0 && !isData(rows[rows.length - 1], header)
+  const noticeSkipped = rows.length > 0 && !looksLikeData(rows[rows.length - 1], header)
   if (noticeSkipped) rows.pop()
   return { header, rows, noticeSkipped }
 }
@@ -57,6 +58,8 @@ export function normalizeCsvDate(value: string): string | null {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === date ? date : null
 }
 
+export const countNumericCells = (cells: string[]) => cells.filter((cell) => parseCsvNumber(cell) !== null).length
+
 export function parseCsvNumber(value: string): number | null {
   const number = Number(value.replace(/,/g, ''))
   return value !== '' && Number.isFinite(number) ? number : null
@@ -68,7 +71,8 @@ export interface OfficialCloses {
 }
 
 export function parseOfficialCsv(text: string): OfficialCloses {
-  const { header, rows, noticeSkipped } = csvDataLines(text, (cells) => normalizeCsvDate(cells[0] ?? '') !== null)
+  const { header, rows, noticeSkipped } = csvDataLines(text, (cells) => /^\d{4}[/-]\d{1,2}[/-]\d{1,2}$/.test(cells[0] ?? '')
+    || countNumericCells(cells) >= OFFICIAL_CSV_HEADER.length - 1)
   if (header.join(',') !== OFFICIAL_CSV_HEADER.join(',')) {
     throw new Error(`終値の CSV の見出しが想定と違います（想定: ${OFFICIAL_CSV_HEADER.join(',')}）。何も読みません`)
   }
@@ -76,7 +80,7 @@ export function parseOfficialCsv(text: string): OfficialCloses {
   rows.forEach((cells, index) => {
     const line = index + 1
     const date = normalizeCsvDate(cells[0] ?? '')
-    if (!date) throw new Error(`終値の CSV のデータの ${line} 行目が日付で始まりません（最後の行だけ飛ばします）`)
+    if (!date) throw new Error(`終値の CSV のデータの ${line} 行目が日付で始まりません（データの行に見えない最後の行だけ飛ばします）`)
     const close = parseCsvNumber(cells[1] ?? '')
     if (close === null || close <= 0) throw new Error(`終値の CSV のデータの ${line} 行目の終値が数ではありません`)
     if (closes.has(date)) throw new Error(`終値の CSV に同じ日付が 2 回あります: ${date}`)
