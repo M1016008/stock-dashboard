@@ -5,6 +5,7 @@ import path from 'node:path'
 import { parseBundleArguments } from './create-release-runtime-bundle'
 import { JP_FRESHNESS_KEYS, US_FRESHNESS_KEYS, assertOutputDirectory, checkFreshness, checkHealth, checkHistory, parseArguments, parseUsCompletion, writerProcesses } from './create-sma-release-preflight-proof'
 import { REHEARSAL_PARENT, REHEARSAL_PORTS, assertRehearsalRoot, buildKnowsIsolation, rehearsalHealthAccepted } from './rehearse-web-analog-release'
+import { formatUsUpdateStartLine } from '@/lib/server/us-update-schedule'
 
 const sha = (c: string) => c.repeat(40)
 
@@ -53,7 +54,12 @@ assert.throws(() => checkFreshness(partial, new Date(), { ...completion, deferre
 assert.throws(() => checkFreshness(partial, new Date(), { ...completion, latest: '2026-11-26' }), /not_only_target_missing/)
 assert.throws(() => checkFreshness(partial, new Date(), null), /not_only_target_missing/)
 assert.throws(() => checkFreshness(partial, new Date(), { ...completion, promotionGuardTriggered: null }), /not_only_target_missing/)
-// 最後の行が 06:30 の止まった回 (最新日が古い) や古い形の行なら止まる。
+// 07:30〜10:15 の軽い確かめの行は「US OHLCV complete:」の行に数えない (最後の本当の回の行が読まれる)。
+for (const reason of ['not_yet', 'already_complete'] as const) {
+  const checkLine = formatUsUpdateStartLine({ action: 'skip', reason, mode: 'light', expected: '2026-11-30', checked: ['NVDA'], found: [], errors: 0 })
+  assert.deepEqual(parseUsCompletion(`${completionLine('pendingTargetMissing=83')}\n${checkLine}\n`), completion, reason)
+}
+// 最後の行が止まった回 (最新日が古い。2026-12-30 の変更より前は 06:30 の回) や古い形の行なら止まる。
 const stopped = parseUsCompletion(`${completionLine('pendingTargetMissing=83')}\nUS OHLCV complete: status=partial, succeeded=0, failed=0, pendingEmpty=0, pendingTargetMissing=11570, temporaryNotFound=0, promotionGuardTriggered=false, deferred=0, rows=295, latest=2026-11-26\n`)
 assert.throws(() => checkFreshness(partial, new Date(), stopped), /not_only_target_missing/)
 assert.throws(() => checkFreshness(partial, new Date(), parseUsCompletion('US OHLCV complete: succeeded=447, failed=0, unavailable=0, deferred=0, rows=0, latest=2026-11-27\n')), /not_only_target_missing/)

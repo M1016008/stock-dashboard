@@ -57,15 +57,16 @@
 - web-health (毎分 Web を確かめ、切り替えの途中に Web を再起動するおそれがあるため)
 - Web と類似の検索は止めない (配置の仕組みが入れ替える)。friend-readonly-gateway・dev-capacity-monitor も止めない。
 
-当日 08:00〜12:00 にかかる予定: 09:00 trigger-ml-frozen-monitor、10:30 us-update-latest、一定間隔の
+当日 08:00〜12:00 にかかる予定: 09:00 trigger-ml-frozen-monitor、10:15 までの 15 分おきの us-update-latest の軽い確かめ
+(値が届いていれば全銘柄の更新に進む)、10:30 us-update-latest、一定間隔の
 data-freshness-guard (15 分)・trigger-historical-scan (5 分)・kabutan-material-news (1 時間)・web-health (毎分)。
-前: 06:30 の us-update-latest。後: 12:30 db-maintenance、14:10 earnings-refresh。
+前: 07:30・07:45 の us-update-latest の軽い確かめ (2026-12-30 の変更より前は 06:30 の回)。後: 12:30 db-maintenance、14:10 earnings-refresh。
 
 ### 3-2. 時刻表
 
 | 時刻 | 操作 | 実行 |
 |---|---|---|
-| 07:50 | 06:30 の us-update-latest が終わり、常駐の trigger-historical-scan 以外の定期処理が動いていないことを `pgrep` で確かめる (trigger-historical-scan は待ち受けを続ける常駐の処理なので、07:55 の停止で止める) | Claude Code |
+| 07:50 | us-update-latest (07:30・07:45 の軽い確かめと、値が届いて進んだ更新) が動いておらず、常駐の trigger-historical-scan 以外の定期処理が動いていないことを `pgrep` で確かめる (trigger-historical-scan は待ち受けを続ける常駐の処理なので、07:55 の停止で止める) | Claude Code |
 | 07:55 | 15 本を `launchctl bootout`。`launchctl print` で止まったことを確かめる | オーナー |
 | 08:00 | Web・類似の検索・friend-readonly-gateway も止め (Web も表示用のキャッシュを DB に書くため)、DB の控えを取り (下の 4.)、3 本を戻して `/api/health` が ok になるのを待つ。止まるのは数分 | 停止・再開はオーナー、控えは Claude Code (承認後) |
 | 08:15 | 配置の証明を作り (有効 15 分)、Web と類似の検索を切り替える。`STOCKBOARD_RELEASE_BASELINE_COMMIT=034310b…` | オーナー (実行) |
@@ -86,6 +87,7 @@ data-freshness-guard (15 分)・trigger-historical-scan (5 分)・kabutan-materi
   5. data-freshness-guard を最後に戻す (データが古いと判断すると、更新の処理を自分で起動するため)。起動したものがあれば終わるまで待つ
 - trigger-ml-frozen-monitor は戻したときに 1 回動く (09:00 の分の代わり)。ログで動いたことを確かめ、動いていなければ手で `launchctl kickstart` する。
 - us-update-latest は戻しても動かないため、最後に手で 1 回実行する (10:30 の分の代わり。土曜の決まりどおり)。
+  10:30 より前に手で動かすと軽い確かめの回になるので、全銘柄を取りに行くときは `US_UPDATE_RUN_MODE=full` を付ける。
 
 ### 3-4. 戻し方
 - 切り替えの途中の失敗: 配置の仕組みが自動で前の Web・類似の検索と実行環境に戻す。結果が `HOLD` のときは手を止めて相談する。
@@ -134,7 +136,7 @@ APFS の複製 (同じ OWC の上に一瞬で複製を作り、書き換わっ�
 - 本番から読むもの: 今の `.next-live` (写すだけ) と、今の束 `c9fb796…` (練習用の release ディレクトリから link するだけ。束は読み取り専用)。
   練習用の release ディレクトリは repo を OWC の上に複製して作る (元の repo に worktree を登録しない)。
 - 練習用のサーバーへの停止・再開の信号は、記録した PID が練習用の port で待ち受け、作業フォルダが練習用の場所であるときだけ送る (別のプロセスには送らない)。
-- 手順 (すべて Claude Code。日次更新の時間 (平日 16:40〜21:10) と米国の 06:30・10:30 を避ける):
+- 手順 (すべて Claude Code。日次更新の時間 (平日 16:40〜21:10) と米国の 07:30〜10:30 の枠・その後の更新を避ける):
   1. 候補の束: `npm run release:runtime-bundle -- --commit=<候補の commit> --baseline=034310b… --out=<練習用の場所>/runtime-<候補の短い commit>` (`/usr/local/bin/node` で動かす)。
   2. 候補のビルド: 練習用の場所に候補の commit の作業用フォルダを作り (元の repo に worktree を登録しない)、`node_modules` を 1. の束に link して、`NEXT_DIST_DIR=.next-live npm run build`。
      ビルドの途中で Next が作業用フォルダの `tsconfig.json` に `.next-live/types/**/*.ts` などの 2 行を足すので、`git checkout -- tsconfig.json` で戻す

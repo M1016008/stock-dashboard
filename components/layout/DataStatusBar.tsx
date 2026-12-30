@@ -59,6 +59,11 @@ type MarketStatus = {
     startedAt: string
     finishedAt: string | null
   } | null
+  // 米国株だけ。11:30 に値が無ければ「届いていない」、13:30 に終わっていなければ「終わっていない」。
+  dailyUpdate?: {
+    state: 'complete' | 'pending' | 'not_arrived' | 'not_finished'
+    notice: string | null
+  } | null
   fresh: boolean
 }
 
@@ -236,6 +241,9 @@ export function DataStatusBar() {
           </span>
           <span className="text-[var(--color-border-strong)]">|</span>
           <span>US {statusText(payload?.us)}</span>
+          {payload?.us?.dailyUpdate?.notice && (
+            <span className="text-amber-800">US 更新 {payload.us.dailyUpdate.notice}</span>
+          )}
           {hasSourceAttention && (
             <span className="hidden text-amber-800 sm:inline">
               {payload?.runningJobs?.length ? '補完データ更新待ち' : '補完データ要確認'}
@@ -376,6 +384,11 @@ function StatusDetail({
           </div>
         ))}
       </dl>
+      {status?.dailyUpdate?.notice && (
+        <div className="mt-2 bg-amber-50 px-2 py-1 text-[9px] font-bold text-amber-800">
+          今日の更新: {status.dailyUpdate.notice}
+        </div>
+      )}
       {status?.coverage && (
         <div className="mt-2 border-t border-[var(--color-border-default)] pt-2">
           <div className="mb-1 text-[9px] font-black text-[var(--color-text-tertiary)]">

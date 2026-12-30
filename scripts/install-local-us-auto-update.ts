@@ -7,6 +7,7 @@ import {
   calendarXml, cwd, ensureLaunchAgentDirs, home, installLaunchAgent, launchAgentPlist, logPath, pathEnv, xmlEscape,
 } from './lib/launchagent-install'
 import { launchAgentStorageEnvironmentXml } from './lib/launchagent-storage-environment'
+import { US_UPDATE_LAUNCHD_WEEKDAYS, US_UPDATE_SCHEDULE_TEXT, usUpdateScheduleTimes } from '@/lib/server/us-update-schedule'
 
 const label = 'com.stockboard.us-update-latest'
 const configDir = path.join(home, 'Library', 'Application Support', 'StockBoard', 'config')
@@ -14,17 +15,13 @@ const runtimeEnvPath = path.join(configDir, 'runtime.env')
 const productionEnvPath = path.join(configDir, 'production.env')
 
 function marketCloseRetrySchedule(): string {
-  // launchd Weekday: 1=Monday ... 6=Saturday, 0/7=Sunday.
-  // Tue-Sat JST corresponds to Mon-Fri US closes. 06:30 JST is after both
-  // daylight-saving (05:00 JST close) and standard-time (06:00 JST close).
-  const weekdays = [2, 3, 4, 5, 6]
-  // The second run is a delayed-data retry. Keep both runs before the JP
-  // afternoon refresh window so the two large DB pipelines do not compete.
-  const times = [
-    [6, 30],
-    [10, 30],
-  ] as const
-  return weekdays.flatMap((weekday) => times.map(([hour, minute]) => calendarXml(hour, minute, weekday))).join('\n')
+  // launchd Weekday: 1=Monday ... 6=Saturday, 0/7=Sunday. JST の火〜土が米国の月〜金の取引の分。
+  // 06:30 の回はやめた（Tiingo の値はいつも 07:20 より後に届き、新しい日を取れた日は 0 日だった。2026-12-30 オーナー決定）。
+  // 07:30〜10:15 は 15 分おきの軽い確かめ、10:30 は全銘柄を取りに行く最後の回（lib/server/us-update-schedule.ts）。
+  // どれも日本株の午後の更新より前に終わるので、2 つの大きな DB の処理はぶつからない。
+  return US_UPDATE_LAUNCHD_WEEKDAYS
+    .flatMap((weekday) => usUpdateScheduleTimes().map(([hour, minute]) => calendarXml(hour, minute, weekday)))
+    .join('\n')
 }
 
 ensureLaunchAgentDirs()
@@ -89,5 +86,5 @@ ${marketCloseRetrySchedule()}
 const plistPath = installLaunchAgent(label, plist)
 
 console.log(`launchd registered: ${plistPath}`)
-console.log('schedule: Tue-Sat 06:30, 10:30 JST')
+console.log(`schedule: ${US_UPDATE_SCHEDULE_TEXT}`)
 console.log(`logs: ${logPath('us-update-latest.log')}`)
