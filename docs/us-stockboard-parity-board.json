@@ -180,7 +180,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "bc8d3c58ec17c12eeee82a9aa8e95f60430ad556",
+      "git": "9308b5907feb710d7b1b26ff73fea11af2d975b2",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1640,7 +1640,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "bc8d3c58ec17c12eeee82a9aa8e95f60430ad556",
+      "git": "9308b5907feb710d7b1b26ff73fea11af2d975b2",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
