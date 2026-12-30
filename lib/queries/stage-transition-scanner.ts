@@ -1,5 +1,7 @@
 import { execAll, execGet, type Args } from '@/lib/db/client'
-import { universeSqlCondition } from '@/lib/market-universe'
+import { universeSqlCondition, type UniverseFilterValue } from '@/lib/market-universe'
+import { usInvestableSymbolSql } from '@/lib/us-symbol-quality'
+import { summarizeTodayStageChanges, type TodayStageChanges } from '@/lib/today-stage-changes'
 import {
   STAGE_TRANSITION_AVERAGE_SESSIONS,
   STAGE_TRANSITION_MAX_CUSTOM_DAYS,
@@ -374,4 +376,133 @@ export async function searchStageTransitions(
     totalPages: total === 0 ? 0 : Math.ceil(total / input.pageSize),
     range,
   }
+}
+
+export interface TodayStageChangesInput {
+  /** 20-session average turnover floor (P1), in yen or dollars. */
+  minTurnover: number
+  universeFilter?: UniverseFilterValue
+  /** Only active ticker_universe rows (default true). The page reads only the latest day, so the
+   *  point-in-time reason the US transition search passes false does not apply here. */
+  requireActiveTicker?: boolean
+  /** US: also drop test and malformed symbols, like the US 6-stage screen (lib/server/us-hex-serving.ts). */
+  usInvestableOnly?: boolean
+}
+
+type RawTodayStageChangeRow = {
+  ticker: string
+  name: string | null
+  from_code: string
+  to_code: string
+  close: number | null
+  previous_close: number | null
+  shares_outstanding: number | null
+  avg_turnover: number | null
+}
+
+const numberOrNull = (value: unknown) => (value == null ? null : Number(value))
+
+/**
+ * 「今日」①: every stock whose full six-digit code differs between the latest
+ * snapshot date and the previous market date, plus the counts for the toolbar.
+ * Reads only those two dates through the (ticker, date) and date indexes.
+ */
+export async function getTodayStageChanges(
+  input: TodayStageChangesInput,
+  executor: StageTransitionQueryExecutor = defaultExecutor,
+): Promise<TodayStageChanges> {
+  const { minTurnover } = input
+  if (!Number.isFinite(minTurnover) || minTurnover < 0) {
+    throw new StageTransitionInputError('invalid_numeric_filter', '売買代金の下限には0以上の数値を入力してください。')
+  }
+  const priceDate = await executor.get<{ date: string | null }>('SELECT MAX(date) AS date FROM ohlcv_daily')
+  const result: TodayStageChanges = {
+    status: 'no_snapshots',
+    date: null,
+    previousDate: null,
+    priceDate: priceDate?.date ?? null,
+    computedAt: null,
+    universeCount: null,
+    minTurnover,
+    summary: summarizeTodayStageChanges([], minTurnover),
+  }
+  let range: StageTransitionResolvedRange
+  try {
+    range = await resolveStageTransitionRange({ period: 'today', customFrom: null, customTo: null }, executor)
+  } catch (error) {
+    if (error instanceof StageTransitionInputError && error.code === 'stage_data_unavailable') return result
+    throw error
+  }
+
+  const activeOnly = input.requireActiveTicker !== false
+  const universe = universeSqlCondition('snap.ticker', input.universeFilter ?? null)
+  const universeSql = `${universe.sql ? `AND ${universe.sql}` : ''} ${input.usInvestableOnly ? `AND ${usInvestableSymbolSql('snap.ticker')}` : ''}`
+  const stats = await executor.get<{ complete_count: number | null; computed_at: number | null }>(
+    `SELECT COUNT(CASE WHEN ${stageCodeSql('snap')} IS NOT NULL ${activeOnly ? 'AND uni.active = 1' : ''} ${universeSql} THEN 1 END) AS complete_count,
+            MAX(snap.computed_at) AS computed_at
+     FROM daily_snapshots AS snap
+     LEFT JOIN ticker_universe AS uni ON uni.ticker = snap.ticker
+     WHERE snap.date = ?`,
+    [...universe.params, range.endDate],
+  )
+  result.status = 'no_previous'
+  result.date = range.endDate
+  result.previousDate = range.previousMarketDate
+  result.computedAt = numberOrNull(stats?.computed_at)
+  result.universeCount = Number(stats?.complete_count ?? 0)
+  if (!range.previousMarketDate) return result
+
+  const rows = await executor.all<RawTodayStageChangeRow>(
+    `WITH latest_codes AS MATERIALIZED (
+      SELECT snap.ticker, ${stageCodeSql('snap')} AS to_code
+      FROM daily_snapshots AS snap
+      WHERE snap.date = ? ${universeSql}
+    ),
+    changed AS MATERIALIZED (
+      SELECT latest_codes.ticker, ${stageCodeSql('prev_snap')} AS from_code, latest_codes.to_code
+      FROM latest_codes
+      JOIN daily_snapshots AS prev_snap
+        ON prev_snap.ticker = latest_codes.ticker
+       AND prev_snap.date = ?
+      WHERE latest_codes.to_code IS NOT NULL
+        AND ${stageCodeSql('prev_snap')} IS NOT NULL
+        AND ${stageCodeSql('prev_snap')} <> latest_codes.to_code
+    )
+    SELECT changed.ticker,
+           COALESCE(NULLIF(TRIM(uni.name), ''), changed.ticker) AS name,
+           changed.from_code,
+           changed.to_code,
+           px.close,
+           prev_px.close AS previous_close,
+           uni.shares_outstanding,
+           (
+             SELECT AVG(recent.close * recent.volume)
+             FROM (
+               SELECT close, volume
+               FROM ohlcv_daily
+               WHERE ticker = changed.ticker
+                 AND date <= ?
+               ORDER BY date DESC
+               LIMIT ${STAGE_TRANSITION_AVERAGE_SESSIONS}
+             ) AS recent
+           ) AS avg_turnover
+    FROM changed
+    LEFT JOIN ticker_universe AS uni ON uni.ticker = changed.ticker
+    LEFT JOIN ohlcv_daily AS px ON px.ticker = changed.ticker AND px.date = ?
+    LEFT JOIN ohlcv_daily AS prev_px ON prev_px.ticker = changed.ticker AND prev_px.date = ?
+    ${activeOnly ? 'WHERE uni.active = 1' : ''}`,
+    [range.endDate, ...universe.params, range.previousMarketDate, range.endDate, range.endDate, range.previousMarketDate],
+  )
+  result.status = 'ok'
+  result.summary = summarizeTodayStageChanges(rows.map((row) => ({
+    ticker: row.ticker,
+    name: row.name ?? row.ticker,
+    fromCode: row.from_code,
+    toCode: row.to_code,
+    close: numberOrNull(row.close),
+    previousClose: numberOrNull(row.previous_close),
+    sharesOutstanding: numberOrNull(row.shares_outstanding),
+    averageTurnover20: numberOrNull(row.avg_turnover),
+  })), minTurnover)
+  return result
 }
