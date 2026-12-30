@@ -205,8 +205,8 @@ const snapshotProps = {
   analysisDate: null,
   chart: createElement('div', { id: 'chart-probe' }, 'チャート'),
 }
-const folded = render(createElement(TechnicalChartSnapshot, { ...snapshotProps, foldTechnical: (technical: ReactNode, asOf: string) => createElement('details', { 'data-fold': asOf }, technical) }))
-assert.ok(folded.indexOf('id="chart-probe"') < folded.indexOf('<details data-fold="基準日 ---">'), 'チャートの下にたたむ')
+const folded = render(createElement(TechnicalChartSnapshot, { ...snapshotProps, foldTechnical: (technical: ReactNode, asOf: string) => createElement('details', { title: asOf }, technical) }))
+assert.ok(folded.indexOf('id="chart-probe"') < folded.indexOf('<details title="基準日 ---">'), 'チャートの下にたたむ')
 const foldedInside = folded.slice(folded.indexOf('<details'))
 for (const marker of ['data-technical-current-state', 'data-technical-ma-evidence', 'data-technical-scores', 'data-technical-stage-map']) {
   assert.match(foldedInside, new RegExp(marker), `${marker} はたたんだ中`)
@@ -266,6 +266,8 @@ const past = render(createElement(ChartKeyPoints, { ...chartProps, quote: quote(
 assert.equal(keyPoint(past, 'MACD（12・26・9）'), '— | 過去の日は計算していない')
 assert.equal(keyPoint(past, '騰落 6ヶ月・年初来'), '— | 値動きを読めなかった')
 assert.equal(keyPoint(past, '月足 MA の集中帯'), '— | 月足 MA を取得できなかった（下の欄で再読込）')
+assert.equal(keyPoint(render(createElement(ChartKeyPoints, { ...chartProps, quote: quote({ fiftyTwoWeekHigh: undefined }) })), '52週の位置'), '— | 52週の高値・安値が無い')
+assert.equal(keyPoint(render(createElement(ChartKeyPoints, { ...chartProps, quote: quote({ fiftyTwoWeekHigh: 2845, fiftyTwoWeekLow: 2845 }) })), '52週の位置'), '— | 高値と安値が同じ')
 const waiting = render(createElement(ChartKeyPoints, { ...chartProps, quote: null, quoteLoading: true, history: null, clusters: { status: 'loading' } }))
 for (const label of ['52週の位置', '騰落 6ヶ月・年初来', '月足 MA の集中帯', 'MACD（12・26・9）']) assert.equal(keyPoint(waiting, label), '— | 読み込み中', label)
 assert.equal(keyPoint(render(createElement(ChartKeyPoints, { ...chartProps, clusters: { status: 'ready', clusters: [] } })), '月足 MA の集中帯'), 'なし | MA が集まる帯は無い・暫定（形成中の月を含む）')

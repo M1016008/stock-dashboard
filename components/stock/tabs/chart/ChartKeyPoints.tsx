@@ -47,7 +47,7 @@ function ChartKeyPoints({
   const quoteReason = quoteLoading ? '読み込み中' : quote ? null : analysisDate ? '読み込み中か、その日の値が無い' : '価格を取得できなかった'
 
   // 52週の位置（今の 52週の欄と同じ計算。上場から 52 週に足りないときは上場からの高値・安値）
-  const { price, fiftyTwoWeekHigh: high, fiftyTwoWeekLow: low } = quote ?? {}
+  const [price, high, low] = [quote?.price, quote?.fiftyTwoWeekHigh, quote?.fiftyTwoWeekLow]
   const position = price != null && high != null && low != null && high > low
     ? Math.min(100, Math.max(0, ((price - low) / (high - low)) * 100))
     : null
@@ -80,7 +80,7 @@ function ChartKeyPoints({
           <SignedPct value={price != null && high ? (price / high - 1) * 100 : null} />
         </>
       ),
-      reason: quoteReason ?? (high == null && low == null ? '52週の高値・安値が無い' : '高値と安値が同じ'),
+      reason: quoteReason ?? (high == null || low == null ? '52週の高値・安値が無い' : '高値と安値が同じ'),
     },
     {
       label: '騰落 6ヶ月・年初来',
