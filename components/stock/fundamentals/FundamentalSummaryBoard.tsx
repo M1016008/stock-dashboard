@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { BadgeCheck, ChevronRight, CircleDollarSign, HandCoins, ShieldCheck, TrendingUp, type LucideIcon } from 'lucide-react'
 import {
+  buildStockDecisionSummaryUrls,
   formatFinancialSummaryValue,
   type FinancialSummaryFormat,
 } from '@/lib/stock-decision-summary'
@@ -39,9 +40,11 @@ import {
 
 type Remote<T> = { status: 'loading' } | { status: 'error' } | { status: 'ready'; data: T }
 
-function useRemote<T>(url: string): Remote<T> {
+/** url が null のときは読まない（財務のタブが読んだ値を使う） */
+function useRemote<T>(url: string | null): Remote<T> {
   const [state, setState] = useState<Remote<T>>({ status: 'loading' })
   useEffect(() => {
+    if (!url) return
     const controller = new AbortController()
     setState({ status: 'loading' })
     fetch(url, { cache: 'no-store', signal: controller.signal })
@@ -147,6 +150,7 @@ function medianWord(direction: Direction): string {
 /* ------------------------------------------------------------------ */
 
 type AxisId = 'growth' | 'profitability' | 'safety' | 'valuation' | 'returns'
+export type FundamentalAxisId = AxisId
 
 interface GlanceItem {
   id: AxisId
@@ -222,6 +226,34 @@ function buildFundamentalGlance({ financial, pending, detail, valuation }: {
   ]
 }
 
+/** 財務のタブで 1 回読んだ財務詳細・バリュエーション */
+interface FundamentalSharedReads {
+  detail: Remote<FinancialDetailReadModel>
+  valuation: Remote<ValuationDetailReadModel>
+}
+
+/** 財務のタブの要点（5軸の現在地）。財務の概要・財務詳細・バリュエーションをタブで 1 回読む（サマリーの小タブにも渡す） */
+export function useFundamentalGlance(ticker: string, analysisDate: string | null) {
+  const financial = useRemote<FinancialOverviewReadModel>(buildStockDecisionSummaryUrls(ticker, analysisDate).financial)
+  const detail = useRemote<FinancialDetailReadModel>(detailUrl('/api/financial-detail', ticker, analysisDate))
+  const valuation = useRemote<ValuationDetailReadModel>(detailUrl('/api/valuation-detail', ticker, analysisDate))
+  const model = financial.status === 'ready' ? financial.data : null
+  return {
+    items: buildFundamentalGlance({ financial: model, pending: financial.status === 'loading', detail, valuation }),
+    asOf: model?.asOf ?? null,
+    failed: financial.status === 'error',
+    shared: { detail, valuation } satisfies FundamentalSharedReads,
+  }
+}
+
+/** 財務のタブからサマリーの部品へ渡す形（StockDecisionSummary を通す） */
+export interface FundamentalBoardOptions {
+  /** 5軸の現在地の段を出すか（既定は出す。財務のタブは要点の段に出すので false） */
+  showGlance?: boolean
+  /** 財務のタブで読んだ値（無いときは自分で読む） */
+  shared?: FundamentalSharedReads
+}
+
 export function FundamentalSummaryBoard({
   ticker,
   analysisDate,
@@ -230,6 +262,8 @@ export function FundamentalSummaryBoard({
   failed,
   financialAsOf,
   onSelectTab,
+  showGlance = true,
+  shared,
 }: {
   ticker: string
   analysisDate: string | null
@@ -238,9 +272,11 @@ export function FundamentalSummaryBoard({
   failed: boolean
   financialAsOf: string
   onSelectTab?: (tab: FundamentalTabId) => void
-}) {
-  const detail = useRemote<FinancialDetailReadModel>(detailUrl('/api/financial-detail', ticker, analysisDate))
-  const valuation = useRemote<ValuationDetailReadModel>(detailUrl('/api/valuation-detail', ticker, analysisDate))
+} & FundamentalBoardOptions) {
+  const ownDetail = useRemote<FinancialDetailReadModel>(shared ? null : detailUrl('/api/financial-detail', ticker, analysisDate))
+  const ownValuation = useRemote<ValuationDetailReadModel>(shared ? null : detailUrl('/api/valuation-detail', ticker, analysisDate))
+  const detail = shared?.detail ?? ownDetail
+  const valuation = shared?.valuation ?? ownValuation
   const returns = useRemote<ShareholderReturnsReadModel>(detailUrl('/api/shareholder-returns', ticker, analysisDate))
 
   const growth = financial?.performanceAndGrowth
@@ -322,7 +358,7 @@ export function FundamentalSummaryBoard({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-px border-b border-[var(--color-border-soft)] bg-[var(--color-border-soft)] sm:grid-cols-5" aria-label="5軸の現在地">
+      {showGlance && <div className="grid grid-cols-2 gap-px border-b border-[var(--color-border-soft)] bg-[var(--color-border-soft)] sm:grid-cols-5" aria-label="5軸の現在地">
         {glance.map((item, index) => (
           <button
             key={item.id}
@@ -338,7 +374,7 @@ export function FundamentalSummaryBoard({
             <span className="text-[11px] font-medium leading-4 text-[var(--color-text-tertiary)]">{item.sub}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       <div className="grid gap-px bg-[var(--color-border-soft)] lg:grid-cols-2">
         <AxisPanel

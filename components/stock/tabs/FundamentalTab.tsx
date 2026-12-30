@@ -8,10 +8,13 @@ import { FinancialDetail } from '@/components/stock/FinancialDetail'
 import { ValuationDetail } from '@/components/stock/ValuationDetail'
 import { ShareholderReturnsDetail } from '@/components/stock/ShareholderReturnsDetail'
 import { CompanyInformationDetail } from '@/components/stock/CompanyInformationDetail'
+import { useFundamentalGlance, type FundamentalAxisId, type FundamentalBoardOptions } from '@/components/stock/fundamentals/FundamentalSummaryBoard'
 import type { StockQuote } from '@/types/stock'
 import type { FundamentalTab } from '@/components/stock/tabs/stock-tabs'
 import type { StockTabContext } from '@/components/stock/tabs/types'
-import { TabHeading } from '@/components/stock/tabs/StockTabFrame'
+import { FoldedPart, KeyPoints, TabHeading } from '@/components/stock/tabs/StockTabFrame'
+import { CurrentOnlyDataNotice } from '@/components/stock/tabs/shared'
+import { ShikihoOverviewSection } from '@/components/stock/tabs/shikiho/ShikihoParts'
 import { useActiveTabInView } from '@/components/stock/tabs/StockTabsNav'
 
 function FundamentalWorkspace({
@@ -21,6 +24,7 @@ function FundamentalWorkspace({
   active,
   onSelect,
   revealOnChange,
+  board,
 }: {
   ticker: string
   analysisDate: string | null
@@ -28,6 +32,7 @@ function FundamentalWorkspace({
   active: FundamentalTab
   onSelect: (tab: FundamentalTab) => void
   revealOnChange: { readonly current: boolean }
+  board: FundamentalBoardOptions
 }) {
   const activeTabRef = useActiveTabInView(active, revealOnChange)
   const tabs = [
@@ -75,6 +80,7 @@ function FundamentalWorkspace({
           quote={quote}
           variant="fundamental"
           onSelectFundamentalTab={onSelect}
+          fundamentalBoard={board}
         />
       )}
       {active === 'performance' && (
@@ -121,9 +127,19 @@ function OverviewCompanyDetails({ ticker, analysisDate, initiallyExpanded = fals
   )
 }
 
-/** 財務：5 つの切り替え（サブタブの状態は親）→ 会社情報（EDINET、一番下）。S4c が要点と四季報サマリーを足す */
+/** 財務：要点（5軸の現在地）→ 5 つの切り替え（サブタブの状態は親）→ 四季報の数字（たたむ）→ 会社情報（EDINET、一番下） */
 function FundamentalTabBody({ ctx }: { ctx: StockTabContext }) {
   const { ticker, analysisDate, focus, onFocused } = ctx
+  const glance = useFundamentalGlance(ticker, analysisDate)
+  const [jumpTo, setJumpTo] = useState<FundamentalAxisId | null>(null)
+  const profile = analysisDate ? null : ctx.shikihoInfo?.profile ?? null
+
+  // 要点を押したとき：サマリーの小タブへ替えてから、その節へ動かす（今の「5軸の現在地」と同じ動き）
+  useEffect(() => {
+    if (!jumpTo || ctx.fundamentalTab !== 'summary') return
+    document.getElementById(`fundamental-axis-${jumpTo}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    setJumpTo(null)
+  }, [ctx.fundamentalTab, jumpTo])
 
   // 古い #company・?tab=company から来たとき：会社情報を開いて動かす
   useEffect(() => {
@@ -134,7 +150,28 @@ function FundamentalTabBody({ ctx }: { ctx: StockTabContext }) {
 
   return (
     <>
-      <TabHeading tab="fundamental" />
+      <TabHeading tab="fundamental" asOf={[glance.asOf && `財務 ${glance.asOf}`, profile?.issueLabel && `四季報 ${profile.issueLabel}`].filter(Boolean).join('・') || null} />
+      <KeyPoints
+        items={glance.items.map((item) => ({
+          label: item.label,
+          reason: '財務の概要を読み込めなかった',
+          value: glance.failed && item.id !== 'safety' ? null : (
+            <button
+              type="button"
+              onClick={() => {
+                ctx.selectFundamentalTab('summary')
+                setJumpTo(item.id)
+              }}
+              className={`text-left hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-700)] ${item.unavailable ? 'text-[13px] font-semibold text-[var(--color-text-tertiary)]' : 'num'}`}
+              aria-label={`${item.label} ${item.value} ${item.sub}の詳細へ移動`}
+            >
+              {item.value}
+            </button>
+          ),
+          sub: item.sub,
+        }))}
+        note="押すとサマリーの節へ移る。決算短信などから計算した値（J-Quants）"
+      />
       <FundamentalWorkspace
         ticker={ticker}
         analysisDate={analysisDate}
@@ -142,7 +179,13 @@ function FundamentalTabBody({ ctx }: { ctx: StockTabContext }) {
         active={ctx.fundamentalTab}
         onSelect={ctx.selectFundamentalTab}
         revealOnChange={ctx.revealOnChange}
+        board={{ showGlance: false, shared: glance.shared }}
       />
+      <FoldedPart title="四季報の数字" summary={`予想PER・実績PBR・予想ROE・配当利回り${profile?.issueLabel ? `（${profile.issueLabel}）` : ''}`}>
+        {analysisDate
+          ? <CurrentOnlyDataNotice label="会社四季報の数字は現在情報のため、過去分析モードでは表示していません。" />
+          : <ShikihoOverviewSection info={ctx.shikihoInfo} loading={ctx.loading} part="metrics" />}
+      </FoldedPart>
       <section id="company-info" className="scroll-mt-32 overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white">
         <OverviewCompanyDetails ticker={ticker} analysisDate={analysisDate} initiallyExpanded={focus === 'company'} />
       </section>

@@ -38,12 +38,13 @@ interface SnapshotInfo {
   earningsScheduleLatestImportedAt?: number | null
 }
 
-/** /api/stock-snapshot を 1 回読む */
-function useEarningsSnapshot(ticker: string) {
+/** /api/stock-snapshot を 1 回読む。ticker が null（過去の日）は読まない */
+function useEarningsSnapshot(ticker: string | null) {
   const [data, setData] = useState<SnapshotInfo | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
+    if (!ticker) return
     let cancelled = false
     setLoading(true)
     fetch(`/api/stock-snapshot/${encodeURIComponent(ticker)}`, { cache: 'no-store' })
@@ -108,5 +109,9 @@ function daysBetween(a: string, b: string): number | null {
   }
 }
 
-export { useEarningsSnapshot, summarizeEarnings, todayIsoJst }
+/** 要点の日付は M/D（見本どおり。大口投資家のタブも使う） */
+const monthDay = (iso: string | null | undefined) =>
+  iso && /^\d{4}-\d{2}-\d{2}/.test(iso) ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : '—'
+
+export { useEarningsSnapshot, summarizeEarnings, todayIsoJst, monthDay }
 export type { SnapshotInfo }

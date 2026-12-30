@@ -149,6 +149,8 @@
 ## S4b（SMA Dynamics・2年足）
 
 ## S4c（大口投資家・決算・材料・財務）
+| 2026-12-30 | `components/stock/fundamentals/FundamentalSummaryBoard.tsx:236`（useFundamentalGlance）・`components/stock/StockDecisionSummary.tsx:206`（S4c） | 財務のタブの要点のために、財務の概要・財務詳細・バリュエーションをタブで 1 回読む。サマリーの小タブでは財務の概要を StockDecisionSummary も読むので 2 回、業績・財務・バリュエーションの小タブでは財務詳細・バリュエーションをその部品も読むので 2 回になる（Claude Code が作る時に見つけた。Codex ではない） | 財務詳細・バリュエーションはサマリーの部品へ渡して 1 回にした（`shared`）。StockDecisionSummary の読み方は S4c の外の試験（`test-stock-detail-fundamentals-redesign.ts`）が形を決めているので変えなかった。読みを 1 つにまとめる（タブの読みを渡す）のは、その試験を持つ PR と一緒に決める |
+| 2026-12-30 | `components/stock/tabs/FundamentalTab.tsx:159`（S4c） | 財務の要点の値は押せる（サマリーの節へ移る）が、押せる所は値の文字だけで、携帯の 44px に足りない。要点の段（`StockTabFrame.tsx` の KeyPoints）に押す形が無いので、値の中にボタンを置いた（Claude Code が作る時に見つけた） | 共通のファイル（StockTabFrame）は変えない決まり。要点の段に押す形（項目ごとの onClick か href）を足すときに、項目の全体を押せる形にする |
 
 ## S4d（ML予測・類似局面・シナリオ）
 | 2026-12-30 | `components/stock/StockDecisionSummary.tsx:212`・`app/stock/[ticker]/StockDetailClient.tsx:126`（S4a） | 最初の画面の「業種内の位置」は Physical Momentum を別に読み、タブの共通の読み（useStockTabData）と同じ API を同じ銘柄・日付で 2 回呼ぶ（Codex S4a 1 周目、できれば） | 前からある重なり（S4a で増やしていない）。最初の画面の速さを見て、共通の読みに寄せるかを S4b〜S4d の後に決める |
