@@ -147,6 +147,8 @@ export function TodayStageBox({ market, floor, load, item }: { market: TodayStat
       <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 md:grid-cols-2">
         <StageSide up count={counts.improved} entered={counts.enteredOne} pick={changes.summary.improved} href={href} market={market} />
         <StageSide up={false} count={counts.worsened} entered={counts.enteredFour} pick={changes.summary.worsened} href={href} market={market} />
+        {/* 混ざった銘柄だけの日に「0 件」と読まれないよう、この 1 行だけは「？」にたたまない（Codex 12/30） */}
+        {counts.mixed > 0 && <p className={cn(MUTED, 'm-0 md:col-span-2')}>改善と悪化が混ざった {formatCount(counts.mixed)} 銘柄は「すべて」に出る</p>}
       </div>
     )
   }
