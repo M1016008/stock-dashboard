@@ -8,7 +8,7 @@ import { PhysicsAnalysisPanel } from '@/components/stock/PhysicsAnalysisPanel'
 import { pctFromHistory, pctYearToDate, yearToDateInfo } from '@/components/stock/PerformanceCard'
 import { TechnicalChartSnapshot } from '@/components/stock/TechnicalChartSnapshot'
 import { PhysicalBreakdown, PhysicalMomentumSparkline } from '@/components/stock/tabs/sma/PhysicalMomentumSection'
-import { EMPTY_MOMENTUM_SNAPSHOT, type StageEntry } from '@/components/stock/technical-view'
+import { buildMaFieldInsight, EMPTY_MOMENTUM_SNAPSHOT, type StageEntry } from '@/components/stock/technical-view'
 import type { Ma25mClusterState } from '@/components/stock/Ma25mMonitorSummary'
 import { ChartKeyPoints, listingOf } from '@/components/stock/tabs/chart/ChartKeyPoints'
 import { SmaKeyPoints, summarizeTimeframeAlignment } from '@/components/stock/tabs/sma/SmaKeyPoints'
@@ -318,5 +318,17 @@ assertNotRed(neutralMacd, ['中立'])
 assert.match(tagOf(chart, 'ゴールデンクロス側'), /market-red/)
 // 月足 MA の終値比 0% は普通の字の色（上・下は今のまま）
 assert.match(ma25mSource, /point\.distancePct > 0 \? 'text-\[var\(--price-up\)\]' : point\.distancePct < 0 \? 'text-\[var\(--price-down\)\]' : 'text-\[var\(--color-text-primary\)\]'/)
+
+// 「力場が拡散中」：上向きと下向きの本数が同じなら普通の字の色、多い方の向きなら赤・青（オーナー 12/30、米国株と共通）
+{
+  const rad = (deg: number) => (deg * Math.PI) / 180
+  const flat = { ma5Angle: 0, ma25Angle: 0, ma75Angle: 0, ma200Angle: 0 }
+  const even = buildMaFieldInsight({ ma5Angle: rad(6), ma25Angle: rad(-6), ma75Angle: 0, ma200Angle: 0 }, flat)
+  assert.deepEqual([even.label, even.color], ['力場が拡散中', 'var(--text-secondary)'])
+  const up = buildMaFieldInsight({ ma5Angle: rad(6), ma25Angle: 0, ma75Angle: 0, ma200Angle: 0 }, flat)
+  assert.deepEqual([up.label, up.color], ['力場が拡散中', 'var(--price-up)'])
+  const down = buildMaFieldInsight({ ma5Angle: rad(-6), ma25Angle: 0, ma75Angle: 0, ma200Angle: 0 }, flat)
+  assert.deepEqual([down.label, down.color], ['力場が拡散中', 'var(--price-down)'])
+}
 
 console.log('stock tabs SMA / 2年足 tests passed')
