@@ -1,7 +1,7 @@
 'use client'
 
 import type { FlowDiagram, FlowNode } from '@/lib/money-flow-diagrams'
-import { elementNames, FLOW_KIND_LABELS, formatShare, formatYen, MONEY_FLOW_THEME, restNotes, type AmountFormat } from '@/lib/money-flow-view'
+import { elementNames, FLOW_KIND_LABELS, formatShare, formatYen, MONEY_FLOW_LOOK, restNotes, type AmountFormat } from '@/lib/money-flow-view'
 
 /**
  * The item chosen in a diagram. 元の科目: the item's Japanese name first, the elements read small beside it (owner
@@ -60,7 +60,7 @@ export function DiagramNotes({ diagram, standard, format = formatYen }: {
     <ul className="sticky left-0 mt-2 space-y-1 text-[12px] text-[var(--color-text-secondary)]">
       {notes.map((note) => (
         <li key={note.text} className={note.caution ? 'px-2 py-1' : undefined}
-          style={note.caution ? { background: MONEY_FLOW_THEME.caution.fill, color: MONEY_FLOW_THEME.caution.text } : undefined}>{note.text}</li>
+          style={note.caution ? { background: MONEY_FLOW_LOOK.caution.fill, color: MONEY_FLOW_LOOK.caution.text } : undefined}>{note.text}</li>
       ))}
     </ul>
   )

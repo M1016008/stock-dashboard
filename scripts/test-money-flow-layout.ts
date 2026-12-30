@@ -14,8 +14,8 @@ import { bsDiagram, cfDiagram, flowPeriods, plDiagram, turnoverDiagram, type Flo
 import { layoutSankey, layoutWithLabels, placeLabels, type DrawnDiagram, type SankeyLayout } from '@/lib/money-flow-layout'
 import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
 import {
-  CHOSEN_COLOR, diagramBase, diagramProblem, flowTone, formatShare, formatYen, labelLines, labelWidth, linkColor, MINUS_COLORS,
-  moneyFlowScreen, periodLabel, periodMarks, restNotes, screenOrder, TONE_COLORS,
+  bandLook, diagramBase, diagramProblem, formatShare, formatYen, labelLines, labelWidth, moneyFlowScreen, MONEY_FLOW_LOOK, nodeLooks,
+  periodLabel, periodMarks, restNotes, screenOrder,
 } from '@/lib/money-flow-view'
 
 type Row = {
@@ -39,7 +39,7 @@ const baseOf = (period: FlowPeriod, statement: Statement) => diagramBase(period,
 /** As the screen lays a diagram out (使えた現金 first, lib/money-flow-view.ts screenOrder). */
 function screen(diagram: DrawnDiagram, base: number | null, width = 860) {
   const quiet = new Set(diagram.rests.filter((rest) => rest.reason === 'rounding').map((rest) => rest.id))
-  const layout = layoutWithLabels(screenOrder(diagram), { width, height: 440, quiet, widthOf: (node) => labelWidth(labelLines(node, base)) })
+  const layout = layoutWithLabels(screenOrder(diagram), { width, height: 440, nodeWidth: MONEY_FLOW_LOOK.desktop.bar, quiet, widthOf: (node) => labelWidth(labelLines(node, base)) })
   assert.ok(layout)
   return { layout, spots: placeLabels(layout.nodes, layout.nodeWidth, (placed) => labelWidth(labelLines(placed.node, base))) }
 }
@@ -90,24 +90,25 @@ function checkLayout(diagram: DrawnDiagram, layout: SankeyLayout, where: string)
  * The mock's colors (owner decision 2026-12-28): a rest and an item below zero are hatched, except on the C/F, where
  * below zero is money going out (the cash lines stay assets); only the mock's colors, never the prices' red or blue.
  */
-const CASH_LINES = new Set(['cash_begin', 'cash_end', 'cash_available', 'fx', 'other_cash_changes'])
-const PALETTE = new Set<string>([...Object.values(TONE_COLORS), MINUS_COLORS.stripe])
+// ⑤'s chapter 2 (2026-12-31): a rest takes a partner's meaning and is hatched; a shortfall placed opposite on the P/L or
+// B/S is a hatched cost (自己株式 a hatched net asset, a 持分法 loss a hatched income outside the main business); on the
+// C/F only a negative 税引前利益 or 営業 CF is hatched; a deduction band is hatched; nothing is drawn in red or blue.
 function checkColors(diagram: DrawnDiagram, where: string) {
-  const tones = new Map(diagram.nodes.map((node) => [node.id, flowTone(diagram.statement, node)]))
+  const looks = nodeLooks(diagram)
+  const rests = new Set(diagram.rests.map((rest) => rest.id))
   for (const node of diagram.nodes) {
-    const value = node.value?.value ?? null
-    const tone = tones.get(node.id)
-    if (node.value?.kind === 'difference') assert.equal(tone, 'minus', `${where} ${node.id}`)
-    else if (value != null && value < 0) assert.equal(tone, diagram.statement !== 'cf' ? 'minus' : CASH_LINES.has(node.id) ? 'asset' : 'cost', `${where} ${node.id}`)
-    else assert.notEqual(tone, 'minus', `${where} ${node.id}`)
+    const look = looks.get(node.id)
+    assert.ok(look, `${where} ${node.id}`)
+    if (rests.has(node.id) || node.value?.kind === 'difference') assert.equal(look.hatched, true, `${where} ${node.id} rest`)
+    else if (node.id === 'treasury_stock') assert.deepEqual(look, { meaning: 'profit', hatched: true }, `${where} ${node.id}`)
+    else if (diagram.statement === 'cf') assert.equal(look.hatched, node.opposite && ['cf_start', 'operating_cf'].includes(node.id), `${where} ${node.id}`)
+    else if (node.opposite) assert.deepEqual(look, { meaning: node.id === 'equity_method' ? 'nonop' : 'cost', hatched: true }, `${where} ${node.id}`)
+    else assert.equal(look.hatched, false, `${where} ${node.id}`)
   }
-  for (const link of diagram.links) {
-    const color = linkColor(link, tones)
-    assert.ok(PALETTE.has(color), `${where} ${link.from}>${link.to} ${color}`)
-    if (link.deduction) assert.equal(color, MINUS_COLORS.stripe, `${where} ${link.from}>${link.to}`)
-  }
+  for (const link of diagram.links) assert.equal(bandLook(link, looks).hatched, link.deduction === true, `${where} ${link.from}>${link.to}`)
 }
-assert.ok(![...PALETTE, CHOSEN_COLOR, MINUS_COLORS.fill].some((color) => ['#C62828', '#1565C0'].includes(color.toUpperCase())))
+assert.ok(![...Object.values(MONEY_FLOW_LOOK.color), ...Object.values(MONEY_FLOW_LOOK.band), ...Object.values(MONEY_FLOW_LOOK.hatch.bandLine)]
+  .some((color) => ['#C62828', '#1565C0'].includes(color.toUpperCase())))
 
 // 1. The 149 filings: every drawn diagram is laid out, and keeps the above; the labels cover no other label or box.
 const placedCount = { diagrams: 0, moved: 0, labels: 0 }
@@ -207,10 +208,10 @@ const of = (ticker: string, statement: Statement) => {
 // 6740 P/L (net loss): 純損失 is hatched and feeds the costs; 営業損失・経常損失・税引前損失 are given as numbers.
 {
   const { diagram } = of('6740', 'pl')
-  const tones = new Map(diagram.nodes.map((node) => [node.id, flowTone('pl', node)]))
-  assert.equal(tones.get('profit'), 'minus')
-  const fed = diagram.links.filter((link) => link.from === 'profit' && tones.get(link.to) !== 'minus')
-  assert.deepEqual(fed.map((link) => [link.to, linkColor(link, tones)]), ['non_operating_expenses', 'extraordinary_loss', 'income_tax'].map((id) => [id, TONE_COLORS.cost]))
+  const looks = nodeLooks(diagram)
+  assert.deepEqual(looks.get('profit'), { meaning: 'cost', hatched: true })
+  const fed = diagram.links.filter((link) => link.from === 'profit' && !looks.get(link.to)?.hatched)
+  assert.deepEqual(fed.map((link) => [link.to, bandLook(link, looks)]), ['non_operating_expenses', 'extraordinary_loss', 'income_tax'].map((id) => [id, { meaning: 'cost', hatched: false }]))
   assert.deepEqual(diagram.aside.map((node) => labelLines(node, 1)[0]).slice(0, 3), ['営業損失', '経常損失', '税引前損失'])
   assert.deepEqual(diagram.aside.map((node) => formatYen(node.value?.value ?? null)).slice(0, 3), ['−187億', '−305億', '−185億'])
 }
@@ -261,12 +262,16 @@ assert.equal(diagramProblem({ statement: 'pl', ok: false, reason: 'missing_total
   assert.match(caution?.text ?? '', /^本表に行はあるが、読めていない：.+0 ではありません/)
   const notFiled = drawn.find((entry) => entry.diagram.rests.some((rest) => rest.reason === 'not_filed' && rest.standsFor.some((key) => !rest.unread.includes(key))))
   assert.ok(notFiled && restNotes(notFiled.diagram).some((note) => note.text.startsWith('本表に記載なし：')))
-  const tones = drawn.flatMap((entry) => entry.diagram.nodes.map((node) => [node.id, flowTone(entry.statement, node)] as const))
-  assert.ok(tones.some(([id, tone]) => id === 'non_operating_income' && tone === 'other'), '営業外収益 is income outside the main business')
+  const tones = drawn.flatMap((entry) => [...nodeLooks(entry.diagram)].map(([id, look]) => [id, look.meaning] as const))
+  assert.ok(tones.some(([id, tone]) => id === 'non_operating_income' && tone === 'nonop'), '営業外収益 is income outside the main business')
   assert.ok(tones.some(([id, tone]) => id === 'nci_profit' && tone === 'side'), '非支配株主に帰属する利益 is profit on the side')
   assert.ok(tones.every(([id, tone]) => id !== 'sales' || tone === 'asset'))
+  // A band into a gathering box (総資産) takes where it comes from; elsewhere, where it goes.
+  const bs = drawn.find((entry) => entry.statement === 'bs')!.diagram
+  const intoTotal = bs.links.find((link) => link.to === 'total_assets' && !link.balance)
+  assert.ok(intoTotal && bandLook(intoTotal, nodeLooks(bs)).meaning === nodeLooks(bs).get(intoTotal.from)?.meaning)
 }
-assert.deepEqual(Object.values(TONE_COLORS), ['#475A73', '#C08457', '#C9A227', '#0F8A7E', '#7FBDB4'])
+assert.deepEqual(Object.values(MONEY_FLOW_LOOK.color), ['#475A73', '#C08457', '#C9A227', '#0F8A7E', '#7FBDB4'])
 const dollars = (value: number | null | undefined) => (value == null ? '—' : `$${(value / 1e9).toFixed(1)}B`)
 assert.deepEqual(labelLines({ id: 'sales', label: 'Revenue', flow: 2.5e9, value: null, opposite: false }, 5e9, dollars), ['Revenue', '$2.5B　50.0%'])
 

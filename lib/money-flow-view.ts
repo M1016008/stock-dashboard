@@ -50,62 +50,100 @@ export function labelLines(node: FlowNode, base: number | null, format: AmountFo
   return [node.label, `${format(value)}　${formatShare(value, base)}${extra}`]
 }
 
-/** A rough width of a label's lines in pixels (12px text): full-width characters 12.5, the rest 7. */
-export function labelWidth(lines: readonly string[]): number {
-  return Math.max(...lines.map((line) => [...line].reduce((sum, char) => sum + (char.charCodeAt(0) > 0xff ? 12.5 : 7), 0)))
+/** A rough width of a label's lines in pixels: at 12px, full-width characters 12.5 and the rest 7 (bold 13px by default). */
+export function labelWidth(lines: readonly string[], font: number = MONEY_FLOW_LOOK.desktop.nameFont): number {
+  return Math.max(...lines.map((line) => [...line].reduce((sum, char) => sum + (char.charCodeAt(0) > 0xff ? 12.5 : 7), 0))) * (font / 12)
 }
 
 /**
- * Every color and size of the money-flow diagrams, in one place (owner 2026-12-31: the finishing mock of ⑤ sets them).
- * The five tones are the owner's (via ⑤, 2026-12-31): sales and assets; costs and liabilities; income outside the main
- * business; profits and net assets; profit on the side (non-controlling interests). A rest (差し引き), a deduction
- * and an item below zero are hatched. Never the stock prices' red and blue; names and signs say the same, for those
- * who cannot tell the colors apart.
+ * Every color and size of the money-flow diagrams, in one place: ⑤'s finishing mock of 2026-12-31
+ * (design-20261230/money-flow-20261231/money-flow-tokens.md, chapters 1 and 2), the owner's colors.
+ * Five meanings: sales and assets; costs and liabilities; income outside the main business; profits and net assets;
+ * profit on the side (non-controlling interests). A bar is its color; a band is the color mixed with white (opaque, so
+ * bands never darken where they cross). A rest, a shortfall and a deduction are hatched in a meaning's color. Never the
+ * stock prices' red and blue; names and signs say the same, for those who cannot tell the colors apart.
  */
-export const MONEY_FLOW_THEME = {
-  tone: { asset: '#475A73', cost: '#C08457', other: '#C9A227', gain: '#0F8A7E', side: '#7FBDB4' },
-  hatch: { fill: '#FEF3C7', stripe: '#92400E', size: 6, line: 3 },
-  chosen: '#1A4FA0',
-  ink: { text: '#1F2937', amount: '#374151', leader: '#94A3B8', note: '#5B6675', halo: '#FFFFFF' },
-  /** A line the statement shows but the parser did not read. */
+export const MONEY_FLOW_LOOK = {
+  color: { asset: '#475A73', cost: '#C08457', nonop: '#C9A227', profit: '#0F8A7E', side: '#7FBDB4' },
+  band: { asset: '#C8CED5', cost: '#ECDACD', nonop: '#EFE3BE', profit: '#B7DCD8', side: '#D9EBE9' },
+  hatch: {
+    angle: 45, gap: 5, line: 1.6,
+    bandLine: { asset: '#8D99A8', cost: '#D8B397', nonop: '#DEC579', profit: '#6AB6AF', side: '#B0D6D1' },
+    barGround: '#FFFFFF', barOutline: 1,
+  },
+  dim: { band: 0.12, bar: 0.22, label: 0.32 },
+  ink: { name: '#1C2430', amount: '#4A5565', small: '#5F6B7A', rule: '#E3E8EE', leader: '#AEB8C4', selected: '#1A4FA0', halo: '#FFFFFF' },
+  /** The chosen bar: a dark outline (the link blue is for the chosen item's panel and the tabs only). */
+  chosen: { outline: '#1C2430', width: 1.5 },
+  desktop: { bar: 10, gap: 34, flowHeight: 440, nameFont: 13, nameWeight: 700, amountFont: 12, line: 15, minWidth: 860 },
+  phone: { bar: 8, gap: 34, flowHeight: 460, nameFont: 12, nameWeight: 700, amountFont: 11, line: 14, minWidth: 860 },
+  /** A line the statement shows but the parser did not read (the only place left for the caution colors). */
   caution: { fill: '#FEF3C7', text: '#92400E' },
-  /** Bands are their tone at this opacity; what a chosen item leaves out fades. */
-  band: { opacity: 0.32, chosen: 0.35, faded: 0.1 },
-  faded: 0.3,
-  size: { name: 12, amount: 11, nameWeight: 600, amountWeight: 500, line: 14, height: 440, minWidth: 860 },
 } as const
 
-export type FlowTone = 'asset' | 'cost' | 'other' | 'gain' | 'side' | 'minus'
-export const TONE_COLORS = MONEY_FLOW_THEME.tone
-export const MINUS_COLORS = MONEY_FLOW_THEME.hatch
-export const CHOSEN_COLOR = MONEY_FLOW_THEME.chosen
+export type FlowMeaning = keyof typeof MONEY_FLOW_LOOK.color
+export interface NodeLook { meaning: FlowMeaning; hatched: boolean }
 
-const ASSET_KEYS = new Set([
-  'sales', 'cash', 'receivables', 'inventories', 'current_assets', 'ppe', 'intangible', 'goodwill', 'investments_other',
-  'non_current_assets', 'deferred_assets', 'total_assets', 'cash_begin', 'cash_end', 'cash_available', 'fx', 'other_cash_changes',
-])
-const OTHER_INCOME_KEYS = new Set(['other_income', 'non_operating_income', 'extraordinary_income', 'finance_income', 'equity_method'])
-const SIDE_KEYS = new Set(['nci_profit', 'nci'])
-const COST_KEYS = new Set([
-  'cost_of_sales', 'sga', 'other_expenses', 'non_operating_expenses', 'extraordinary_loss', 'finance_costs', 'income_tax',
-  'payables', 'short_debt', 'current_liabilities', 'long_debt', 'non_current_liabilities', 'total_liabilities',
+// Chapter 2's table: an item's meaning on each statement (資産の回転 reads the balance sheet's, and sales).
+const MEANINGS: Record<'pl' | 'cf' | 'bs', Partial<Record<string, FlowMeaning>>> = {
+  pl: {
+    ...Object.fromEntries(['sales', 'operating_revenue'].map((id) => [id, 'asset'])),
+    ...Object.fromEntries(['cost_of_sales', 'sga', 'other_expenses', 'non_operating_expenses', 'extraordinary_loss', 'finance_costs', 'income_tax'].map((id) => [id, 'cost'])),
+    ...Object.fromEntries(['non_operating_income', 'extraordinary_income', 'other_income', 'finance_income', 'equity_method'].map((id) => [id, 'nonop'])),
+    ...Object.fromEntries(['gross_profit', 'operating_income', 'ordinary_income', 'profit_before_tax', 'profit', 'owners_profit'].map((id) => [id, 'profit'])),
+    nci_profit: 'side',
+  },
+  cf: {
+    ...Object.fromEntries(['change_receivables', 'change_inventories', 'capex', 'investing_cf', 'cash_begin', 'cash_end', 'cash_available'].map((id) => [id, 'asset'])),
+    ...Object.fromEntries(['change_payables', 'borrowings', 'financing_cf'].map((id) => [id, 'cost'])),
+    fx: 'nonop',
+    ...Object.fromEntries(['cf_start', 'depreciation', 'operating_cf', 'dividends', 'treasury_purchase'].map((id) => [id, 'profit'])),
+  },
+  bs: {
+    ...Object.fromEntries(['cash', 'receivables', 'inventories', 'current_assets', 'ppe', 'intangible', 'goodwill', 'investments_other', 'deferred_assets', 'non_current_assets', 'total_assets', 'sales'].map((id) => [id, 'asset'])),
+    ...Object.fromEntries(['total_liabilities', 'current_liabilities', 'non_current_liabilities', 'payables', 'short_debt', 'long_debt'].map((id) => [id, 'cost'])),
+    ...Object.fromEntries(['total_equity', 'shareholders_equity', 'owners_equity', 'capital_stock', 'capital_surplus', 'retained_earnings', 'treasury_stock', 'aoci'].map((id) => [id, 'profit'])),
+    ...Object.fromEntries(['nci', 'subscription_rights'].map((id) => [id, 'side'])),
+  },
+}
+/** Boxes that gather: a band into one takes the color of where it comes from. */
+const GATHERING = new Set([
+  'operating_cf', 'cash_available', 'total_assets', 'current_assets', 'non_current_assets', 'total_liabilities', 'current_liabilities',
+  'non_current_liabilities', 'total_equity', 'shareholders_equity', 'financing_cf', 'investing_cf',
 ])
 
-export function flowTone(statement: FlowStatement, node: FlowNode): FlowTone {
-  const value = node.value?.value ?? null
-  if (node.value?.kind === 'difference') return 'minus'
-  if (ASSET_KEYS.has(node.id)) return statement === 'cf' || value == null || value >= 0 ? 'asset' : 'minus'
-  if (statement === 'cf') return value != null && value < 0 ? 'cost' : 'gain'
-  if (value != null && value < 0) return 'minus'
-  return COST_KEYS.has(node.id) ? 'cost' : OTHER_INCOME_KEYS.has(node.id) ? 'other' : SIDE_KEYS.has(node.id) ? 'side' : 'gain'
+/**
+ * An item's meaning, and whether it is hatched (chapter 2): a rest takes its partner's meaning; a shortfall (an item
+ * placed opposite on the P/L or B/S, 税引前損失 or a negative 営業 CF) is a hatched cost; 自己株式 is a hatched
+ * deduction of net assets, a loss of 持分法 a hatched income outside the main business.
+ */
+export function nodeLooks(diagram: { statement: FlowStatement; nodes: FlowNode[]; links: FlowLink[]; rests?: Array<{ id: string }> }): Map<string, NodeLook> {
+  const table = MEANINGS[diagram.statement === 'turnover' ? 'bs' : diagram.statement]
+  const rests = new Set([...(diagram.rests ?? []).map((rest) => rest.id), ...diagram.nodes.filter((node) => node.value?.kind === 'difference').map((node) => node.id)])
+  const own = (node: FlowNode): NodeLook => {
+    const meaning = table[node.id] ?? 'asset'
+    if (node.id === 'treasury_stock') return { meaning: 'profit', hatched: true }
+    if (diagram.statement === 'cf') return { meaning: node.opposite && (node.id === 'cf_start' || node.id === 'operating_cf') ? 'cost' : meaning, hatched: node.opposite && (node.id === 'cf_start' || node.id === 'operating_cf') }
+    if (!node.opposite) return { meaning, hatched: false }
+    return { meaning: node.id === 'equity_method' ? 'nonop' : 'cost', hatched: true }
+  }
+  const looks = new Map<string, NodeLook>()
+  for (const node of diagram.nodes) if (!rests.has(node.id)) looks.set(node.id, own(node))
+  for (const node of diagram.nodes) {
+    if (!rests.has(node.id)) continue
+    const partner = diagram.links.map((link) => (link.from === node.id ? link.to : link.to === node.id ? link.from : null)).find((id) => id != null && looks.has(id))
+    looks.set(node.id, { meaning: partner ? looks.get(partner)!.meaning : 'asset', hatched: true })
+  }
+  return looks
 }
 
-/** A band's color: what it goes to if that is a cost or an outflow, else what it comes from; a deduction is hatched's ink. */
-export function linkColor(link: FlowLink, tones: ReadonlyMap<string, FlowTone>): string {
-  if (link.deduction) return MINUS_COLORS.stripe
-  const [from, to] = [tones.get(link.from), tones.get(link.to)]
-  const tone = to === 'cost' ? to : from && from !== 'minus' ? from : to && to !== 'minus' ? to : 'minus'
-  return tone === 'minus' ? MINUS_COLORS.stripe : TONE_COLORS[tone]
+/** A band: where it goes, unless that gathers (then where it comes from); a deduction is its target's hatch. */
+export function bandLook(link: FlowLink, looks: ReadonlyMap<string, NodeLook>): NodeLook {
+  const [from, to] = [looks.get(link.from), looks.get(link.to)]
+  const target = to?.meaning ?? from?.meaning ?? 'asset'
+  if (link.deduction) return { meaning: target, hatched: true }
+  if (link.balance || !GATHERING.has(link.to)) return { meaning: target, hatched: false }
+  return { meaning: from?.meaning ?? target, hatched: false }
 }
 
 /** The order the screen lays a diagram out in: the API's, but 使えた現金 at the top of its column, as in the mock. */
