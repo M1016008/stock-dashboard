@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK } from '../lib/stage-colors'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK, TRANSITION_DIRECTION_COLORS } from '../lib/stage-colors'
 
 const css = fs.readFileSync('app/globals.css', 'utf8')
 const token = (name: string) => {
@@ -140,5 +140,24 @@ const legendMarks = part('<div style={legendStyle}>', '</div>').match(/<i style=
 assert.equal(legendMarks.length, 4)
 for (const mark of legendMarks) assert.match(mark, /^<i style=\{\{ \.\.\.legendMarkStyle, background: '#[0-9a-f]{6}' \}\} \/>$/)
 assert.match(scenario, /const legendMarkStyle: CSSProperties = \{\n\s+display: 'inline-block',\n\s+width: 10,\n\s+height: 10,/)
+
+// ⑤-33 A4 遷移の向きは 改善＝赤・悪化＝青（12/30 オーナー）。lib/hex-stage.ts の緑・橙は画面で使わない（定期処理も読むので値は変えない）
+const transitions = fs.readFileSync('components/hex/TransitionMatrixMock.tsx', 'utf8')
+assert.doesNotMatch(transitions, /STAGE_DIRECTION_META\.(improve|deteriorate|jump_improve|jump_deteriorate)\.(rgb|text)/)
+assert.equal(transitions.match(/^    (rgb|text): TRANSITION_DIRECTION_COLORS\.(\w+)\.\1,$/gm)?.length, 8)
+assert.equal(token('color-price-up-strong'), '#790000')
+assert.equal(token('color-price-down-strong'), '#00336e')
+const rgbList = (rgb: number[]) => rgb.join(', ')
+assert.deepEqual(TRANSITION_DIRECTION_COLORS, {
+  improve: { rgb: rgbList(STRONG[1]), text: 'var(--color-price-up-mid)' },
+  jump_improve: { rgb: rgbList(rgbOf(token('color-price-up-strong'))), text: 'var(--color-price-up-mid)' },
+  deteriorate: { rgb: rgbList(STRONG[4]), text: 'var(--color-price-down-mid)' },
+  jump_deteriorate: { rgb: rgbList(rgbOf(token('color-price-down-strong'))), text: 'var(--color-price-down-mid)' },
+})
+const axisChips = fs.readFileSync('components/hex/StageTransitionAxisChips.tsx', 'utf8')
+assert.doesNotMatch(axisChips, /22, 163, 74|#166534|#f0fdf4|37, 99, 235|#1d4ed8/)
+assert.match(axisChips, /improving: \{ background: 'var\(--color-price-up-bg\)', border: 'rgba\(198, 40, 40, 0\.35\)', color: 'var\(--color-price-up-mid\)'/)
+assert.match(axisChips, /deteriorating: \{ background: 'var\(--color-price-down-bg\)', border: 'rgba\(21, 101, 192, 0\.35\)', color: 'var\(--color-price-down-mid\)'/)
+for (const side of ['up', 'down']) assert.ok(contrast(token(`color-price-${side}-bg`), token(`color-price-${side}-mid`)) >= 4.5, `札の字 ${side}`)
 
 console.log('stage-colors tests passed')

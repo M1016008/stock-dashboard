@@ -2,7 +2,7 @@
 // 期間内のステージ遷移を、行=移動前 / 列=移動先のフローマップとして表示する。
 
 import { STAGE_LABELS } from '@/lib/hex-stage'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK } from '@/lib/stage-colors'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK, TRANSITION_DIRECTION_COLORS } from '@/lib/stage-colors'
 import { STAGE_DIRECTION_META, getStageTransitionInfo, type StageTransitionDirection } from '@/lib/hex-stage'
 import { getTransitionMatrix, type Timescale, type Period } from '@/lib/queries/hex'
 import type { UniverseFilterValue } from '@/lib/market-universe'
@@ -40,26 +40,26 @@ const RELATION_META: Record<
   },
   improve: {
     label: STAGE_DIRECTION_META.improve.title,
-    rgb: STAGE_DIRECTION_META.improve.rgb,
-    text: STAGE_DIRECTION_META.improve.text,
+    rgb: TRANSITION_DIRECTION_COLORS.improve.rgb,
+    text: TRANSITION_DIRECTION_COLORS.improve.text,
     note: STAGE_DIRECTION_META.improve.description,
   },
   deteriorate: {
     label: STAGE_DIRECTION_META.deteriorate.title,
-    rgb: STAGE_DIRECTION_META.deteriorate.rgb,
-    text: STAGE_DIRECTION_META.deteriorate.text,
+    rgb: TRANSITION_DIRECTION_COLORS.deteriorate.rgb,
+    text: TRANSITION_DIRECTION_COLORS.deteriorate.text,
     note: STAGE_DIRECTION_META.deteriorate.description,
   },
   jump_improve: {
     label: STAGE_DIRECTION_META.jump_improve.title,
-    rgb: STAGE_DIRECTION_META.jump_improve.rgb,
-    text: STAGE_DIRECTION_META.jump_improve.text,
+    rgb: TRANSITION_DIRECTION_COLORS.jump_improve.rgb,
+    text: TRANSITION_DIRECTION_COLORS.jump_improve.text,
     note: STAGE_DIRECTION_META.jump_improve.description,
   },
   jump_deteriorate: {
     label: STAGE_DIRECTION_META.jump_deteriorate.title,
-    rgb: STAGE_DIRECTION_META.jump_deteriorate.rgb,
-    text: STAGE_DIRECTION_META.jump_deteriorate.text,
+    rgb: TRANSITION_DIRECTION_COLORS.jump_deteriorate.rgb,
+    text: TRANSITION_DIRECTION_COLORS.jump_deteriorate.text,
     note: STAGE_DIRECTION_META.jump_deteriorate.description,
   },
   invalid: {
