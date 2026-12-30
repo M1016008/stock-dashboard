@@ -56,7 +56,8 @@ function resolveStockTab(hash: string, search: string): StockTabTarget | null {
   if (key === 'performance' || key === 'financial' || key === 'valuation' || key === 'returns') return open('fundamental', key)
   // SMA の Lab を開くリンク（lib/sma-dynamics-link.ts、米国株と共通）は #chart のまま来る。Lab は SMA Dynamics にある
   if (key === 'chart' && params.get(SMA_LINK_PARAMS.open) === '1') return open('sma', 'summary', null, 'sma')
-  if (key === 'overview') return open('sma')
+  // ハッシュなし（「戻る」で最初の URL に戻ったときも）と古い #overview は最初のタブ
+  if (key === '' || key === 'overview') return open('sma')
   const tab = STOCK_TABS.find((definition) => definition.id === key)
   return tab ? open(tab.id) : null
 }
