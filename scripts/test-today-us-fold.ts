@@ -24,7 +24,8 @@ assert.equal(stageMoveText('2222x2', '122222'), '')
 const items = usTodayFoldedItems(3)
 assert.deepEqual(items.map((item) => item.label), ['② 条件に当てはまった銘柄', '③ ML の確率', '指数の内訳'])
 assert.equal(items[0].value, '— 毎日当てはめている条件が無い（保存した条件トリガー 3 個は、押した時だけ当てはめる）')
-assert.equal(items[1].value, '参考・精度検証中 — 米国株は確率を残さない')
+assert.equal(items[1].value, '— 米国株には無い')
+for (const item of items) assert.doesNotMatch(`${item.value} ${item.why}`, /\d+\/\d+ 決定|Classic|Physics|Lift|統合スクリーナー|口がまだ無い|次の PR/, `開発の言葉を出さない: ${item.label}`)
 assert.equal(items[2].value, '— 日本株（日経平均）だけ')
 assert.match(usTodayFoldedItems(0)[0].value, /保存した条件トリガー 0 個は/)
 for (const unknown of [null, -1, 1.5, Number.NaN]) {
@@ -44,7 +45,7 @@ assert.match(html, /保存した条件トリガー 2 個は/)
 assert.match(html, /href="\/today\?area=jp"/)
 assert.match(html, />日本株で見る →</)
 assert.equal((html.match(/aria-hidden="true"/g) ?? []).length, 2, '区切りは 3 つの間の 2 つだけで、読み上げない')
-assert.match(html, /title="S&amp;P 500 などの構成銘柄と比率を持っていない"/)
+assert.match(html, /title="S&amp;P 500 などの内訳は持っていない"/)
 assert.doesNotMatch(html, /\d+(\.\d+)?\s*%/, '的中率・基準率などの数字（%）を出さない')
 
 // 更新の帯：米国株は「条件の当てはめ」「ML の確率」を外す（並びは変えない）

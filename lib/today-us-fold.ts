@@ -15,6 +15,7 @@ export interface UsTodayFoldedItem {
   why: string
 }
 
+// 字は短い事実だけにする（日付・モデルの名前・画面の名前など開発の記録の言葉は出さない。オーナー 12/30 の P4 の「開発の言葉は出さない」に合わせた ⑤ の判断）
 /** たたむ 1 行の 3 つ。savedTriggerCount は保存した米国株の条件トリガーの数（読めなかった時は null で、数を書かない）。 */
 export function usTodayFoldedItems(savedTriggerCount: number | null): UsTodayFoldedItem[] {
   const triggers = savedTriggerCount != null && Number.isInteger(savedTriggerCount) && savedTriggerCount >= 0
@@ -24,17 +25,17 @@ export function usTodayFoldedItems(savedTriggerCount: number | null): UsTodayFol
     {
       label: '② 条件に当てはまった銘柄',
       value: `— 毎日当てはめている条件が無い（${triggers}）`,
-      why: '「保存した条件」（統合スクリーナー）は日本株だけ。条件トリガーの毎日の当てはめも日本株だけ',
+      why: '保存した条件と、条件トリガーの毎日の当てはめは、日本株だけ',
     },
     {
       label: '③ ML の確率',
-      value: '参考・精度検証中 — 米国株は確率を残さない',
-      why: '確率の表は日本株だけ（12/28 決定）。米国株の Classic は 40 日だけ、Physics は上位の点数で確率ではない。的中率・基準率・Lift も「—」',
+      value: '— 米国株には無い',
+      why: 'ML の確率は、日本株だけ出している',
     },
     {
       label: '指数の内訳',
       value: '— 日本株（日経平均）だけ',
-      why: 'S&P 500 などの構成銘柄と比率を持っていない',
+      why: 'S&P 500 などの内訳は持っていない',
     },
   ]
 }
