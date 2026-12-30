@@ -110,7 +110,7 @@ assert.ok(evidence.includes('<SheetRow label="根拠と条件"'), 'Evidence and 
 assert.doesNotMatch(evidence, /aria-expanded|hidden=\{/, '開け閉めは <details>（今のボタンは要らない）')
 assert.match(signalDisclosure, /shortTerm\.sides\.map/, 'Short/mid evidence keeps every side')
 assert.match(signalDisclosure, /aria-label="見方が変わる条件"/)
-assert.match(signalDisclosure, /<ConditionList conditions=\{changeConditions\} \/>/)
+assert.doesNotMatch(shortTermSource, /changeConditions|MA力場|maFieldChangeConditions/, 'MA 力場の「見方が変わる条件」は SMA Dynamics の MA の表（計画 5-1、二重に出さない）')
 assert.match(signalDisclosure, /<ConditionList conditions=\{shortTerm\.conditions\} \/>/)
 {
   const idle = { loading: false, data: null, error: '' }

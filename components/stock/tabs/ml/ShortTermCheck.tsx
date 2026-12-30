@@ -1,16 +1,11 @@
 'use client'
 
 import {
-  buildMaFieldInsight,
   directionColor,
   directionGlyph,
   directionWord,
   fmtPct,
   formatDelta,
-  maAngleSet,
-  maFieldChangeConditions,
-  maFieldInputs,
-  previousMomentumRow,
   SHORT_TERM_CHANGE_THRESHOLD,
   SHORT_TERM_LEAN_PCT,
   SHORT_TERM_PFS_THRESHOLD,
@@ -251,14 +246,9 @@ function buildShortTermView({
   const combinedLoading = summaryLoading || stageLoading || physicalLoading
   const decision = buildBasicDecisionSummary(latestStage, physical, ml, quote)
   const physics = buildBasicPhysicsSummary(ml, summaryLoading)
-
-  const latestPhysical = physical?.latest ?? null
-  const field = latestPhysical ? buildMaFieldInsight(latestPhysical, previousMomentumRow(physical)) : null
-  const angles = latestPhysical ? maAngleSet(latestPhysical) : null
-  const fieldInputs = angles ? maFieldInputs(angles) : null
-  const changeConditions = field && fieldInputs ? maFieldChangeConditions(field.label, fieldInputs) : []
+  // MA 力場の「見方が変わる条件」は SMA Dynamics の「MA の表」へ移した（S4 計画 5-1。二重に出さない）
   const shortTerm = buildShortTermEvidence(latestStage, physical, ml, quote, decision)
-  return { combinedLoading, decision, physics, field, changeConditions, shortTerm }
+  return { combinedLoading, decision, physics, shortTerm }
 }
 
 type ShortTermView = ReturnType<typeof buildShortTermView>
@@ -268,8 +258,8 @@ type ShortTermView = ReturnType<typeof buildShortTermView>
  * 判定と上昇強度はタブの要点に出し、ここは短期と中期の一致・根拠・見方が変わる条件
  */
 function ShortTermEvidencePart({ view }: { view: ShortTermView }) {
-  const { combinedLoading, decision, physics, field, changeConditions, shortTerm } = view
-  const conditionCount = changeConditions.length + shortTerm.conditions.length
+  const { combinedLoading, decision, physics, shortTerm } = view
+  const conditionCount = shortTerm.conditions.length
   const evidenceSummary = shortTerm.sides
     .map((side) => `${side.key === 'short' ? '短期' : '中期'} ${directionWord(side.direction)}(▲${side.up} ▼${side.down})`)
     .join(' ・ ')
@@ -316,12 +306,6 @@ function ShortTermEvidencePart({ view }: { view: ShortTermView }) {
             ))}
             <section className="min-w-0 md:col-span-2 xl:col-span-1" aria-label="見方が変わる条件">
               <h4 className="border-b border-[var(--color-border-soft)] pb-1 text-[11px] font-bold text-[var(--color-text-primary)]">見方が変わる条件</h4>
-              {changeConditions.length > 0 && (
-                <>
-                  <div className="mt-1.5 text-[11px] font-semibold text-[var(--color-text-tertiary)]">MA力場「{field?.label}」</div>
-                  <ConditionList conditions={changeConditions} />
-                </>
-              )}
               <div className="mt-1.5 text-[11px] font-semibold text-[var(--color-text-tertiary)]">短期チェック「{decision.label}」</div>
               {shortTerm.conditions.length > 0
                 ? <ConditionList conditions={shortTerm.conditions} />
