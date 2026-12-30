@@ -1,5 +1,8 @@
+import type { ScreenerProbability, ScreenerProbabilityDay } from '@/lib/server/screener/ml-probability'
+
 export type ScreeningCategory =
   | 'company'
+  | 'price'
   | 'growth'
   | 'quality'
   | 'valuation'
@@ -11,7 +14,7 @@ export type ScreeningCategory =
 export type ScreeningOperator = 'gte' | 'gt' | 'lte' | 'lt' | 'eq' | 'between' | 'in' | 'has_data'
 
 export type ScreeningMetricKey =
-  | 'marketSegment' | 'sector17' | 'sector33' | 'majorCategory' | 'subIndustry' | 'marketCap'
+  | 'marketSegment' | 'sector17' | 'sector33' | 'majorCategory' | 'subIndustry' | 'marketCap' | 'price'
   | 'revenue' | 'revenueGrowth' | 'epsGrowth' | 'revenueCagr3y' | 'revenueCagr5y' | 'operatingMargin'
   | 'roe' | 'roa' | 'equityRatio' | 'standardFcf' | 'fcfYield' | 'netDebt' | 'roic'
   | 'per' | 'forwardPer' | 'pbr' | 'psr' | 'evEbitda' | 'perPercentile5y' | 'pbrPercentile5y' | 'sectorValuationPercentile'
@@ -60,7 +63,12 @@ export interface IntegratedScreeningRow {
   sector33: string | null
   majorCategory: string | null
   subIndustry: string | null
+  // 終値・前日比・20日騰落・出来高・売買代金（終値×出来高）は、読む時に結ぶ ohlcv_daily から（③ T3b。保存の表の株価は使わない）
   price: number | null
+  change1d: number | null
+  return20d: number | null
+  volume: number | null
+  turnover: number | null
   marketCap: number | null
   revenue: number | null
   revenueGrowth: number | null
@@ -118,6 +126,9 @@ export interface IntegratedScreeningRow {
   shortMarginChange: number | null
 }
 
+// 一覧の 1 行（確率 4 列は一覧の日・Classic の記録。lib/server/screener/ml-probability.ts と同じ読み方）
+export type IntegratedScreeningResultRow = IntegratedScreeningRow & ScreenerProbability
+
 export interface ScreeningCoverage {
   metric: ScreeningMetricKey
   available: number
@@ -134,7 +145,8 @@ export interface IntegratedScreeningResponse {
   servingBuiltAt: number
   total: number
   universe: number
-  rows: IntegratedScreeningRow[]
+  rows: IntegratedScreeningResultRow[]
+  mlProbability: ScreenerProbabilityDay
   coverage: ScreeningCoverage[]
   options: Partial<Record<ScreeningMetricKey, Array<{ value: string; count: number }>>>
   limit: number
@@ -158,7 +170,7 @@ const textOperators: ScreeningOperator[] = ['eq', 'in', 'has_data']
 const stageOptions = [1, 2, 3, 4, 5, 6].map((value) => ({ value, label: `Stage ${value}` }))
 
 export const SCREENING_CATEGORY_LABELS: Record<ScreeningCategory, string> = {
-  company: '企業基本', growth: '業績・成長', quality: 'Quality', valuation: 'Valuation',
+  company: '企業基本', price: '株価', growth: '業績・成長', quality: 'Quality', valuation: 'Valuation',
   shareholder: '株主還元', forecast: '業績予想・修正', structure: '市場構造', margin: '需給',
 }
 
@@ -169,6 +181,8 @@ export const SCREENING_METRICS: ScreeningMetricDefinition[] = [
   { key: 'majorCategory', label: '独自60分類', category: 'company', valueType: 'text', operators: textOperators },
   { key: 'subIndustry', label: '独自細分類', category: 'company', valueType: 'text', operators: textOperators },
   { key: 'marketCap', label: '時価総額', category: 'company', valueType: 'currency', unit: '円', operators: numericOperators },
+  // 終値の絞り込みと並べ替えは、表の終値と同じ ohlcv_daily の終値（12/28 オーナー）
+  { key: 'price', label: '終値', category: 'price', valueType: 'number', unit: '円', operators: numericOperators },
   { key: 'revenue', label: '売上高', category: 'growth', valueType: 'currency', unit: '円', operators: numericOperators },
   { key: 'revenueGrowth', label: 'LTM売上成長率', category: 'growth', valueType: 'percent', unit: '%', operators: numericOperators },
   { key: 'epsGrowth', label: 'EPS成長率', category: 'growth', valueType: 'percent', unit: '%', operators: numericOperators },
@@ -335,6 +349,17 @@ export const SCREENING_PRESETS: ScreeningPreset[] = [
   { id: 'quality-structure', label: 'Quality × 構造上昇', description: 'ROEと構造スコアを両立', conditions: [c('roe', 'gte', 10), c('sectorStructureScore', 'gte', 60), c('pms', 'gt', 0)] },
 ]
 
-export const DEFAULT_SCREENING_COLUMNS: ScreeningMetricKey[] = [
-  'marketCap', 'revenueGrowth', 'roe', 'forwardPer', 'pbr', 'forecastDividendYield', 'sectorStructureScore', 'stageCode',
-]
+// 表の左の見本の案D の列のほかに、初めて開いた人に出す指標は無し（12/28 オーナー。時価総額・6ステージは案D の列にある）。
+// 自分で選んだ列と保存した条件の列はそのまま（既定が効くのは何も保存していない時だけ）
+export const DEFAULT_SCREENING_COLUMNS: ScreeningMetricKey[] = []
+
+// 並べ替えだけできる列（③ T3b）。絞り込みの指標ではない（12/28 オーナーが足したのは終値の絞り込みだけ）
+export const INTEGRATED_SCREENING_SORT_ONLY_KEYS = [
+  'change1d', 'return20d', 'volume', 'turnover', 'probUp10', 'probDown10', 'probUp20', 'probDown20',
+] as const
+export type IntegratedScreeningSortKey = ScreeningMetricKey | (typeof INTEGRATED_SCREENING_SORT_ONLY_KEYS)[number]
+
+export function isIntegratedScreeningSortKey(value: unknown): value is IntegratedScreeningSortKey {
+  return typeof value === 'string'
+    && (SCREENING_METRIC_MAP.has(value as ScreeningMetricKey) || (INTEGRATED_SCREENING_SORT_ONLY_KEYS as readonly string[]).includes(value))
+}

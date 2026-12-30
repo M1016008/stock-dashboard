@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { rm } from 'node:fs/promises'
 import { GET as getFollowUpRoute } from '@/app/api/trigger-discovery/historical-scan/jobs/[jobId]/events/[eventKey]/follow-up/route'

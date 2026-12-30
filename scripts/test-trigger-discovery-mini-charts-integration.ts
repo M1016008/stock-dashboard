@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { performance } from 'node:perf_hooks'
 import { getTriggerDiscoveryMiniCharts } from '@/lib/server/trigger-discovery-mini-charts'
