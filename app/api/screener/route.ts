@@ -25,6 +25,7 @@ import { applyTwoYearLineScreenerFilter, parseTwoYearLineScreenerQuery } from '@
 import { usScreenerResponse } from '@/lib/server/screener/us'
 import { commodityScreenerResponse } from '@/lib/server/screener/commodity'
 import { EXPLORE_AREA_PARAM } from '@/components/explore/explore-links'
+import { loadScreenerProbabilitiesSafely, withProbabilities } from '@/lib/server/screener/ml-probability'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -45,6 +46,7 @@ interface SnapshotRow {
   perf_pct_3m: number | null
   perf_pct_6m: number | null
   perf_pct_ytd: number | null
+  return_20d: number | null
   sma_5d: number | null
   sma_5d_prev: number | null
   sma_25d: number | null
@@ -151,6 +153,8 @@ interface ScreenerStockRow {
   perfPct3m: number | null
   perfPct6m: number | null
   perfPctYtd: number | null
+  // 20 営業日前（pd.d20、21 番目に新しい日）の終値からの騰落率。20日の値動きの線の両端と同じ 2 日
+  return20d: number | null
   volume: number | null
   avgVolume10d: number | null
   avgVolume30d: number | null
@@ -243,7 +247,8 @@ const PHYSICAL_STATUS_HORIZONS = [5, 10, 20, 40, 60, 90, 200] as const
 const JP_TICKER_MASTER_MAP = new Map(getTickersByMarket('JP').map((ticker) => [ticker.ticker, ticker]))
 const SCREENER_BUILT_ROWS_CACHE_TTL_MS = Number(process.env.SCREENER_BUILT_ROWS_CACHE_TTL_MS ?? 6 * 60 * 60 * 1000)
 const SCREENER_BUILT_ROWS_CACHE_NAMESPACE = 'screener_built_rows_v3'
-const SCREENER_BUILT_ROWS_LOGIC_VERSION = 'short-term-physics-risk-cap-classification-v4'
+// 行の形が変わったら上げる（古い控えの行を出さない）。v4-return20d: 20日騰落を足した（③ T4）
+const SCREENER_BUILT_ROWS_LOGIC_VERSION = 'short-term-physics-risk-cap-classification-v4-return20d'
 
 async function latestSnapshotDate(): Promise<string | null> {
   const row = await execGet<{ d: string | null }>(`SELECT MAX(date) AS d FROM daily_snapshots`)
@@ -311,7 +316,13 @@ async function loadBaseSnapshotRows(date: string): Promise<BaseSnapshotRow[]> {
         )
         ORDER BY date ASC
         LIMIT 1
-      ) AS d20
+      ) AS d20,
+          -- 20日騰落の基準の日。日が 21 本に満たないときは NULL（一番古い日で数えて 20 日と見せない）。
+          -- 「LIMIT 1 OFFSET 20」を値 1 つの副問い合わせに書くと、SQLite 3.45 は日付の索引を使ったときに一番古い日を返したので使わない
+          (
+            SELECT CASE WHEN COUNT(*) = 21 THEN MIN(date) END
+            FROM (SELECT DISTINCT date FROM ohlcv_daily WHERE date <= ? ORDER BY date DESC LIMIT 21)
+          ) AS d20_full
       )
     SELECT
       s.date,
@@ -345,6 +356,7 @@ async function loadBaseSnapshotRows(date: string): Promise<BaseSnapshotRow[]> {
       u.shares_outstanding,
       CASE WHEN w1.close > 0 THEN 100.0 * (cur.close - w1.close) / w1.close END AS perf_pct_1w,
       CASE WHEN m1.close > 0 THEN 100.0 * (cur.close - m1.close) / m1.close END AS perf_pct_1m,
+      CASE WHEN d20c.close > 0 AND cur.close > 0 THEN 100.0 * (cur.close - d20c.close) / d20c.close END AS return_20d,
       CASE WHEN m3.close > 0 THEN 100.0 * (cur.close - m3.close) / m3.close END AS perf_pct_3m,
       CASE WHEN m6.close > 0 THEN 100.0 * (cur.close - m6.close) / m6.close END AS perf_pct_6m,
       CASE WHEN ytd.close > 0 THEN 100.0 * (cur.close - ytd.close) / ytd.close END AS perf_pct_ytd,
@@ -471,6 +483,7 @@ async function loadBaseSnapshotRows(date: string): Promise<BaseSnapshotRow[]> {
     LEFT JOIN ohlcv_daily d1 ON d1.ticker = s.ticker AND d1.date = pd.d1
     LEFT JOIN ohlcv_daily w1 ON w1.ticker = s.ticker AND w1.date = pd.w1
     LEFT JOIN ohlcv_daily m1 ON m1.ticker = s.ticker AND m1.date = pd.m1
+    LEFT JOIN ohlcv_daily d20c ON d20c.ticker = s.ticker AND d20c.date = pd.d20_full
     LEFT JOIN ohlcv_daily m3 ON m3.ticker = s.ticker AND m3.date = pd.m3
     LEFT JOIN ohlcv_daily m6 ON m6.ticker = s.ticker AND m6.date = pd.m6
     LEFT JOIN ohlcv_daily ytd ON ytd.ticker = s.ticker AND ytd.date = pd.ytd
@@ -478,7 +491,7 @@ async function loadBaseSnapshotRows(date: string): Promise<BaseSnapshotRow[]> {
     LEFT JOIN daily_snapshots prev_s ON prev_s.ticker = s.ticker AND prev_s.date = pd.d1
     WHERE s.date = ?
     `,
-    [date, date, date, date, date, date, date, date],
+    [date, date, date, date, date, date, date, date, date],
   )
 }
 
@@ -802,6 +815,7 @@ function buildResultRow(
     perfPct3m: s.perf_pct_3m,
     perfPct6m: s.perf_pct_6m,
     perfPctYtd: s.perf_pct_ytd,
+    return20d: s.return_20d,
     volume: s.volume_1d,
     avgVolume10d: s.avg_volume_10d,
     avgVolume30d: s.avg_volume_30d,
@@ -1435,9 +1449,12 @@ export async function GET(request: NextRequest) {
         })
       : filtered
     const paged = limit == null ? sorted.slice(offset) : sorted.slice(offset, offset + limit)
+    // 確率 4 列（③ T5b）。一覧の控え（6 時間）の外で、一覧と同じ日付の記録を毎回付ける
+    const probabilities = await loadScreenerProbabilitiesSafely(date)
 
     return NextResponse.json({
-      results: paged,
+      results: withProbabilities(paged, probabilities.byTicker),
+      mlProbability: probabilities.day,
       total: filtered.length,
       universe,
       date,

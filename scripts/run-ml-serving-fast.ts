@@ -6,8 +6,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process'
 import { execGet } from '@/lib/db/client'
-import { ohlcvHistoryAtLeastSql } from '@/lib/db/ohlcv-history-sql'
-import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
+import { countMissingModelFeatures, countMissingPhysicsFeatures } from '@/lib/ml/probability-record-db'
 import { ML_PRIMARY_HORIZON_LIST } from '@/lib/backtest/ml-horizons'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
 
@@ -20,10 +19,6 @@ type DateRow = {
   date: string | null
 }
 
-type CountRow = {
-  count: number
-}
-
 let activeChild: ChildProcess | null = null
 
 function numberEnv(name: string, fallback: number): number {
@@ -34,44 +29,6 @@ function numberEnv(name: string, fallback: number): number {
 async function maxDate(table: string, column: string, where = ''): Promise<string | null> {
   const row = await execGet<DateRow>(`SELECT MAX(${column}) AS date FROM ${table} ${where}`)
   return row?.date ?? null
-}
-
-async function countMissingModelFeatures(priceDate: string, minHistoryDays: number): Promise<number> {
-  const row = await execGet<CountRow>(
-    `
-    SELECT COUNT(*) AS count
-    FROM ohlcv_daily o
-    WHERE o.date = ?
-      AND NOT EXISTS (
-        SELECT 1
-        FROM ml_feature_vectors f
-        WHERE f.ticker = o.ticker AND f.date = o.date
-      )
-      AND ${ohlcvHistoryAtLeastSql('o.ticker', minHistoryDays)}
-    `,
-    [priceDate],
-  )
-  return Number(row?.count ?? 0)
-}
-
-async function countMissingPhysicsFeatures(priceDate: string, minHistoryDays: number): Promise<number> {
-  const row = await execGet<CountRow>(
-    `
-    SELECT COUNT(*) AS count
-    FROM daily_snapshots d
-    WHERE d.date = ?
-      AND NOT EXISTS (
-        SELECT 1
-        FROM ml_feature_vectors_v2 f
-        WHERE f.feature_set = ?
-          AND f.ticker = d.ticker
-          AND f.date = d.date
-      )
-      AND ${ohlcvHistoryAtLeastSql('d.ticker', minHistoryDays)}
-    `,
-    [priceDate, ML_PHYSICS_FEATURE_SET],
-  )
-  return Number(row?.count ?? 0)
 }
 
 function runNpm(script: string, extraEnv: Record<string, string> = {}): Promise<RunResult> {

@@ -17,6 +17,7 @@ import { movingAverageColor } from '@/lib/chart-colors'
 import type { MarketCode } from '@/lib/markets'
 import type { ChartIntervalCode } from '@/lib/timeframes'
 import { ScoreRuler, StackedShareBar } from '@/components/stock/StockAnalysisVisuals'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 
 type ScenarioInterval = ChartIntervalCode
 type ProjectionDirection = 'up' | 'down' | 'range'
@@ -168,9 +169,9 @@ function confidenceLabel(score: number): string {
 
 function scenarioTone(direction: ProjectionDirection, rank: number) {
   const opacity = rank <= 3 ? 1 : rank <= 5 ? 0.74 : 0.55
-  if (direction === 'up') return { color: `rgba(220, 38, 38, ${opacity})`, bg: 'rgba(220, 38, 38, 0.06)', border: 'rgba(220, 38, 38, 0.24)' }
-  if (direction === 'down') return { color: `rgba(37, 99, 235, ${opacity})`, bg: 'rgba(37, 99, 235, 0.06)', border: 'rgba(37, 99, 235, 0.24)' }
-  return { color: `rgba(107, 114, 128, ${opacity})`, bg: 'rgba(245, 158, 11, 0.08)', border: 'rgba(245, 158, 11, 0.26)' }
+  if (direction === 'up') return { color: `rgba(198, 40, 40, ${opacity})`, bg: 'rgba(220, 38, 38, 0.06)', border: 'rgba(220, 38, 38, 0.24)' }
+  if (direction === 'down') return { color: `rgba(21, 101, 192, ${opacity})`, bg: 'rgba(37, 99, 235, 0.06)', border: 'rgba(37, 99, 235, 0.24)' }
+  return { color: `rgba(107, 114, 128, ${opacity})`, bg: 'rgba(100, 116, 139, 0.06)', border: 'rgba(100, 116, 139, 0.24)' }
 }
 
 function scenarioLineStyle(scenario: ProjectionScenario) {
@@ -194,9 +195,9 @@ function toTradeDirection(direction: ProjectionDirection): 'bullish' | 'bearish'
 }
 
 function summaryTone(direction: SummaryDirection) {
-  if (direction === 'up') return { color: '#dc2626', bg: 'rgba(220, 38, 38, 0.07)', border: 'rgba(220, 38, 38, 0.24)' }
-  if (direction === 'down') return { color: '#2563eb', bg: 'rgba(37, 99, 235, 0.07)', border: 'rgba(37, 99, 235, 0.24)' }
-  if (direction === 'range') return { color: '#b45309', bg: 'rgba(245, 158, 11, 0.10)', border: 'rgba(245, 158, 11, 0.28)' }
+  if (direction === 'up') return { color: '#c62828', bg: 'rgba(220, 38, 38, 0.07)', border: 'rgba(220, 38, 38, 0.24)' }
+  if (direction === 'down') return { color: '#1565c0', bg: 'rgba(37, 99, 235, 0.07)', border: 'rgba(37, 99, 235, 0.24)' }
+  if (direction === 'range') return { color: '#334155', bg: 'var(--surface-muted)', border: 'var(--border-subtle)' }
   return { color: 'var(--text-secondary)', bg: 'var(--surface-muted)', border: 'var(--border-subtle)' }
 }
 
@@ -258,12 +259,12 @@ function ScenarioCanvas({ data, market }: { data: ProjectionResponse; market: Ma
     })
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: '#dc2626',
-      downColor: '#2563eb',
-      borderUpColor: '#dc2626',
-      borderDownColor: '#2563eb',
-      wickUpColor: '#dc2626',
-      wickDownColor: '#2563eb',
+      upColor: '#c62828',
+      downColor: '#1565c0',
+      borderUpColor: '#c62828',
+      borderDownColor: '#1565c0',
+      wickUpColor: '#c62828',
+      wickDownColor: '#1565c0',
     })
     candleSeries.setData(data.chart.candles.map((row) => ({
       time: dateToTime(row.date),
@@ -351,13 +352,15 @@ function ScenarioCanvas({ data, market }: { data: ProjectionResponse; market: Ma
       <ol style={scenarioRailStyle} aria-label="シナリオ順位（チャート線の凡例）">
         {rankedScenarios.map((scenario) => {
           const tone = scenarioLineStyle(scenario)
+          // 4 位以下は線と枠だけ薄く、字と順位の印は 1〜3 位と同じ濃さ（薄くて読みにくかった。オーナー 12/30）
+          const ink = scenarioTone(scenario.direction, 1).color
           return (
             <li
               key={scenario.id}
-              style={{ ...scenarioRailItemStyle, borderColor: tone.color, color: tone.color }}
+              style={{ ...scenarioRailItemStyle, borderColor: tone.color, color: ink }}
               title={`#${scenario.probabilityRank} ${directionLabel(scenario.direction)} ${scenario.label} / score ${scenario.score}`}
             >
-              <span style={{ ...endpointLabelNumberStyle, background: tone.color }}>#{scenario.probabilityRank}</span>
+              <span style={{ ...endpointLabelNumberStyle, background: ink }}>#{scenario.probabilityRank}</span>
               <span style={scenarioRailLabelStyle}>{scenario.label}</span>
               <span style={scenarioRailScoreStyle}>{scenario.score}</span>
             </li>
@@ -579,6 +582,7 @@ export function ScenarioProjectionChart({
         <div style={emptyStyle}>{data?.message ?? '価格データが不足しているため、シナリオを表示できません。'}</div>
       ) : (
         <div style={loadedStackStyle}>
+          <HistoricalPriceNote market={market} />
           <DirectionSummaryPanel data={data} />
           <div style={chartPanelStyle}>
               <div style={summaryBarStyle}>
@@ -613,10 +617,10 @@ export function ScenarioProjectionChart({
               )}
               <ScenarioCanvas data={data} market={market} />
               <div style={legendStyle}>
-                <span><i style={{ background: '#dc2626' }} />上昇</span>
-                <span><i style={{ background: '#f59e0b' }} />横ばい</span>
-                <span><i style={{ background: '#2563eb' }} />下落</span>
-                {data.realized?.points.length ? <span><i style={{ background: '#047857' }} />事後実績</span> : null}
+                <span><i style={{ ...legendMarkStyle, background: '#c62828' }} />上昇</span>
+                <span><i style={{ ...legendMarkStyle, background: '#64748b' }} />横ばい</span>
+                <span><i style={{ ...legendMarkStyle, background: '#1565c0' }} />下落</span>
+                {data.realized?.points.length ? <span><i style={{ ...legendMarkStyle, background: '#047857' }} />事後実績</span> : null}
                 <span>#n = 下のシナリオ順位</span>
               </div>
               <p style={noteStyle}>{data.note}</p>
@@ -686,9 +690,9 @@ function DirectionSummaryPanel({ data }: { data: ProjectionResponse }) {
       </div>
       <StackedShareBar
         segments={[
-          { key: 'up', label: '上昇', value: summary.totals.up, color: '#dc2626' },
-          { key: 'range', label: '横ばい', value: summary.totals.range, color: '#b45309' },
-          { key: 'down', label: '下落', value: summary.totals.down, color: '#2563eb' },
+          { key: 'up', label: '上昇', value: summary.totals.up, color: '#c62828' },
+          { key: 'range', label: '横ばい', value: summary.totals.range, color: '#64748b' },
+          { key: 'down', label: '下落', value: summary.totals.down, color: '#1565c0' },
         ]}
       />
     </div>
@@ -742,7 +746,7 @@ function ScoreRow({ part }: { part: ScenarioScoreBreakdown }) {
     <div className="grid h-6 grid-cols-[minmax(0,1fr)_minmax(56px,.8fr)_56px] items-center gap-2" title={part.detail}>
       <span className="truncate text-[10px] font-bold text-[var(--text-secondary)]">{part.label}</span>
       <span className="block h-2 bg-[var(--bg-elevated)]" aria-hidden="true">
-        <span className="block h-full" style={{ width: `${ratio * 100}%`, background: positive ? 'rgba(220, 38, 38, 0.7)' : 'rgba(37, 99, 235, 0.7)' }} />
+        <span className="block h-full" style={{ width: `${ratio * 100}%`, background: positive ? 'rgba(198, 40, 40, 0.7)' : 'rgba(21, 101, 192, 0.7)' }} />
       </span>
       <strong className="text-right font-mono text-[10px] font-black" style={{ color: positive ? 'var(--price-up)' : 'var(--price-down)' }}>
         {fmtContribution(part.value)}<span className="font-semibold text-[var(--text-muted)]">/{part.max}</span>
@@ -1112,6 +1116,14 @@ const legendStyle: CSSProperties = {
   color: 'var(--text-muted)',
   fontSize: 11,
   marginTop: 10,
+}
+
+const legendMarkStyle: CSSProperties = {
+  display: 'inline-block',
+  width: 10,
+  height: 10,
+  borderRadius: 2,
+  marginRight: 4,
 }
 
 const noteStyle: CSSProperties = {

@@ -6,6 +6,7 @@ import { StageTag } from '@/components/ui/StageTag'
 import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 import { BacktestHighlightChart, type HighlightChartPoint, type StageMarkerPoint } from '@/components/charts/BacktestHighlightChart'
 import { MlReliabilityStrip } from '@/components/ml/MlReliabilityStrip'
+import { PhysicsAnalysisPanel } from '@/components/stock/PhysicsAnalysisPanel'
 import { loadUsMlStatus } from '@/components/us/stock-detail/usMlStatusResource'
 import { assessMlReliability } from '@/lib/ml/reliability'
 import type { PhysicsAnalysis, PhysicsStatus } from '@/lib/ml/physics-analysis'
@@ -112,6 +113,11 @@ type MlBackendStatus = {
   availabilityReason?: string | null
   modelDate?: string | null
   evaluationDate?: string | null
+  evaluationComputedDate?: string | null
+  validationStartDate?: string | null
+  validationEndDate?: string | null
+  validationMixed?: boolean
+  validationUnknownEnd?: boolean
   validationRuns?: number | null
   validationSamples?: number | null
   healthIssueCount?: number | null
@@ -148,6 +154,11 @@ function backendReliability(status: MlBackendStatus | null, market: 'JP' | 'US')
   return {
     modelDate: status?.modelDate ?? null,
     evaluationDate: status?.evaluationDate ?? null,
+    evaluationComputedDate: status?.evaluationComputedDate ?? null,
+    validationStartDate: status?.validationStartDate ?? null,
+    validationEndDate: status?.validationEndDate ?? null,
+    validationMixed: status?.validationMixed ?? false,
+    validationUnknownEnd: status?.validationUnknownEnd ?? false,
     validationRuns: status?.validationRuns ?? null,
     validationSamples: status?.validationSamples ?? null,
     healthIssueCount: status?.healthIssueCount ?? 0,
@@ -408,13 +419,6 @@ function trendLabel(value: string | null | undefined) {
   }
 }
 
-function statusColor(status: string | null | undefined) {
-  if (status === '上昇加速' || status === '上昇継続' || status === '押し目形成' || status === '反発準備') return 'rgba(220, 38, 38, 0.08)'
-  if (status === '下落加速' || status === '失速警戒') return 'rgba(37, 99, 235, 0.08)'
-  if (status === '過熱注意') return 'rgba(245, 158, 11, 0.12)'
-  return 'var(--surface-muted)'
-}
-
 function mlReadingTone(direction: 'up' | 'down' | 'mixed' | 'neutral' | 'none') {
   if (direction === 'up') return { color: 'var(--price-up)', border: 'rgba(22, 163, 74, 0.3)', background: 'rgba(22, 163, 74, 0.06)' }
   if (direction === 'down') return { color: 'var(--price-down)', border: 'rgba(37, 99, 235, 0.3)', background: 'rgba(37, 99, 235, 0.06)' }
@@ -466,15 +470,6 @@ function buildMlReading(rows: SimilarInsight[], analysis: PhysicsAnalysis | null
         : 'まず90%以上の候補を優先し、次に物理ステータスと短期/中期/長期プランが同じ方向を示しているかを確認します。'
       : '現在は近い形状が少ないため、類似候補より6ステージと物理ステータスの確認を優先します。',
   }
-}
-
-function MiniMetric({ label, value }: { label: string; value: string }) {
-  return (
-    <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 8, background: 'white', padding: 8 }}>
-      <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)' }}>{label}</div>
-      <div style={{ marginTop: 3, fontSize: 12, fontWeight: 900, color: 'var(--text-primary)' }}>{value}</div>
-    </div>
-  )
 }
 
 type PredictionHistoryItem = ApiResponse['predictions'][number]
@@ -637,53 +632,20 @@ function SimilarReasonBlock({ reason }: { reason: Record<string, string> }) {
   )
 }
 
-function PhysicsAnalysisPanel({ analysis }: { analysis: PhysicsAnalysis }) {
-  return (
-    <div style={{
-      border: '1px solid var(--border-subtle)',
-      borderRadius: 8,
-      background: statusColor(analysis.physicsStatus),
-      padding: 10,
-      display: 'grid',
-      gap: 8,
-    }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-        <div>
-          <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)' }}>物理ステータス</div>
-          <div style={{ marginTop: 3, fontSize: 16, fontWeight: 900, color: 'var(--text-primary)' }}>{analysis.physicsStatus}</div>
-        </div>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'flex-end' }}>
-          <span style={{ border: '1px solid var(--border-subtle)', borderRadius: 999, background: 'white', padding: '4px 8px', fontSize: 11, fontWeight: 800 }}>{analysis.momentumLabel}</span>
-          <span style={{ border: '1px solid var(--border-subtle)', borderRadius: 999, background: 'white', padding: '4px 8px', fontSize: 11, fontWeight: 800 }}>{analysis.distanceLabel}</span>
-          <span style={{ border: '1px solid var(--border-subtle)', borderRadius: 999, background: 'white', padding: '4px 8px', fontSize: 11, fontWeight: 800 }}>{analysis.pullbackVerdict}</span>
-        </div>
-      </div>
-      <p style={{ margin: 0, fontSize: 12, lineHeight: 1.65, fontWeight: 700, color: 'var(--text-secondary)' }}>{analysis.summary}</p>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(118px, 1fr))', gap: 6 }}>
-        <MiniMetric label="5SMA速度" value={fmtPct(analysis.metrics.sma5Velocity5)} />
-        <MiniMetric label="5SMA加速度" value={fmtPct(analysis.metrics.sma5Acceleration5)} />
-        <MiniMetric label="5-25距離" value={fmtPct(analysis.metrics.gap5To25Pct)} />
-        <MiniMetric label="距離変化" value={fmtPct(analysis.metrics.gap5To25Velocity5)} />
-      </div>
-      <div style={{ display: 'grid', gap: 4 }}>
-        {analysis.watchPoints.map((point) => (
-          <div key={point} style={{ fontSize: 11, lineHeight: 1.55, fontWeight: 700, color: 'var(--text-secondary)' }}>
-            {point}
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 export function StockMlInsights({
   ticker,
   analysisDate = null,
   market = 'JP',
+  showPhysicsPanel = true,
+  loadSimilars,
 }: {
   ticker: string
   analysisDate?: string | null
   market?: 'JP' | 'US'
+  /** 日本株の個別銘柄は物理ステータスを SMA Dynamics のタブに出すので false。米国株・商品は今のまま */
+  showPhysicsPanel?: boolean
+  /** 親で 1 回だけ読んだ /api/ml/current-similars（同じ形）。渡したときは自分では読まない */
+  loadSimilars?: () => Promise<unknown>
 }) {
   const [data, setData] = useState<ApiResponse | null>(null)
   const [caseStudies, setCaseStudies] = useState<CaseStudy[]>([])
@@ -716,7 +678,7 @@ export function StockMlInsights({
       ? loadUsMlStatus<MlBackendStatus>(statusEndpoint)
       : optionalJson<MlBackendStatus>(statusEndpoint)
     Promise.all([
-      requiredJson<Partial<ApiResponse>>(`${similarEndpoint}?${similarParams.toString()}`),
+      loadSimilars ? loadSimilars() as Promise<Partial<ApiResponse>> : requiredJson<Partial<ApiResponse>>(`${similarEndpoint}?${similarParams.toString()}`),
       historyRequest,
       statusRequest,
     ])
@@ -743,7 +705,7 @@ export function StockMlInsights({
         }
       })
     return () => { cancelled = true }
-  }, [analysisDate, market, ticker])
+  }, [analysisDate, loadSimilars, market, ticker])
 
   const rows = data?.similars ?? []
   const predictions = data?.predictions ?? []
@@ -759,6 +721,11 @@ export function StockMlInsights({
     featureDate: data.featureAsOfDate,
     modelDate: reliabilityBackend.modelDate,
     evaluationDate: reliabilityBackend.evaluationDate,
+    evaluationComputedDate: 'evaluationComputedDate' in reliabilityBackend ? reliabilityBackend.evaluationComputedDate : null,
+    validationStartDate: 'validationStartDate' in reliabilityBackend ? reliabilityBackend.validationStartDate : null,
+    validationEndDate: 'validationEndDate' in reliabilityBackend ? reliabilityBackend.validationEndDate : null,
+    validationMixed: 'validationMixed' in reliabilityBackend ? reliabilityBackend.validationMixed : false,
+    validationUnknownEnd: 'validationUnknownEnd' in reliabilityBackend ? reliabilityBackend.validationUnknownEnd : false,
     similarityScores: rows.map((row) => row.similarityScore),
     completedPredictions: completedPredictions.length,
     hitPredictions: completedPredictions.filter((prediction) => prediction.outcome?.hitLabel).length,
@@ -814,7 +781,7 @@ export function StockMlInsights({
           <div key={index} style={{ minHeight: 56, border: '1px solid var(--border-subtle)', borderRadius: 8, background: 'var(--surface-muted)' }} />
         ))}
         {reliability && <MlReliabilityStrip assessment={reliability} />}
-        {data?.physicsAnalysis && <PhysicsAnalysisPanel analysis={data.physicsAnalysis} />}
+        {showPhysicsPanel && data?.physicsAnalysis && <PhysicsAnalysisPanel analysis={data.physicsAnalysis} />}
         {mlReading && (
           <div style={{
             border: `1px solid ${mlReading.border}`,

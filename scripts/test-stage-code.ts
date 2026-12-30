@@ -58,6 +58,14 @@ assert.match(render({ stages: '123456', size: 'md' }), /h-6 min-w-\[26px\]/)
 const hiddenCaptions = render({ stages: '123456', layout: 'grouped', captionClassName: 'md:sr-only' })
 assert.equal(hiddenCaptions.match(/md:sr-only/g)?.length, 3)
 
+// 「今日」①: changed の桁だけ黒い枠と読み上げの文。無い・空なら今のまま（StageTag は変えない）
+const marked = render({ stages: '111111', changed: [0, 3] })
+assert.equal(marked.match(/outline-2/g)?.length, 2)
+assert.match(marked, /outline-2[^"]*" style="[^"]*" title="日足A 1[^]*outline-2[^"]*" style="[^"]*" title="週足B 1/)
+assert.match(marked, /aria-label="6ステージ 日A1 日B1 週A1 週B1 月A1 月B1、変わった桁 日A・週B"/)
+assert.equal(render({ stages: '111111', changed: [] }), render({ stages: '111111' }))
+assert.doesNotMatch(render({ stages: '111111', fill: true }), /outline/)
+
 // 表の見出しも StagePairs で同じ形にする（四角と位置がそろう）
 const header = renderToStaticMarkup(createElement(StagePairs, { fill: true, cells: ['日A', '日B', '週A', '週B', '月A', '月B'] }))
 assert.equal(separators(header), 2)
@@ -73,7 +81,7 @@ const screens = [
   'app/explore/ranking/PeriodExplorerClient.tsx',
   'components/explore/ma/JpMonthlyMaMonitor.tsx',
   'components/explore/ma/UsMonthlyMaMonitor.tsx',
-  'app/trigger-discovery/TriggerDiscoveryClient.tsx',
+  'components/explore/trigger/TriggerDiscoveryClient.tsx',
   'components/us/trigger-discovery/UsTriggerResultsTable.tsx',
   'components/us/trigger-discovery/UsTriggerResultCards.tsx',
   // PR 2: ③の外の画面
@@ -117,7 +125,7 @@ for (const file of screens) {
 assert.doesNotMatch(readFileSync('components/us/trigger-discovery/UsTriggerControls.tsx', 'utf8'), /StageCells/)
 assert.equal(existsSync('components/ui/StageDots.tsx'), false, 'StageDots は StageCode に置き換えて消した')
 assert.doesNotMatch(readFileSync('components/us/backtest/UsBacktestParts.tsx', 'utf8'), /StageRow/)
-for (const file of ['app/trigger-discovery/TriggerDiscoveryClient.tsx', 'components/us/trigger-discovery/UsTriggerResultsTable.tsx', 'components/us/backtest/UsBacktestResults.tsx']) {
+for (const file of ['components/explore/trigger/TriggerDiscoveryClient.tsx', 'components/us/trigger-discovery/UsTriggerResultsTable.tsx', 'components/us/backtest/UsBacktestResults.tsx']) {
   const source = readFileSync(file, 'utf8')
   assert.match(source, /<StagePairs/, file)
   assert.doesNotMatch(source, /grid grid-cols-6 gap-1|flex gap-0\.5 text-\[9px\]/, file)

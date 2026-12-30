@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { normalizeAsOf } from '@/lib/financial-foundation'
 import { loadFinancialForecastSnapshotsForTickers } from '@/lib/server/financial-foundation-store'

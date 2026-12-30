@@ -64,24 +64,30 @@ assert.match(SMA_DYNAMICS_PREMISE, /現在の傾きの延長ではなく、株�
 // ---------------------------------------------------------------------------
 // Placement and identity: right after "価格と移動平均", before StageTimeline, in both markets.
 {
+  // ③ S4a：日本株は 8 つのタブ。Lab は SMA Dynamics のタブ（Physical Momentum の下）、StageTimeline は 2年足のタブ（チャートの下、オーナー B2）
   const jp = read('app/stock/[ticker]/StockDetailClient.tsx')
-  const workspace = jp.slice(jp.indexOf('function ChartWorkspace'), jp.indexOf('function TechnicalSnapshotGuide'))
+  const smaTab = read('components/stock/tabs/SmaTab.tsx')
+  const workspace = read('components/stock/tabs/ChartTab.tsx')
+  const tag = '<SmaDynamicsSection market="JP" ticker={ticker.replace(\'.T\', \'\')} name={ctx.name} analysisDate={analysisDate} linkIntent={smaLinkIntent} />'
+  assert.equal((smaTab.match(/<SmaDynamicsSection/g) ?? []).length, 1)
+  assert.ok(smaTab.indexOf('<PhysicalMomentumSection') > 0 && smaTab.indexOf(tag) > smaTab.indexOf('<PhysicalMomentumSection'), 'JP: Physical Momentum -> SMA lab in the SMA Dynamics tab')
+  assert.doesNotMatch(workspace, /<SmaDynamicsSection/, 'JP: the lab is not in the 2年足 tab')
   const chartTitle = workspace.indexOf('id="main-chart-title"')
   const chartSectionEnd = workspace.indexOf('</section>', chartTitle)
-  const tag = '<SmaDynamicsSection market="JP" ticker={ticker.replace(\'.T\', \'\')} name={companyName} analysisDate={analysisDate} linkIntent={smaLinkIntent} />'
-  const section = workspace.indexOf(tag)
-  const stage = workspace.indexOf('<StageTimeline\n')
-  assert.ok(chartTitle > 0 && section > chartSectionEnd && stage > section, 'JP: chart section -> SMA lab -> StageTimeline')
-  assert.equal(workspace.slice(chartSectionEnd + '</section>'.length, section).trim(), '', 'JP: lab immediately follows the chart')
-  assert.equal((workspace.match(/<SmaDynamicsSection/g) ?? []).length, 1)
-  assert.ok(workspace.includes(`      <StageTimeline
-        ticker={ticker}
-        analysisDate={analysisDate}
-        onSnapshotChange={handleStageSnapshot}
-      />`), 'JP StageTimeline props unchanged')
+  const stage = workspace.indexOf('<div id="stage-timeline"')
+  assert.ok(chartTitle > 0 && stage > chartSectionEnd, 'JP: chart section -> StageTimeline')
+  assert.equal(workspace.slice(chartSectionEnd + '</section>'.length, stage).trim(), '', 'JP: StageTimeline immediately follows the chart')
+  // ③ S2：最初の画面の「すべて見る」から動かす先の印（id）で包んだ。props は前と同じ
+  assert.ok(workspace.includes(`      <div id="stage-timeline" tabIndex={-1} className="outline-none min-[1440px]:scroll-mt-[180px]">
+        <StageTimeline
+          ticker={ticker}
+          analysisDate={analysisDate}
+          onSnapshotChange={handleStageSnapshot}
+        />
+      </div>`), 'JP StageTimeline props unchanged')
   assert.ok(workspace.includes('maLinesByInterval={{ M: [3, 5, 10, 15, 20, 25] }}'), 'JP main chart MA config unchanged')
   assert.ok(workspace.includes('revealAfterAnalysis={showActual}'), 'JP main chart reveal behavior unchanged')
-  assert.match(jp, /companyName=\{name === '---' \? null : name\}/, 'JP page hands the security name to the workspace')
+  assert.match(jp, /name: name === '---' \? null : name,/, 'JP page hands the security name to the tabs')
 
   const us = read('components/us/stock-detail/UsChartWorkspace.tsx')
   const usWorkspace = us.slice(us.indexOf('export function UsChartWorkspace'), us.indexOf('function TechnicalSnapshotGuide'))
@@ -90,7 +96,7 @@ assert.match(SMA_DYNAMICS_PREMISE, /現在の傾きの延長ではなく、株�
   const usSection = usWorkspace.indexOf('<SmaDynamicsSection market="US" ticker={ticker} name={companyName} analysisDate={analysisDate} linkIntent={smaLinkIntent} />')
   const usStage = usWorkspace.indexOf('<StageTimeline\n')
   assert.ok(usTitle > 0 && usSection > usSectionEnd && usStage > usSection, 'US: chart section -> SMA lab -> StageTimeline')
-  assert.ok(workspace.includes('useSmaLinkIntent(`JP:${ticker}`)') && usWorkspace.includes('useSmaLinkIntent(`US:${ticker}`)'), 'both detail pages read the shared link contract')
+  assert.ok(smaTab.includes('useSmaLinkIntent(`JP:${ticker}`)') && usWorkspace.includes('useSmaLinkIntent(`US:${ticker}`)'), 'both detail pages read the shared link contract')
   assert.equal(usWorkspace.slice(usSectionEnd + '</section>'.length, usSection).trim(), '')
   assert.ok(usWorkspace.includes(`      <StageTimeline
         ticker={ticker}
@@ -101,7 +107,7 @@ assert.match(SMA_DYNAMICS_PREMISE, /現在の傾きの延長ではなく、株�
   assert.ok(usWorkspace.includes('<UsPhysicalMomentumSection ticker={ticker} analysisDate={analysisDate} momentum={momentum} />'))
   assert.match(read('app/us/stock/[ticker]/UsStockDetailClient.tsx'), /companyName=\{quote\.name \?\? null\}/, 'US page hands the security name')
 
-  for (const source of [workspace, usWorkspace]) {
+  for (const source of [smaTab, usWorkspace]) {
     assert.doesNotMatch(source.match(/<SmaDynamicsSection[^>]*>/)?.[0] ?? '', /showActual|reveal/, 'reveal never reaches the lab (PIT always enforced)')
   }
 }

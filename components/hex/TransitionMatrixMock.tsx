@@ -1,7 +1,8 @@
 // components/hex/TransitionMatrixMock.tsx
 // 期間内のステージ遷移を、行=移動前 / 列=移動先のフローマップとして表示する。
 
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK, TRANSITION_DIRECTION_COLORS } from '@/lib/stage-colors'
 import { STAGE_DIRECTION_META, getStageTransitionInfo, type StageTransitionDirection } from '@/lib/hex-stage'
 import { getTransitionMatrix, type Timescale, type Period } from '@/lib/queries/hex'
 import type { UniverseFilterValue } from '@/lib/market-universe'
@@ -39,26 +40,26 @@ const RELATION_META: Record<
   },
   improve: {
     label: STAGE_DIRECTION_META.improve.title,
-    rgb: STAGE_DIRECTION_META.improve.rgb,
-    text: STAGE_DIRECTION_META.improve.text,
+    rgb: TRANSITION_DIRECTION_COLORS.improve.rgb,
+    text: TRANSITION_DIRECTION_COLORS.improve.text,
     note: STAGE_DIRECTION_META.improve.description,
   },
   deteriorate: {
     label: STAGE_DIRECTION_META.deteriorate.title,
-    rgb: STAGE_DIRECTION_META.deteriorate.rgb,
-    text: STAGE_DIRECTION_META.deteriorate.text,
+    rgb: TRANSITION_DIRECTION_COLORS.deteriorate.rgb,
+    text: TRANSITION_DIRECTION_COLORS.deteriorate.text,
     note: STAGE_DIRECTION_META.deteriorate.description,
   },
   jump_improve: {
     label: STAGE_DIRECTION_META.jump_improve.title,
-    rgb: STAGE_DIRECTION_META.jump_improve.rgb,
-    text: STAGE_DIRECTION_META.jump_improve.text,
+    rgb: TRANSITION_DIRECTION_COLORS.jump_improve.rgb,
+    text: TRANSITION_DIRECTION_COLORS.jump_improve.text,
     note: STAGE_DIRECTION_META.jump_improve.description,
   },
   jump_deteriorate: {
     label: STAGE_DIRECTION_META.jump_deteriorate.title,
-    rgb: STAGE_DIRECTION_META.jump_deteriorate.rgb,
-    text: STAGE_DIRECTION_META.jump_deteriorate.text,
+    rgb: TRANSITION_DIRECTION_COLORS.jump_deteriorate.rgb,
+    text: TRANSITION_DIRECTION_COLORS.jump_deteriorate.text,
     note: STAGE_DIRECTION_META.jump_deteriorate.description,
   },
   invalid: {
@@ -248,7 +249,8 @@ function MatrixRow({
         const relation = getRelation(from, to)
         const meta = RELATION_META[relation]
         const intensity = max > 0 ? Math.sqrt(n / max) : 0
-        const alpha = n > 0 ? 0.08 + intensity * 0.48 : 0
+        // 一番濃いマスでも字と地の差を 4.5 以上に（地の濃さは 0.50 まで、字はどのマスも濃い字。12/30 Codex）
+        const alpha = n > 0 ? 0.08 + intensity * 0.42 : 0
 
         return (
           <div
@@ -257,14 +259,14 @@ function MatrixRow({
             style={{
               borderColor: n > 0 ? `rgba(${meta.rgb}, ${0.18 + intensity * 0.38})` : 'var(--color-border-soft)',
               background: n > 0 ? `rgba(${meta.rgb}, ${alpha.toFixed(2)})` : 'var(--color-surface-subtle)',
-              color: n > 0 && intensity > 0.62 ? meta.text : 'var(--color-text-primary)',
+              color: 'var(--color-text-primary)',
             }}
             title={`${from}→${to}: ${n.toLocaleString()}件 (${formatPct(n, total)})`}
           >
             {n > 0 ? (
               <>
                 <span className="text-[13px] font-semibold leading-none">{n.toLocaleString()}</span>
-                <span className="mt-1 text-[10px] text-[var(--color-text-secondary)]">{formatPct(n, total)}</span>
+                <span className="mt-1 text-[10px]">{formatPct(n, total)}</span>
               </>
             ) : (
               <span className="text-[10px] text-[var(--color-text-tertiary)]">0</span>
@@ -295,7 +297,7 @@ function StageHeader({
       style={{
         background: STAGE_BG_COLORS[stage],
         borderColor: STAGE_BORDER_COLORS[stage],
-        color: STAGE_BORDER_COLORS[stage],
+        color: STAGE_INK[stage],
       }}
       title={STAGE_LABELS[stage]}
     >
@@ -304,7 +306,7 @@ function StageHeader({
         {stage}
         {suffix}
       </span>
-      <span className="mt-0.5 max-w-full truncate text-[9px] font-medium opacity-80">{STAGE_LABELS[stage]}</span>
+      <span className="mt-0.5 max-w-full truncate text-[9px] font-medium">{STAGE_LABELS[stage]}</span>
     </div>
   )
 }
@@ -342,7 +344,7 @@ function MiniStage({ stage }: { stage: number }) {
       style={{
         background: STAGE_BG_COLORS[stage],
         borderColor: STAGE_BORDER_COLORS[stage],
-        color: STAGE_BORDER_COLORS[stage],
+        color: STAGE_INK[stage],
       }}
     >
       {stage}

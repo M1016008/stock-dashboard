@@ -3,6 +3,7 @@ import { execAll, execBatch, execGet, execRun } from '@/lib/db/client'
 import {
   DEFAULT_SCREENING_COLUMNS,
   SCREENING_METRIC_MAP,
+  isIntegratedScreeningSortKey,
   parseScreeningConditions,
   type IntegratedScreeningRow,
   type ScreeningCondition,
@@ -92,7 +93,7 @@ function normalizeState(input: SavedScreenStateContract): SavedScreenStateContra
   return {
     asOf: typeof input.asOf === 'string' ? input.asOf : '',
     conditions,
-    sort: SCREENING_METRIC_MAP.has(input.sort) ? input.sort : 'marketCap',
+    sort: isIntegratedScreeningSortKey(input.sort) ? input.sort : 'marketCap',
     direction: input.direction === 'asc' ? 'asc' : 'desc',
     columns: columns.length > 0 ? columns : DEFAULT_SCREENING_COLUMNS,
     page: 0,

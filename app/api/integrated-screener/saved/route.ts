@@ -3,6 +3,7 @@ import {
   DEFAULT_SCREENING_COLUMNS,
   SCREENING_METRIC_MAP,
   ScreeningConditionValidationError,
+  isIntegratedScreeningSortKey,
   parseScreeningConditions,
   type ScreeningMetricKey,
 } from '@/lib/integrated-screener'
@@ -18,9 +19,7 @@ export const maxDuration = 120
 function parseState(value: unknown): SavedScreenStateContract | null {
   if (!value || typeof value !== 'object') return null
   const state = value as Partial<SavedScreenStateContract>
-  const sort = typeof state.sort === 'string' && SCREENING_METRIC_MAP.has(state.sort as ScreeningMetricKey)
-    ? state.sort as ScreeningMetricKey
-    : 'marketCap'
+  const sort = isIntegratedScreeningSortKey(state.sort) ? state.sort : 'marketCap'
   const columns = Array.isArray(state.columns)
     ? state.columns.filter((metric): metric is ScreeningMetricKey => typeof metric === 'string' && SCREENING_METRIC_MAP.has(metric as ScreeningMetricKey))
     : DEFAULT_SCREENING_COLUMNS

@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { ensureReady, execGet } from '@/lib/db/client'
 import { rankSelectorSectors } from '@/lib/hex-selector'

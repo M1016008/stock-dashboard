@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowDownAZ, ArrowUpAZ, CalendarDays, CircleHelp, Columns3, Filter, RotateCcw } from 'lucide-react'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { StageCode } from '@/components/ui/StageCode'
-import { SavedViewManager } from '@/components/ui/SavedViewManager'
+import { SCREENER_VIEW_STORAGE_KEYS, SavedViewManager } from '@/components/ui/SavedViewManager'
 import { TwoYearLineFilterControl, TwoYearLineResultBadge } from '@/components/screener/TwoYearLineFilter'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { UsDataCoverageStrip } from '@/components/us/UsDataCoverageStrip'
@@ -255,9 +255,9 @@ function pctClass(value: number | null | undefined) {
 
 function physicalStatusClass(label: string | null | undefined) {
   if (label === '上昇加速' || label === '上昇継続') return 'border-red-200 bg-red-50 text-red-700'
-  if (label === '反発準備') return 'border-rose-200 bg-rose-50 text-rose-700'
+  if (label === '反発準備') return 'border-[rgba(20,184,166,0.3)] bg-[rgba(20,184,166,0.07)] text-[#0f766e]'
   if (label === '下落加速' || label === '弱含み') return 'border-blue-200 bg-blue-50 text-blue-700'
-  if (label === '失速警戒') return 'border-amber-200 bg-amber-50 text-amber-800'
+  if (label === '失速警戒') return 'border-[rgba(37,99,235,0.24)] bg-[rgba(37,99,235,0.06)] text-[#1d4ed8]'
   return 'border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]'
 }
 
@@ -304,7 +304,7 @@ function parseUrlLimit(value: string | null): number {
 
 function shortTermClass(label: string | null | undefined) {
   if (label === '強気優勢') return 'border-red-200 bg-red-50 text-red-700'
-  if (label === '好転候補') return 'border-rose-200 bg-rose-50 text-rose-700'
+  if (label === '好転候補') return 'border-[rgba(20,184,166,0.3)] bg-[rgba(20,184,166,0.07)] text-[#0f766e]'
   if (label === '弱含み注意') return 'border-blue-200 bg-blue-50 text-blue-700'
   if (label === '下落警戒') return 'border-sky-200 bg-sky-50 text-sky-800'
   return 'border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]'
@@ -980,7 +980,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
             </button>
           </div>
           <SavedViewManager
-            storageKey="stockboard_us_screener_views"
+            storageKey={SCREENER_VIEW_STORAGE_KEYS.us}
             value={view}
             onApply={applyView}
           />
