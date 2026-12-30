@@ -614,6 +614,16 @@ async function testTail(base: string): Promise<void> {
   assert.match(link.out, /source\.db-wal is not a file of its own: the practice copies nothing there/)
   assert.equal(fs.readFileSync(outsideWal, 'utf8'), 'outside')
   assert.equal(fs.existsSync(linked.env.STOCKBOARD_SOURCE_DB_PATH!), false)
+  // A link put where the copy goes after that check (the test hook makes the race certain) is replaced by the rename, not written
+  // through; no temporary name is left.
+  const raced = await currentCopy('stockboard-test-tail-race')
+  const outsideMain = path.join(folder, 'outside-source-main')
+  fs.writeFileSync(outsideMain, 'outside')
+  const race = runTail({ ...raced, env: { ...raced.env, STOCKBOARD_PRACTICE_TEST_LINK_AFTER_CHECK: outsideMain } })
+  assert.equal(race.record.result, 'not_practised', race.out)
+  assert.equal(fs.readFileSync(outsideMain, 'utf8'), 'outside')
+  assert.ok(fs.lstatSync(raced.env.STOCKBOARD_SOURCE_DB_PATH!).isFile())
+  assert.deepEqual(fs.readdirSync(path.dirname(raced.env.STOCKBOARD_SOURCE_DB_PATH!)).filter((name) => name.endsWith('.tmp')), [])
 }
 
 async function main(): Promise<void> {

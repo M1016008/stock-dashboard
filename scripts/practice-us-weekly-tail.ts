@@ -68,9 +68,20 @@ function cloneDb(from: string, to: string): void {
   }
   if (fs.existsSync(to)) throw new Error(`${to} exists; the practice makes its copies only where nothing is`)
   for (const file of companions) fs.rmSync(file, { force: true })
+  // Each file is copied to a new name beside its place and renamed onto it: a link put there after the check is replaced, never
+  // written through (Codex 12/30, #219). The test runtime can put that link there (the race, made certain).
+  const planted = process.env.STOCKBOARD_RUNTIME_SCOPE === 'test' ? process.env.STOCKBOARD_PRACTICE_TEST_LINK_AFTER_CHECK : undefined
   for (const suffix of fs.existsSync(`${from}-wal`) ? ['', '-wal'] : ['']) {
-    if (process.platform === 'darwin') execFileSync('/bin/cp', ['-c', `${from}${suffix}`, `${to}${suffix}`], { stdio: 'inherit' })
-    else fs.copyFileSync(`${from}${suffix}`, `${to}${suffix}`, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE)
+    const temp = `${to}${suffix}.${randomBytes(6).toString('hex')}.tmp`
+    if (planted && suffix === '') fs.symlinkSync(planted, to)
+    try {
+      if (process.platform === 'darwin') execFileSync('/bin/cp', ['-c', `${from}${suffix}`, temp], { stdio: 'inherit' })
+      else fs.copyFileSync(`${from}${suffix}`, temp, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE)
+      fs.renameSync(temp, `${to}${suffix}`)
+    } catch (error) {
+      fs.rmSync(temp, { force: true })
+      throw error
+    }
   }
 }
 
