@@ -20,6 +20,7 @@ const root = path.resolve(__dirname, '..')
 const directory = mkdtempSync(path.join(os.tmpdir(), 'stockboard-index-breakdown-'))
 const HEADER_SJIS = Buffer.from('8366815b835e93fa95742c8f49926c2c8e6e926c2c8d82926c2c88c0926c', 'hex') // 見出しの行（Shift_JIS）
 const SENTINEL = 'SENTINEL-NOTICE-COPYRIGHT' // 出力に CSV の中身が入っていないかを見る印
+const TODAY = '2026-12-30' // main の「今日」。本当の日付で試験の答えが変わらないように決めておく
 const bar = (close: number | null, adjFactor = 1): ConstituentBar => ({ close, adjFactor })
 const barsOf = (days: Record<string, Record<string, ConstituentBar>>) =>
   new Map(Object.entries(days).map(([date, rows]) => [date, new Map(Object.entries(rows))]))
@@ -92,7 +93,7 @@ function computeChecks(): void {
 
 async function cliChecks(): Promise<void> {
   assert.deepEqual(parseCheckArgs(['--factors', 'f', '--official', 'o', '--out', 'x'], '2026-12-30'),
-    { factors: 'f', official: 'o', out: 'x', days: 20, to: '2026-12-30' })
+    { factors: 'f', official: 'o', out: 'x', days: 20, to: '2026-12-30', today: '2026-12-30' })
   for (const argv of [['--factors', 'f', '--official', 'o'], ['--factors', 'f', '--official', 'o', '--out', 'x', '--days', '0'],
     ['--factors', 'f', '--official', 'o', '--out', 'x', '--days', '61'], ['--factors', 'f', '--official', 'o', '--out', 'x', '--url', 'y']]) {
     assert.throws(() => parseCheckArgs(argv, '2026-12-30'), /Usage/)
@@ -117,7 +118,7 @@ async function cliChecks(): Promise<void> {
   const out = path.join(directory, 'out.json')
   const logs: string[] = []
   assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', out, '--days', '4', '--to', '2026-12-28'],
-    fetchRows, (line) => logs.push(line), (line) => logs.push(line)), 0)
+    fetchRows, (line) => logs.push(line), (line) => logs.push(line), TODAY), 0)
   assert.deepEqual(asked, ['2026-12-28', '2026-12-25', '2026-12-24', '2026-12-23', '2026-12-22', '2026-12-21', '2026-12-18'])
   const text = readFileSync(out, 'utf8')
   const report = JSON.parse(text)
@@ -138,17 +139,22 @@ async function cliChecks(): Promise<void> {
 
   // --out がすでにあれば、J-Quants を呼ぶ前に止まり、ファイルはそのまま。エラーの文のキーは消す。
   asked.length = 0
-  assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', out], fetchRows, () => {}, (line) => logs.push(line)), 1)
+  assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', out], fetchRows, () => {}, (line) => logs.push(line), TODAY), 1)
   assert.deepEqual([asked, readFileSync(out, 'utf8'), logs.at(-1)?.includes('上書きしません')], [[], text, true])
   const failing: FetchRows = async () => { throw new Error(`J-Quants 失敗 key=${fakeKey}`) }
   assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', path.join(directory, 'b.json')],
-    failing, () => {}, (line) => logs.push(line)), 1)
+    failing, () => {}, (line) => logs.push(line), TODAY), 1)
   assert.deepEqual([logs.at(-1), existsSync(path.join(directory, 'b.json'))], ['J-Quants 失敗 key=[redacted]', false])
   // 窓が定期見直しの日（10 月の最初の取引日 2026-10-01）をまたぐなら、J-Quants を呼ぶ前に断る。見直しの日から始まる窓は使える。
   asked.length = 0
   assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', path.join(directory, 'c.json'),
-    '--days', '4', '--to', '2026-10-05'], fetchRows, () => {}, (line) => logs.push(line)), 1)
+    '--days', '4', '--to', '2026-10-05'], fetchRows, () => {}, (line) => logs.push(line), TODAY), 1)
   assert.deepEqual([asked, /定期見直し.*2026-10-01/.test(logs.at(-1) ?? '')], [[], true])
+  // 窓に見直しの日が無くても、窓の後から今日までにあれば、今の係数の CSV は窓の日の物ではないので断る（Codex 2 周目）。
+  asked.length = 0
+  assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', path.join(directory, 'd.json'),
+    '--days', '4', '--to', '2026-09-29'], fetchRows, () => {}, (line) => logs.push(line), TODAY), 1)
+  assert.deepEqual([asked, /今日（2026-12-30）.*定期見直しの日 2026-10-01/.test(logs.at(-1) ?? '')], [[], true])
   assert.deepEqual([crossedReviewDate('2026-09-30', '2026-10-05'), crossedReviewDate('2026-10-01', '2026-10-05'),
     crossedReviewDate('2027-03-30', '2027-04-02')], ['2026-10-01', null, '2027-04-01'])
   delete process.env.JQUANTS_API_KEY

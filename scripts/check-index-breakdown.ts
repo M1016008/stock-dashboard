@@ -25,7 +25,7 @@ const OPTION_NAMES = ['--factors', '--official', '--out', '--days', '--to']
 const MAX_DAYS = 60
 const MAX_EMPTY_DATES = 5 // カレンダーでは取引日でも J-Quants に行が無い日（まだ・データの抜け）を、いくつまで聞くか
 
-export interface CheckOptions { factors: string; official: string; out: string; days: number; to: string }
+export interface CheckOptions { factors: string; official: string; out: string; days: number; to: string; today: string }
 export type FetchRows = (date: string) => Promise<Pick<JBarRow, 'Code' | 'C' | 'AdjFactor'>[]>
 
 export function parseCheckArgs(argv: string[], today: string): CheckOptions {
@@ -40,7 +40,7 @@ export function parseCheckArgs(argv: string[], today: string): CheckOptions {
   const to = values.get('--to') ?? today
   if (!factors || !official || !out || !Number.isInteger(days) || days < 1 || days > MAX_DAYS
     || !/^\d{4}-\d{2}-\d{2}$/.test(to)) throw new Error(USAGE)
-  return { factors, official, out, days, to }
+  return { factors, official, out, days, to, today }
 }
 
 function shiftDate(date: string, days: number): string {
@@ -59,10 +59,11 @@ export function crossedReviewDate(first: string, last: string): string | null {
   return null
 }
 
-function refuseReviewCrossing(first: string, last: string): void {
-  const review = crossedReviewDate(first, last)
+// 係数の CSV は今の期間のもの（日経から今とった物）とみなすので、窓の最初の日から今日までに見直しの日があれば断る。
+function refuseReviewCrossing(first: string, last: string, today: string): void {
+  const review = crossedReviewDate(first, last > today ? last : today)
   if (review) {
-    throw new Error(`窓（${first}〜${last}）が定期見直しの日 ${review} をまたぎます。係数の CSV は 1 つの日の構成銘柄だけなので、`
+    throw new Error(`窓（${first}〜${last}）と今日（${today}）の間に定期見直しの日 ${review} があります。係数の CSV は今の構成銘柄だけなので、`
       + `--to か --days を変えて、窓の最初の日を ${review} 以後にしてください`)
   }
 }
@@ -77,7 +78,7 @@ export async function runCheck(options: CheckOptions, fetchRows: FetchRows, log:
 
   // 本当の取引日は J-Quants に行がある日（設計書 3-7）。カレンダーは、どの日を聞くかの目安だけ。
   const candidates = getJpTradingDates(shiftDate(options.to, -(options.days * 2 + 20)), options.to).reverse()
-  refuseReviewCrossing(candidates[Math.min(options.days, candidates.length) - 1], options.to) // J-Quants を呼ぶ前の目安
+  refuseReviewCrossing(candidates[Math.min(options.days, candidates.length) - 1], options.to, options.today) // J-Quants を呼ぶ前の目安
   const dates: string[] = []
   const notYetDates: string[] = [] // 新しい側の端で、まだ行が無い日
   const jquantsMissingDates: string[] = [] // 間の日で、J-Quants の行が無い日（データの抜け、設計書 3-7）
@@ -100,7 +101,7 @@ export async function runCheck(options: CheckOptions, fetchRows: FetchRows, log:
     bars.set(date, dayBars)
   }
   if (dates.length < 2) throw new Error('J-Quants に行がある日が 2 日に足りません')
-  refuseReviewCrossing(dates[1], dates[dates.length - 1])
+  refuseReviewCrossing(dates[1], dates[dates.length - 1], options.today)
   for (let index = 1; index < dates.length; index += 1) { // 終値の CSV にあるのに、カレンダーが休みとして聞かなかった日も抜け
     const gaps = [...official.closes.keys()].filter((date) => date > dates[index - 1] && date < dates[index])
     if (gaps.length > 0) { jquantsMissingDates.push(...gaps); previousDayMissing.add(dates[index]) }
@@ -168,9 +169,9 @@ export async function main(
   fetchRows: FetchRows = fetchJQuantsDailyBarsRawByDate,
   log: (line: string) => void = console.log,
   error: (line: string) => void = console.error,
+  today: string = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10), // 日本の日付
 ): Promise<number> {
   try {
-    const today = new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10) // 日本の日付
     await runCheck(parseCheckArgs(argv, today), fetchRows, (line) => log(redactSecrets(line)))
     return 0
   } catch (caught) {
