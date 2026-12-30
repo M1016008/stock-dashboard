@@ -62,6 +62,19 @@ async function stockFilterTests() {
   assert.equal(filter.allows(' AAPL '), true)
 
   await assert.rejects(loadUsTodayStockFilter(createDb().executor), UsTodayStockListEmptyError, '一覧が空なら投げる（絞らずに出さない）')
+
+  // 株でない行だけ（ETF・投資信託・空文字・小文字の stock）も 0 件なので投げる（Codex 12/30 P3）
+  const nonStock = createDb()
+  for (const row of [['US', 'SPY', 'ETF'], ['US', 'VFIAX', 'Mutual Fund'], ['US', 'EMPTY', ''], ['US', 'LOWER', 'stock']] as const) {
+    nonStock.run('INSERT INTO market_universe (market, ticker, asset_type) VALUES (?, ?, ?)', ...row)
+  }
+  await assert.rejects(loadUsTodayStockFilter(nonStock.executor), UsTodayStockListEmptyError, '株でない行だけでも絞らずに出さない')
+  // 読み込みが失敗した時は、その失敗をそのまま投げる（0 件の失敗と分ける）
+  const broken = new Error('架空の読み込みの失敗')
+  await assert.rejects(
+    loadUsTodayStockFilter({ all: async () => { throw broken }, get: async () => { throw broken } }),
+    (error: unknown) => error === broken,
+  )
 }
 
 async function dateAndTriggerTests() {
