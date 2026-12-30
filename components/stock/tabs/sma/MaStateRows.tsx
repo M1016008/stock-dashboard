@@ -17,6 +17,26 @@ import type { PhysicalMomentumResponse } from '@/components/stock/tabs/types'
 import type { StockTabRead } from '@/components/stock/tabs/useStockTabData'
 import { SheetRow } from '@/components/stock/tabs/shared'
 
+type PriceVsMa = { label: string; position: 'above' | 'below' | 'equal' | null }
+
+/** 終値と 5・25・75・300日MA の位置（最初の画面の 6ステージの最新行の MA 値）。表と要点で使う */
+function priceVsMaRows(latestStage: StageEntry | null): PriceVsMa[] {
+  const stageClose = latestStage?.close ?? null
+  return latestStage && stageClose != null && Number.isFinite(stageClose)
+    ? ([
+      ['5日', latestStage.ma_5],
+      ['25日', latestStage.ma_25],
+      ['75日', latestStage.ma_75],
+      ['300日', latestStage.ma_300],
+    ] as const).map(([label, ma]) => ({
+      label,
+      position: ma == null || !Number.isFinite(ma)
+        ? null
+        : stageClose > ma ? 'above' as const : stageClose < ma ? 'below' as const : 'equal' as const,
+    }))
+    : []
+}
+
 /** SMA Dynamics の「現在の状態」「MA」の 2 行（今の概要の判断シートの上の 2 行。中身は今のまま） */
 function MaStateRows({
   ticker,
@@ -37,20 +57,7 @@ function MaStateRows({
   const field = latestPhysical ? buildMaFieldInsight(latestPhysical, previousMomentumRow(physical)) : null
   const angles = latestPhysical ? maAngleSet(latestPhysical) : null
   const fieldInputs = angles ? maFieldInputs(angles) : null
-  const stageClose = latestStage?.close ?? null
-  const priceVsMa = latestStage && stageClose != null && Number.isFinite(stageClose)
-    ? ([
-      ['5日', latestStage.ma_5],
-      ['25日', latestStage.ma_25],
-      ['75日', latestStage.ma_75],
-      ['300日', latestStage.ma_300],
-    ] as const).map(([label, ma]) => ({
-      label,
-      position: ma == null || !Number.isFinite(ma)
-        ? null
-        : stageClose > ma ? 'above' as const : stageClose < ma ? 'below' as const : 'equal' as const,
-    }))
-    : []
+  const priceVsMa = priceVsMaRows(latestStage)
   const stateLoading = physicalLoading && !latestPhysical
 
   const rowId = ticker.replace(/[^a-zA-Z0-9_-]/g, '-')
@@ -146,4 +153,5 @@ const MA_SHEET_COLUMNS: Array<{ heading: string; angleKey: keyof MaAngleSet; ang
   { heading: '長期', angleKey: 'ma200', angleLabel: '200MA' },
 ]
 
-export { MaStateRows }
+export { MaStateRows, priceVsMaRows }
+export type { PriceVsMa }
