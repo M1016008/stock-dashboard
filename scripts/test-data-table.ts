@@ -220,7 +220,9 @@ for (const key of ['marketSegment', 'sector17', 'sector33', 'majorCategory', 'st
 }
 // 前の表にあった働きは残す（詳細へのリンクと戻ったときの位置・のぞき見・理由のボタン・33業種のリンク・スマホの理由の面）
 assert.match(integrated, /<Link href=\{`\/stock\/\$\{row\.ticker\}#overview`\} onClick=\{\(event\) => \{\n[^\n]*\n\s+if \(event\.metaKey \|\| event\.ctrlKey \|\| event\.shiftKey \|\| event\.altKey \|\| event\.button !== 0\) return\n\s+window\.sessionStorage\.setItem\(SCROLL_KEY, String\(window\.scrollY\)\)\n\s+const box = tableRef\.current\?\.firstElementChild\n\s+if \(box instanceof HTMLElement && shownKey\.current\) window\.sessionStorage\.setItem\(TABLE_SCROLL_KEY, JSON\.stringify\(\{ key: shownKey\.current, top: box\.scrollTop \}\)\)/, '別のタブで開く時は位置を残さない。位置は描いた結果の検索と一緒に残す')
-assert.match(integrated, /<StockPreviewTrigger ticker=\{row\.ticker\} analysisDate=\{response\?\.asOf\} context="screener" \/>/)
+// 携帯の幅（640 未満）では、のぞき見の目とチャートを隠す（名前が 1 字しか見えなかった。オーナー 12/30）。640 以上は前のまま
+assert.match(integrated, /<StockPreviewTrigger ticker=\{row\.ticker\} analysisDate=\{response\?\.asOf\} context="screener" className="max-\[640px\]:hidden" \/>/)
+assert.match(readFileSync('components/stock-preview/StockPreviewTrigger.tsx', 'utf8'), /className=\{`inline-flex shrink-0 items-center gap-0\.5 align-middle \$\{className\}`\}/, '隠す class は部品の外側の箱に付く')
 // 理由のボタンはアイコンだけ（1280 で銘柄名が切れた。オーナー 12/30）。乗せると title、読み上げは銘柄つきの名前、開閉は aria-expanded。四角は 24px
 assert.match(integrated, /onClick=\{\(\) => void toggleReason\(row\)\} title="理由を見る" aria-label=\{`\$\{row\.ticker\} \$\{row\.name\} の理由を見る`\} className=\{`ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center border [^\n]*aria-expanded=\{reasonOpen\}><CircleHelp size=\{13\} \/><\/button>/)
 assert.match(integrated, /href=\{`\/sectors\?view=structure&structureTaxonomy=33&structureGroup=\$\{encodeURIComponent\(row\.sector33\)\}`\}/)

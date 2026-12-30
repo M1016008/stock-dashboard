@@ -718,7 +718,8 @@ export function IntegratedScreener() {
             const box = tableRef.current?.firstElementChild
             if (box instanceof HTMLElement && shownKey.current) window.sessionStorage.setItem(TABLE_SCROLL_KEY, JSON.stringify({ key: shownKey.current, top: box.scrollTop }))
           }} className="min-w-0 truncate font-bold text-[var(--color-brand-700)] hover:underline"><span className="font-mono">{row.ticker}</span> <span className="text-[var(--color-text-primary)]">{row.name}</span></Link>
-          <StockPreviewTrigger ticker={row.ticker} analysisDate={response?.asOf} context="screener" />
+          {/* 携帯の幅（640 未満）では、のぞき見の目とチャートを隠してコード・名前・理由だけにする（名前が 1 字しか見えなかった。オーナー 12/30）。銘柄の画面で使える */}
+          <StockPreviewTrigger ticker={row.ticker} analysisDate={response?.asOf} context="screener" className="max-[640px]:hidden" />
           {/* 「理由を見る」は四角のアイコンだけ（1280 で銘柄名が切れた。オーナー 12/30）。乗せると title、読み上げは銘柄つきの名前 */}
           <button type="button" onClick={() => void toggleReason(row)} title="理由を見る" aria-label={`${row.ticker} ${row.name} の理由を見る`} className={`ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center border ${reasonOpen ? 'border-[var(--color-brand-700)] bg-[var(--color-brand-700)] text-white' : 'border-[var(--color-border-default)] bg-white text-[var(--color-brand-800)]'}`} aria-expanded={reasonOpen}><CircleHelp size={13} /></button>
         </span>
