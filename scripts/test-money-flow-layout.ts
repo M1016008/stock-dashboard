@@ -271,6 +271,23 @@ assert.equal(diagramProblem({ statement: 'pl', ok: false, reason: 'missing_total
   const intoTotal = bs.links.find((link) => link.to === 'total_assets' && !link.balance)
   assert.ok(intoTotal && bandLook(intoTotal, nodeLooks(bs)).meaning === nodeLooks(bs).get(intoTotal.from)?.meaning)
 }
+// Owner 12/31 (7201): an item is never both 本表に記載なし and 本表に行はあるが読めていない, on any statement of the 149
+// filings. 7201's C/F has three 減価償却費 rows of its own (リース車両除く・リース車両・長期前払費用), so it is "unread".
+{
+  for (const row of rows) for (const statement of ['pl', 'cf', 'bs'] as const) {
+    const diagram = DIAGRAMS[statement](periodOf(row))
+    if (!diagram.ok) continue
+    const notes = restNotes(diagram)
+    const named = (prefix: string) => new Set(notes.filter((note) => note.text.startsWith(prefix)).flatMap((note) => note.text.slice(prefix.length).split(/[（。]/)[0].split('・')))
+    const absent = named('本表に記載なし：')
+    const unread = named('本表に行はあるが、読めていない：')
+    assert.ok(![...absent].some((name) => unread.has(name)), `${row.docID} ${statement}`)
+  }
+  const nissan = rows.find((row) => row.docID === 'S100YH2B')!
+  const cf = DIAGRAMS.cf(periodOf(nissan))
+  assert.ok(cf.ok)
+  assert.deepEqual(restNotes(cf).filter((note) => note.text.includes('減価償却費')).map((note) => note.caution), [true])
+}
 // Codex PRC1-r2: a rest with no band takes the items it stands for; 資産の回転 knows the P/L's items.
 {
   const lone = { id: 'equity_rest', label: 'その他', flow: 1, value: null, opposite: false }
