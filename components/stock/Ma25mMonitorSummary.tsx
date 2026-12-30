@@ -134,7 +134,7 @@ export function Ma25mMonitorSummary({ ticker, analysisDate, onClusters }: { tick
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline justify-between gap-x-2 font-mono tabular-nums" title="月足MA値 ・ 終値比">
                     <span className="text-[13px] font-bold text-[var(--color-text-primary)]">¥{formatPrice(point.maValue)}</span>
-                    <span className={`text-[12px] font-bold ${point.distancePct >= 0 ? 'text-[var(--price-up)]' : 'text-[var(--price-down)]'}`}>
+                    <span className={`text-[12px] font-bold ${point.distancePct > 0 ? 'text-[var(--price-up)]' : point.distancePct < 0 ? 'text-[var(--price-down)]' : 'text-[var(--color-text-primary)]'}`}>
                       <span className="sr-only">終値比 </span>{formatPct(point.distancePct)}
                     </span>
                   </div>

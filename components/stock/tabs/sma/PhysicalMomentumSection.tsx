@@ -124,9 +124,9 @@ function PhysicalMomentumSection({
                   <span className="text-[11px] font-medium text-[var(--color-text-tertiary)]">日足の生の運動量(市場内の強弱はPMS/PFS/PES)</span>
                 </div>
                 <div className="divide-y divide-[var(--color-border-soft)]">
-                  <PhysicalBreakdown label={velocityMetric.label} help={velocityMetric.detail} value={velocityMetric.value} tone={latest.velocity} />
-                  <PhysicalBreakdown label={accelerationMetric.label} help={accelerationMetric.detail} value={accelerationMetric.value} tone={latest.acceleration} />
-                  <PhysicalBreakdown label={forceMetric.label} help={forceMetric.detail} value={forceMetric.value} tone={latest.force} />
+                  <PhysicalBreakdown label={velocityMetric.label} help={velocityMetric.detail} value={velocityMetric.value} tone={velocityMetric.tone === 'up' ? 1 : velocityMetric.tone === 'down' ? -1 : 0} />
+                  <PhysicalBreakdown label={accelerationMetric.label} help={accelerationMetric.detail} value={accelerationMetric.value} tone={accelerationMetric.tone === 'up' ? 1 : accelerationMetric.tone === 'down' ? -1 : 0} />
+                  <PhysicalBreakdown label={forceMetric.label} help={forceMetric.detail} value={forceMetric.value} tone={forceMetric.tone === 'up' ? 1 : forceMetric.tone === 'down' ? -1 : 0} />
                 </div>
               </div>
             )}
@@ -210,8 +210,15 @@ function PhysicalTimeframeConclusionCard({ view }: { view: PhysicalMomentumTimef
   )
 }
 
-function PhysicalBreakdown({ label, help, value, tone }: { label: string; help: string; value: string; tone?: number | null }) {
-  const color = tone == null || !Number.isFinite(tone) ? 'var(--text-primary)' : tone >= 0 ? 'var(--price-up)' : 'var(--price-down)'
+/** 上＝赤・下＝青。上でも下でもない（0・横ばい・変化が小さい・市場平均付近）は普通の字の色（オーナー 12/30） */
+function directionColor(direction: number | null | undefined): string {
+  if (direction == null || !Number.isFinite(direction) || direction === 0) return 'var(--color-text-primary)'
+  return direction > 0 ? 'var(--price-up)' : 'var(--price-down)'
+}
+
+/** tone は判定の向き（1・−1・0）。内訳は値の符号ではなく、下の行に書いた判定（ほぼ横ばい・力の変化は小さい など）で色を付ける */
+function PhysicalBreakdown({ label, help, value, tone }: { label: string; help: string; value: string; tone: number }) {
+  const color = directionColor(tone)
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5">
       <span className="text-[12px] font-bold text-[var(--color-text-secondary)]">{label}</span>
@@ -308,6 +315,8 @@ function PhysicalMomentumSparkline({ history, breakdown }: { history: PhysicalMo
   const directionDelta = chart.delta20 ?? chart.delta60 ?? chart.deltaAll
   const trendLabel = trendLabelFromDelta(directionDelta)
   const latestTone = chart.latestScore >= 0 ? 'var(--price-up)' : 'var(--price-down)'
+  // 言葉（scoreLevelLabel）の色は言葉の向きで。±0.35 未満は「市場平均付近」
+  const levelColor = directionColor(Math.abs(chart.latestScore) >= 0.35 ? chart.latestScore : 0)
   const latestLabelX = chart.latestX > chart.width - 96 ? chart.latestX - 92 : chart.latestX + 8
   const latestLabelAnchor = chart.latestX > chart.width - 96 ? 'end' : 'start'
 
@@ -325,7 +334,7 @@ function PhysicalMomentumSparkline({ history, breakdown }: { history: PhysicalMo
       {sparse ? (
         <div style={physicalSparseTrendStyle}>
           <div style={physicalSparseTrendMainStyle}>
-            <strong style={{ color: latestTone }}>{scoreLevelLabel(chart.latestScore)}</strong>
+            <strong style={{ color: levelColor }}>{scoreLevelLabel(chart.latestScore)}</strong>
             <span>
               PMS履歴が{chart.points.length}営業日分だけなので、推移チャートとしてはまだ弱いです。
               最新値と直近変化を中心に見てください。
@@ -432,7 +441,7 @@ function PhysicalMomentumSparkline({ history, breakdown }: { history: PhysicalMo
           <PhysicalTrendChip
             label="直近方向"
             value={trendLabel}
-            tone={directionDelta}
+            tone={trendLabel === '改善' ? 1 : trendLabel === '悪化' ? -1 : 0}
             note={`${chart.delta20 != null ? '20日変化' : chart.delta60 != null ? '60日変化' : '全期間'}が±0.35を超えるかで判定`}
           />
         </dl>
@@ -444,7 +453,7 @@ function PhysicalMomentumSparkline({ history, breakdown }: { history: PhysicalMo
 }
 
 function PhysicalTrendChip({ label, value, tone, note }: { label: string; value: string; tone: number | null | undefined; note?: string }) {
-  const color = tone == null || !Number.isFinite(tone) ? 'var(--text-primary)' : tone >= 0 ? 'var(--price-up)' : 'var(--price-down)'
+  const color = directionColor(tone)
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5" title={note}>
       <dt className="text-[12px] font-bold text-[var(--color-text-secondary)]">{label}</dt>
@@ -547,4 +556,4 @@ const summaryEmptyStyle: CSSProperties = {
   fontSize: '11px',
 }
 
-export { PhysicalMomentumSection }
+export { PhysicalMomentumSection, PhysicalMomentumSparkline, PhysicalBreakdown }

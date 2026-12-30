@@ -7,10 +7,12 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { PhysicsAnalysisPanel } from '@/components/stock/PhysicsAnalysisPanel'
 import { pctFromHistory, pctYearToDate, yearToDateInfo } from '@/components/stock/PerformanceCard'
 import { TechnicalChartSnapshot } from '@/components/stock/TechnicalChartSnapshot'
+import { PhysicalBreakdown, PhysicalMomentumSparkline } from '@/components/stock/tabs/sma/PhysicalMomentumSection'
 import { EMPTY_MOMENTUM_SNAPSHOT, type StageEntry } from '@/components/stock/technical-view'
 import type { Ma25mClusterState } from '@/components/stock/Ma25mMonitorSummary'
 import { ChartKeyPoints, listingOf } from '@/components/stock/tabs/chart/ChartKeyPoints'
 import { SmaKeyPoints, summarizeTimeframeAlignment } from '@/components/stock/tabs/sma/SmaKeyPoints'
+import { buildPhysicalRawMetricView } from '@/lib/physical-momentum-view'
 import type { PhysicalMomentumApiRow, PhysicalMomentumResponse, PhysicalMomentumTimeframeView } from '@/components/stock/tabs/types'
 import type { SummaryHistory } from '@/lib/stock-summary'
 import type { StockQuote } from '@/types/stock'
@@ -271,5 +273,50 @@ assert.equal(keyPoint(render(createElement(ChartKeyPoints, { ...chartProps, quot
 const waiting = render(createElement(ChartKeyPoints, { ...chartProps, quote: null, quoteLoading: true, history: null, clusters: { status: 'loading' } }))
 for (const label of ['52週の位置', '騰落 6ヶ月・年初来', '月足 MA の集中帯', 'MACD（12・26・9）']) assert.equal(keyPoint(waiting, label), '— | 読み込み中', label)
 assert.equal(keyPoint(render(createElement(ChartKeyPoints, { ...chartProps, clusters: { status: 'ready', clusters: [] } })), '月足 MA の集中帯'), 'なし | MA が集まる帯は無い・暫定（形成中の月を含む）')
+
+// ---------------------------------------------------------------------------
+// 5. 上でも下でもない言葉は赤にしない（オーナー 12/30：「横ばい」「力の変化は小さい」は普通の字の色）。上・下の色は今のまま
+const RED = /price-up|market-red|class="up"/
+/** 言葉を包むいちばん内側の開きタグ（style・class）を返す */
+function tagOf(html: string, word: string): string {
+  const at = html.indexOf(`>${word}<`)
+  assert.ok(at >= 0, `「${word}」がある`)
+  return html.slice(html.lastIndexOf('<', at), at + 1)
+}
+function assertNotRed(html: string, words: string[]) {
+  for (const word of words) assert.doesNotMatch(tagOf(html, word), RED, `「${word}」は赤でない`)
+}
+const scoredRows = (scores: number[]) => scores.map((score, index) => momentumRow(index, [0.1, 0.1, 0.1, 0.1], score))
+// PMS の履歴が少ない形（20 本未満）：最新 +0.20 は「市場平均付近」、全期間 +0.10 は ±0.35 未満で「横ばい」
+const flatSpark = render(createElement(PhysicalMomentumSparkline, { history: scoredRows([0.1, 0.12, 0.15, 0.18, 0.2]), breakdown: null }))
+assertNotRed(flatSpark, ['市場平均付近', '横ばい'])
+assert.match(flatSpark, /style="color:var\(--price-up\)">\+0\.10</, '全期間の差（数）は符号のまま赤')
+const upSpark = render(createElement(PhysicalMomentumSparkline, { history: scoredRows([0.2, 0.5, 0.8, 1.0, 1.24]), breakdown: null }))
+assert.match(tagOf(upSpark, '市場より強い'), /price-up/, '上の言葉は赤のまま')
+assert.match(tagOf(upSpark, '改善'), /price-up/)
+assert.match(tagOf(render(createElement(PhysicalMomentumSparkline, { history: scoredRows([-0.2, -0.5, -0.9, -1.1]), breakdown: null })), '悪化'), /price-down/)
+// 内訳は値の符号ではなく判定の向き：出来高を加味した力 +0.4%（力の変化は小さい）は普通の字の色
+const force = buildPhysicalRawMetricView('force', 0.004)
+assert.equal(force.interpretation, '力の変化は小さい')
+assertNotRed(render(createElement(PhysicalBreakdown, { label: force.label, help: force.detail, value: force.value, tone: 0 })), ['力の変化は小さい'])
+assert.match(render(createElement(PhysicalBreakdown, { label: '20日騰落率', help: '', value: '+4.0%', tone: 1 })), /color:var\(--price-up\)">\+4\.0%/)
+for (const name of ['velocity', 'acceleration', 'force']) {
+  assert.match(physicalSource, new RegExp(`tone=\\{${name}Metric\\.tone === 'up' \\? 1 : ${name}Metric\\.tone === 'down' \\? -1 : 0\\}`), `${name} は判定の向きで色`)
+}
+assert.match(physicalSource, /tone=\{trendLabel === '改善' \? 1 : trendLabel === '悪化' \? -1 : 0\}/, '直近方向は言葉の向きで色')
+assert.doesNotMatch(physicalSource, /tone >= 0 \?/, '0 を上として赤にしない')
+// 要点：中立の MA 力場・時間軸・運動状態の向き（横ばい）・MACD の中立
+const neutralViews = [view('D', 0.2, 0.1), view('2D', 0.1, 0.05), view('W', 0, 0), view('M', -0.1, -0.1)]
+const neutralData = { ...physical(30, [0.1, 0.1, 0.1, 0.1], neutralViews), trend: 'flat' as const }
+const neutralSma = render(createElement(SmaKeyPoints, { physicalRead: read2(neutralData), latestStage: stage, stageLoading: false, history: twoYears }))
+assertNotRed(neutralSma, ['力場は中立', 'どの時間軸も向きは中立'])
+assert.match(keyPoint(neutralSma, '運動状態（日足・20 営業日）'), /直近の向き → 横ばい/)
+assert.doesNotMatch(neutralSma.slice(neutralSma.indexOf('直近の向き'), neutralSma.indexOf('直近の向き') + 40), RED)
+assert.match(tagOf(sma, '上方向へ力が拡散'), /price-up/, '上の MA 力場は赤のまま')
+const neutralMacd = render(createElement(ChartKeyPoints, { ...chartProps, quote: quote({ technicals: { ...quote().technicals!, macd: { relation: 'neutral', value: 0, signal: 0, histogram: 0, lastCrossType: null, lastCrossDate: null } } }) }))
+assertNotRed(neutralMacd, ['中立'])
+assert.match(tagOf(chart, 'ゴールデンクロス側'), /market-red/)
+// 月足 MA の終値比 0% は普通の字の色（上・下は今のまま）
+assert.match(ma25mSource, /point\.distancePct > 0 \? 'text-\[var\(--price-up\)\]' : point\.distancePct < 0 \? 'text-\[var\(--price-down\)\]' : 'text-\[var\(--color-text-primary\)\]'/)
 
 console.log('stock tabs SMA / 2年足 tests passed')
