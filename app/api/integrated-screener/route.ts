@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { HistoricalScreeningUnavailableError, queryIntegratedScreener } from '@/lib/server/integrated-screener-serving'
 import {
-  SCREENING_METRIC_MAP,
   ScreeningConditionValidationError,
+  isIntegratedScreeningSortKey,
   parseScreeningConditions,
-  type ScreeningMetricKey,
 } from '@/lib/integrated-screener'
 
 export const dynamic = 'force-dynamic'
@@ -14,9 +13,7 @@ export async function POST(request: NextRequest) {
   const startedAt = Date.now()
   try {
     const body = await request.json() as Record<string, unknown>
-    const sort = typeof body.sort === 'string' && SCREENING_METRIC_MAP.has(body.sort as ScreeningMetricKey)
-      ? body.sort as ScreeningMetricKey
-      : null
+    const sort = isIntegratedScreeningSortKey(body.sort) ? body.sort : null
     const result = await queryIntegratedScreener({
       asOf: typeof body.asOf === 'string' ? body.asOf : null,
       conditions: parseScreeningConditions(body.conditions),

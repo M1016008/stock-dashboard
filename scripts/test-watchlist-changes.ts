@@ -286,6 +286,35 @@ async function jpTests() {
     '当てはまった銘柄も前の済んだ回から読む',
   )
   assert.deepEqual((await getWatchlistChanges({ market: 'JP', tickers: [] }, executor)).tickers, [])
+
+  // 取引日の済んだ回の後に、同じ日をやり直す回が途中・失敗：日付は取引日なので conditionsCurrent は true、NEW も数える（状態は定義ごとにだけ出る）
+  const redo = createDb()
+  redo.run('INSERT INTO ohlcv_daily VALUES (?, ?)', '7203', LATEST)
+  redo.run('INSERT INTO saved_screening_definitions VALUES (?, ?, 1, 1)', 'saved-c', 'やり直し中')
+  redo.run("INSERT INTO saved_screening_evaluations VALUES ('c:done', 'saved-c', 1, 1798700000, ?, 'c:prev', ?, 'completed')", LATEST, PREV)
+  redo.run("INSERT INTO saved_screening_evaluations VALUES ('c:redo', 'saved-c', 1, 1798800000, ?, 'c:done', ?, 'running')", LATEST, LATEST)
+  redo.run("INSERT INTO saved_screening_evaluation_members VALUES ('c:done', '7203', 'NEW')")
+  redo.run("INSERT INTO trigger_definitions VALUES ('trig-c', 'JP', 'やり直して失敗', 1, NULL)")
+  redo.run("INSERT INTO trigger_evaluations VALUES ('tc-1', 'trig-c', 'JP', 1, ?, 1798700000, 'COMPLETED', 1798700000)", LATEST)
+  redo.run("INSERT INTO trigger_evaluations VALUES ('tc-2', 'trig-c', 'JP', 1, ?, NULL, 'FAILED', 1798800000)", LATEST)
+  redo.run("INSERT INTO trigger_evaluation_members VALUES ('tc-1', '7203')")
+  const redone = await getWatchlistChanges({ market: 'JP', tickers: ['7203'] }, redo.executor)
+  assert.deepEqual(
+    redone.conditionDefinitions.map((definition) => [definition.id, definition.asOf, definition.status]),
+    [['saved-c', LATEST, 'running'], ['trig-c', LATEST, 'failed']],
+  )
+  assert.equal(redone.conditionsCurrent, true, '状態が途中・失敗でも、日付が取引日なら current')
+  assert.equal(redone.sources.conditions.status, 'failed')
+  assert.equal(redone.sources.conditions.reason, null)
+  const redoDecision = decideWatchlistChangeKinds(buildWatchlistKindInput(redone, redone.tickers[0], { changePercent: 0, priceDate: LATEST }))
+  assert.equal(redoDecision.states.condition, 'counted', '取引日の済んだ回の NEW を数える')
+
+  // 株価が 1 件も無い（取引日が無い）：条件がまだ済んでいなくても current にしない
+  const noPrice = createDb()
+  noPrice.run('INSERT INTO saved_screening_definitions VALUES (?, ?, 1, 1)', 'saved-d', 'まだ')
+  const noPriceResult = await getWatchlistChanges({ market: 'JP', tickers: ['7203'] }, noPrice.executor)
+  assert.equal(noPriceResult.tradeDate, null)
+  assert.equal(noPriceResult.conditionsCurrent, false)
   const empty = createDb()
   const none = await getWatchlistChanges({ market: 'JP', tickers: ['7203'] }, empty.executor)
   assert.equal(none.tradeDate, null)
@@ -326,6 +355,8 @@ async function usTests() {
   assert.equal(stale.sources.earnings.status, 'unavailable')
   assert.equal(stale.sources.earnings.reason, 'stale')
   assert.equal(stale.tickers[0].nextEarnings, null)
+  const nyDate = (seconds: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(seconds * 1000))
+  assert.equal(stale.sources.earnings.valueDate, nyDate(now - 30 * 86_400), '予定を出さない時も、最後に済んだ回の日（米国の日付）は返す')
   assert.equal(decideWatchlistChangeKinds(buildWatchlistKindInput(stale, stale.tickers[0], { changePercent: 0, priceDate: LATEST })).states.earnings, 'unavailable')
   run("INSERT INTO market_data_runs VALUES (3, 'US', 'finnhub_earnings', 'success', ?, ?)", JSON.stringify({ from: '2026-12-01', to: '2027-01-02' }), now)
   assert.equal((await getWatchlistChanges({ market: 'US', tickers: ['AAPL'] }, executor)).sources.earnings.reason, 'range_uncovered')

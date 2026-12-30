@@ -3,6 +3,7 @@ import { execUsAnalyticsAll, execUsAnalyticsGet, hasUsAnalyticsDb } from '@/lib/
 import { ML_PHYSICS_FEATURE_SET, ML_PHYSICS_MODEL_TYPE } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { isIsoDate } from '@/lib/mtf-close-calendar'
+import { epochDateInTokyo } from '@/lib/date-time'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -66,11 +67,9 @@ function fmtPct(value: number | null): string {
   return `${value.toFixed(1)}%`
 }
 
+// Tokyo date, like the JP screens (lib/date-time.ts). Trading, base and label dates are not touched.
 function trainedAtText(epoch: number | null): string | null {
-  if (!epoch) return null
-  const date = new Date(epoch * 1000)
-  if (Number.isNaN(date.getTime())) return null
-  return date.toISOString().slice(0, 10)
+  return epochDateInTokyo(epoch)
 }
 
 async function safeGet<T = Record<string, unknown>>(sql: string, args: readonly SqlArg[] = []): Promise<T | undefined> {

@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { getSimilarityComparisonReadModel } from '@/lib/server/similarity-comparison-read-model'
 import { getValuationDetailReadModel } from '@/lib/server/valuation-detail-read-model'

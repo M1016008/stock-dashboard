@@ -1,13 +1,13 @@
 // components/today/TodayStatusBand.tsx
 // 「今日」の更新の帯（見本 01-today.html の statusRow）。サーバーで描く（lib/today-status は data-freshness を読むので 'use client' にしない）。
-// 済み・更新待ち・「— 理由」は灰色の字、遅れだけ黄の印。右端に「N 件が平常と違う」。
+// 済み・更新待ち・「— 理由」は灰色の字、遅れと、株価・6 ステージが無い・読めない時は黄の印。右端に「N 件が平常と違う」。
 
 import { Fragment } from 'react'
-import { todayStatusSummary, type TodayStatusItem } from '@/lib/today-status'
+import { isUnusualTodayStatus, todayStatusSummary, type TodayStatusItem } from '@/lib/today-status'
 
 function StatusText({ item }: { item: TodayStatusItem }) {
-  if (item.kind === 'late') {
-    return <span data-status-kind="late" className="inline-block whitespace-nowrap rounded bg-amber-100 px-1.5 text-[11px] leading-[17px] text-amber-800">{item.text}</span>
+  if (isUnusualTodayStatus(item)) {
+    return <span data-status-kind={item.kind} className="inline-block whitespace-nowrap rounded bg-amber-100 px-1.5 text-[11px] leading-[17px] text-amber-800">{item.text}</span>
   }
   return <span data-status-kind={item.kind} className="ml-0.5 text-[11px] tabular-nums text-[var(--color-text-tertiary)]">{item.text}</span>
 }

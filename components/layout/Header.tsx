@@ -193,7 +193,7 @@ function NavIcon({ icon: Icon, active }: { icon: LucideIcon; active: boolean }) 
     <span
       className={`inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[2px] border bg-white ${
         active
-          ? 'border-white text-[var(--color-market-red)]'
+          ? 'border-white text-[var(--color-brand-900)]'
           : 'border-[#b4c9e6] text-[var(--color-brand-700)]'
       }`}
     >
@@ -745,7 +745,7 @@ export function Header() {
     const active = isEntryActive(entry)
     const baseClasses = `header-nav-entry inline-flex h-10 min-w-0 items-center justify-center gap-1 rounded-[2px] border px-1 text-[11px] font-bold leading-none transition-colors sm:h-9 sm:flex-none sm:gap-2.5 sm:px-4 sm:text-[13px] ${
       active
-        ? 'border-[var(--color-market-red-dark)] bg-[var(--color-market-red)] text-white shadow-[inset_0_-2px_0_rgba(0,0,0,0.16)]'
+        ? 'border-white bg-white text-[var(--color-brand-900)] shadow-[inset_0_-2px_0_rgba(0,0,0,0.16)]'
         : 'border-[#2a71b8] bg-[#075aa7] text-white hover:border-[#9fc0e5] hover:bg-[#0c67bd]'
     }`
 
@@ -858,7 +858,7 @@ export function Header() {
               aria-pressed={activeUniverse === 'nikkei225'}
               className={`hidden h-8 shrink-0 items-center gap-1.5 rounded-[4px] border px-2.5 text-[11px] font-bold transition-colors lg:inline-flex ${
                 activeUniverse === 'nikkei225'
-                  ? 'border-[var(--color-market-red)] bg-white text-[var(--color-market-red)] shadow-sm'
+                  ? 'border-[var(--color-brand-700)] bg-white text-[var(--color-brand-700)] shadow-sm'
                   : 'border-[var(--color-border-default)] bg-white text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)]'
               }`}
               title={activeUniverseMeta ? `${activeUniverseMeta.label}フィルターを解除` : '日経225採用銘柄だけに絞り込み'}
@@ -940,7 +940,7 @@ export function Header() {
                     aria-pressed={activeUniverse === 'nikkei225'}
                     className={`inline-flex h-8 items-center gap-1.5 rounded-[3px] border px-2.5 text-[11px] font-bold ${
                       activeUniverse === 'nikkei225'
-                        ? 'border-[var(--color-market-red)] bg-[var(--color-market-red)] text-white'
+                        ? 'border-[var(--color-brand-700)] bg-white text-[var(--color-brand-700)]'
                         : 'border-[var(--color-border-default)] bg-white text-[var(--color-text-secondary)]'
                     }`}
                     onClick={() => setOpenMenu(null)}
@@ -974,7 +974,7 @@ export function Header() {
                                 role="menuitem"
                                 className={`flex min-h-[50px] items-center gap-3 rounded-[3px] border px-2.5 py-2 text-left transition-colors ${
                                   itemActive
-                                    ? 'border-[var(--color-market-red)] bg-[var(--color-surface-subtle)] text-[var(--color-brand-900)]'
+                                    ? 'border-[var(--color-brand-700)] bg-[var(--color-surface-subtle)] text-[var(--color-brand-900)]'
                                     : 'border-transparent hover:border-[var(--color-border-default)] hover:bg-[var(--color-surface-subtle)]'
                                 }`}
                                 onClick={() => setOpenMenu(null)}

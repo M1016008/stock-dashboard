@@ -25,7 +25,8 @@ import { TrendingUp } from 'lucide-react'
 const root = new URL('../', import.meta.url)
 const source = (path: string) => readFileSync(new URL(path, root), 'utf8')
 
-const stockDetail = source('app/stock/[ticker]/StockDetailClient.tsx')
+// S4a から財務のタブは components/stock/tabs/FundamentalTab.tsx（S4 計画 2-5）
+const fundamentalTab = source('components/stock/tabs/FundamentalTab.tsx')
 const summary = source('components/stock/StockDecisionSummary.tsx')
 const board = source('components/stock/fundamentals/FundamentalSummaryBoard.tsx')
 const performance = source('components/stock/FinancialPerformanceDetail.tsx')
@@ -58,7 +59,7 @@ function count(text: string, pattern: RegExp): number {
 // ---------------------------------------------------------------------------
 // 0. Global shell is untouched: five Fundamentals tabs, same labels/order.
 // ---------------------------------------------------------------------------
-const workspace = slice(stockDetail, 'function FundamentalWorkspace', 'function OverviewWorkspace')
+const workspace = slice(fundamentalTab, 'function FundamentalWorkspace', 'function OverviewCompanyDetails')
 let cursor = -1
 for (const label of ['サマリー', '業績', '財務', 'バリュエーション', '株主還元']) {
   const index = workspace.indexOf(`label: '${label}'`)
@@ -168,12 +169,20 @@ for (const title of ['成長', '収益性', '財務安全性', '株価の位置'
 }
 assert.doesNotMatch(fundamentalHtml, /Market Structure|業種内の位置/)
 
+// S4a（オーナー B3 12/30）：sector は「業種内の位置」の段だけ。財務サマリーの段は出さず、財務の API も読まない
+const sectorHtml = renderToStaticMarkup(createElement(StockDecisionSummary, { ticker: '7203.T', analysisDate: null, quote: null, variant: 'sector' }))
+assert.match(sectorHtml, /data-section="Market Structure"/)
+assert.match(sectorHtml, /業種内の位置/)
+assert.doesNotMatch(sectorHtml, /data-section="Fundamental Summary"|fundamental-summary-title|ファンダメンタルで詳しく見る|5軸の現在地/)
+assert.match(summary, /if \(variant !== 'sector'\) \{\n\s+getJson<FinancialOverviewReadModel>\(urls\.financial/, 'sector は財務を読まない')
+assert.equal(count(summary, /urls\.financial/g), 1)
+
 // Source-level isolation: the early return precedes the untouched overview JSX.
 const earlyReturn = summary.indexOf("if (variant === 'fundamental') {")
 assert.ok(earlyReturn > 0)
 assert.ok(earlyReturn < summary.indexOf('data-section="Market Structure"'))
-assert.match(summary, /let pending = 1 \+ \(variant === 'overview' \? 1 : 0\) \+ \(variant === 'overview' && !hasSharedPhysicalMomentum \? 1 : 0\)/)
-assert.match(summary, /if \(variant === 'overview'\) \{\s+getJson<StockSectorContextResult>\(urls\.sector/)
+assert.match(summary, /const readsSector = variant !== 'fundamental'\n\s+let pending = \(variant === 'sector' \? 0 : 1\) \+ \(readsSector \? 1 : 0\) \+ \(readsSector && !hasSharedPhysicalMomentum \? 1 : 0\)/)
+assert.match(summary, /if \(readsSector\) \{\s+getJson<StockSectorContextResult>\(urls\.sector/)
 assert.equal(count(summary, /urls\.sector/g), 1)
 assert.match(summary, /<MetricLadder title=\{group\.ladderTitle\}/)
 assert.match(summary, /grid gap-x-6 gap-y-5 px-4 py-4 sm:grid-cols-2 sm:px-5 xl:grid-cols-4/)
@@ -184,7 +193,8 @@ assert.match(summary, /配当性向\(実績\) 利益に対する配当の割合/
   const overviewJsx = summary.slice(summary.indexOf('return (\n    <div className="space-y-4 md:space-y-6">'))
   assert.ok(overviewJsx.length > 0 && overviewJsx.startsWith('return ('), 'overview JSX block is located')
   assert.doesNotMatch(overviewJsx, /FundamentalSummaryBoard|fundamental-axis/, 'Board is referenced only by the fundamental branch')
-  assert.match(overviewJsx, /variant === 'overview' && \(/, 'Market Structure stays overview-only')
+  assert.match(overviewJsx, /\{\(variant === 'overview' \|\| variant === 'sector'\) && \(\n\s+<section[^\n]+data-section="Market Structure"/, 'Market Structure: overview and sector only')
+  assert.match(overviewJsx, /\{variant === 'overview' && \(\n\s+<section\n\s+className="overflow-hidden[^"]+"\n\s+aria-labelledby=\{`fundamental-summary-title-\$\{variant\}`\}/, 'Fundamental Summary: overview only')
 }
 
 // The board: reading order, neutral vocabulary and navigation

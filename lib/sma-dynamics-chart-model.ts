@@ -12,8 +12,8 @@ import {
 import type { SmaLabBar } from '@/lib/sma-dynamics-timeframes'
 
 export const SMA_LAB_CANDLE_COLORS = {
-  up: '#dc2626',
-  down: '#2563eb',
+  up: '#c62828',
+  down: '#1565c0',
   formingUpFill: 'rgba(220,38,38,0.22)',
   formingDownFill: 'rgba(37,99,235,0.22)',
   incompleteFill: '#cbd5e1',

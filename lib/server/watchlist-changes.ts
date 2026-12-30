@@ -211,10 +211,12 @@ async function readEarnings(executor: WatchlistQueryExecutor, market: MarketCode
       WHERE market = 'US' AND job_type = 'finnhub_earnings' AND status = 'success'
       ORDER BY id DESC LIMIT 1
     `)
-    if (!tradeDate) return { source: { status: 'unavailable' as const, valueDate: null, finishedAt: run?.finishedAt ?? null, reason: 'no_trade_date' }, nextByTicker }
+    // 予定を出さない時も、最後に済んだ回の日（米国の日付）は返す（更新の帯がいつの取り込みかを出せるように）
+    const lastDone = { valueDate: dateInZone(run?.finishedAt ?? null, 'America/New_York'), finishedAt: run?.finishedAt ?? null }
+    if (!tradeDate) return { source: { status: 'unavailable' as const, ...lastDone, reason: 'no_trade_date' }, nextByTicker }
     const coverage = evaluateUsEarningsCoverage(run, { from: tradeDate, to: addCalendarDays(tradeDate, WATCHLIST_EARNINGS_WINDOW_DAYS) })
     if (!coverage.ok) {
-      return { source: { status: 'unavailable' as const, valueDate: null, finishedAt: run?.finishedAt ?? null, reason: coverage.reason }, nextByTicker }
+      return { source: { status: 'unavailable' as const, ...lastDone, reason: coverage.reason }, nextByTicker }
     }
     if (tickers.length > 0) {
       const rows = await executor.all<{ ticker: string; date: string; timeBucket: WatchlistEarningsTimeBucket | null }>(`
@@ -228,8 +230,7 @@ async function readEarnings(executor: WatchlistQueryExecutor, market: MarketCode
       `, [...tickers, tradeDate])
       for (const row of rows) nextByTicker.set(row.ticker, { date: row.date, timeBucket: row.timeBucket })
     }
-    const finishedAt = run?.finishedAt ?? null
-    return { source: { status: 'ok' as const, valueDate: dateInZone(finishedAt, 'America/New_York'), finishedAt, reason: null }, nextByTicker }
+    return { source: { status: 'ok' as const, ...lastDone, reason: null }, nextByTicker }
   }
   const [run, success] = await Promise.all([
     executor.get<{ status: string | null }>(`
@@ -293,7 +294,7 @@ export async function getWatchlistChanges(
       ml: { status: 'unavailable', valueDate: null, finishedAt: null, reason: 'no_table' },
     },
     conditionDefinitions,
-    conditionsCurrent: market === 'JP' && conditionDefinitions.length > 0 && conditionDefinitions.every(
+    conditionsCurrent: market === 'JP' && tradeDate != null && conditionDefinitions.length > 0 && conditionDefinitions.every(
       (definition) => definition.asOf === tradeDate,
     ),
     tickers: tickers.map((ticker) => {

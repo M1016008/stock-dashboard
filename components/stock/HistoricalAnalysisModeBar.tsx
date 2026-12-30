@@ -74,7 +74,7 @@ function fmtPct(value: number | null): string {
 
 function outcomeTone(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return 'text-[var(--color-text-tertiary)]'
-  return value >= 0 ? 'text-[var(--color-market-red)]' : 'text-[var(--color-market-blue)]'
+  return value >= 0 ? 'text-[var(--color-price-up)]' : 'text-[var(--color-price-down)]'
 }
 
 function CoverageItem({ label, date, baseDate }: { label: string; date: string | null; baseDate: string }) {

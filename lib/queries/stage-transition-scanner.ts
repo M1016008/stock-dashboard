@@ -387,6 +387,8 @@ export interface TodayStageChangesInput {
   requireActiveTicker?: boolean
   /** US: also drop test and malformed symbols, like the US 6-stage screen (lib/server/us-hex-serving.ts). */
   usInvestableOnly?: boolean
+  /** Keep only changed stocks this allows, before the turnover floor (US stock-only filter, U-T2). */
+  onlyTickers?: { allows(ticker: string): boolean }
 }
 
 type RawTodayStageChangeRow = {
@@ -416,14 +418,28 @@ export async function getTodayStageChanges(
     throw new StageTransitionInputError('invalid_numeric_filter', '売買代金の下限には0以上の数値を入力してください。')
   }
   const priceDate = await executor.get<{ date: string | null }>('SELECT MAX(date) AS date FROM ohlcv_daily')
+  // 株価の日と、その前の日の行の数（書いている途中の日を「済み」と言わないため。date の索引で数える）
+  const priceCounts = priceDate?.date
+    ? await executor.get<{ latest_count: number | null; previous_count: number | null }>(
+      `SELECT (SELECT COUNT(*) FROM ohlcv_daily WHERE date = ?) AS latest_count,
+              (SELECT COUNT(*) FROM ohlcv_daily WHERE date = prev.date) AS previous_count
+       FROM (SELECT MAX(date) AS date FROM ohlcv_daily WHERE date < ?) AS prev
+       WHERE prev.date IS NOT NULL`,
+      [priceDate.date, priceDate.date],
+    )
+    : undefined
   const result: TodayStageChanges = {
     status: 'no_snapshots',
     date: null,
     previousDate: null,
     priceDate: priceDate?.date ?? null,
+    priceCount: priceCounts ? numberOrNull(priceCounts.latest_count) : null,
+    previousPriceCount: priceCounts ? numberOrNull(priceCounts.previous_count) : null,
     computedAt: null,
     universeCount: null,
+    previousUniverseCount: null,
     minTurnover,
+    excludedByFilter: 0,
     summary: summarizeTodayStageChanges([], minTurnover),
   }
   let range: StageTransitionResolvedRange
@@ -437,20 +453,38 @@ export async function getTodayStageChanges(
   const activeOnly = input.requireActiveTicker !== false
   const universe = universeSqlCondition('snap.ticker', input.universeFilter ?? null)
   const universeSql = `${universe.sql ? `AND ${universe.sql}` : ''} ${input.usInvestableOnly ? `AND ${usInvestableSymbolSql('snap.ticker')}` : ''}`
-  const stats = await executor.get<{ complete_count: number | null; computed_at: number | null }>(
+  const completeStats = (date: string) => executor.get<{ complete_count: number | null; computed_at: number | null }>(
     `SELECT COUNT(CASE WHEN ${stageCodeSql('snap')} IS NOT NULL ${activeOnly ? 'AND uni.active = 1' : ''} ${universeSql} THEN 1 END) AS complete_count,
             MAX(snap.computed_at) AS computed_at
      FROM daily_snapshots AS snap
      LEFT JOIN ticker_universe AS uni ON uni.ticker = snap.ticker
      WHERE snap.date = ?`,
-    [...universe.params, range.endDate],
+    [...universe.params, date],
   )
+  const stats = await completeStats(range.endDate)
   result.status = 'no_previous'
   result.date = range.endDate
   result.previousDate = range.previousMarketDate
   result.computedAt = numberOrNull(stats?.computed_at)
-  result.universeCount = Number(stats?.complete_count ?? 0)
+  const filter = input.onlyTickers
+  // onlyTickers がある時は、帯の数も絞った後の数にする（⑤ U-T1、③ と 12/30 に決めた）。数える条件は completeStats の COUNT と同じで、
+  // 変化の行と同じ allows を足す。onlyTickers が無い時（日本株と今の呼び方）は COUNT のまま。
+  const allowedCount = async (date: string) => {
+    if (!filter) return null
+    const complete = await executor.all<{ ticker: string }>(
+      `SELECT snap.ticker
+       FROM daily_snapshots AS snap
+       LEFT JOIN ticker_universe AS uni ON uni.ticker = snap.ticker
+       WHERE snap.date = ? AND ${stageCodeSql('snap')} IS NOT NULL ${activeOnly ? 'AND uni.active = 1' : ''} ${universeSql}`,
+      [date, ...universe.params],
+    )
+    return complete.filter((row) => filter.allows(row.ticker)).length
+  }
+  result.universeCount = (await allowedCount(range.endDate)) ?? Number(stats?.complete_count ?? 0)
   if (!range.previousMarketDate) return result
+  // 前の営業日を同じ数え方で（書いている途中の日を「済み」と言わないため）
+  result.previousUniverseCount = (await allowedCount(range.previousMarketDate))
+    ?? Number((await completeStats(range.previousMarketDate))?.complete_count ?? 0)
 
   const rows = await executor.all<RawTodayStageChangeRow>(
     `WITH latest_codes AS MATERIALIZED (
@@ -493,8 +527,10 @@ export async function getTodayStageChanges(
     ${activeOnly ? 'WHERE uni.active = 1' : ''}`,
     [range.endDate, ...universe.params, range.previousMarketDate, range.endDate, range.endDate, range.previousMarketDate],
   )
+  const kept = filter ? rows.filter((row) => filter.allows(row.ticker)) : rows
   result.status = 'ok'
-  result.summary = summarizeTodayStageChanges(rows.map((row) => ({
+  result.excludedByFilter = rows.length - kept.length
+  result.summary = summarizeTodayStageChanges(kept.map((row) => ({
     ticker: row.ticker,
     name: row.name ?? row.ticker,
     fromCode: row.from_code,

@@ -1,7 +1,8 @@
 // ウォッチリストの「変わった」の決め方（DB を読まない。画面と、後で日次の引けのレポートが使う）。
 // 読み出しは lib/server/watchlist-changes.ts、API は app/api/watchlist/changes/route.ts。
 // 決まり（オーナー 12/30 13:08、⑤-6）：ステージ・条件に新しく入った・急変 ±5%・決算 7 日以内。ML の変化は数えない。
-// その種類の値の日が取引日と違う時は数えず「遅れ」にする（0 件と「まだ」を混ぜない）。
+// その種類の値の日が取引日と違う時は数えず「遅れ」にする（0 件と「まだ」を混ぜない）。決算は先の予定なので、取り込みの日では遅れにしない
+// （米国株は取り込みの範囲と鮮度の確かめが通らない時に数えない。日本株の取り込みの古さは更新の帯が出す）。
 import { getStageTransitionDirection, getStageTransitionTone } from '@/lib/hex-stage'
 import { isValidTickerForMarket, normalizeTickerForMarket, type MarketCode } from '@/lib/markets'
 import { STAGE_CODE_AXES, changedStageCodeAxes, isStageCode } from '@/lib/stage-transition-scanner'
@@ -211,7 +212,8 @@ export interface WatchlistConditionDefinition {
   name: string
   /** 今の版の最新の済んだ当てはめの日。まだ一度も済んでいなければ null。 */
   asOf: string | null
-  /** 今の版の最新の当てはめ（済んだかを問わない）の状態。失敗・途中なら asOf は前の済んだ回の日のまま。 */
+  /** 今の版の最新の当てはめ（済んだかを問わない。対象の日が新しい回、同じ日なら後の回）の状態。失敗・途中なら asOf は前の済んだ回の日のまま。
+   *  古い日をやり直した回の失敗は出さない（画面が見せる日の値には関わらないため）。 */
   status: WatchlistSourceStatus
   /** 前回の当てはめが無い（保存した条件を直した後の初回）。この回は全部「続けて」で「新しく」が出ない。 */
   baseline: boolean
@@ -247,7 +249,7 @@ export interface WatchlistChangesResult {
   previousStageDate: string | null
   sources: Record<'price' | 'stage' | 'conditions' | 'earnings' | 'ml', WatchlistSource>
   conditionDefinitions: WatchlistConditionDefinition[]
-  /** 全部の条件に、取引日の済んだ当てはめがある（日本株だけ。米国株はいつも false）。 */
+  /** 全部の条件に、取引日の済んだ当てはめがある（日本株だけ。取引日が無い時と米国株はいつも false）。状態は見ない。 */
   conditionsCurrent: boolean
   tickers: WatchlistTickerChange[]
 }
@@ -278,8 +280,9 @@ export function buildWatchlistKindInput(
 }
 
 /**
- * 並び：変わった銘柄は「当たった種類の多い順 → 前日比の絶対値の大きい順」、変わらない銘柄は登録した順。
- * 日次の引けのレポートの監視の欄（lib/server/daily-close-report-core.ts の並び）と同じ形。
+ * 並び：変わった銘柄は「当たった種類の多い順 → 前日比の絶対値の大きい順」、変わらない銘柄は登録した順（計画 04 の WL1）。
+ * 変わった銘柄の並びは日次の引けのレポートの監視の欄（lib/server/daily-close-report-core.ts:391）と同じ。
+ * レポートは変わらない銘柄も前日比の順に並べるが、画面は登録した順のまま（そろえるかは WL4、⑤-29 で決める）。
  */
 export function sortWatchlistRows<T extends { kinds: readonly WatchlistChangeKind[]; changePercent: number | null }>(
   rows: readonly T[],

@@ -1,0 +1,45 @@
+// lib/stage-colors.ts
+// 画面だけで使うステージの色（決まり design-rules 12/26、12/28 オーナー決定）。
+// lib/hex-stage.ts は定期処理からも読まれる（変えると軽い配置にならない）ので、色はここに分けた。
+// lib/hex-stage.ts に残る古い STAGE_BG_COLORS・STAGE_BORDER_COLORS は画面から読まない（試験で止める）。次の FULL の配置で消す。
+
+// 数字チップは globals.css の --color-stage-N-bg / -text。
+// 濃い色: 決まりの「濃淡の帯の濃い色」。線・帯・枠・字に使う。#RRGGBB（後ろに透明度の 2 桁を足す所がある）
+export const STAGE_BORDER_COLORS: Record<number, string> = {
+  1: '#C62828',
+  2: '#D6781E',
+  3: '#3C82CD',
+  4: '#1565C0',
+  5: '#607086',
+  6: '#D65064',
+}
+
+// 薄い色: 濃い色を白に 16% 重ねた色（決まりの濃淡の帯の薄い側）。濃い色の字・枠と組む背景
+export const STAGE_BG_COLORS: Record<number, string> = {
+  1: '#F6DDDD',
+  2: '#F8E9DB',
+  3: '#E0EBF7',
+  4: '#DAE6F5',
+  5: '#E6E8EC',
+  6: '#F8E3E6',
+}
+
+// 薄い色の上の小さな字（コントラスト 4.5 以上）。1・4 は濃い色を 0.89 倍に暗くした色、ほかは数字チップの字の色
+export const STAGE_INK: Record<number, string> = {
+  1: '#B02424',
+  2: '#5A3410',
+  3: '#0D2F66',
+  4: '#135AAB',
+  5: '#2B3542',
+  6: '#5C1010',
+}
+
+// 遷移の向きの色（⑤-33、12/30 オーナー: 改善は赤・悪化は青。個別銘柄の遷移の札と同じ組）。今ある色だけを使う
+// rgb は 'R, G, B'（透明度を付けて使う）。改善＝ステージ 1 の濃い色、大幅改善＝--color-price-up-strong、
+// 悪化＝ステージ 4 の濃い色、大幅悪化＝--color-price-down-strong。据置・不明は lib/hex-stage.ts の灰色のまま
+export const TRANSITION_DIRECTION_COLORS = {
+  improve: { rgb: '198, 40, 40', text: 'var(--color-price-up-mid)' },
+  jump_improve: { rgb: '121, 0, 0', text: 'var(--color-price-up-mid)' },
+  deteriorate: { rgb: '21, 101, 192', text: 'var(--color-price-down-mid)' },
+  jump_deteriorate: { rgb: '0, 51, 110', text: 'var(--color-price-down-mid)' },
+} as const

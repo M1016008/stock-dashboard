@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 
 import { XbrlFactReader } from '@/lib/edinet-xbrl-facts'
