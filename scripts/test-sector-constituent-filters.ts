@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { execGet } from '@/lib/db/client'
 import { universeSqlCondition } from '@/lib/market-universe'

@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import type { ScreeningCondition } from '@/lib/integrated-screener'
 import { getScreenerReason } from '@/lib/server/integrated-screener-reason'
