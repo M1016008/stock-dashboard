@@ -178,8 +178,15 @@ assert.match(client, /const target = document\.getElementById\('stage-timeline'\
 // 開いたときはタブを横にだけ動かす（scrollIntoView の block: 'nearest' は携帯で開いたときにページを下げていた）。
 // タブが変わったときだけ、今までどおり縦にも動かす（下の方のリンクから移っても新しいタブの頭が見える）
 assert.doesNotMatch(client, /activeTabRef\.current\?\.scrollIntoView/)
-assert.equal(client.match(/const activeTabRef = useActiveTabInView\(active\)/g)?.length, 2, '個別銘柄とファンダメンタルの 2 つのタブ')
-assert.match(client, /if \(shown\.current !== active\) \{\n\s+shown\.current = active\n\s+tab\?\.scrollIntoView\(\{ behavior: 'auto', block: 'nearest', inline: 'center' \}\)\n\s+return\n\s+\}/)
+// 開いたときの URL のハッシュ（#financial・#chart など、ほかの画面からのリンク）でも縦に動かさない
+assert.equal(client.match(/const activeTabRef = useActiveTabInView\(active, revealOnChange\)/g)?.length, 2, '個別銘柄とファンダメンタルの 2 つのタブ')
+assert.match(client, /if \(changed && revealOnChange\.current\) \{\n\s+tab\?\.scrollIntoView\(\{ behavior: 'auto', block: 'nearest', inline: 'center' \}\)\n\s+return\n\s+\}/)
+assert.equal(client.match(/revealOnChange=\{revealTabRef\}/g)?.length, 2)
+// 縦に動かしてよくなるのは、タブを押した・画面の中でタブを選んだ・ハッシュが変わった（リンク・戻る進む）ときだけ。最初の readTab() では立てない
+assert.match(client, /const selectTab = \(tab: StockDetailTab\) => \{\n\s+revealTabRef\.current = true/)
+assert.match(client, /const selectFundamentalTab = \(tab: FundamentalTab\) => \{\n\s+revealTabRef\.current = true/)
+assert.match(client, /const onHashChange = \(\) => \{\n\s+revealTabRef\.current = true\n\s+readTab\(\)\n\s+\}\n\s+window\.addEventListener\('hashchange', onHashChange\)/)
+assert.equal(client.match(/revealTabRef\.current = true/g)?.length, 3)
 assert.match(client, /strip\.scrollTo\(\{ left: strip\.scrollLeft \+ offset - \(strip\.clientWidth - tab\.offsetWidth\) \/ 2, behavior: 'auto' \}\)/)
 // 最初の画面はカードの下、固定の帯（タブ）の上
 assert.ok(client.indexOf('<StockSummaryCard') < client.indexOf('<StockChartStagePanels') && client.indexOf('<StockChartStagePanels') < client.indexOf('<div className="stock-detail-sticky'))

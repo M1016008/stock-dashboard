@@ -288,6 +288,8 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
   const [analysisReview, setAnalysisReview] = useState<StockAnalysisReview | null>(null)
   const [activeTab, setActiveTab] = useState<StockDetailTab>('overview')
   const [fundamentalTab, setFundamentalTab] = useState<FundamentalTab>('summary')
+  // タブを押した・画面の中のリンク・戻る進むでタブが変わった後だけ、タブまで縦にも動かす（開いたときの URL のハッシュでは動かさない）
+  const revealTabRef = useRef(false)
   const [summaryOutOfView, setSummaryOutOfView] = useState(false)
   // 最初の画面の「すべて見る」→ チャートのタブのステージの変遷まで動かす（動かし終えたら false）
   const [stageTimelineFocus, setStageTimelineFocus] = useState(false)
@@ -403,14 +405,19 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
     }
     readTab()
     recordRecentSymbol({ market: 'JP', ticker: displayCode, name: name === '---' ? null : name })
-    window.addEventListener('hashchange', readTab)
+    const onHashChange = () => {
+      revealTabRef.current = true
+      readTab()
+    }
+    window.addEventListener('hashchange', onHashChange)
     return () => {
       if (legacyFocusTimer != null) window.clearTimeout(legacyFocusTimer)
-      window.removeEventListener('hashchange', readTab)
+      window.removeEventListener('hashchange', onHashChange)
     }
   }, [displayCode, name])
 
   const selectTab = (tab: StockDetailTab) => {
+    revealTabRef.current = true
     setActiveTab(tab)
     if (tab === 'fundamental') setFundamentalTab('summary')
     const url = new URL(window.location.href)
@@ -419,6 +426,7 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
   }
 
   const selectFundamentalTab = (tab: FundamentalTab) => {
+    revealTabRef.current = true
     setActiveTab('fundamental')
     setFundamentalTab(tab)
     const url = new URL(window.location.href)
@@ -511,7 +519,7 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
             </div>
           )}
           <div className="min-w-0 flex-1">
-            <StockDetailTabs active={activeTab} onSelect={selectTab} />
+            <StockDetailTabs active={activeTab} onSelect={selectTab} revealOnChange={revealTabRef} />
           </div>
         </div>
       </div>
@@ -568,6 +576,7 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
           quote={displayedQuote}
           active={fundamentalTab}
           onSelect={selectFundamentalTab}
+          revealOnChange={revealTabRef}
         />
       )}
 
@@ -608,16 +617,17 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
   )
 }
 
-// 選んだタブを見える所へ動かす。開いたときは横に並んだタブの中だけ（scrollIntoView は縦にも動くので、
-// 携帯で開くとページがタブまで下がり、銘柄名と終値が隠れていた）。画面の中のリンクなどでタブが
-// 変わったときは、今までどおりタブが見える所まで縦にも動かす（下の方から移っても新しいタブの頭が見える）
-function useActiveTabInView<T>(active: T) {
+// 選んだタブを見える所へ動かす。開いたとき（URL のハッシュでタブが決まるときも）は横に並んだタブの中だけ
+// （scrollIntoView は縦にも動くので、携帯で開くとページがタブまで下がり、銘柄名と終値が隠れていた）。
+// タブを押した・画面の中のリンク・戻る進むで変わったときは、今までどおりタブが見える所まで縦にも動かす
+function useActiveTabInView<T>(active: T, revealOnChange: { readonly current: boolean }) {
   const tabRef = useRef<HTMLButtonElement | null>(null)
   const shown = useRef(active)
   useEffect(() => {
     const tab = tabRef.current
-    if (shown.current !== active) {
-      shown.current = active
+    const changed = shown.current !== active
+    shown.current = active
+    if (changed && revealOnChange.current) {
       tab?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
       return
     }
@@ -632,11 +642,13 @@ function useActiveTabInView<T>(active: T) {
 function StockDetailTabs({
   active,
   onSelect,
+  revealOnChange,
 }: {
   active: StockDetailTab
   onSelect: (tab: StockDetailTab) => void
+  revealOnChange: { readonly current: boolean }
 }) {
-  const activeTabRef = useActiveTabInView(active)
+  const activeTabRef = useActiveTabInView(active, revealOnChange)
   const tabs = [
     { id: 'overview' as const, label: '概要', icon: LayoutDashboard },
     { id: 'chart' as const, label: 'チャート・6ステージ', icon: ChartCandlestick },
@@ -853,14 +865,16 @@ function FundamentalWorkspace({
   quote,
   active,
   onSelect,
+  revealOnChange,
 }: {
   ticker: string
   analysisDate: string | null
   quote: StockQuote | null
   active: FundamentalTab
   onSelect: (tab: FundamentalTab) => void
+  revealOnChange: { readonly current: boolean }
 }) {
-  const activeTabRef = useActiveTabInView(active)
+  const activeTabRef = useActiveTabInView(active, revealOnChange)
   const tabs = [
     { id: 'summary' as const, label: 'サマリー', icon: LayoutDashboard },
     { id: 'performance' as const, label: '業績', icon: TrendingUp },
