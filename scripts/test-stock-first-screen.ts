@@ -175,9 +175,11 @@ assert.match(panels, /営業日\{run\.truncated \? '以上' : ''\} 継続中/)
 assert.match(client, /onShowAllStages=\{\(\) => \{\n\s+selectTab\('chart'\)\n\s+setStageTimelineFocus\(true\)/)
 assert.match(client, /<div id="stage-timeline"[^>]*>\n\s+<StageTimeline\n/, 'StageTimeline は消さずに印を付ける')
 assert.match(client, /const target = document\.getElementById\('stage-timeline'\)\n\s+target\?\.scrollIntoView\(\{ block: 'start' \}\)/)
-// タブは横にだけ動かす（scrollIntoView の block: 'nearest' は携帯で開いたときにページを下げていた）
+// 開いたときはタブを横にだけ動かす（scrollIntoView の block: 'nearest' は携帯で開いたときにページを下げていた）。
+// タブが変わったときだけ、今までどおり縦にも動かす（下の方のリンクから移っても新しいタブの頭が見える）
 assert.doesNotMatch(client, /activeTabRef\.current\?\.scrollIntoView/)
-assert.equal(client.match(/centerTabInStrip\(activeTabRef\.current\)/g)?.length, 2, '個別銘柄とファンダメンタルの 2 つのタブ')
+assert.equal(client.match(/const activeTabRef = useActiveTabInView\(active\)/g)?.length, 2, '個別銘柄とファンダメンタルの 2 つのタブ')
+assert.match(client, /if \(shown\.current !== active\) \{\n\s+shown\.current = active\n\s+tab\?\.scrollIntoView\(\{ behavior: 'auto', block: 'nearest', inline: 'center' \}\)\n\s+return\n\s+\}/)
 assert.match(client, /strip\.scrollTo\(\{ left: strip\.scrollLeft \+ offset - \(strip\.clientWidth - tab\.offsetWidth\) \/ 2, behavior: 'auto' \}\)/)
 // 最初の画面はカードの下、固定の帯（タブ）の上
 assert.ok(client.indexOf('<StockSummaryCard') < client.indexOf('<StockChartStagePanels') && client.indexOf('<StockChartStagePanels') < client.indexOf('<div className="stock-detail-sticky'))

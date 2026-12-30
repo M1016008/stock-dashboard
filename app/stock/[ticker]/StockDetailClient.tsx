@@ -608,13 +608,25 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
   )
 }
 
-// 選んだタブを、横に並んだタブの中だけで真ん中へ動かす。scrollIntoView は縦にも動くので、
-// 携帯で開いたとき（タブが画面の下にある）にページがタブまで下がり、銘柄名と終値が隠れていた
-function centerTabInStrip(tab: HTMLElement | null) {
-  const strip = tab?.parentElement
-  if (!tab || !strip || strip.scrollWidth <= strip.clientWidth) return
-  const offset = tab.getBoundingClientRect().left - strip.getBoundingClientRect().left
-  strip.scrollTo({ left: strip.scrollLeft + offset - (strip.clientWidth - tab.offsetWidth) / 2, behavior: 'auto' })
+// 選んだタブを見える所へ動かす。開いたときは横に並んだタブの中だけ（scrollIntoView は縦にも動くので、
+// 携帯で開くとページがタブまで下がり、銘柄名と終値が隠れていた）。画面の中のリンクなどでタブが
+// 変わったときは、今までどおりタブが見える所まで縦にも動かす（下の方から移っても新しいタブの頭が見える）
+function useActiveTabInView<T>(active: T) {
+  const tabRef = useRef<HTMLButtonElement | null>(null)
+  const shown = useRef(active)
+  useEffect(() => {
+    const tab = tabRef.current
+    if (shown.current !== active) {
+      shown.current = active
+      tab?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
+      return
+    }
+    const strip = tab?.parentElement
+    if (!tab || !strip || strip.scrollWidth <= strip.clientWidth) return
+    const offset = tab.getBoundingClientRect().left - strip.getBoundingClientRect().left
+    strip.scrollTo({ left: strip.scrollLeft + offset - (strip.clientWidth - tab.offsetWidth) / 2, behavior: 'auto' })
+  }, [active])
+  return tabRef
 }
 
 function StockDetailTabs({
@@ -624,10 +636,7 @@ function StockDetailTabs({
   active: StockDetailTab
   onSelect: (tab: StockDetailTab) => void
 }) {
-  const activeTabRef = useRef<HTMLButtonElement | null>(null)
-  useEffect(() => {
-    centerTabInStrip(activeTabRef.current)
-  }, [active])
+  const activeTabRef = useActiveTabInView(active)
   const tabs = [
     { id: 'overview' as const, label: '概要', icon: LayoutDashboard },
     { id: 'chart' as const, label: 'チャート・6ステージ', icon: ChartCandlestick },
@@ -851,10 +860,7 @@ function FundamentalWorkspace({
   active: FundamentalTab
   onSelect: (tab: FundamentalTab) => void
 }) {
-  const activeTabRef = useRef<HTMLButtonElement | null>(null)
-  useEffect(() => {
-    centerTabInStrip(activeTabRef.current)
-  }, [active])
+  const activeTabRef = useActiveTabInView(active)
   const tabs = [
     { id: 'summary' as const, label: 'サマリー', icon: LayoutDashboard },
     { id: 'performance' as const, label: '業績', icon: TrendingUp },
