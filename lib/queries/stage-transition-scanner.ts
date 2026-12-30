@@ -466,23 +466,25 @@ export async function getTodayStageChanges(
   result.date = range.endDate
   result.previousDate = range.previousMarketDate
   result.computedAt = numberOrNull(stats?.computed_at)
-  result.universeCount = Number(stats?.complete_count ?? 0)
   const filter = input.onlyTickers
-  if (filter) {
-    // 上の帯の「対象 N 銘柄」も絞った後の数にする（⑤ U-T1、③ と 12/30 に決めた）。数える条件は上の COUNT と同じで、
-    // 変化の行と同じ allows を足す。onlyTickers が無い時（日本株と今の呼び方）は上の COUNT のまま。
+  // onlyTickers がある時は、帯の数も絞った後の数にする（⑤ U-T1、③ と 12/30 に決めた）。数える条件は completeStats の COUNT と同じで、
+  // 変化の行と同じ allows を足す。onlyTickers が無い時（日本株と今の呼び方）は COUNT のまま。
+  const allowedCount = async (date: string) => {
+    if (!filter) return null
     const complete = await executor.all<{ ticker: string }>(
       `SELECT snap.ticker
        FROM daily_snapshots AS snap
        LEFT JOIN ticker_universe AS uni ON uni.ticker = snap.ticker
        WHERE snap.date = ? AND ${stageCodeSql('snap')} IS NOT NULL ${activeOnly ? 'AND uni.active = 1' : ''} ${universeSql}`,
-      [range.endDate, ...universe.params],
+      [date, ...universe.params],
     )
-    result.universeCount = complete.filter((row) => filter.allows(row.ticker)).length
+    return complete.filter((row) => filter.allows(row.ticker)).length
   }
+  result.universeCount = (await allowedCount(range.endDate)) ?? Number(stats?.complete_count ?? 0)
   if (!range.previousMarketDate) return result
   // 前の営業日を同じ数え方で（書いている途中の日を「済み」と言わないため）
-  result.previousUniverseCount = Number((await completeStats(range.previousMarketDate))?.complete_count ?? 0)
+  result.previousUniverseCount = (await allowedCount(range.previousMarketDate))
+    ?? Number((await completeStats(range.previousMarketDate))?.complete_count ?? 0)
 
   const rows = await executor.all<RawTodayStageChangeRow>(
     `WITH latest_codes AS MATERIALIZED (

@@ -52,8 +52,8 @@ const now = new Date(Date.parse('2026-12-30T08:00:00+09:00'))
 const okLoad = (rows: TodayStageChangeInputRow[], extra: Partial<TodayStageChanges> = {}): TodayLoad => ({
   failed: false,
   changes: {
-    status: 'ok', date: '2026-12-29', previousDate: '2026-12-26', priceDate: '2026-12-29', computedAt: Date.parse('2026-12-30T07:10:00+09:00') / 1000,
-    universeCount: 5210, minTurnover: 1e6, excludedByFilter: 0, summary: summarizeTodayStageChanges(rows, 1e6), ...extra,
+    status: 'ok', date: '2026-12-29', previousDate: '2026-12-26', priceDate: '2026-12-29', priceCount: 5480, previousPriceCount: 5476, computedAt: Date.parse('2026-12-30T07:10:00+09:00') / 1000,
+    universeCount: 5210, previousUniverseCount: 5207, minTurnover: 1e6, excludedByFilter: 0, summary: summarizeTodayStageChanges(rows, 1e6), ...extra,
   },
 })
 const usRow = (ticker: string, fromCode: string, toCode: string): TodayStageChangeInputRow =>

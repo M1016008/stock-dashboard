@@ -61,10 +61,12 @@ async function run() {
 
   const without = await getTodayStageChanges(base, executor)
   assert.equal(without.universeCount, 5, 'onlyTickers が無い時は今の COUNT のまま（ETF も入る）')
+  assert.equal(without.previousUniverseCount, 5, '前の営業日も今の COUNT のまま（AAPL・MSFT・SPY・QQQ・TSLA）')
   assert.equal(without.excludedByFilter, 0)
 
   const withFilter = await getTodayStageChanges({ ...base, onlyTickers }, executor)
   assert.equal(withFilter.universeCount, 3, '株だけ・6 桁がそろう・active（AAPL・MSFT・NVDA）')
+  assert.equal(withFilter.previousUniverseCount, 3, '前の営業日も同じ絞りで数える（AAPL・MSFT・TSLA）')
   assert.equal(withFilter.excludedByFilter, 1, '変化の行も同じ allows で落とす（SPY）')
   assert.deepEqual(withFilter.summary.improved.first.map((item) => item.ticker), ['AAPL'])
 
