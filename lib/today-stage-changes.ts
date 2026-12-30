@@ -31,7 +31,7 @@ export interface TodayStageChangeItem {
   close: number | null
   /** close ÷ previous market date close − 1; null when either close is missing. */
   changeRate: number | null
-  /** close × shares_outstanding, the market_cap formula of app/api/screener/route.ts. */
+  /** close × shares_outstanding when both are above 0, like lib/server/integrated-screener-serving.ts:445; else null. */
   marketCap: number | null
   averageTurnover20: number
 }
@@ -130,7 +130,7 @@ export function summarizeTodayStageChanges(
       entered: axes.some((axis) => axis.to === target),
       close,
       changeRate: close != null && previousClose != null && previousClose > 0 ? close / previousClose - 1 : null,
-      marketCap: close != null && shares != null ? close * shares : null,
+      marketCap: close != null && close > 0 && shares != null && shares > 0 ? close * shares : null,
       averageTurnover20: turnover,
     })
   }

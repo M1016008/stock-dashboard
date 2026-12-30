@@ -1,5 +1,6 @@
 import { execAll, execGet, type Args } from '@/lib/db/client'
 import { universeSqlCondition, type UniverseFilterValue } from '@/lib/market-universe'
+import { usInvestableSymbolSql } from '@/lib/us-symbol-quality'
 import { summarizeTodayStageChanges, type TodayStageChanges } from '@/lib/today-stage-changes'
 import {
   STAGE_TRANSITION_AVERAGE_SESSIONS,
@@ -381,8 +382,11 @@ export interface TodayStageChangesInput {
   /** 20-session average turnover floor (P1), in yen or dollars. */
   minTurnover: number
   universeFilter?: UniverseFilterValue
-  /** JP keeps the active universe; US passes false like app/api/us/hex/transitions/route.ts. */
+  /** Only active ticker_universe rows (default true). The page reads only the latest day, so the
+   *  point-in-time reason the US transition search passes false does not apply here. */
   requireActiveTicker?: boolean
+  /** US: also drop test and malformed symbols, like the US 6-stage screen (lib/server/us-hex-serving.ts). */
+  usInvestableOnly?: boolean
 }
 
 type RawTodayStageChangeRow = {
@@ -432,7 +436,7 @@ export async function getTodayStageChanges(
 
   const activeOnly = input.requireActiveTicker !== false
   const universe = universeSqlCondition('snap.ticker', input.universeFilter ?? null)
-  const universeSql = universe.sql ? `AND ${universe.sql}` : ''
+  const universeSql = `${universe.sql ? `AND ${universe.sql}` : ''} ${input.usInvestableOnly ? `AND ${usInvestableSymbolSql('snap.ticker')}` : ''}`
   const stats = await executor.get<{ complete_count: number | null; computed_at: number | null }>(
     `SELECT COUNT(CASE WHEN ${stageCodeSql('snap')} IS NOT NULL ${activeOnly ? 'AND uni.active = 1' : ''} ${universeSql} THEN 1 END) AS complete_count,
             MAX(snap.computed_at) AS computed_at

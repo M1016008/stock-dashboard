@@ -144,6 +144,18 @@ async function run() {
   assert.deepEqual([unchanged.status, unchanged.previousDate, unchanged.universeCount], ['ok', PREV, 1], 'no change is not "no snapshots"')
   assert.deepEqual(Object.values(unchanged.summary.counts), [0, 0, 0, 0, 0, 0, 0])
 
+  // 米国株: active で、試験用・形のおかしい記号を除く（米国株の 6 ステージの画面と同じ）。発行株数 0 は時価総額なし
+  const usDb = createDb()
+  usDb.seed('AAPL', '111111', { prev: '211111', shares: 1e9 })
+  usDb.seed('ATEST1', '111111', { prev: '211111', shares: 1e12 })
+  usDb.seed('1234567', '111111', { prev: '211111', shares: 1e12 })
+  usDb.seed('OLDCO', '111111', { prev: '211111', shares: 1e12, active: 0 })
+  usDb.seed('ZERO', '111111', { prev: '211111', shares: 0 })
+  const usOnly = await getTodayStageChanges({ minTurnover: 1e8, requireActiveTicker: true, usInvestableOnly: true }, usDb.executor)
+  assert.equal(usOnly.universeCount, 2, 'AAPL and ZERO')
+  assert.deepEqual(tickers(usOnly.summary.improved.first), ['AAPL', 'ZERO'])
+  assert.deepEqual([usOnly.summary.improved.first[1].marketCap, usOnly.summary.counts.missingMarketCap], [null, 1], 'zero shares has no market cap')
+
   const pure = summarizeTodayStageChanges([
     { ticker: 'X1', name: 'X1', fromCode: '11111', toCode: '211111', close: 1, previousClose: 1, sharesOutstanding: 1, averageTurnover20: 1 },
     { ticker: 'X2', name: 'X2', fromCode: '111111', toCode: '211111', close: 1, previousClose: 0, sharesOutstanding: null, averageTurnover20: 0 },
