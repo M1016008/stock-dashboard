@@ -135,8 +135,8 @@ for (const row of rows) {
       // Owner 12/31 (4005・6861 C/F): a label moved down never passes another box on its way.
       if (spot.leader) {
         const passed = layout.nodes.find((other) => other !== placed && other.x < left + width && left < other.x + layout.nodeWidth
-          && ((other.y >= placed.y + placed.height - 0.5 && other.y + other.height <= spot.top - 11 + 0.5)
-            || (other.y + other.height <= placed.y + 0.5 && other.y >= spot.top + 17 - 0.5)))
+          && ((other.y + other.height > placed.y + placed.height + 0.5 && other.y + other.height <= spot.top - 11 + 0.5)
+            || (other.y < placed.y - 0.5 && other.y >= spot.top + 17 - 0.5)))
         assert.ok(!passed, `${where} ${placed.node.id} passes ${passed?.node.id}`)
       }
       // Above the top or past the bottom, the screen makes the picture taller; nothing is cut off at the top.

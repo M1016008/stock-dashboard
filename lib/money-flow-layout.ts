@@ -225,7 +225,9 @@ export function placeLabels(nodes: PlacedNode[], nw: number, widthOf: (node: Pla
     const passes = (spot: LabelSpot) => {
       const mine = box(spot, width)
       return [...rects].some(([id, rect]) => id !== placed.node.id && rect[0] < mine[1] && mine[0] < rect[1]
-        && ((rect[2] >= placed.y + placed.height - 0.5 && rect[3] <= mine[2] + 0.5) || (rect[3] <= placed.y + 0.5 && rect[2] >= mine[3] - 0.5)))
+        // Down: a bar whose bottom edge lies between this bar's bottom and the name; up: whose top edge lies between
+        // the name and this bar's top (a bar that only partly overlaps this one counts too, Codex PRC1-r3).
+        && ((rect[3] > placed.y + placed.height + 0.5 && rect[3] <= mine[2] + 0.5) || (rect[2] < placed.y - 0.5 && rect[2] >= mine[3] - 0.5)))
     }
     if (chosen.leader && passes(chosen)) {
       // Moving up instead, under the same rule, before giving the name to the list.
