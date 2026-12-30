@@ -96,6 +96,16 @@ async function main(): Promise<void> {
     const horizons = await client.execute('SELECT horizon_days, COUNT(*) AS n FROM ml_predictions GROUP BY horizon_days ORDER BY horizon_days')
     assert.deepEqual(horizons.rows.map((row) => [Number(row.horizon_days), Number(row.n)]), [[10, 6], [20, 6]])
 
+    // All-ticker probabilities (T5a): every ticker for 10 and 20 days, as partial days (no J-Quants row count here).
+    const probabilities = await client.execute('SELECT horizon_days, COUNT(*) AS n FROM ml_probability_daily WHERE model_family = 1 GROUP BY horizon_days ORDER BY horizon_days')
+    assert.deepEqual(probabilities.rows.map((row) => [Number(row.horizon_days), Number(row.n)]), [[10, 3], [20, 3]])
+    const probabilityRuns = await client.execute('SELECT horizon_days, status, up_model_name FROM ml_probability_runs ORDER BY horizon_days')
+    assert.deepEqual(probabilityRuns.rows.map((row) => [Number(row.horizon_days), String(row.status), String(row.up_model_name)]),
+      [[10, 'partial', 'ma_stage_up_h10_test'], [20, 'partial', 'ma_stage_up_h20_test']])
+    const h10Probabilities = async () => (await client.execute('SELECT ticker, up_prob_pm, down_prob_pm FROM ml_probability_daily WHERE horizon_days = 10 ORDER BY ticker'))
+      .rows.map((row) => [String(row.ticker), Number(row.up_prob_pm), Number(row.down_prob_pm)])
+    const firstH10 = await h10Probabilities()
+
     // A rerun with a different model (for example a weekly rollback) replaces the set instead of merging it.
     await client.execute(`UPDATE ml_models SET weights_json = ? WHERE horizon_days = 10`, [JSON.stringify(ML_FEATURE_NAMES.map(() => 0))])
     await client.execute(`UPDATE ml_models SET intercept = 5 WHERE horizon_days = 10`)
@@ -107,6 +117,7 @@ async function main(): Promise<void> {
     runScript('scripts/batch-ml-candidates.ts', { ML_CANDIDATE_LIMIT: '2' })
     const rerun = await client.execute('SELECT direction, COUNT(*) AS n, MAX(rank) AS maxRank, SUM(ticker = \'STALE\') AS stale FROM ml_predictions WHERE horizon_days = 10 GROUP BY direction ORDER BY direction')
     assert.deepEqual(rerun.rows.map((row) => [String(row.direction), Number(row.n), Number(row.maxRank), Number(row.stale)]), [['down', 2, 2, 0], ['up', 2, 2, 0]])
+    assert.deepEqual(await h10Probabilities(), firstH10, 'a rerun with changed weights keeps the first recorded probabilities')
 
     runScript('scripts/batch-ml-candidates.ts')
 
