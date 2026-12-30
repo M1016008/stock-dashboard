@@ -98,24 +98,32 @@ function triggerStatus(value: string | null): WatchlistSourceStatus {
 
 /** 日本株だけ：保存した条件（saved_screening_*）と条件トリガー（trigger_*、market='JP'）の最新の当てはめ。 */
 async function readConditions(executor: WatchlistQueryExecutor, tickers: readonly string[]) {
+  // 日付と当てはまった銘柄は、今の版の最新の「済んだ」当てはめから読む（失敗・途中の回があっても前の済んだ回を見せ、遅れとして出す）。
+  // 状態は、今の版の最新の当てはめ（済んだかどうかを問わない）から読む。
   const [saved, triggers] = await Promise.all([
-    executor.all<{ id: string; name: string; evaluation_id: string | null; as_of: string | null; status: string | null; previous_evaluation_id: string | null; previous_as_of: string | null; evaluated_at: number | null }>(`
-      SELECT d.id, d.name, e.evaluation_id, e.as_of, e.status, e.previous_evaluation_id, e.previous_as_of, e.evaluated_at
+    executor.all<{ id: string; name: string; evaluation_id: string | null; as_of: string | null; previous_evaluation_id: string | null; previous_as_of: string | null; latest_status: string | null }>(`
+      SELECT d.id, d.name, e.evaluation_id, e.as_of, e.previous_evaluation_id, e.previous_as_of,
+        (SELECT e3.status FROM saved_screening_evaluations e3
+         WHERE e3.definition_id = d.id AND e3.definition_version = d.definition_version
+         ORDER BY e3.as_of DESC, e3.evaluated_at DESC LIMIT 1) AS latest_status
       FROM saved_screening_definitions d
       LEFT JOIN saved_screening_evaluations e ON e.evaluation_id = (
         SELECT e2.evaluation_id FROM saved_screening_evaluations e2
-        WHERE e2.definition_id = d.id AND e2.definition_version = d.definition_version
+        WHERE e2.definition_id = d.id AND e2.definition_version = d.definition_version AND e2.status = 'completed'
         ORDER BY e2.as_of DESC, e2.evaluated_at DESC LIMIT 1
       )
       WHERE d.active = 1
       ORDER BY d.name, d.id
     `),
-    executor.all<{ id: string; name: string; evaluation_id: string | null; resolved_as_of: string | null; status: string | null; completed_at: number | null }>(`
-      SELECT d.id, d.name, e.id AS evaluation_id, e.resolved_as_of, e.status, e.completed_at
+    executor.all<{ id: string; name: string; evaluation_id: string | null; resolved_as_of: string | null; latest_status: string | null }>(`
+      SELECT d.id, d.name, e.id AS evaluation_id, e.resolved_as_of,
+        (SELECT e3.status FROM trigger_evaluations e3
+         WHERE e3.market = 'JP' AND e3.definition_id = d.id AND e3.evaluation_version = d.evaluation_version
+         ORDER BY e3.resolved_as_of DESC, e3.created_at DESC LIMIT 1) AS latest_status
       FROM trigger_definitions d
       LEFT JOIN trigger_evaluations e ON e.id = (
         SELECT e2.id FROM trigger_evaluations e2
-        WHERE e2.market = 'JP' AND e2.definition_id = d.id AND e2.evaluation_version = d.evaluation_version
+        WHERE e2.market = 'JP' AND e2.definition_id = d.id AND e2.evaluation_version = d.evaluation_version AND e2.status = 'COMPLETED'
         ORDER BY e2.resolved_as_of DESC, e2.created_at DESC LIMIT 1
       )
       WHERE d.market = 'JP' AND d.archived_at IS NULL
@@ -124,18 +132,18 @@ async function readConditions(executor: WatchlistQueryExecutor, tickers: readonl
   ])
   const definitions: WatchlistConditionDefinition[] = [
     ...saved.map((row) => ({
-      kind: 'saved_screening' as const, id: row.id, name: row.name, asOf: row.as_of, status: savedStatus(row.status),
+      kind: 'saved_screening' as const, id: row.id, name: row.name, asOf: row.as_of, status: savedStatus(row.latest_status),
       baseline: row.evaluation_id != null && row.previous_evaluation_id == null, previousAsOf: row.previous_as_of,
     })),
     ...triggers.map((row) => ({
-      kind: 'trigger' as const, id: row.id, name: row.name, asOf: row.resolved_as_of, status: triggerStatus(row.status),
+      kind: 'trigger' as const, id: row.id, name: row.name, asOf: row.resolved_as_of, status: triggerStatus(row.latest_status),
       baseline: false, previousAsOf: null,
     })),
   ]
   const hits = new Map<string, WatchlistConditionHit[]>()
   const push = (ticker: string, hit: WatchlistConditionHit) => hits.set(ticker, [...(hits.get(ticker) ?? []), hit])
-  const savedDone = saved.filter((row) => row.status === 'completed' && row.evaluation_id && row.as_of)
-  const triggerDone = triggers.filter((row) => row.status === 'COMPLETED' && row.evaluation_id && row.resolved_as_of)
+  const savedDone = saved.filter((row) => row.evaluation_id && row.as_of)
+  const triggerDone = triggers.filter((row) => row.evaluation_id && row.resolved_as_of)
   if (tickers.length > 0 && savedDone.length > 0) {
     const ids = savedDone.map((row) => row.evaluation_id as string)
     const members = await executor.all<{ evaluation_id: string; ticker: string; status: string }>(`
@@ -270,7 +278,7 @@ export async function getWatchlistChanges(
     },
     conditionDefinitions,
     conditionsCurrent: market === 'JP' && conditionDefinitions.length > 0 && conditionDefinitions.every(
-      (definition) => definition.status === 'ok' && definition.asOf === tradeDate,
+      (definition) => definition.asOf === tradeDate,
     ),
     tickers: tickers.map((ticker) => {
       const rows = stages.rows.get(ticker) ?? []

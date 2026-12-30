@@ -267,9 +267,20 @@ async function jpTests() {
 
   // 失敗した当てはめ・条件が 1 つも無い
   run("INSERT INTO trigger_evaluations VALUES ('trig-a-3', 'trig-a', 'JP', 3, '2026-12-30', NULL, 'FAILED', 1798800000)")
-  const failed = await getWatchlistChanges({ market: 'JP', tickers: [] }, executor)
+  run("INSERT INTO saved_screening_evaluations VALUES ('saved-a:v2:next', 'saved-a', 2, 1798800000, '2026-12-30', 'saved-a:v2:now', ?, 'running')", LATEST)
+  const failed = await getWatchlistChanges({ market: 'JP', tickers: ['7203', '6758'] }, executor)
   assert.equal(failed.sources.conditions.status, 'failed')
-  assert.deepEqual(failed.tickers, [])
+  const failedDefinitions = new Map(failed.conditionDefinitions.map((definition) => [definition.id, definition]))
+  assert.deepEqual([failedDefinitions.get('trig-a')?.asOf, failedDefinitions.get('trig-a')?.status], [LATEST, 'failed'], '失敗した回の日ではなく、前の済んだ回の日')
+  assert.deepEqual([failedDefinitions.get('saved-a')?.asOf, failedDefinitions.get('saved-a')?.status], [LATEST, 'running'], '途中の回の日ではなく、前の済んだ回の日')
+  assert.equal(failed.sources.conditions.valueDate, LATEST)
+  assert.equal(failed.conditionsCurrent, false)
+  assert.deepEqual(
+    (failed.tickers.find((row) => row.ticker === '6758')?.conditions ?? []).map((hit) => `${hit.id}:${hit.membership}:${hit.asOf}`).sort(),
+    [`saved-a:stay:${LATEST}`, `trig-a:new:${LATEST}`],
+    '当てはまった銘柄も前の済んだ回から読む',
+  )
+  assert.deepEqual((await getWatchlistChanges({ market: 'JP', tickers: [] }, executor)).tickers, [])
   const empty = createDb()
   const none = await getWatchlistChanges({ market: 'JP', tickers: ['7203'] }, empty.executor)
   assert.equal(none.tradeDate, null)

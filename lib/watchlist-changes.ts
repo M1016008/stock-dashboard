@@ -209,8 +209,9 @@ export interface WatchlistConditionDefinition {
   kind: WatchlistConditionKind
   id: string
   name: string
-  /** 最新の当てはめの日。まだ一度も無ければ null。 */
+  /** 今の版の最新の済んだ当てはめの日。まだ一度も済んでいなければ null。 */
   asOf: string | null
+  /** 今の版の最新の当てはめ（済んだかを問わない）の状態。失敗・途中なら asOf は前の済んだ回の日のまま。 */
   status: WatchlistSourceStatus
   /** 前回の当てはめが無い（保存した条件を直した後の初回）。この回は全部「続けて」で「新しく」が出ない。 */
   baseline: boolean
@@ -246,7 +247,7 @@ export interface WatchlistChangesResult {
   previousStageDate: string | null
   sources: Record<'price' | 'stage' | 'conditions' | 'earnings' | 'ml', WatchlistSource>
   conditionDefinitions: WatchlistConditionDefinition[]
-  /** 全部の条件の最新の当てはめが取引日の分で済んだ（日本株だけ。米国株はいつも false）。 */
+  /** 全部の条件に、取引日の済んだ当てはめがある（日本株だけ。米国株はいつも false）。 */
   conditionsCurrent: boolean
   tickers: WatchlistTickerChange[]
 }
