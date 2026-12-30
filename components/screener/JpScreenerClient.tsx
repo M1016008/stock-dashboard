@@ -1807,7 +1807,7 @@ const RESULT_VIEW_COLUMNS: Record<Exclude<TableView, 'all'>, ReadonlySet<string>
   compact: new Set(['stock', 'stage', 'price', 'changePercent', 'shortTermCheck', 'physicalStatus', 'sma200Angle', 'physicalMomentumScore']),
   core: new Set([
     'stock', 'marketSegment', 'sectorLarge', 'sector33', 'majorCategory', 'stage', 'sparkline20d', 'price', 'changePercent', 'return20d', 'volume', 'turnover', 'marketCap',
-    'probUp10', 'probDown10', 'probUp20', 'probDown20',
+    'probUp20', 'probDown20', 'probUp10', 'probDown10',
     'shortTermCheck', 'physicalStatus', 'subIndustry', 'sma200Angle', 'physicalMomentumScore', 'physicalForceScore', 'physicalEnergyScore',
   ]),
 }
@@ -1931,11 +1931,12 @@ function resultColumns(view: TableView, context: {
       title: (row) => marketCapMissingReason(row) ?? undefined,
       cell: (row) => formatLargeJp(row.marketCap != null && row.marketCap > 0 ? row.marketCap : null),
     },
-    // 見本の案D の右端の 4 列（③ T5b）。上昇は薄い赤・下落は薄い青の棒（株価の上がり下がりの濃い赤・青とは分ける）
-    prob('probUp10', '上昇確率10日', 10, '#d9898a'),
-    prob('probDown10', '下落確率10日', 10, '#7fa7d6'),
-    prob('probUp20', '上昇確率20日', 20, '#d9898a', true),
+    // 見本の案D の右端の 4 列（③ T5b）。上昇は薄い赤・下落は薄い青の棒（株価の上がり下がりの濃い赤・青とは分ける）。
+    // 20 日を先、10 日を後（12/30 オーナー）
+    prob('probUp20', '上昇確率20日', 20, '#d9898a'),
     prob('probDown20', '下落確率20日', 20, '#7fa7d6'),
+    prob('probUp10', '上昇確率10日', 10, '#d9898a', true),
+    prob('probDown10', '下落確率10日', 10, '#7fa7d6'),
     { key: 'shortTermCheck', label: '短期チェック', group: OTHER, sortKey: 'shortTermCheckScore', width: 'w-[152px]', cell: (row) => <ShortTermCheckBadge row={row} /> },
     { key: 'physicalStatus', label: '物理状態', group: OTHER, sortKey: 'physicalStatusScore', width: 'w-[140px]', cell: (row) => <PhysicalStatusBadge row={row} /> },
     {
@@ -2011,11 +2012,16 @@ function resultColumns(view: TableView, context: {
     },
     {
       key: 'earningsLastDate', label: '前回決算', group: OTHER, sortKey: 'earningsLastDate', width: 'w-[124px]',
+      // 1 行に収める（「全列」の行の高さを「主要」とそろえる、12/30 オーナー）。入らない字は省略し、乗せると全部出る
+      title: (row) => {
+        const lastEarnings = earningsLastDisplay(row)
+        return `${row.earningsLastDate ?? lastEarnings.label}・${lastEarnings.badge}\n${lastEarnings.title}`
+      },
       cell: (row) => {
         const lastEarnings = earningsLastDisplay(row)
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'flex-start', padding: '4px 0' }}>
-            <span style={{
+          <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap">
+            <span className="shrink-0" style={{
               fontFamily: row.earningsLastDate ? 'var(--font-mono)' : undefined,
               fontSize: '11px',
               color: row.earningsLastDate ? 'var(--text-secondary)' : lastEarnings.color,
@@ -2023,8 +2029,8 @@ function resultColumns(view: TableView, context: {
             }}>
               {row.earningsLastDate ?? lastEarnings.label}
             </span>
-            <span title={lastEarnings.title} style={earningsBadgeStyle(lastEarnings)}>{lastEarnings.badge}</span>
-          </div>
+            <span className="min-w-0 truncate" style={earningsBadgeStyle(lastEarnings)}>{lastEarnings.badge}</span>
+          </span>
         )
       },
     },
@@ -2039,33 +2045,24 @@ function resultColumns(view: TableView, context: {
     },
     {
       key: 'earningsNextDate', label: '次回決算', group: OTHER, sortKey: 'earningsNextDate', width: 'w-[156px]',
+      // 1 行に収める（日付と札だけ。時刻と前場・後場は乗せると出る。12/30 オーナー）
+      title: (row) => {
+        const nextEarnings = earningsNextDisplay(row)
+        return `${row.earningsNextDate ?? nextEarnings.label}${earningsNextTimeText(row)}・${nextEarnings.badge}\n${nextEarnings.title}`
+      },
       cell: (row) => {
         const nextEarnings = earningsNextDisplay(row)
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'flex-start', padding: '4px 0' }}>
-            <span style={{
+          <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap">
+            <span className="shrink-0" style={{
               fontFamily: row.earningsNextDate ? 'var(--font-mono)' : undefined,
               fontSize: '11px',
               color: row.earningsNextDate ? 'var(--text-secondary)' : 'var(--text-muted)',
             }}>
               {row.earningsNextDate ?? nextEarnings.label}
             </span>
-            {row.earningsNextDate && (
-              <span style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: '10px',
-                color: row.earningsNextTimeKind === 'predicted' ? '#b45309' : 'var(--text-secondary)',
-                fontWeight: 700,
-              }}>
-                {row.earningsNextTime
-                  ? `${row.earningsNextTime}${row.earningsNextTimeKind === 'predicted' ? '頃（予想）' : ''}`
-                  : '時刻未定'}
-                {' / '}
-                {earningsTimeBucketLabel((row.earningsNextTimeBucket ?? 'unknown') as EarningsTimeBucket)}
-              </span>
-            )}
-            <span title={nextEarnings.title} style={earningsBadgeStyle(nextEarnings)}>{nextEarnings.badge}</span>
-          </div>
+            <span className="min-w-0 truncate" style={earningsBadgeStyle(nextEarnings)}>{nextEarnings.badge}</span>
+          </span>
         )
       },
     },
@@ -2080,6 +2077,15 @@ function resultColumns(view: TableView, context: {
   if (view === 'all') return columns
   const keys = RESULT_VIEW_COLUMNS[view]
   return columns.filter((column) => keys.has(column.key))
+}
+
+// 次回決算の時刻と前場・後場（欄の title に出す）。日付が無ければ空
+function earningsNextTimeText(row: StockRow): string {
+  if (!row.earningsNextDate) return ''
+  const time = row.earningsNextTime
+    ? `${row.earningsNextTime}${row.earningsNextTimeKind === 'predicted' ? '頃（予想）' : ''}`
+    : '時刻未定'
+  return ` ${time} / ${earningsTimeBucketLabel((row.earningsNextTimeBucket ?? 'unknown') as EarningsTimeBucket)}`
 }
 
 function earningsBadgeStyle(display: { color: string; border: string; background: string }): React.CSSProperties {
@@ -2323,13 +2329,19 @@ function shortTermFilterChipStyle(label: ShortTermCheckLabel, active: boolean): 
   }
 }
 
-// 確率の欄（見本の案D）: 52px の薄い溝に棒（50% で満ちる）と、整数の %。値が無ければ「—」
+// 確率の欄（見本の案D）: 52px の薄い溝に棒と、整数の %。値が無ければ「—」。
+// 棒は 0〜100% の目盛り（12/30 オーナー：50% で満ちると 51% と 57% が同じ長さになる）。0 より大きい値は 2px 以上
+function probabilityBarWidth(value: number): number {
+  if (!(value > 0)) return 0
+  return Math.max(2, Math.round(Math.min(100, value) / 100 * 52))
+}
+
 function ProbabilityCell({ value, color }: { value: number | null; color: string }) {
   if (value == null || !Number.isFinite(value)) return <span className="block text-right">{NO_VALUE}</span>
   return (
     <span className="flex items-center justify-end gap-[6px]">
       <span className="block h-[6px] w-[52px] overflow-hidden rounded-[3px] bg-[#edf0f4]" aria-hidden="true">
-        <span className="block h-[6px] rounded-[3px]" style={{ width: `${Math.min(52, Math.round(value / 50 * 52))}px`, background: color }} />
+        <span className="block h-[6px] rounded-[3px]" style={{ width: `${probabilityBarWidth(value)}px`, background: color }} />
       </span>
       <span className="inline-block w-[32px] text-right font-mono">{Math.round(value)}%</span>
     </span>
