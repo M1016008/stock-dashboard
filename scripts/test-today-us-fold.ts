@@ -60,13 +60,13 @@ const usRow = (ticker: string, fromCode: string, toCode: string): TodayStageChan
   ({ ticker, name: `Stock ${ticker}`, fromCode, toCode, close: 110, previousClose: 100, sharesOutstanding: 1e9, averageTurnover20: 5e7 })
 const rows = [usRow('AAA', '333333', '133333'), usRow('BBB', '222232', '122212'), usRow('CCC', '111111', '411111'), usRow('DDD', '211111', '121111')]
 const load = okLoad(rows, { excludedByFilter: 7 })
-const items = todayStatusItems('US', load, now)
-assert.deepEqual(items.map((item) => item.key), ['price', 'stage', 'conditions', 'ml'], 'P4 の帯の並び（前提）')
-assert.deepEqual(usTodayBandItems(items).map((item) => item.key), ['price', 'stage'])
+const bandItems = todayStatusItems('US', load, now)
+assert.deepEqual(bandItems.map((item) => item.key), ['price', 'stage', 'conditions', 'ml'], 'P4 の帯の並び（前提）')
+assert.deepEqual(usTodayBandItems(bandItems).map((item) => item.key), ['price', 'stage'])
 
 // 米国株の本体（案 B）：たたむ 1 行と全幅の ①。② ③ の箱・携帯の 3 枚・日経平均の行は無い
 const floor = parseTurnoverFloor('US', undefined)
-const layout = renderToStaticMarkup(createElement(TodayUsLayout, { floor, load, item: items[1], savedTriggerCount: 4, jpHref: '/today' }))
+const layout = renderToStaticMarkup(createElement(TodayUsLayout, { floor, load, item: bandItems[1], savedTriggerCount: 4, jpHref: '/today' }))
 assert.ok(layout.indexOf('米国株に無いもの') < layout.indexOf('id="today-stage"'), 'たたむ 1 行が ① より上')
 assert.match(layout, /保存した条件トリガー 4 個は/)
 for (const absent of ['id="today-conditions"', 'id="today-ml"', 'href="#today-', '前の日の日経平均の内訳']) assert.ok(!layout.includes(absent), absent)
