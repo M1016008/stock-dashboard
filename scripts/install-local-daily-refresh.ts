@@ -6,6 +6,7 @@
 // pipeline complete and repeatable.
 
 import { spawnSync } from 'node:child_process'
+import { US_UPDATE_SCHEDULE_TEXT } from '@/lib/server/us-update-schedule'
 
 type Step = {
   name: string
@@ -122,7 +123,7 @@ console.log('JP heavy derived serving refresh: 21:10 JST window only, latest 60 
 console.log('JP classification CSV: daily 16:05/16:15/16:30/17:00/18:00 JST plus six-hour recovery')
 console.log('Kabutan dashboard news: every 60 minutes')
 console.log('Kabutan themes: daily 21:00 JST, recovery checks 22:00/23:00, waits safely for the DB writer')
-console.log('US prices/analytics/ML: Tue-Sat 06:30, 10:30 JST')
+console.log(`US prices/analytics/ML: ${US_UPDATE_SCHEDULE_TEXT}`)
 console.log('JP ML serving: Mon-Fri 03:00 JST, JP exchange holidays skipped')
 console.log('JP ML freshness guard: Mon-Sat 00:15, 05:15, 08:15 JST')
 console.log('All-data recovery guard: after login and every 30 minutes; stale services only')

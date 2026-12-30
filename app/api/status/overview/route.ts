@@ -11,6 +11,7 @@ import {
 } from '@/lib/db/us-analytics'
 import { expectedLatestTradingDate } from '@/lib/server/data-freshness'
 import { runningJobIsVisible } from '@/lib/server/running-job-health'
+import { loadUsDailyUpdateStatus } from '@/lib/server/us-daily-update-status'
 import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
 import { supplementalSourcesAreFresh } from '@/lib/status-health'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
@@ -755,6 +756,8 @@ export async function GET() {
     const visibleUsSourceJobs = usFoundationProgress
       ? latestUsSourceJobs.filter((job) => job.jobType !== 'us_adjusted_foundation')
       : latestUsSourceJobs
+    // 11:30 に値が無ければ「届いていない」、13:30 に終わっていなければ「終わっていない」。
+    const usDailyUpdate = await loadUsDailyUpdateStatus().catch(() => null)
 
     return statusResponse({
       status: jpFresh && usFresh && sourcesFresh ? 'ok' : 'attention',
@@ -800,6 +803,7 @@ export async function GET() {
             ? new Date(usIngestionRun.finishedAt * 1000).toISOString()
             : null,
         } : null,
+        dailyUpdate: usDailyUpdate,
         fresh: usFresh,
       },
       sources,

@@ -125,6 +125,77 @@ assert.match(usAutoUpdateInstaller, /--env-file=.*productionEnvPath/)
 assert.match(usAutoUpdateInstaller, /--import tsx scripts\/update-us-latest\.ts/)
 assert.doesNotMatch(usAutoUpdateInstaller, /npm run batch:us-update-latest/)
 assert.doesNotMatch(usAutoUpdateInstaller, /US_PMS_DAILY_RECENT_DAYS=.*:-420/)
+// 定期の時刻は lib/server/us-update-schedule.ts の枠だけ（06:30 の回はやめた。2026-12-30 オーナー決定 ②-6）。
+assert.match(usAutoUpdateInstaller, /US_UPDATE_LAUNCHD_WEEKDAYS[\s\S]*usUpdateScheduleTimes\(\)\.map\(\(\[hour, minute\]\) => calendarXml\(hour, minute, weekday\)\)/)
+assert.doesNotMatch(usAutoUpdateInstaller, /\[6,\s*30\]/)
+assert.match(usAutoUpdateInstaller, /schedule: \$\{US_UPDATE_SCHEDULE_TEXT\}/)
+const dailyRefreshInstaller = read('scripts/install-local-daily-refresh.ts')
+assert.match(dailyRefreshInstaller, /US prices\/analytics\/ML: \$\{US_UPDATE_SCHEDULE_TEXT\}/)
+assert.doesNotMatch(dailyRefreshInstaller, /Tue-Sat 06:30/)
+// 期待する日付の切り替え（06:30）は変えない。
+assert.match(read('lib/server/us-data-freshness.ts'), /^const US_EOD_READY_MINUTES_JST = 6 \* 60 \+ 30$/m)
+
+// 始めるかどうかは lock を取った後に決める（重なった枠は lock で飛ばす）。「started」の行は本当に動く回だけ。
+const usUpdateOrder = (needle: string) => {
+  const index = updater.indexOf(needle)
+  assert.ok(index >= 0, `update-us-latest.ts must contain ${needle}`)
+  return index
+}
+const lockIndex = usUpdateOrder("acquireUsStockboardUpdateLock('us_update_latest', lockLeaseSeconds)")
+const lockSkipIndex = usUpdateOrder("console.log('US latest update skipped: us_update_latest lock is already active')")
+const decisionIndex = usUpdateOrder('await decideUsUpdateStart(')
+const decisionExitIndex = usUpdateOrder("if (decision.action === 'skip') return")
+const startedIndex = usUpdateOrder('US latest update started: expected=')
+const universeIndex = usUpdateOrder("await runNpm('batch:us-universe'")
+assert.ok(lockIndex < lockSkipIndex && lockSkipIndex < decisionIndex && decisionIndex < decisionExitIndex
+  && decisionExitIndex < startedIndex && startedIndex < universeIndex, 'lock -> light check -> started -> universe')
+assert.match(updater, /\.\.\.usUpdateRunOptions\(new Date\(\), process\.env\)/)
+assert.match(updater, /console\.log\(formatUsUpdateStartLine\(decision\)\)/)
+// 終わりの印は、見送り・止まりのどの return よりも後、ホームのまとめ（ML の後）の後にだけ書く。
+const markerIndex = usUpdateOrder('const markerPlan = usDailyUpdateMarkerPlan(')
+for (const earlyExit of [
+  'Tiingo EOD is not available yet',
+  'US latest update deferred: effective price coverage is below the publication threshold',
+  'US latest update deferred: snapshot coverage is below the publication threshold',
+  'analytics/ML publication deferred until the active heavy ML process exits',
+  'US analytics publication deferred: priceBasis=',
+  "await runNpm('batch:us-ml-daily'",
+  "await runNpm('batch:dashboard-cache'",
+]) {
+  assert.ok(usUpdateOrder(earlyExit) < markerIndex, `completion marker must be written after: ${earlyExit}`)
+}
+assert.ok(markerIndex < usUpdateOrder('US latest update complete: ohlcv='), 'marker before the complete line')
+assert.match(updater, /if \(markerPlan\) await writeUsAnalyticsMetadata\(usAnalyticsDbPath, markerPlan\.write, markerPlan\.remove\)/)
+assert.match(updater, /mlSkipped: process\.env\.US_SKIP_DAILY_ML === '1'/)
+// 価格の取得が partial なら done にしない（直し 1）。失敗しても先へ進んだ段があれば印を書かない（直し 2）。
+assert.match(updater, /const ohlcvComplete = \(await latestUsOhlcvRunStatus\(\)\) === 'success'/)
+assert.match(updater, /usDailyUpdateMarkerPlan\(\{[\s\S]*?ohlcvComplete,\s*failedStages,[\s\S]*?\}\)/)
+assert.match(updater, /if \(!beforeOhlcv\) throw error\s*failedStages\.push\('batch:us-universe'\)/)
+for (const stage of ['batch:us-earnings', 'batch:two-year-line-serving', 'current-serving-projection']) {
+  assert.match(updater, new RegExp(`catch \\(error\\) \\{\\s*failedStages\\.push\\('${stage}'\\)`), stage)
+}
+assert.equal(updater.match(/catch \(error\) \{/g)?.length, 5, 'every caught-and-continued stage is listed in failedStages (+ the fatal handler)')
+// 止まった回・週次まで続く価格の基準の見送り・段の失敗の後の早い return も、失敗の印を書き complete・done を消す
+// （削除と書き込みは 1 つの batch）。書くのは lock を放す直前の 1 か所だけ。
+assert.match(updater, /\} catch \(error\) \{\s*\/\/[^\n]*\n\s*failedStages\.push\(`fatal:\$\{lastStartedStage \?\? 'start'\}`\)\s*throw error\s*\} finally \{/)
+assert.match(updater, /\} finally \{\s*\/\/[^\n]*\n\s*const exitPlan = failureContext\s*\? usDailyUpdateExitPlan\(\{ expected: failureContext\.expected, failedStages, markersWritten, now: new Date\(\) \}\)[\s\S]*?\.catch\(\(markerError\) => console\.error[^\n]*\n\s*\}\s*await lock\.release\(\)/)
+assert.match(updater, /if \(markerPlan\) await writeUsAnalyticsMetadata\([^\n]*\n\s*markersWritten = true/)
+assert.ok(updater.indexOf('const failedStages: string[] = []') < updater.indexOf('  try {\n    const expected'), 'failedStages is visible in finally')
+assert.equal(updater.match(/writeUsAnalyticsMetadata\([^\n]*Plan\.write/g)?.length, 2, 'markers are written only at the end of the run and at the exit')
+assert.match(updater, /failedStages\.push\('us-analytics-price-basis'\)/)
+assert.match(updater, /\.\.\.removeKeys\.map\(\(key\) => \(\{ sql: 'DELETE FROM us_analytics_metadata WHERE key = \?'/)
+assert.ok(usUpdateOrder("failureContext = { expected, dbPath: usAnalyticsDbPath }") > decisionExitIndex, 'a skipped slot never writes the failed marker')
+assert.match(updater, /US latest update not marked complete: failed stages=\$\{failedStages\.join\(','\)\}/)
+// 段の行に時刻と経過時間を付ける。
+assert.match(updater, /▶ npm run \$\{script\}.*\[start \$\{jstClock\(\)\} JST\]/)
+assert.match(updater, /✓ npm run \$\{script\} done: elapsed=\$\{elapsed\}/)
+assert.match(updater, /npm run \$\{script\} failed: code=\$\{result\.code\}, signal=\$\{result\.signal \?\? 'none'\}, elapsed=\$\{elapsed\}/)
+// 軽い確かめは、期待する日の行がまだ無い銘柄だけを、前の取引日の売買代金の順に聞く。
+assert.match(updater, /NOT EXISTS \([\s\S]*?cur\.date = \? AND cur\.ticker = prev\.ticker/)
+assert.match(updater, /ORDER BY COALESCE\(prev\.close, 0\) \* COALESCE\(prev\.volume, 0\) DESC/)
+assert.match(updater, /fetchTiingoDailyPrices\(ticker, date, date\)/)
+// 見張りの米国株の動かし方は変えない（30 分の間あけ）。
+assert.match(read('scripts/guard-data-freshness.ts'), /label: 'com\.stockboard\.us-update-latest',[\s\S]*?cooldownSeconds: 30 \* 60,/)
 
 const analytics = read('scripts/build-us-analytics-db.ts')
 assert.match(analytics, /US_ANALYTICS_REBUILD_PRICE_BASIS/)

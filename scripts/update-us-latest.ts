@@ -6,12 +6,21 @@
 import { execFileSync, spawn } from 'node:child_process'
 import path from 'node:path'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
-import { execGet, localDbPath } from '@/lib/db/client'
+import { execAll, execGet, localDbPath } from '@/lib/db/client'
 import { execUsAnalyticsGet } from '@/lib/db/us-analytics'
 import { acquireUsStockboardUpdateLock } from '@/lib/server/update-lock'
-import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
+import { expectedLatestUsTradingDate, getPreviousUsTradingDate } from '@/lib/server/us-data-freshness'
+import { loadUsDailyUpdateCompletion } from '@/lib/server/us-daily-update-status'
+import {
+  decideUsUpdateStart,
+  formatUsUpdateStartLine,
+  usDailyUpdateExitPlan,
+  usDailyUpdateMarkerPlan,
+  usUpdateRunOptions,
+} from '@/lib/server/us-update-schedule'
 import { loadUsDailyCoverageSla } from '@/lib/server/us-source-availability-store'
 import { formatUsDailyCoverageSla, type UsDailyCoverageSla } from '@/lib/us-source-availability'
+import { fetchTiingoDailyPrices } from '@/lib/tiingo'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { guardForDatabase, requiresExternalStorageGuard } from '@/lib/storage/external-storage-guard'
@@ -121,6 +130,58 @@ async function latestUsSnapshotDate(): Promise<string | null> {
   return row?.date ?? null
 }
 
+// 軽い確かめに聞く銘柄。前の取引日に行があり、期待する日の行がまだ無い銘柄を、売買代金の大きい順に選ぶ。
+async function staleSampleTickers(expected: string, limit: number): Promise<string[]> {
+  const previous = getPreviousUsTradingDate(expected)
+  if (!previous) return []
+  const rows = await execAll<{ ticker: string }>(
+    `SELECT prev.ticker AS ticker
+     FROM market_ohlcv_daily prev INDEXED BY market_ohlcv_market_date_ticker_idx
+     INNER JOIN market_universe u ON u.market = 'US' AND u.ticker = prev.ticker AND u.active = 1
+     WHERE prev.market = 'US'
+       AND prev.date = ?
+       AND ${usInvestableSymbolSql('prev.ticker')}
+       AND NOT EXISTS (
+         SELECT 1
+         FROM market_ohlcv_daily cur INDEXED BY market_ohlcv_market_date_ticker_idx
+         WHERE cur.market = 'US' AND cur.date = ? AND cur.ticker = prev.ticker
+       )
+     ORDER BY COALESCE(prev.close, 0) * COALESCE(prev.volume, 0) DESC, prev.ticker
+     LIMIT ?`,
+    [previous, expected, limit],
+  )
+  return rows.map((row) => row.ticker)
+}
+
+async function tiingoHasDate(ticker: string, date: string): Promise<boolean> {
+  try {
+    const rows = await fetchTiingoDailyPrices(ticker, date, date)
+    return rows.some((row) => row.date >= date)
+  } finally {
+    await sleep(numberEnv('US_DAILY_OHLCV_RATE_LIMIT_MS', 350))
+  }
+}
+
+function jstClock(): string {
+  return new Date(Date.now() + 9 * 60 * 60 * 1000).toISOString().slice(11, 19)
+}
+
+function elapsedText(ms: number): string {
+  const seconds = Math.round(ms / 1000)
+  return `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, '0')}s`
+}
+
+async function latestUsOhlcvRunStatus(): Promise<string | null> {
+  const row = await execGet<{ status: string }>(
+    `SELECT status
+     FROM market_data_runs
+     WHERE market = 'US' AND job_type = 'tiingo_ohlcv'
+     ORDER BY started_at DESC
+     LIMIT 1`,
+  )
+  return row?.status ?? null
+}
+
 async function latestUsOhlcvRunNeedsRetry(): Promise<boolean> {
   const row = await execGet<{ status: string; payloadJson: string }>(
     `
@@ -146,16 +207,20 @@ async function usAnalyticsPriceBasis(): Promise<string | null> {
 async function writeUsAnalyticsMetadata(
   dbPath: string,
   entries: Array<[key: string, value: string]>,
+  removeKeys: readonly string[] = [],
 ): Promise<void> {
   const client = openExistingGuardedClient(dbPath, 'us-update-latest')
   try {
     await client.execute('PRAGMA busy_timeout=30000')
-    await client.batch(entries.map(([key, value]) => ({
-      sql: `INSERT INTO us_analytics_metadata (key, value, updated_at)
-            VALUES (?, ?, unixepoch())
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = unixepoch()`,
-      args: [key, value],
-    })), 'write')
+    await client.batch([
+      ...removeKeys.map((key) => ({ sql: 'DELETE FROM us_analytics_metadata WHERE key = ?', args: [key] })),
+      ...entries.map(([key, value]) => ({
+        sql: `INSERT INTO us_analytics_metadata (key, value, updated_at)
+              VALUES (?, ?, unixepoch())
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = unixepoch()`,
+        args: [key, value],
+      })),
+    ], 'write')
   } finally {
     client.close()
   }
@@ -210,15 +275,24 @@ async function runCommand(command: string, args: string[], envOverrides: EnvOver
   })
 }
 
+// 止まった回の失敗の印に、最後に始めた段の名前を書く。
+let lastStartedStage: string | null = null
+
 async function runNpm(script: string, envOverrides: EnvOverrides = {}, heartbeat?: Heartbeat): Promise<void> {
+  lastStartedStage = script
   const attempts = numberEnv('US_UPDATE_STEP_MAX_ATTEMPTS', 2)
   const retryDelaySeconds = numberEnv('US_UPDATE_STEP_RETRY_DELAY_SECONDS', 300)
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    console.log(`\n▶ npm run ${script}${attempt > 1 ? ` (retry ${attempt}/${attempts})` : ''}`)
+    console.log(`\n▶ npm run ${script}${attempt > 1 ? ` (retry ${attempt}/${attempts})` : ''} [start ${jstClock()} JST]`)
+    const startedAt = Date.now()
     const result = await runCommand('npm', ['run', script], envOverrides, heartbeat)
-    if (result.code === 0) return
-    const message = `npm run ${script} failed: code=${result.code}, signal=${result.signal ?? 'none'}`
+    const elapsed = elapsedText(Date.now() - startedAt)
+    if (result.code === 0) {
+      console.log(`✓ npm run ${script} done: elapsed=${elapsed} [end ${jstClock()} JST]`)
+      return
+    }
+    const message = `npm run ${script} failed: code=${result.code}, signal=${result.signal ?? 'none'}, elapsed=${elapsed}`
     if (attempt >= attempts) throw new Error(message)
     console.error(`${message}; retrying after ${retryDelaySeconds} seconds`)
     await sleep(retryDelaySeconds * 1000)
@@ -241,13 +315,13 @@ async function main() {
   }
 
   const heartbeat = () => lock.heartbeat()
+  let failureContext: { expected: string; dbPath: string } | null = null
+  // 失敗しても先へ進む段・止まった段・続く見送り。1 つでもあれば complete・done を消して失敗の印を書く（出口で 1 回）。
+  const failedStages: string[] = []
+  let markersWritten = false
 
   try {
     const expected = process.env.US_EXPECTED_LATEST_DATE?.trim() || expectedLatestUsTradingDate()
-    const beforeOhlcv = await latestUsOhlcvDate()
-    const beforeSnapshots = await latestUsSnapshotDate()
-    console.log(`US latest update started: expected=${expected}, ohlcv=${beforeOhlcv ?? '-'}, snapshots=${beforeSnapshots ?? '-'}`)
-
     const configuredUsAnalyticsDbPath = process.env.US_ANALYTICS_DB_PATH?.trim()
     if (!configuredUsAnalyticsDbPath) {
       throw new Error('US_ANALYTICS_DB_PATH is required for US latest update. Point it at the external SSD analytics DB before running.')
@@ -258,6 +332,28 @@ async function main() {
     }
     process.env.US_ANALYTICS_DB_PATH = usAnalyticsDbPath
 
+    // 07:30〜10:15 の枠は軽い確かめだけで抜けることがある。10:30 の枠は確かめを飛ばす。
+    // 期待する日付の更新がもう終わっていれば、どの枠もすぐ抜ける。
+    const minimumCoveragePct = numberEnv('US_DAILY_MIN_PRICE_COVERAGE_PCT', 95)
+    const decision = await decideUsUpdateStart(
+      { ...usUpdateRunOptions(new Date(), process.env), expected, minimumCoveragePct },
+      {
+        completion: () => loadUsDailyUpdateCompletion()
+          .catch(() => ({ completeExpectedDate: null, doneExpectedDate: null, failedExpectedDate: null })),
+        priceCoveragePct: async (date) => (await usOhlcvCoverage(date)).coveragePct,
+        staleSampleTickers,
+        tiingoHasDate,
+        heavyMlActive: hasActiveHeavyMlProcess,
+      },
+    )
+    console.log(formatUsUpdateStartLine(decision))
+    if (decision.action === 'skip') return
+    failureContext = { expected, dbPath: usAnalyticsDbPath }
+
+    const beforeOhlcv = await latestUsOhlcvDate()
+    const beforeSnapshots = await latestUsSnapshotDate()
+    console.log(`US latest update started: expected=${expected}, ohlcv=${beforeOhlcv ?? '-'}, snapshots=${beforeSnapshots ?? '-'}`)
+
     try {
       await runNpm('batch:us-universe', {
         US_INCLUDE_INACTIVE: process.env.US_DAILY_INCLUDE_INACTIVE ?? '0',
@@ -265,6 +361,7 @@ async function main() {
       }, heartbeat)
     } catch (error) {
       if (!beforeOhlcv) throw error
+      failedStages.push('batch:us-universe')
       console.warn(`US universe refresh failed; continuing with existing universe because OHLCV already exists: ${errorMessage(error)}`)
     }
     await lock.heartbeat()
@@ -275,6 +372,7 @@ async function main() {
           UPDATE_CHILD_TIMEOUT_MINUTES: process.env.US_EARNINGS_TIMEOUT_MINUTES ?? '15',
         }, heartbeat)
       } catch (error) {
+        failedStages.push('batch:us-earnings')
         console.warn(
           `Finnhub earnings refresh failed; price/snapshot/ML update will continue: ${errorMessage(error)}`,
         )
@@ -285,7 +383,6 @@ async function main() {
     await lock.heartbeat()
 
     const latestBeforeFetch = await latestUsOhlcvDate()
-    const minimumCoveragePct = numberEnv('US_DAILY_MIN_PRICE_COVERAGE_PCT', 95)
     const retryCoveragePct = numberEnv('US_DAILY_RETRY_PRICE_COVERAGE_PCT', minimumCoveragePct)
     const coverageBeforeFetch = latestBeforeFetch
       ? await usOhlcvCoverage(latestBeforeFetch)
@@ -408,6 +505,7 @@ async function main() {
         UPDATE_CHILD_TIMEOUT_MINUTES: process.env.US_TWO_YEAR_LINE_SERVING_TIMEOUT_MINUTES ?? '45',
       }, heartbeat)
     } catch (error) {
+      failedStages.push('batch:two-year-line-serving')
       console.error(
         `US 24-month screener serving build failed closed; other daily publication will continue: ${errorMessage(error)}`,
       )
@@ -431,6 +529,8 @@ async function main() {
 
     const priceBasis = await usAnalyticsPriceBasis()
     if (priceBasis !== US_ADJUSTED_PRICE_BASIS) {
+      // 週次の作り直しまで続く見送り。軽い枠で何度も回さない。
+      failedStages.push('us-analytics-price-basis')
       console.log(
         `US analytics publication deferred: priceBasis=${priceBasis ?? 'missing'}, `
         + `expected=${US_ADJUSTED_PRICE_BASIS}. The weekly foundation job will rebuild full history safely.`,
@@ -503,6 +603,7 @@ async function main() {
           )
         }
       } catch (error) {
+        failedStages.push('current-serving-projection')
         console.error(
           `Current Serving projection remains on its prior generation: ${errorMessage(error)}`,
         )
@@ -512,8 +613,39 @@ async function main() {
 
     const finalOhlcv = await latestUsOhlcvDate()
     const finalSnapshots = await latestUsSnapshotDate()
+    // 終わりの印。done がある間、同じ期待する日付の後の枠はすぐ抜ける。
+    const ohlcvComplete = (await latestUsOhlcvRunStatus()) === 'success'
+    const markerPlan = usDailyUpdateMarkerPlan({
+      expected,
+      finalOhlcv,
+      coveragePct: coverage.coveragePct,
+      minimumCoveragePct,
+      mlSkipped: process.env.US_SKIP_DAILY_ML === '1',
+      ohlcvComplete,
+      failedStages,
+      now: new Date(),
+    })
+    if (markerPlan) await writeUsAnalyticsMetadata(usAnalyticsDbPath, markerPlan.write, markerPlan.remove)
+    markersWritten = true
+    if (failedStages.length > 0) {
+      console.log(`US latest update not marked complete: failed stages=${failedStages.join(',')}; light slots wait and 10:30 retries`)
+    } else if (!ohlcvComplete) {
+      console.log('US latest update not marked done: the US OHLCV fetch is partial; later slots check missing tickers and 10:30 retries them')
+    }
     console.log(`US latest update complete: ohlcv=${finalOhlcv ?? '-'}, snapshots=${finalSnapshots ?? '-'}`)
+  } catch (error) {
+    // 止まった回も失敗の印を書く（軽い枠で後ろの段を何度も回さない）。
+    failedStages.push(`fatal:${lastStartedStage ?? 'start'}`)
+    throw error
   } finally {
+    // どの出口（終わり・早い return・例外）でも、段が失敗していれば失敗の印を書く。書けなくても元の失敗は隠さない。
+    const exitPlan = failureContext
+      ? usDailyUpdateExitPlan({ expected: failureContext.expected, failedStages, markersWritten, now: new Date() })
+      : null
+    if (exitPlan && failureContext) {
+      await writeUsAnalyticsMetadata(failureContext.dbPath, exitPlan.write, exitPlan.remove)
+        .catch((markerError) => console.error(`US daily failed marker was not written: ${errorMessage(markerError)}`))
+    }
     await lock.release()
   }
 }
