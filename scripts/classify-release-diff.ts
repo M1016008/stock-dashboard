@@ -90,7 +90,30 @@ const DENY: Array<[RegExp, string]> = [
 ]
 const ALLOW = [/^app\//, /^components\//, /^public\//, /^docs\//, /^scripts\/test-[^/]+\.ts$/, /^lib\//, /^[^/]+\.md$/]
 const SHAPE_FILES = ['lib/db/schema.ts', 'lib/db/migrate.ts', 'package-lock.json']
-const NON_LITERAL_IMPORT = /\b(?:import|require)\(\s*(?!['"][^'"`$]*['"]\s*\))/
+// 先が決まらない読み込み（import(x)・require(x)・m.require(x) で、最初の引数が文字の定数でないもの）。文字の正規表現でなく
+// 構文の木で探すので、コメントと文字列の中は数えない（12/30 found-issues 25：道具自身のコメントで、いつも FULL になっていた）
+function hasNonLiteralImport(file: string, text: string): boolean {
+  if (!/\b(?:import|require)\b/.test(text)) return false // require?.(x)・import /* x */ (y) も木で見る（Codex 1 周目）
+  let found = false
+  const visit = (node: ts.Node): void => {
+    if (found) return
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression
+      const loader = callee.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(callee) && callee.text === 'require')
+        || (ts.isPropertyAccessExpression(callee) && (callee.name.text === 'require' || callee.name.text === 'import'))
+      const first = node.arguments[0]
+      // ' と " の定数だけを決まった先とする（前の正規表現と同じ。` は、たどれるか確かめていないので、決まらない側に倒す）
+      if (loader && !(first && ts.isStringLiteral(first))) { found = true; return }
+    }
+    ts.forEachChild(node, visit)
+  }
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  // 構文の誤りがあると木が読み違えうるので、決まらない側に倒す（前の正規表現は、壊れた文字列の中の require(x) にも当たっていた。Codex 1 周目）
+  const errors = (source as unknown as { parseDiagnostics?: readonly unknown[] }).parseDiagnostics
+  if (!Array.isArray(errors) || errors.length > 0) return true
+  visit(source)
+  return found
+}
 
 function git(repo: string, args: string[], input?: string): Buffer {
   return execFileSync('git', ['-C', repo, ...args], { input, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -151,7 +174,7 @@ function jobClosure(repo: string, rev: string): { reached: Set<string>; everythi
     if (reached.has(file)) continue
     reached.add(file)
     const text = blobs.get(file) ?? ''
-    if (!everything && NON_LITERAL_IMPORT.test(text)) everything = file // 先が決まらない読み込みは「すべてに届く」
+    if (!everything && hasNonLiteralImport(file, text)) everything = file // 先が決まらない読み込みは「すべてに届く」
     for (const ref of ts.preProcessFile(text, true, true).importedFiles) {
       const target = resolve(known, file, ref.fileName)
       if (target && !reached.has(target)) stack.push(target)
