@@ -226,6 +226,14 @@ async function checkSharedReads() {
   }
 }
 
+// シナリオメモの context_json に、値が無い項目を null で入れない（前の画面と同じく、キーごと外す。別の agent の見直し）
+{
+  const scenarioContext = client.slice(client.indexOf('<TradeScenarioNotebook'), client.indexOf('/>', client.indexOf('<TradeScenarioNotebook')))
+  for (const key of ['marketSegment', 'marginType', 'sector17', 'sector33']) {
+    assert.match(scenarioContext, new RegExp(`${key}: [^,\\n]+ \\?\\? undefined,`), `${key} は値が無い時にキーごと外す`)
+  }
+}
+
 checkSharedReads().then(
   () => console.log('stock tabs tests passed'),
   (error: unknown) => {

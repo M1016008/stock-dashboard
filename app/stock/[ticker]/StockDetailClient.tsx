@@ -381,11 +381,12 @@ function ScenarioTabBody({ ctx }: { ctx: StockTabContext }) {
         name={name}
         quote={displayedQuote}
         selectedRange={null}
+        // 保存するメモの context_json に、値が無い項目を null で入れない（キーごと外す。前の画面も多くはキーが無かった）
         context={{
-          marketSegment: classifications.marketSegment,
-          marginType: ctx.marginType,
-          sector17: classifications.sector17,
-          sector33: classifications.sector33,
+          marketSegment: classifications.marketSegment ?? undefined,
+          marginType: ctx.marginType ?? undefined,
+          sector17: classifications.sector17 ?? undefined,
+          sector33: classifications.sector33 ?? undefined,
         }}
       />
     </>
