@@ -97,6 +97,9 @@ async function run() {
   assert.equal(jp.status, 'ok')
   assert.deepEqual([jp.date, jp.previousDate, jp.priceDate, jp.computedAt], [LATEST, PREV, FUTURE, 1798700400])
   assert.equal(jp.universeCount, 19, 'active tickers with all six digits on the latest date')
+  // 書いている途中の日を見分ける数: 株価の日（FUTURE、7203 の 1 行）とその前の日（LATEST、出来高 0 の A007 を除く 20 行）、
+  // 前の営業日の 6 桁がそろった active な銘柄（PREV の行がある 21 から older だけの A010 と active=0 の A009 を除く 19）
+  assert.deepEqual([jp.priceCount, jp.previousPriceCount, jp.previousUniverseCount], [1, 20, 19])
   assert.deepEqual(jp.summary.counts, {
     improved: 7, worsened: 7, mixed: 1, enteredOne: 3, enteredFour: 6, belowFloor: 2, missingMarketCap: 1,
   })
@@ -135,13 +138,21 @@ async function run() {
   const empty = createDb()
   const none = await getTodayStageChanges({ minTurnover: 1e8 }, empty.executor)
   assert.deepEqual([none.status, none.date, none.priceDate, none.universeCount], ['no_snapshots', null, null, null])
+  assert.deepEqual([none.priceCount, none.previousPriceCount, none.previousUniverseCount], [null, null, null])
   assert.equal(none.summary.counts.improved, 0)
   empty.seed('7203', '111111')
   const single = await getTodayStageChanges({ minTurnover: 1e8 }, empty.executor)
   assert.deepEqual([single.status, single.date, single.previousDate, single.universeCount], ['no_previous', LATEST, null, 1])
+  // 6 ステージの前の日が無いときは前の数も無い（0 と書かない）。株価は seed が PREV にも書くので前の日がある
+  assert.deepEqual([single.priceCount, single.previousPriceCount, single.previousUniverseCount], [1, 1, null])
+  const onePriceDay = createDb()
+  onePriceDay.price('7203', LATEST, 100, 1e7)
+  const onlyPrice = await getTodayStageChanges({ minTurnover: 1e8 }, onePriceDay.executor)
+  assert.deepEqual([onlyPrice.priceDate, onlyPrice.priceCount, onlyPrice.previousPriceCount], [LATEST, null, null], '株価の前の日が無いときは数を出さない')
   empty.stage('7203', PREV, '111111')
   const unchanged = await getTodayStageChanges({ minTurnover: 1e8 }, empty.executor)
   assert.deepEqual([unchanged.status, unchanged.previousDate, unchanged.universeCount], ['ok', PREV, 1], 'no change is not "no snapshots"')
+  assert.equal(unchanged.previousUniverseCount, 1)
   assert.deepEqual(Object.values(unchanged.summary.counts), [0, 0, 0, 0, 0, 0, 0])
 
   // 米国株: active で、試験用・形のおかしい記号を除く（米国株の 6 ステージの画面と同じ）。発行株数 0 は時価総額なし
