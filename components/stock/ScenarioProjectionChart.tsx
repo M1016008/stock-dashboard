@@ -124,7 +124,7 @@ interface ScenarioProjectionChartProps {
   showActual?: boolean
   market?: MarketCode
   onUseLatest?: () => void
-  /** 方向の割合と「過去検証（保存値）」の欄を出すか。日本株のシナリオのタブは false（要点へ。ATR は図の下の 1 行。オーナー B5）。米国株は今のまま */
+  /** 方向の割合と「過去検証（保存値）」の欄を出すか。日本株のシナリオのタブは false（要点へ。ATR は図の下の 1 行。オーナー B5。AI の説明文も頼まない、オーナー 12/31）。米国株は今のまま */
   showSummaryPanels?: boolean
   /** 選んだ期間の方向の割合と検証日（タブの要点へ） */
   onDirectionSummary?: (summary: ScenarioDirectionSummary) => void
