@@ -144,13 +144,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Storage Guard regression (storage:guard-test without test-guarded-libsql-client)
-        run: |
-          for t in external-storage-guard storage-dev-isolation six-stage-research-isolation \
-            six-stage-current-serving-projection six-stage-current-serving-adapter six-stage-discovery-storage-isolation \
-            launchd-writer-hold-driver six-stage-discovery-execution storage-probe-singleflight storage-runtime-topology \
-            storage-recovery; do npx tsx "scripts/test-$t.ts"; done
-          python3 scripts/test-external-storage-python.py
-          for t in storage-launchagent storage-writer-inventory storage-health; do npx tsx "scripts/test-$t.ts"; done
+        run: npm run storage:guard-test:portable
       - run: npm run test:runtime-isolation
       - run: npm run test:sma-dynamics:all
       - run: npm run test:weekly-backup-policy && npm run test:weekly-writer-hold && npm run test:weekly-backup-runner
