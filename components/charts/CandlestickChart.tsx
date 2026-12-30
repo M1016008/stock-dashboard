@@ -37,7 +37,7 @@ import {
   type ChartIntervalCode,
 } from '@/lib/timeframes'
 import { movingAverageColor } from '@/lib/chart-colors'
-import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
+import { STAGE_BORDER_COLORS, STAGE_CHIP_COLORS, STAGE_INK } from '@/lib/stage-colors'
 import {
   aggregateTwentyFourMonthCandles,
   standardizedRisingCloseAngleDeg,
@@ -1517,7 +1517,7 @@ function TimeframeSummaryBar({ summary }: { summary: TimeframeSummary | null }) 
   return (
     <div style={summaryBarStyle}>
       <div style={summaryHeaderStyle}>
-        <span style={summaryBadgeStyle(stageTone)}>{summary.intervalLabel} {summary.stageText}</span>
+        <span style={summaryBadgeStyle(stageTone, (summary.stage != null && STAGE_INK[summary.stage]) || stageTone)}>{summary.intervalLabel} {summary.stageText}</span>
         <strong style={summaryHeadlineStyle(toneColor)}>{summary.headline}</strong>
         <span style={summaryObservationStyle}>{summary.observation}</span>
       </div>
@@ -1982,8 +1982,8 @@ function summaryStripStageMarkStyle(stage: number): React.CSSProperties {
     height: '18px',
     padding: '0 4px',
     borderRadius: '3px',
-    background: STAGE_BORDER_COLORS[stage] ?? 'var(--text-muted)',
-    color: '#fff',
+    background: STAGE_CHIP_COLORS[stage]?.bg ?? 'var(--text-muted)',
+    color: STAGE_CHIP_COLORS[stage]?.text ?? '#fff',
     fontFamily: 'var(--font-mono)',
     fontSize: '11px',
     fontWeight: 700,
@@ -2124,13 +2124,13 @@ const summaryChipSubStyle: React.CSSProperties = {
   lineHeight: 1.3,
 }
 
-function summaryBadgeStyle(color: string): React.CSSProperties {
+function summaryBadgeStyle(color: string, ink = color): React.CSSProperties {
   return {
     display: 'inline-flex',
     alignItems: 'center',
     border: `1px solid ${color}`,
     borderRadius: '999px',
-    color,
+    color: ink,
     background: 'rgba(255,255,255,0.72)',
     fontFamily: 'var(--font-mono)',
     fontSize: '11px',

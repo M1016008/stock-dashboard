@@ -3,7 +3,7 @@
 
 import type { ChartTimeScaleLayout } from '@/components/charts/CandlestickChart'
 import { STAGE_LABELS } from '@/lib/hex-stage'
-import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
+import { STAGE_CHIP_COLORS } from '@/lib/stage-colors'
 import { buildStageBandSegments } from '@/lib/stock-first-screen'
 
 const BAND_HEIGHT = 10
@@ -30,7 +30,7 @@ export function DailyStageBand({
     >
       <rect x={0} y={0} width={layout.plotWidth} height={BAND_HEIGHT} fill="var(--color-surface-subtle)" />
       {segments.map((segment) => (
-        <rect key={segment.startDate} x={segment.x} y={0} width={segment.width} height={BAND_HEIGHT} fill={STAGE_BORDER_COLORS[segment.stage]}>
+        <rect key={segment.startDate} x={segment.x} y={0} width={segment.width} height={BAND_HEIGHT} fill={STAGE_CHIP_COLORS[segment.stage].bg}>
           <title>{`${segment.stage} ${STAGE_LABELS[segment.stage]} ${segment.startDate}〜${segment.endDate}`}</title>
         </rect>
       ))}
