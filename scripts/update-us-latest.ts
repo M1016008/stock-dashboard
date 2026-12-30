@@ -14,7 +14,7 @@ import { loadUsDailyUpdateCompletion } from '@/lib/server/us-daily-update-status
 import {
   decideUsUpdateStart,
   formatUsUpdateStartLine,
-  usDailyUpdateFailedPlan,
+  usDailyUpdateExitPlan,
   usDailyUpdateMarkerPlan,
   usUpdateRunOptions,
 } from '@/lib/server/us-update-schedule'
@@ -316,6 +316,9 @@ async function main() {
 
   const heartbeat = () => lock.heartbeat()
   let failureContext: { expected: string; dbPath: string } | null = null
+  // 失敗しても先へ進む段・止まった段・続く見送り。1 つでもあれば complete・done を消して失敗の印を書く（出口で 1 回）。
+  const failedStages: string[] = []
+  let markersWritten = false
 
   try {
     const expected = process.env.US_EXPECTED_LATEST_DATE?.trim() || expectedLatestUsTradingDate()
@@ -350,8 +353,6 @@ async function main() {
     const beforeOhlcv = await latestUsOhlcvDate()
     const beforeSnapshots = await latestUsSnapshotDate()
     console.log(`US latest update started: expected=${expected}, ohlcv=${beforeOhlcv ?? '-'}, snapshots=${beforeSnapshots ?? '-'}`)
-    // 失敗しても先へ進む段。1 つでも失敗した回は complete・done を消して失敗の印を書く。軽い枠は待ち、10:30 の回がやり直す。
-    const failedStages: string[] = []
 
     try {
       await runNpm('batch:us-universe', {
@@ -529,8 +530,7 @@ async function main() {
     const priceBasis = await usAnalyticsPriceBasis()
     if (priceBasis !== US_ADJUSTED_PRICE_BASIS) {
       // 週次の作り直しまで続く見送り。軽い枠で何度も回さない。
-      const plan = usDailyUpdateFailedPlan(expected, ['us-analytics-price-basis'], new Date())
-      await writeUsAnalyticsMetadata(usAnalyticsDbPath, plan.write, plan.remove)
+      failedStages.push('us-analytics-price-basis')
       console.log(
         `US analytics publication deferred: priceBasis=${priceBasis ?? 'missing'}, `
         + `expected=${US_ADJUSTED_PRICE_BASIS}. The weekly foundation job will rebuild full history safely.`,
@@ -626,6 +626,7 @@ async function main() {
       now: new Date(),
     })
     if (markerPlan) await writeUsAnalyticsMetadata(usAnalyticsDbPath, markerPlan.write, markerPlan.remove)
+    markersWritten = true
     if (failedStages.length > 0) {
       console.log(`US latest update not marked complete: failed stages=${failedStages.join(',')}; light slots wait and 10:30 retries`)
     } else if (!ohlcvComplete) {
@@ -633,14 +634,18 @@ async function main() {
     }
     console.log(`US latest update complete: ohlcv=${finalOhlcv ?? '-'}, snapshots=${finalSnapshots ?? '-'}`)
   } catch (error) {
-    // 止まった回も失敗の印を書く（軽い枠で後ろの段を何度も回さない）。書けなくても元の失敗を投げ直す。
-    if (failureContext) {
-      const plan = usDailyUpdateFailedPlan(failureContext.expected, [`fatal:${lastStartedStage ?? 'start'}`], new Date())
-      await writeUsAnalyticsMetadata(failureContext.dbPath, plan.write, plan.remove)
-        .catch((markerError) => console.error(`US daily failed marker was not written: ${errorMessage(markerError)}`))
-    }
+    // 止まった回も失敗の印を書く（軽い枠で後ろの段を何度も回さない）。
+    failedStages.push(`fatal:${lastStartedStage ?? 'start'}`)
     throw error
   } finally {
+    // どの出口（終わり・早い return・例外）でも、段が失敗していれば失敗の印を書く。書けなくても元の失敗は隠さない。
+    const exitPlan = failureContext
+      ? usDailyUpdateExitPlan({ expected: failureContext.expected, failedStages, markersWritten, now: new Date() })
+      : null
+    if (exitPlan && failureContext) {
+      await writeUsAnalyticsMetadata(failureContext.dbPath, exitPlan.write, exitPlan.remove)
+        .catch((markerError) => console.error(`US daily failed marker was not written: ${errorMessage(markerError)}`))
+    }
     await lock.release()
   }
 }

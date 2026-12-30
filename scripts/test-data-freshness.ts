@@ -9,6 +9,7 @@ import {
   decideUsUpdateStart,
   US_DAILY_UPDATE_FAILED_DATE_KEY,
   US_DAILY_UPDATE_FAILED_STAGES_KEY,
+  usDailyUpdateExitPlan,
   usDailyUpdateFailedPlan,
   usDailyUpdateMarkerPlan,
   usDailyUpdateStatus,
@@ -238,6 +239,20 @@ async function decisionTests(): Promise<void> {
   writeMarker(stale, usDailyUpdateMarkerPlan(entry))
   assert.equal(stale.store.get(US_DAILY_UPDATE_FAILED_DATE_KEY), undefined, 'a clean run removes the failed marker')
   assert.equal((await decideUsUpdateStart(light, fakeDeps(stale))).reason, 'already_complete')
+
+  // 直し（確かめの回）: 段が失敗した後に早い return（重い ML の見送りなど）で抜けても、出口で失敗の印を書く。
+  const earlyReturn = fake({ store: markedStore(expectedUs), coverage: 99.1, tiingo: new Set(sample) })
+  writeMarker(earlyReturn, usDailyUpdateExitPlan({
+    expected: expectedUs, failedStages: ['batch:two-year-line-serving'], markersWritten: false, now: new Date(),
+  }))
+  assert.equal(earlyReturn.store.get(US_DAILY_UPDATE_COMPLETE_DATE_KEY), undefined, 'the old complete is removed on an early return')
+  assert.equal(earlyReturn.store.get(US_DAILY_UPDATE_DONE_DATE_KEY), undefined)
+  assert.equal(earlyReturn.store.get(US_DAILY_UPDATE_FAILED_DATE_KEY), expectedUs)
+  assert.equal((await decideUsUpdateStart(light, fakeDeps(earlyReturn))).reason, 'stage_failed_wait_1030')
+  assert.equal(earlyReturn.calls.length, 0)
+  // 失敗の無い回・終わりで印を書いた回は、出口で何も書かない（二重に書かない）。
+  assert.equal(usDailyUpdateExitPlan({ expected: expectedUs, failedStages: [], markersWritten: false, now: new Date() }), null)
+  assert.equal(usDailyUpdateExitPlan({ expected: expectedUs, failedStages: ['x'], markersWritten: true, now: new Date() }), null)
 
   // 古い日付のまま進めた回・ML を飛ばした回も、終わりの印を書かない。
   assert.equal(usDailyUpdateMarkerPlan({ ...entry, finalOhlcv: '2026-12-24' }), null)

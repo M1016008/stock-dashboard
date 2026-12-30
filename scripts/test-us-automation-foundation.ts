@@ -175,10 +175,14 @@ for (const stage of ['batch:us-earnings', 'batch:two-year-line-serving', 'curren
   assert.match(updater, new RegExp(`catch \\(error\\) \\{\\s*failedStages\\.push\\('${stage}'\\)`), stage)
 }
 assert.equal(updater.match(/catch \(error\) \{/g)?.length, 5, 'every caught-and-continued stage is listed in failedStages (+ the fatal handler)')
-// 止まった回・週次まで続く価格の基準の見送りも失敗の印を書き、complete・done を消す（削除と書き込みは 1 つの batch）。
-assert.match(updater, /\} catch \(error\) \{\s*\/\/[^\n]*\n\s*if \(failureContext\) \{\s*const plan = usDailyUpdateFailedPlan\(failureContext\.expected, \[`fatal:\$\{lastStartedStage \?\? 'start'\}`\]/)
-assert.match(updater, /\.catch\(\(markerError\) => console\.error[\s\S]*?\}\s*throw error\s*\} finally \{/)
-assert.match(updater, /usDailyUpdateFailedPlan\(expected, \['us-analytics-price-basis'\], new Date\(\)\)/)
+// 止まった回・週次まで続く価格の基準の見送り・段の失敗の後の早い return も、失敗の印を書き complete・done を消す
+// （削除と書き込みは 1 つの batch）。書くのは lock を放す直前の 1 か所だけ。
+assert.match(updater, /\} catch \(error\) \{\s*\/\/[^\n]*\n\s*failedStages\.push\(`fatal:\$\{lastStartedStage \?\? 'start'\}`\)\s*throw error\s*\} finally \{/)
+assert.match(updater, /\} finally \{\s*\/\/[^\n]*\n\s*const exitPlan = failureContext\s*\? usDailyUpdateExitPlan\(\{ expected: failureContext\.expected, failedStages, markersWritten, now: new Date\(\) \}\)[\s\S]*?\.catch\(\(markerError\) => console\.error[^\n]*\n\s*\}\s*await lock\.release\(\)/)
+assert.match(updater, /if \(markerPlan\) await writeUsAnalyticsMetadata\([^\n]*\n\s*markersWritten = true/)
+assert.ok(updater.indexOf('const failedStages: string[] = []') < updater.indexOf('  try {\n    const expected'), 'failedStages is visible in finally')
+assert.equal(updater.match(/writeUsAnalyticsMetadata\([^\n]*Plan\.write/g)?.length, 2, 'markers are written only at the end of the run and at the exit')
+assert.match(updater, /failedStages\.push\('us-analytics-price-basis'\)/)
 assert.match(updater, /\.\.\.removeKeys\.map\(\(key\) => \(\{ sql: 'DELETE FROM us_analytics_metadata WHERE key = \?'/)
 assert.ok(usUpdateOrder("failureContext = { expected, dbPath: usAnalyticsDbPath }") > decisionExitIndex, 'a skipped slot never writes the failed marker')
 assert.match(updater, /US latest update not marked complete: failed stages=\$\{failedStages\.join\(','\)\}/)

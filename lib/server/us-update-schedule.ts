@@ -163,6 +163,16 @@ export function usDailyUpdateFailedPlan(expected: string, failedStages: readonly
   }
 }
 
+// 回の出口（lock を放す直前）: 段が失敗していて、まだ印を書いていなければ失敗の印を書く。
+// 失敗の後の早い return（重い ML・被覆の見送りなど）や例外でも、古い complete を残さない。
+export function usDailyUpdateExitPlan(
+  input: { expected: string; failedStages: readonly string[]; markersWritten: boolean; now: Date },
+): UsDailyUpdateMarkerPlan | null {
+  return input.failedStages.length > 0 && !input.markersWritten
+    ? usDailyUpdateFailedPlan(input.expected, input.failedStages, input.now)
+    : null
+}
+
 // 最後まで終わった回だけ、終わりの印を書き、失敗の印を消す。被覆の関所で見送った回・古い日付のまま進めた回・
 // ML を飛ばした回は何も変えない（次の枠がやり直す）。価格の取得が partial なら done は書かない。
 export function usDailyUpdateMarkerPlan(input: {
