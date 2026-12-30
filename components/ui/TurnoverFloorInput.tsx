@@ -29,11 +29,13 @@ export function TurnoverFloorInput({ floor }: { floor: TurnoverFloor }) {
   const [invalid, setInvalid] = useState(false)
 
   // 段が選ばれているときは空（見本どおり）。自分で入れた額のときだけ字を入れる（localStorage は描画の後に読む）
-  useEffect(() => {
+  const resetText = () => {
     setText(turnoverFloorInputText(market, floor.custom ? floor.min : null, readStoredText()[market]))
     setDirty(false)
     setInvalid(false)
-  }, [floor.custom, floor.min, market])
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(resetText, [floor.custom, floor.min, market])
 
   const apply = () => {
     setDirty(false)
@@ -51,7 +53,7 @@ export function TurnoverFloorInput({ floor }: { floor: TurnoverFloor }) {
     url.searchParams.set(TURNOVER_FLOOR_PARAM[market], String(min))
     // 同じ URL なら移らない（/today を描き直して DB を読み直さない）
     if (url.search === window.location.search) return
-    router.push(`${url.pathname}${url.search}`, { scroll: false })
+    router.push(`${url.pathname}${url.search}${url.hash}`, { scroll: false })
   }
 
   return (
@@ -77,7 +79,10 @@ export function TurnoverFloorInput({ floor }: { floor: TurnoverFloor }) {
           setDirty(true)
         }}
         onBlur={() => {
-          if (dirty && text.trim() !== '') apply()
+          // 空にして離れたら、今の URL の額に戻す（欄が空なのに自分で入れた額が効いたままにしない）
+          if (!dirty) return
+          if (text.trim() === '') resetText()
+          else apply()
         }}
         className={`h-[26px] w-[58px] rounded-[5px] border bg-white px-1.5 text-[12px] text-[var(--color-text-primary)] ${floor.custom
           ? 'border-[var(--color-brand-700)] outline outline-1 outline-[var(--color-brand-700)]'
