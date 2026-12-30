@@ -141,7 +141,7 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
           {diagram.aside.map((node, index) => {
             const [name, amount] = labelLines(node, base, format)
             return (
-              <span key={node.id} className="whitespace-nowrap">{index > 0 ? '、' : ''}
+              <span key={node.id}>{index > 0 ? '、' : ''}
                 <button type="button" aria-pressed={selected === node.id} onClick={() => choose(node.id)}
                   className="underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2"
                   style={selected === node.id ? { color: INK.selected } : undefined}>
