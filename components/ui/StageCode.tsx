@@ -70,15 +70,18 @@ interface StageCodeProps {
   summary?: boolean
   /** row のとき、幅いっぱいに広げる（見出しを StagePairs の fill で作り、位置をそろえる表で使う） */
   fill?: boolean
+  /** 前の日から変わった桁の位置（0 = 日A … 5 = 月B）。その四角に黒い枠を付ける（「今日」の ①） */
+  changed?: readonly number[]
   className?: string
 }
 
-export function StageCode({ stages, layout = 'row', size = 'xs', summary = false, fill = false, captionClassName, className }: StageCodeProps) {
+export function StageCode({ stages, layout = 'row', size = 'xs', summary = false, fill = false, changed, captionClassName, className }: StageCodeProps) {
   const values = normalizeStageValues(stages)
   if (values.every((value) => value == null)) {
     return <span className={cn('text-[11px] text-[var(--color-text-tertiary)]', className)} aria-label="6ステージ 未計算">—</span>
   }
-  const label = stageCodeLabel(values)
+  const changedAxes = AXIS_SHORT.filter((_, index) => changed?.includes(index))
+  const label = `${stageCodeLabel(values)}${changedAxes.length ? `、変わった桁 ${changedAxes.join('・')}` : ''}`
   const tag = (index: number) => {
     const value = values[index]
     return (
@@ -86,7 +89,7 @@ export function StageCode({ stages, layout = 'row', size = 'xs', summary = false
         key={index}
         stage={value}
         size={size}
-        className={fill ? 'w-full' : undefined}
+        className={cn(fill && 'w-full', changed?.includes(index) && 'outline outline-2 outline-[var(--color-text-primary)]') || undefined}
         title={`${AXIS_LONG[index]} ${value == null ? '不明' : `${value} ${STAGE_LABELS[value]}`}`}
       />
     )
