@@ -76,8 +76,11 @@ assert.doesNotMatch(select, /^'use client'|from 'next\/navigation'|\buse(State|E
 assert.ok(input.startsWith("'use client'\n"))
 assert.match(input, /const FLOOR_STORAGE_KEY = 'stockboard\.turnover-floor\.v1'/)
 assert.doesNotMatch(input, /stockboard\.turnover-custom\.v1/, 'not the trade-signal tabs key')
-assert.match(input, /url\.searchParams\.set\(TURNOVER_FLOOR_PARAM\[market\], String\(min\)\)\s+router\.push\(`\$\{url\.pathname\}\$\{url\.search\}`, \{ scroll: false \}\)/, 'only this market\'s floor changes in the URL')
+assert.match(input, /url\.searchParams\.set\(TURNOVER_FLOOR_PARAM\[market\], String\(min\)\)\s+\/\/[^\n]*\n\s+if \(url\.search === window\.location\.search\) return\s+router\.push\(`\$\{url\.pathname\}\$\{url\.search\}`, \{ scroll: false \}\)/, 'only this market\'s floor changes in the URL')
 assert.match(input, /if \(min == null\) return/, 'an unreadable amount does not move the page')
+assert.match(input, /setText\(turnoverFloorInputText\(market, parseTurnoverFloor\(market, String\(min\)\)\.custom \? min : null, text\.trim\(\)\)\)/, 'typing a step amount empties the field')
+assert.equal(turnoverFloorInputText('JP', parseTurnoverFloor('JP', String(turnoverFloorFromInput('JP', '1'))).custom ? 1e8 : null, '1'), '', '1 億円 typed while 1億 is chosen leaves the field empty')
+assert.equal(turnoverFloorInputText('JP', parseTurnoverFloor('JP', String(turnoverFloorFromInput('JP', '2.5'))).custom ? 2.5e8 : null, '2.5'), '2.5')
 assert.match(input, /setText\(turnoverFloorInputText\(market, floor\.custom \? floor\.min : null, readStoredText\(\)\[market\]\)\)/, 'a chosen step empties the field')
 for (const source of [select, input, lib]) assert.doesNotMatch(source, /import \{[^}]*\b(TURNOVER_BANDS|formatTurnover|parseTurnoverSelection)\b/, 'bands are ranges, not floors')
 

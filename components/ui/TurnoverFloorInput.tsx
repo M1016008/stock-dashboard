@@ -7,7 +7,7 @@
 import { useRouter } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { TURNOVER_INPUT_UNIT, type TurnoverMarket } from '@/lib/turnover-bands'
-import { TURNOVER_FLOOR_PARAM, turnoverFloorFromInput, turnoverFloorInputText, type TurnoverFloor } from '@/lib/turnover-floor'
+import { parseTurnoverFloor, TURNOVER_FLOOR_PARAM, turnoverFloorFromInput, turnoverFloorInputText, type TurnoverFloor } from '@/lib/turnover-floor'
 
 const FLOOR_STORAGE_KEY = 'stockboard.turnover-floor.v1'
 
@@ -45,8 +45,12 @@ export function TurnoverFloorInput({ floor }: { floor: TurnoverFloor }) {
     } catch {
       // 覚えられなくても、この表示には使える
     }
+    // 段と同じ額を入れたときは段になるので欄を空にする（段のまま額が変わらないと上の effect は走らない）
+    setText(turnoverFloorInputText(market, parseTurnoverFloor(market, String(min)).custom ? min : null, text.trim()))
     const url = new URL(window.location.href)
     url.searchParams.set(TURNOVER_FLOOR_PARAM[market], String(min))
+    // 同じ URL なら移らない（/today を描き直して DB を読み直さない）
+    if (url.search === window.location.search) return
     router.push(`${url.pathname}${url.search}`, { scroll: false })
   }
 
