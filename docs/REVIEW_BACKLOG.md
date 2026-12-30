@@ -147,6 +147,9 @@
 | 2026-12-30 | `components/stock/tabs/StockTabsNav.tsx`（PR S4a） | 携帯でタブの列を右の端まで動かしても（シナリオを開いた時など）、右端の薄い色と「›」が残り、まだ続きがあるように見える（③が写しで見つけた。Codex ではない） | 細かい見た目。列の動きを読んで端で隠す形（数行）を、S4b〜S4d の後のタブのキーの動きと一緒に直す |
 
 ## S4b（SMA Dynamics・2年足）
+| 2026-12-30 | `components/stock/tabs/chart/ChartKeyPoints.tsx`（PR S4b） | 過去の日に 52週・MACD の値が無いとき、理由は「読み込み中か、その日の値が無い」。ctx の displayedQuote は過去の日の読み（analysisReview）が読み込み中か、値が無いかを分けて渡さない（Claude Code が作る時に見つけた。Codex ではない） | 分けるには共通の型（`types.ts`）と SDC に値を 1 つ足す必要がある。S4b は共通のファイルを変えない決まりなので、S4b〜S4d の後に S4a の直しとしてまとめる |
+| 2026-12-30 | `components/stock/tabs/chart/ChartKeyPoints.tsx` の `listingOf`（PR S4b） | 「上場から」の判定は、最初の画面の 2 年の値動きの最初の行が 715 日前より新しいかで見る。上場日そのものは ctx に無いので、2 年の窓の初めに長い売買停止・データの穴がある銘柄も「上場から」と書く（Claude Code が作る時に見つけた） | 計画書 5-2 の決め（最初の行が 365 日より新しいとき）どおり。上場日を ctx で渡すなら S4a の直し |
+| 2026-12-30 | `components/stock/technical-view.ts` の `fmtDeg`・`formatDelta`（PR S4b） | 負の符号が半角の `-`。S4b の要点は見本 02 に合わせて `−` に置きかえたが、たたんだ MA の表・現在の技術構造・米国株は `-` のまま（Claude Code が作る時に見つけた） | `technical-view.ts` は米国株と共通で、S4b の ● のファイルではない。符号をそろえる時に一緒に直す |
 
 ## S4c（大口投資家・決算・材料・財務）
 
