@@ -387,6 +387,8 @@ export interface TodayStageChangesInput {
   requireActiveTicker?: boolean
   /** US: also drop test and malformed symbols, like the US 6-stage screen (lib/server/us-hex-serving.ts). */
   usInvestableOnly?: boolean
+  /** Keep only changed stocks this allows, before the turnover floor (US stock-only filter, U-T2). */
+  onlyTickers?: { allows(ticker: string): boolean }
 }
 
 type RawTodayStageChangeRow = {
@@ -424,6 +426,7 @@ export async function getTodayStageChanges(
     computedAt: null,
     universeCount: null,
     minTurnover,
+    excludedByFilter: 0,
     summary: summarizeTodayStageChanges([], minTurnover),
   }
   let range: StageTransitionResolvedRange
@@ -493,8 +496,11 @@ export async function getTodayStageChanges(
     ${activeOnly ? 'WHERE uni.active = 1' : ''}`,
     [range.endDate, ...universe.params, range.previousMarketDate, range.endDate, range.endDate, range.previousMarketDate],
   )
+  const filter = input.onlyTickers
+  const kept = filter ? rows.filter((row) => filter.allows(row.ticker)) : rows
   result.status = 'ok'
-  result.summary = summarizeTodayStageChanges(rows.map((row) => ({
+  result.excludedByFilter = rows.length - kept.length
+  result.summary = summarizeTodayStageChanges(kept.map((row) => ({
     ticker: row.ticker,
     name: row.name ?? row.ticker,
     fromCode: row.from_code,

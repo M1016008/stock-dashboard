@@ -75,6 +75,8 @@ export interface TodayStageChanges {
   /** Stocks with all six digits on the latest date (JP: active tickers only). */
   universeCount: number | null
   minTurnover: number
+  /** Changed stocks dropped by input.onlyTickers before the floor (0 without a filter). */
+  excludedByFilter: number
   summary: TodayStageChangeSummary
 }
 
