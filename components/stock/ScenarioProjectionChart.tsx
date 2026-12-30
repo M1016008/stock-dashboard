@@ -541,7 +541,7 @@ export function ScenarioProjectionChart({
         stopLossPrice: scenario.stopPrice,
         thesis: [
           `自動生成: ${scenario.label}`,
-          scenario.narrative,
+          showSummaryPanels ? scenario.narrative : narrativeWithoutValidation(scenario),
           // 日本株の新しい画面では、新しく作るメモの本文に過去検証の的中率・lift を入れない（オーナー 12/30。前のメモは変えない）
           `根拠: ${(showSummaryPanels ? scenario.evidence : withoutValidation(scenario.evidence)).join(' / ')}`,
         ].join('\n'),
@@ -769,6 +769,9 @@ function CalibrationStrip({ stats, calibrationDate }: { stats: ProjectionRespons
 }
 
 const withoutValidation = (evidence: string[]) => evidence.filter((item) => !item.startsWith('過去検証'))
+// 説明文（ルールの文・AI の文）は根拠の先頭 3 つを入力にするので、過去検証の値に触れていれば検証値を含まない定型文に替える（Codex 12/30）
+const VALIDATION_WORDS = /過去検証|的中|lift|リフト|基準率|勝率/i
+const narrativeWithoutValidation = (scenario: ProjectionScenario) => (VALIDATION_WORDS.test(scenario.narrative) ? scenario.thesis : scenario.narrative)
 
 function ScoreRow({ part, detail }: { part: ScenarioScoreBreakdown; detail: string }) {
   if (part.availability === 'unavailable') {
