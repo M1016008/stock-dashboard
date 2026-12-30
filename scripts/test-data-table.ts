@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { columnGroups, DataTable, type DataColumn } from '@/components/ui/DataTable'
+import { StageCode } from '@/components/ui/StageCode'
 import { parsePendingTableScroll, tableScrollAfterResponse, tableSearchKey } from '@/components/screener/table-scroll'
 
 type Row = { rank: number; code: string; value: number }
@@ -139,9 +140,12 @@ const opened = renderToStaticMarkup(createElement(DataTable<Row>, {
   expandedRow: (row) => (row.code === 'A' ? createElement('div', null, '理由 A') : null), expandedRowClassName: 'max-[640px]:hidden',
 }))
 assert.equal(opened.match(/<tr /g)?.length, 5, '見出し 1・本文 3・開いた 1')
-assert.match(opened, /<tr class="h-\[30px\] bg-\[var\(--color-brand-50\)\] hover:[^"]*"><td[^>]*>A<\/td>[\s\S]*?<\/tr><tr class="max-\[640px\]:hidden"><td colSpan="2" class="border-b border-\[var\(--color-brand-200\)\] p-0"><div>理由 A<\/div><\/td><\/tr><tr class="h-\[30px\] bg-\[var\(--color-surface-subtle\)\] hover:/, '開いた行のすぐ下に、全部の列をまたぐ 1 行')
+assert.match(opened, /<tr class="h-\[30px\] bg-\[var\(--color-brand-50\)\] hover:[^"]*"><td[^>]*>A<\/td>[\s\S]*?<\/tr><tr class="max-\[640px\]:hidden"><td colSpan="2" class="border-b border-\[var\(--color-brand-200\)\] p-0"><div class="sticky left-0 w-\[100cqw\]"><div>理由 A<\/div><\/div><\/td><\/tr><tr class="h-\[30px\] bg-\[var\(--color-surface-subtle\)\] hover:/, '開いた行のすぐ下に、全部の列をまたぐ 1 行')
 assert.match(opened, /<tr class="h-\[30px\] bg-\[var\(--color-surface-base\)\] hover:[^"]*"><td[^>]*>C<\/td>/, '3 行目は開いた行を数えずに base')
 assert.doesNotMatch(opened, /even:bg-/, '開く表では :even を使わない（間の行で色がずれる）')
+// 開いた行の中身は、表の幅ではなく箱の見えている幅で折り返し、横に動かしても左に止める（1280 で「注意すべき事実」が右で切れた。12/30）。
+// 箱を @container にして、中身の幅を 100cqw（箱の見えている幅）にする。開く行の無い表の箱には付けない（上の compact の箱の class）
+assert.match(opened, /^<div class="overflow-x-auto @container">/)
 const openedRank = renderToStaticMarkup(createElement(DataTable<Row>, {
   caption: '順位つき', rows, rowKey: (row) => row.code, rank: (row) => row.rank, columns: columns.slice(0, 2), expandedRow: () => 'x',
 }))
@@ -157,6 +161,8 @@ const openedSticky = renderToStaticMarkup(createElement(DataTable<Wide>, {
 }))
 assert.match(openedSticky, /<tr class="h-\[30px\] bg-\[var\(--color-brand-50\)\] hover:[^"]*"><td class="[^"]*sticky left-0 z-10 bg-inherit[^"]*"/)
 assert.match(openedSticky, /<tr class="h-\[30px\] bg-\[var\(--color-surface-subtle\)\] hover:[^"]*"><td class="[^"]*sticky left-0 z-10 bg-inherit/)
+assert.match(openedSticky, /^<div class="overflow-auto max-h-\[72vh\] @container">/, '見出しを止める箱でも、開いた行の幅は箱の見えている幅')
+assert.match(openedSticky, /<td colSpan="5" class="border-b border-\[var\(--color-brand-200\)\] p-0"><div class="sticky left-0 w-\[100cqw\]">理由<\/div><\/td>/)
 
 // 統合スクリーナーの結果も、この部品で出す（自前の <table> は消した。T3a）
 const integrated = readFileSync('components/screener/IntegratedScreener.tsx', 'utf8')
@@ -187,7 +193,21 @@ assert.deepEqual(order, [
   'stock', 'marketSegment', 'sector17', 'sector33', 'majorCategory', 'stage', 'sparkline20d', 'price', 'change1d', 'return20d',
   'volume', 'turnover', 'marketCap', 'probUp10', 'probDown10', 'probUp20', 'probDown20',
 ])
-assert.match(integrated, /key: 'stock', label: 'コード・銘柄名', group: '銘柄', width: 'w-\[248px\] min-\[1600px\]:w-\[360px\]'/)
+// 銘柄の列: スマホ（640 未満）は 160px（248px だと箱の 7 割を覆った。オーナー 12/30）。640 以上は前のまま
+assert.match(integrated, /key: 'stock', label: 'コード・銘柄名', group: '銘柄', width: 'w-\[248px\] max-\[640px\]:w-\[160px\] min-\[1600px\]:w-\[360px\]'/)
+// ステージの列の幅（150px では 6 桁目が次の列の「20日の値動き」の線に重なった。オーナー 12/30）。size="sm" の並びの幅を部品の class から足し、
+// 欄の左右の余白（px-2 = 8px×2）と右の罫線（1px）を足した幅より広いこと
+const stageSm = renderToStaticMarkup(createElement(StageCode, { stages: '123456', size: 'sm' }))
+const chipWidths = [...stageSm.matchAll(/min-w-\[(\d+)px\]/g)].map((match) => Number(match[1]))
+assert.deepEqual(chipWidths, [22, 22, 22, 22, 22, 22], '四角は 22px×6')
+assert.match(stageSm, /<span class="gap-1 inline-flex whitespace-nowrap items-center">/, '組・区切り・組・区切り・組の間は gap-1（4px）×4')
+assert.equal(stageSm.match(/<span aria-hidden="true" data-stage-separator="true" class="w-px /g)?.length, 2, '区切りは 1px×2')
+assert.equal(stageSm.match(/<span class="inline-flex items-center gap-0\.5">/g)?.length, 3, '組の中の 2 つの間は gap-0.5（2px）×3')
+const stageNeeded = chipWidths.reduce((sum, width) => sum + width, 0) + 2 * 3 + 1 * 2 + 4 * 4
+assert.equal(stageNeeded, 156)
+assert.match(compact, /<td class="whitespace-nowrap px-2 py-0 text-left border-b border-r /, '欄の左右は 8px、右に 1px の罫線')
+const stageWidth = Number(integrated.match(/key: 'stage', [^\n]*width: 'w-\[(\d+)px\]'/)?.[1])
+assert.ok(stageWidth >= stageNeeded + 8 * 2 + 1, `ステージの列 ${stageWidth}px に 6 桁 ${stageNeeded}px と左右の余白・罫線が収まる`)
 // 先に出す列は、選んだ指標の列と列の選び方に重ねない（保存した列の値は state にそのまま残す）
 assert.match(integrated, /const FIXED_COLUMN_METRICS: ReadonlySet<ScreeningMetricKey> = new Set\(\['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'price', 'marketCap'\]\)/)
 assert.match(integrated, /const visibleColumns = state\.columns\.filter\(\(column\) => SCREENING_METRIC_MAP\.has\(column\) && !FIXED_COLUMN_METRICS\.has\(column\)\)/)
@@ -201,7 +221,8 @@ for (const key of ['marketSegment', 'sector17', 'sector33', 'majorCategory', 'st
 // 前の表にあった働きは残す（詳細へのリンクと戻ったときの位置・のぞき見・理由のボタン・33業種のリンク・スマホの理由の面）
 assert.match(integrated, /<Link href=\{`\/stock\/\$\{row\.ticker\}#overview`\} onClick=\{\(event\) => \{\n[^\n]*\n\s+if \(event\.metaKey \|\| event\.ctrlKey \|\| event\.shiftKey \|\| event\.altKey \|\| event\.button !== 0\) return\n\s+window\.sessionStorage\.setItem\(SCROLL_KEY, String\(window\.scrollY\)\)\n\s+const box = tableRef\.current\?\.firstElementChild\n\s+if \(box instanceof HTMLElement && shownKey\.current\) window\.sessionStorage\.setItem\(TABLE_SCROLL_KEY, JSON\.stringify\(\{ key: shownKey\.current, top: box\.scrollTop \}\)\)/, '別のタブで開く時は位置を残さない。位置は描いた結果の検索と一緒に残す')
 assert.match(integrated, /<StockPreviewTrigger ticker=\{row\.ticker\} analysisDate=\{response\?\.asOf\} context="screener" \/>/)
-assert.match(integrated, /onClick=\{\(\) => void toggleReason\(row\)\}[^\n]*aria-expanded=\{reasonOpen\}><CircleHelp size=\{10\} \/>理由を見る<\/button>/)
+// 理由のボタンはアイコンだけ（1280 で銘柄名が切れた。オーナー 12/30）。乗せると title、読み上げは銘柄つきの名前、開閉は aria-expanded。四角は 24px
+assert.match(integrated, /onClick=\{\(\) => void toggleReason\(row\)\} title="理由を見る" aria-label=\{`\$\{row\.ticker\} \$\{row\.name\} の理由を見る`\} className=\{`ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center border [^\n]*aria-expanded=\{reasonOpen\}><CircleHelp size=\{13\} \/><\/button>/)
 assert.match(integrated, /href=\{`\/sectors\?view=structure&structureTaxonomy=33&structureGroup=\$\{encodeURIComponent\(row\.sector33\)\}`\}/)
 assert.match(integrated, /\{openReasonKey && <div className="fixed inset-x-0 bottom-0 z-\[70\] hidden [^"]*max-\[640px\]:block" data-screener-reason-sheet>/)
 // 見出しが止まる箱の中の位置: 新しい結果では上位の行から見せ、詳細から戻った最初の 1 回だけ前の位置に戻す（Codex の前の見直し）

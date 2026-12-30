@@ -3,6 +3,7 @@
 // 並べ替えは画面の側。この部品は見出しのボタンから onSort を呼び、sort を渡されたら今の列に ▼▲ を付けるだけ。
 // 見出しを止めるには maxHeight（その高さの箱の中で縦にも横にも動かす）、銘柄の列を止めるには stickyFirst。
 // 行の下に 1 行を開く（例: 統合スクリーナーの「理由」）には expandedRow。開いた行は色を変え、1 行おきの色は開いた行を数えない。
+// 開いた行の中身は、表の幅ではなく箱の見えている幅（横に動かしても左に止める）。
 
 import { Fragment, type CSSProperties, type ReactNode } from 'react'
 import { cn } from '@/lib/util/cn'
@@ -97,7 +98,8 @@ export function DataTable<Row>({
   const headTop = groups ? BELOW_GROUP_ROW : 'top-0'
 
   return <>
-    <div className={cn(stickyHead ? cn('overflow-auto', maxHeight) : 'overflow-x-auto', card && 'hidden sm:block')}>
+    {/* 開く行を使う表では、箱を @container にする（開いた行の中身の幅 100cqw ＝ 箱の見えている幅） */}
+    <div className={cn(stickyHead ? cn('overflow-auto', maxHeight) : 'overflow-x-auto', expandedRow && '@container', card && 'hidden sm:block')}>
       <table className={cn('w-full table-fixed', !compact && 'border-collapse text-[11px]', minWidth)} style={compact ? COMPACT_TABLE : undefined}>
         <caption className="sr-only">{caption}</caption>
         <colgroup>
@@ -196,7 +198,8 @@ export function DataTable<Row>({
             </tr>
             {expanded != null && (
               <tr className={expandedRowClassName}>
-                <td colSpan={columns.length + (rank ? 1 : 0)} className="border-b border-[var(--color-brand-200)] p-0">{expanded}</td>
+                {/* 表が箱より広くても、中身は箱の見えている幅で折り返し、横に動かしても左に止める（1280 で「注意すべき事実」が右で切れた。12/30） */}
+                <td colSpan={columns.length + (rank ? 1 : 0)} className="border-b border-[var(--color-brand-200)] p-0"><div className="sticky left-0 w-[100cqw]">{expanded}</div></td>
               </tr>
             )}
             </Fragment>

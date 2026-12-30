@@ -704,7 +704,9 @@ export function IntegratedScreener() {
   const prob = (key: ProbKey, label: string, horizon: 10 | 20, color: string, divider = false) => probabilityColumn<IntegratedScreeningResultRow>(response?.mlProbability ?? null, key, label, horizon, color, divider)
   const resultColumns: DataColumn<IntegratedScreeningResultRow>[] = [
     {
-      key: 'stock', label: 'コード・銘柄名', group: '銘柄', width: 'w-[248px] min-[1600px]:w-[360px]',
+      // スマホ（640 未満）は 160px（248px だと止めた列が箱の 7 割を覆った。オーナー 12/30）。欄の中は 160−8×2−罫線 1＝143px、
+      // のぞき見と理由の四角 24px×2 と間 4px×2 を引いて、コードと名前に 87px（コード 4 字と名前 3〜4 字。切れた名前は欄の title で読める）
+      key: 'stock', label: 'コード・銘柄名', group: '銘柄', width: 'w-[248px] max-[640px]:w-[160px] min-[1600px]:w-[360px]',
       title: (row) => `${row.ticker} ${row.name}`,
       cell: (row) => {
         const reasonOpen = openReasonKey === reasonKeyFor(row.ticker)
@@ -717,7 +719,8 @@ export function IntegratedScreener() {
             if (box instanceof HTMLElement && shownKey.current) window.sessionStorage.setItem(TABLE_SCROLL_KEY, JSON.stringify({ key: shownKey.current, top: box.scrollTop }))
           }} className="min-w-0 truncate font-bold text-[var(--color-brand-700)] hover:underline"><span className="font-mono">{row.ticker}</span> <span className="text-[var(--color-text-primary)]">{row.name}</span></Link>
           <StockPreviewTrigger ticker={row.ticker} analysisDate={response?.asOf} context="screener" />
-          <button type="button" onClick={() => void toggleReason(row)} className={`ml-auto inline-flex h-6 shrink-0 items-center gap-1 border px-1.5 text-[9px] font-bold ${reasonOpen ? 'border-[var(--color-brand-700)] bg-[var(--color-brand-700)] text-white' : 'border-[var(--color-border-default)] bg-white text-[var(--color-brand-800)]'}`} aria-expanded={reasonOpen}><CircleHelp size={10} />理由を見る</button>
+          {/* 「理由を見る」は四角のアイコンだけ（1280 で銘柄名が切れた。オーナー 12/30）。乗せると title、読み上げは銘柄つきの名前 */}
+          <button type="button" onClick={() => void toggleReason(row)} title="理由を見る" aria-label={`${row.ticker} ${row.name} の理由を見る`} className={`ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center border ${reasonOpen ? 'border-[var(--color-brand-700)] bg-[var(--color-brand-700)] text-white' : 'border-[var(--color-border-default)] bg-white text-[var(--color-brand-800)]'}`} aria-expanded={reasonOpen}><CircleHelp size={13} /></button>
         </span>
       },
     },
@@ -737,7 +740,9 @@ export function IntegratedScreener() {
         : '—',
     },
     text('majorCategory', '60分類', 'w-[128px]', 'font-medium'),
-    { key: 'stage', label: 'ステージ 日｜週｜月', group: '状態', sortKey: 'stageCode', width: 'w-[150px]', cell: (row) => <StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} size="sm" className="align-middle" /> },
+    // 幅は StageCode size="sm" から決める（150px では 6 桁目が次の列に重なった。オーナー 12/30）: 四角 22px×6＋組の中 2px×3＋区切り 1px×2＋間 4px×4＝156px、
+    // 欄の左右 8px×2 と右の罫線 1px で 173px。少し余して 180px
+    { key: 'stage', label: 'ステージ 日｜週｜月', group: '状態', sortKey: 'stageCode', width: 'w-[180px]', cell: (row) => <StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} size="sm" className="align-middle" /> },
     {
       // 20 営業日前からの終値の線。線の両端は 20日騰落と同じ 2 日（どちらかの日の終値が無い銘柄は線も「—」。#204 の 7e1945f）。並べ替えない
       key: 'sparkline20d', label: '20日の値動き', group: '値動き', width: 'w-[104px]',
