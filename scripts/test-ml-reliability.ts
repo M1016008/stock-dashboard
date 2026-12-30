@@ -219,6 +219,9 @@ assert.equal(modelDirectionWord('up'), '上昇')
 assert.equal(modelDirectionWord('down'), '下落')
 assert.equal(modelDirectionWord('wait'), '見送り候補')
 assert.equal(modelDirectionWord('sideways'), 'sideways')
-assert.doesNotMatch(fs.readFileSync('app/backtest/page.tsx', 'utf8'), /direction === 'up' \? '上昇' : '下落'\}モデル/)
+// The list must use the word above, not a fixed or two-way word (Codex 12/30 W216-c22, low).
+const backtestPage = fs.readFileSync('app/backtest/page.tsx', 'utf8')
+assert.doesNotMatch(backtestPage, /direction === 'up' \? '上昇' : '下落'\}モデル/)
+assert.match(backtestPage, /\{modelDirectionWord\(model\.direction\)\}モデル/)
 
 console.log('ML reliability tests passed')
