@@ -154,6 +154,14 @@ assert.deepEqual(TRANSITION_DIRECTION_COLORS, {
   deteriorate: { rgb: rgbList(STRONG[4]), text: 'var(--color-price-down-mid)' },
   jump_deteriorate: { rgb: rgbList(rgbOf(token('color-price-down-strong'))), text: 'var(--color-price-down-mid)' },
 })
+// 表のマス：一番濃いマス（地の濃さ 0.50）でも、件数と割合の字（濃い字）と地の差が 4.5 以上（12/30 Codex）
+assert.match(transitions, /const alpha = n > 0 \? 0\.08 \+ intensity \* 0\.42 : 0/)
+assert.match(transitions, /\n\s+color: 'var\(--color-text-primary\)',\n\s+\}\}\n\s+title=\{`\$\{from\}→\$\{to\}/)
+assert.match(transitions, /<span className="mt-1 text-\[10px\]">\{formatPct\(n, total\)\}<\/span>/)
+const overWhite = (rgb: string, alpha: number) => `#${rgb.split(', ').map((v) => Math.round(255 - alpha * (255 - Number(v))).toString(16).padStart(2, '0')).join('')}`
+for (const [name, { rgb }] of Object.entries(TRANSITION_DIRECTION_COLORS)) {
+  assert.ok(contrast(overWhite(rgb, 0.5), token('color-text-primary')) >= 4.5, `遷移の表の一番濃いマスの字 ${name}`)
+}
 const axisChips = fs.readFileSync('components/hex/StageTransitionAxisChips.tsx', 'utf8')
 assert.doesNotMatch(axisChips, /22, 163, 74|#166534|#f0fdf4|37, 99, 235|#1d4ed8/)
 assert.match(axisChips, /improving: \{ background: 'var\(--color-price-up-bg\)', border: 'rgba\(198, 40, 40, 0\.35\)', color: 'var\(--color-price-up-mid\)'/)

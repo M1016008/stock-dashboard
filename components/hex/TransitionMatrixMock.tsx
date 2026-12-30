@@ -249,7 +249,8 @@ function MatrixRow({
         const relation = getRelation(from, to)
         const meta = RELATION_META[relation]
         const intensity = max > 0 ? Math.sqrt(n / max) : 0
-        const alpha = n > 0 ? 0.08 + intensity * 0.48 : 0
+        // 一番濃いマスでも字と地の差を 4.5 以上に（地の濃さは 0.50 まで、字はどのマスも濃い字。12/30 Codex）
+        const alpha = n > 0 ? 0.08 + intensity * 0.42 : 0
 
         return (
           <div
@@ -258,14 +259,14 @@ function MatrixRow({
             style={{
               borderColor: n > 0 ? `rgba(${meta.rgb}, ${0.18 + intensity * 0.38})` : 'var(--color-border-soft)',
               background: n > 0 ? `rgba(${meta.rgb}, ${alpha.toFixed(2)})` : 'var(--color-surface-subtle)',
-              color: n > 0 && intensity > 0.62 ? meta.text : 'var(--color-text-primary)',
+              color: 'var(--color-text-primary)',
             }}
             title={`${from}→${to}: ${n.toLocaleString()}件 (${formatPct(n, total)})`}
           >
             {n > 0 ? (
               <>
                 <span className="text-[13px] font-semibold leading-none">{n.toLocaleString()}</span>
-                <span className="mt-1 text-[10px] text-[var(--color-text-secondary)]">{formatPct(n, total)}</span>
+                <span className="mt-1 text-[10px]">{formatPct(n, total)}</span>
               </>
             ) : (
               <span className="text-[10px] text-[var(--color-text-tertiary)]">0</span>
