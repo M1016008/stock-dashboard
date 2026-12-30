@@ -1,18 +1,19 @@
 'use client'
 
-import type { FlowNode } from '@/lib/money-flow-diagrams'
-import { elementNames, FLOW_KIND_LABELS, formatShare, formatYen } from '@/lib/money-flow-view'
+import type { FlowDiagram, FlowNode } from '@/lib/money-flow-diagrams'
+import { elementNames, FLOW_KIND_LABELS, formatShare, formatYen, MONEY_FLOW_THEME, restNotes, type AmountFormat } from '@/lib/money-flow-view'
 
 /**
  * The item chosen in a diagram. 元の科目: the item's Japanese name first, the elements read small beside it (owner
  * decision 2026-12-28); a rest has none, it is what is left of its total.
  */
-export function SelectedFlowItem({ node, statement, base, rest }: {
+export function SelectedFlowItem({ node, statement, base, rest, format = formatYen }: {
   node: FlowNode
   statement: string
   base: number | null
   /** For a rest: what it stands for (item names) and what the API says of it. */
   rest?: { standsFor: string[]; note?: string }
+  format?: AmountFormat
 }) {
   const value = node.value
   const amount = value?.value ?? node.flow
@@ -22,7 +23,7 @@ export function SelectedFlowItem({ node, statement, base, rest }: {
       <p className="text-[11px] text-[var(--color-text-tertiary)]">選んだ項目・{statement}</p>
       <h3 className="mt-0.5 text-[15px] font-bold">{node.label}</h3>
       <p className="mt-1 text-[22px] font-bold leading-tight tabular-nums">
-        {formatYen(amount)}
+        {format(amount)}
         <span className="ml-2 text-[12px] font-medium text-[var(--color-text-secondary)]">{formatShare(amount, base)}</span>
       </p>
       <dl className="mt-2 grid grid-cols-[64px_minmax(0,1fr)] gap-x-2 gap-y-1">
@@ -41,5 +42,26 @@ export function SelectedFlowItem({ node, statement, base, rest }: {
         </>}
       </dl>
     </section>
+  )
+}
+
+/**
+ * Under a diagram: what the statement does not show (本表に記載なし), what it shows but was not read (in the caution
+ * color: it is not zero, it sits in the rest), and what the API says of a rest. Words as well as colors.
+ */
+export function DiagramNotes({ diagram, standard, format = formatYen }: {
+  diagram: Extract<FlowDiagram, { ok: true }>
+  standard: 'ifrs' | 'japan'
+  format?: AmountFormat
+}) {
+  const notes = restNotes(diagram, standard, format)
+  if (notes.length === 0) return null
+  return (
+    <ul className="sticky left-0 mt-2 space-y-1 text-[12px] text-[var(--color-text-secondary)]">
+      {notes.map((note) => (
+        <li key={note.text} className={note.caution ? 'px-2 py-1' : undefined}
+          style={note.caution ? { background: MONEY_FLOW_THEME.caution.fill, color: MONEY_FLOW_THEME.caution.text } : undefined}>{note.text}</li>
+      ))}
+    </ul>
   )
 }

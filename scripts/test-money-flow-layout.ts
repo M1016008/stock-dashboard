@@ -13,7 +13,10 @@ import type { ConsolidationScope } from '@/lib/financial-foundation'
 import { bsDiagram, cfDiagram, flowPeriods, plDiagram, turnoverDiagram, type FlowDiagram, type FlowPeriod } from '@/lib/money-flow-diagrams'
 import { layoutSankey, layoutWithLabels, placeLabels, type DrawnDiagram, type SankeyLayout } from '@/lib/money-flow-layout'
 import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
-import { CHOSEN_COLOR, flowTone, formatShare, formatYen, labelLines, labelWidth, linkColor, MINUS_COLORS, screenOrder, TONE_COLORS } from '@/lib/money-flow-view'
+import {
+  CHOSEN_COLOR, diagramBase, diagramProblem, flowTone, formatShare, formatYen, labelLines, labelWidth, linkColor, MINUS_COLORS,
+  moneyFlowScreen, periodLabel, periodMarks, restNotes, screenOrder, TONE_COLORS,
+} from '@/lib/money-flow-view'
 
 type Row = {
   docID: string
@@ -31,7 +34,7 @@ const periodOf = (row: Row): FlowPeriod => flowPeriods({
 })[0]
 const DIAGRAMS = { pl: plDiagram, cf: cfDiagram, bs: bsDiagram, turnover: turnoverDiagram } as const
 type Statement = keyof typeof DIAGRAMS
-const baseOf = (period: FlowPeriod, statement: Statement) => (statement === 'pl' || statement === 'cf' ? period.items.sales.value : period.items.total_assets.value)
+const baseOf = (period: FlowPeriod, statement: Statement) => diagramBase(period, statement)
 
 /** As the screen lays a diagram out (使えた現金 first, lib/money-flow-view.ts screenOrder). */
 function screen(diagram: DrawnDiagram, base: number | null, width = 860) {
@@ -231,4 +234,41 @@ assert.deepEqual(
 )
 assert.deepEqual([formatShare(-18_692, 132_328), formatShare(1, 3_000), formatShare(5, null), formatShare(5, 0)], ['−14.1%', '0.0%', '—', '—'])
 
+// 4. The screen (2026-12-31): what it says without diagrams, the periods' names and marks, the lines under a diagram,
+// the owner's five tones (via ⑤), and an amount format of another currency.
+const answered = { coverage: 'covered' as const, reason: null, periods: [{}] }
+assert.deepEqual(moneyFlowScreen(null, true, ''), { kind: 'loading' })
+assert.equal(moneyFlowScreen(null, false, 'HTTP 404').kind, 'not_ready')
+assert.match((moneyFlowScreen(null, false, 'HTTP 404') as { text: string }).text, /データを準備中/)
+assert.equal(moneyFlowScreen(null, false, 'HTTP 500').kind, 'error')
+assert.deepEqual(moneyFlowScreen({ coverage: 'excluded', reason: '金融業（銀行・保険・証券など）は、お金の流れの図の対象外です。', periods: [] }, false, ''),
+  { kind: 'excluded', text: '金融業（銀行・保険・証券など）は、お金の流れの図の対象外です。' })
+assert.equal(moneyFlowScreen({ ...answered, periods: [] }, false, '').kind, 'not_ready')
+assert.deepEqual(moneyFlowScreen(answered, false, ''), { kind: 'diagrams' })
+assert.deepEqual([periodLabel('2026-03-31'), periodLabel('2026-02-20')], ['2026年3月期', '2026年2月期'])
+assert.deepEqual(periodMarks({ document: { corrected: true }, standardChanged: true, scopeChanged: false, standaloneOnly: true, accountingStandard: 'IFRS' }),
+  ['訂正あり', 'この期からIFRS', '単体の数値'])
+assert.match(diagramProblem(null, 'not_checked') ?? '', /未確認/)
+assert.match(diagramProblem(null, 'missing_files') ?? '', /ファイルが無い/)
+assert.equal(diagramProblem({ statement: 'pl', ok: false, reason: 'missing_total', detail: '本表に無い合計: 売上高' }, 'completed'), 'この図は出していません：本表に無い合計: 売上高')
+{
+  const drawn = rows.flatMap((row) => (['pl', 'cf', 'bs'] as const).map((statement) => ({ row, statement, diagram: DIAGRAMS[statement](periodOf(row)) })))
+    .filter((entry): entry is typeof entry & { diagram: DrawnDiagram } => entry.diagram.ok)
+  assert.equal(diagramProblem(drawn[0].diagram, 'completed'), null)
+  const unread = drawn.find((entry) => entry.diagram.rests.some((rest) => rest.unread.length > 0))
+  assert.ok(unread, 'one of the 149 has a line the statement shows but the parser did not read')
+  const caution = restNotes(unread.diagram).find((note) => note.caution)
+  assert.match(caution?.text ?? '', /^本表に行はあるが、読めていない：.+0 ではありません/)
+  const notFiled = drawn.find((entry) => entry.diagram.rests.some((rest) => rest.reason === 'not_filed' && rest.standsFor.some((key) => !rest.unread.includes(key))))
+  assert.ok(notFiled && restNotes(notFiled.diagram).some((note) => note.text.startsWith('本表に記載なし：')))
+  const tones = drawn.flatMap((entry) => entry.diagram.nodes.map((node) => [node.id, flowTone(entry.statement, node)] as const))
+  assert.ok(tones.some(([id, tone]) => id === 'non_operating_income' && tone === 'other'), '営業外収益 is income outside the main business')
+  assert.ok(tones.some(([id, tone]) => id === 'nci_profit' && tone === 'side'), '非支配株主に帰属する利益 is profit on the side')
+  assert.ok(tones.every(([id, tone]) => id !== 'sales' || tone === 'asset'))
+}
+assert.deepEqual(Object.values(TONE_COLORS), ['#475A73', '#C08457', '#C9A227', '#0F8A7E', '#7FBDB4'])
+const dollars = (value: number | null | undefined) => (value == null ? '—' : `$${(value / 1e9).toFixed(1)}B`)
+assert.deepEqual(labelLines({ id: 'sales', label: 'Revenue', flow: 2.5e9, value: null, opposite: false }, 5e9, dollars), ['Revenue', '$2.5B　50.0%'])
+
 console.log('money-flow layout: ok')
+

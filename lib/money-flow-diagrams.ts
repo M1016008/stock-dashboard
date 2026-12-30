@@ -4,6 +4,7 @@ import {
   durationStarts, filingInventoryTotals, filingTradeTurnover, MONEY_FLOW_STATEMENT_CHECK_VERSION,
   type StatementCheckResult, type TurnoverFact,
 } from '@/lib/money-flow-statement-check'
+import { FLOW_ITEMS, type FlowItemKey } from '@/lib/money-flow-items'
 
 /**
  * お金の流れ (PR-B): the items and links of the diagrams, from one annual report's figures only (owner decision
@@ -45,78 +46,7 @@ export interface FlowValue {
   lines?: string[]
 }
 
-export const FLOW_ITEMS = {
-  // P/L
-  sales: { label: '売上高' },
-  operating_revenue: { label: '営業収入' },
-  cost_of_sales: { label: '売上原価' },
-  gross_profit: { label: '売上総利益', below: '売上総損失' },
-  sga: { label: '販管費' },
-  other_income: { label: 'その他の収益' },
-  other_expenses: { label: 'その他の費用' },
-  equity_method: { label: '持分法による損益' },
-  operating_income: { label: '営業利益', below: '営業損失' },
-  non_operating_income: { label: '営業外収益' },
-  non_operating_expenses: { label: '営業外費用' },
-  ordinary_income: { label: '経常利益', below: '経常損失' },
-  extraordinary_income: { label: '特別利益' },
-  extraordinary_loss: { label: '特別損失' },
-  finance_income: { label: '金融収益' },
-  finance_costs: { label: '金融費用' },
-  profit_before_tax: { label: '税引前利益', below: '税引前損失' },
-  income_tax: { label: '法人税等', ifrs: '法人所得税' },
-  discontinued: { label: '非継続事業' },
-  profit: { label: '当期純利益', ifrs: '当期利益', below: '当期純損失', ifrsBelow: '当期損失' },
-  owners_profit: { label: '親会社株主に帰属する当期純利益', ifrs: '親会社の所有者に帰属する当期利益', below: '親会社株主に帰属する当期純損失', ifrsBelow: '親会社の所有者に帰属する当期損失' },
-  nci_profit: { label: '非支配株主に帰属する当期純利益', ifrs: '非支配持分に帰属する当期利益', below: '非支配株主に帰属する当期純損失', ifrsBelow: '非支配持分に帰属する当期損失' },
-  // C/F
-  cf_start: { label: '税引前利益', below: '税引前損失' },
-  depreciation: { label: '減価償却費' },
-  change_receivables: { label: '売上債権の増減' },
-  change_inventories: { label: '棚卸資産の増減' },
-  change_payables: { label: '仕入債務の増減' },
-  operating_cf: { label: '営業CF' },
-  capex: { label: '設備投資' },
-  investing_cf: { label: '投資CF' },
-  borrowings: { label: '借入の増減' },
-  dividends: { label: '配当の支払い' },
-  treasury_purchase: { label: '自己株式の取得' },
-  financing_cf: { label: '財務CF' },
-  cash_begin: { label: '期首の現金及び現金同等物' },
-  fx: { label: '為替の影響' },
-  other_cash_changes: { label: '連結範囲の変更など' },
-  cash_end: { label: '期末の現金及び現金同等物' },
-  // B/S
-  cash: { label: '現金及び預金', ifrs: '現金及び現金同等物' },
-  receivables: { label: '売上債権', ifrs: '営業債権' },
-  inventories: { label: '棚卸資産' },
-  current_assets: { label: '流動資産' },
-  ppe: { label: '有形固定資産', ifrs: '有形固定資産' },
-  intangible: { label: '無形固定資産', ifrs: '無形資産' },
-  goodwill: { label: 'のれん' },
-  investments_other: { label: '投資その他の資産' },
-  non_current_assets: { label: '固定資産', ifrs: '非流動資産' },
-  deferred_assets: { label: '繰延資産' },
-  total_assets: { label: '総資産' },
-  payables: { label: '仕入債務', ifrs: '営業債務' },
-  short_debt: { label: '借入金など（流動）' },
-  current_liabilities: { label: '流動負債' },
-  long_debt: { label: '借入金など（固定）' },
-  non_current_liabilities: { label: '固定負債', ifrs: '非流動負債' },
-  total_liabilities: { label: '負債' },
-  capital_stock: { label: '資本金' },
-  capital_surplus: { label: '資本剰余金' },
-  retained_earnings: { label: '利益剰余金', below: '累積損失' },
-  treasury_stock: { label: '自己株式', below: '自己株式（控除）' },
-  shareholders_equity: { label: '株主資本', below: '株主資本（マイナス）' },
-  owners_equity: { label: '親会社の所有者に帰属する持分', below: '親会社の所有者に帰属する持分（マイナス）' },
-  aoci: { label: 'その他の包括利益累計額' },
-  subscription_rights: { label: '新株予約権' },
-  nci: { label: '非支配株主持分', ifrs: '非支配持分' },
-  total_equity: { label: '純資産', ifrs: '資本', below: '債務超過' },
-} as const satisfies Record<string, { label: string; ifrs?: string; below?: string; ifrsBelow?: string }>
-
-export type FlowItemKey = keyof typeof FLOW_ITEMS
+export { FLOW_ITEMS, type FlowItemKey } from '@/lib/money-flow-items'
 export type FlowItems = Record<FlowItemKey, FlowValue>
 
 /** The figures of one period of one filing, in the scope shown. */

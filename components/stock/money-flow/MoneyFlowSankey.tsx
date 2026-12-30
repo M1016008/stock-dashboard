@@ -2,14 +2,16 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { layoutWithLabels, placeLabels, type DrawnDiagram, type PlacedNode } from '@/lib/money-flow-layout'
-import { CHOSEN_COLOR, flowTone, labelLines, labelWidth, linkColor, MINUS_COLORS, screenOrder, TONE_COLORS, type FlowTone } from '@/lib/money-flow-view'
+import {
+  CHOSEN_COLOR, flowTone, formatYen, labelLines, labelWidth, linkColor, MINUS_COLORS, MONEY_FLOW_THEME, screenOrder, TONE_COLORS,
+  type AmountFormat, type FlowTone,
+} from '@/lib/money-flow-view'
 
-// The mock's colors (owner decision 2026-12-28; lib/money-flow-view.ts): no stock-price red or blue. Amounts in a
-// darker ink than before (owner, the same day).
-const INK = { text: '#1F2937', amount: '#374151', leader: '#94A3B8', note: '#5B6675' }
-const LINE = 14
+// Every color and size comes from MONEY_FLOW_THEME (lib/money-flow-view.ts), the one place to change them.
+const { ink: INK, size: SIZE, band: BAND } = MONEY_FLOW_THEME
+const LINE = SIZE.line
 
-export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, related, minWidth = 860, height = 440 }: {
+export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, related, format = formatYen, minWidth = SIZE.minWidth, height = SIZE.height }: {
   diagram: DrawnDiagram
   title: string
   /** What the shares are of: sales, or total assets on the balance sheet. */
@@ -18,6 +20,8 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
   onSelect: (id: string | null) => void
   /** The items kept when one is chosen (the three statements' relations); the chosen one's neighbours if left out. */
   related?: ReadonlySet<string>
+  /** How amounts are written (yen by default; a US company passes dollars). */
+  format?: AmountFormat
   minWidth?: number
   height?: number
 }) {
@@ -35,8 +39,8 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
 
   const layout = useMemo(() => {
     const quiet = new Set(diagram.rests.filter((rest) => rest.reason === 'rounding').map((rest) => rest.id))
-    return layoutWithLabels(screenOrder(diagram), { width, height, quiet, widthOf: (node) => labelWidth(labelLines(node, base)) })
-  }, [diagram, width, height, base])
+    return layoutWithLabels(screenOrder(diagram), { width, height, quiet, widthOf: (node) => labelWidth(labelLines(node, base, format)) })
+  }, [diagram, width, height, base, format])
   const tones = useMemo(() => new Map<string, FlowTone>(diagram.nodes.map((node) => [node.id, flowTone(diagram.statement, node)])), [diagram])
 
   const kept = useMemo(() => {
@@ -59,20 +63,20 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
     return tone === 'minus' ? `url(#${hatch})` : TONE_COLORS[tone]
   }
   const stroke = (placed: PlacedNode) => (selected === placed.node.id ? CHOSEN_COLOR : tones.get(placed.node.id) === 'minus' ? MINUS_COLORS.stripe : 'none')
-  const spots = placeLabels(layout.nodes, nw, (placed) => labelWidth(labelLines(placed.node, base)))
+  const spots = placeLabels(layout.nodes, nw, (placed) => labelWidth(labelLines(placed.node, base, format)))
   // A label moved down past the last box makes the picture taller rather than being cut off.
   const tall = Math.ceil(Math.max(layout.height, ...[...spots.values()].map((spot) => spot.top + LINE + 8)))
   const text = (placed: PlacedNode) => {
     const spot = spots.get(placed.node.id)
     if (!spot) return null
-    const [name, amount] = labelLines(placed.node, base)
+    const [name, amount] = labelLines(placed.node, base, format)
     const { x, top, anchor, leader } = spot
     return (
       <>
         {leader && <line x1={leader.x} y1={leader.y} x2={x} y2={top - 12} stroke={INK.leader} strokeWidth={0.75} />}
-        <text x={x} y={top} textAnchor={anchor} fontSize={12} paintOrder="stroke" stroke="#FFFFFF" strokeWidth={3} strokeLinejoin="round">
-          <tspan fontWeight={600} fill={INK.text}>{name}</tspan>
-          <tspan x={x} dy={LINE} fontSize={11} fontWeight={500} fill={INK.amount} style={{ fontVariantNumeric: 'tabular-nums' }}>{amount}</tspan>
+        <text x={x} y={top} textAnchor={anchor} fontSize={SIZE.name} paintOrder="stroke" stroke={INK.halo} strokeWidth={3} strokeLinejoin="round">
+          <tspan fontWeight={SIZE.nameWeight} fill={INK.text}>{name}</tspan>
+          <tspan x={x} dy={LINE} fontSize={SIZE.amount} fontWeight={SIZE.amountWeight} fill={INK.amount} style={{ fontVariantNumeric: 'tabular-nums' }}>{amount}</tspan>
         </text>
       </>
     )
@@ -84,9 +88,9 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
       <svg width={layout.width} height={tall} viewBox={`0 0 ${layout.width} ${tall}`} role="group" aria-label={title}
         style={{ display: 'block', fontFamily: 'Inter, "Noto Sans JP", sans-serif' }}>
         <defs>
-          <pattern id={hatch} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width={6} height={6} fill={MINUS_COLORS.fill} />
-            <rect width={3} height={6} fill={MINUS_COLORS.stripe} />
+          <pattern id={hatch} width={MINUS_COLORS.size} height={MINUS_COLORS.size} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect width={MINUS_COLORS.size} height={MINUS_COLORS.size} fill={MINUS_COLORS.fill} />
+            <rect width={MINUS_COLORS.line} height={MINUS_COLORS.size} fill={MINUS_COLORS.stripe} />
           </pattern>
         </defs>
         {layout.links.map((placed) => {
@@ -95,15 +99,15 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
           const touches = kept && (placed.link.from === selected || placed.link.to === selected)
           const dim = kept && !(kept.has(placed.link.from) && kept.has(placed.link.to))
           return (
-            <path key={`${placed.link.from}>${placed.link.to}`} fill={touches ? CHOSEN_COLOR : linkColor(placed.link, tones)} fillOpacity={dim ? 0.1 : touches ? 0.35 : 0.32}
+            <path key={`${placed.link.from}>${placed.link.to}`} fill={touches ? CHOSEN_COLOR : linkColor(placed.link, tones)} fillOpacity={dim ? BAND.faded : touches ? BAND.chosen : BAND.opacity}
               d={`M${x0} ${y0}C${middle} ${y0} ${middle} ${y1} ${x1} ${y1}V${y1 + band}C${middle} ${y1 + band} ${middle} ${y0 + band} ${x0} ${y0 + band}Z`} />
           )
         })}
         {layout.nodes.map((placed) => {
-          const [name, amount] = labelLines(placed.node, base)
+          const [name, amount] = labelLines(placed.node, base, format)
           return (
             <g key={placed.node.id} role="button" tabIndex={0} aria-pressed={selected === placed.node.id} aria-label={`${name} ${amount}`}
-              opacity={kept && !kept.has(placed.node.id) ? 0.3 : 1} style={{ cursor: 'pointer', outlineOffset: 2 }}
+              opacity={kept && !kept.has(placed.node.id) ? MONEY_FLOW_THEME.faded : 1} style={{ cursor: 'pointer', outlineOffset: 2 }}
               onClick={() => choose(placed.node.id)} onKeyDown={(event) => keys(event, placed.node.id)}>
               <rect x={placed.x - 6} y={placed.y - 4} width={nw + 12} height={placed.height + 8} fill="transparent" />
               <rect x={placed.x} y={placed.y} width={nw} height={placed.height} fill={fill(placed)} stroke={stroke(placed)}
@@ -117,7 +121,7 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
         <p className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.note }}>
           図に帯で描かない項目：
           {diagram.aside.map((node, index) => {
-            const [name, amount] = labelLines(node, base)
+            const [name, amount] = labelLines(node, base, format)
             return <span key={node.id} className="whitespace-nowrap">{index > 0 ? '、' : ''}<span style={{ color: INK.text }}>{name}</span> <span className="tabular-nums" style={{ color: INK.amount }}>{amount}</span></span>
           })}
         </p>
