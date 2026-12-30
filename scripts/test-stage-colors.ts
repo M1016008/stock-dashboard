@@ -117,4 +117,10 @@ const reasons = fs.readFileSync('components/hex/HexSectorSelector.tsx', 'utf8').
 assert.equal(reasons.length, 2)
 for (const reason of reasons) assert.match(reason, /bg-\[var\(--color-surface-subtle\)\] px-1\.5 py-1 text-\[9px\] font-bold text-\[var\(--color-brand-900\)\]"$/)
 
+// 決まりにそろえる（⑤-34、12/30 オーナー）
+// ⑤-31 シナリオは過去の値動きから作る数を出すので、決まり 3 の文を方向の帯の上に 1 つ置く
+assert.match(scenario, /import \{ HistoricalPriceNote \} from '@\/components\/ui\/HistoricalPriceNote'/)
+assert.equal(scenario.match(/<HistoricalPriceNote market=\{market\} \/>/g)?.length, 1)
+assert.match(scenario, /<div style=\{loadedStackStyle\}>\n\s+<HistoricalPriceNote market=\{market\} \/>\n\s+<DirectionSummaryPanel data=\{data\} \/>/)
+
 console.log('stage-colors tests passed')

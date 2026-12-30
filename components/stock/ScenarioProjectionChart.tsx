@@ -17,6 +17,7 @@ import { movingAverageColor } from '@/lib/chart-colors'
 import type { MarketCode } from '@/lib/markets'
 import type { ChartIntervalCode } from '@/lib/timeframes'
 import { ScoreRuler, StackedShareBar } from '@/components/stock/StockAnalysisVisuals'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 
 type ScenarioInterval = ChartIntervalCode
 type ProjectionDirection = 'up' | 'down' | 'range'
@@ -581,6 +582,7 @@ export function ScenarioProjectionChart({
         <div style={emptyStyle}>{data?.message ?? '価格データが不足しているため、シナリオを表示できません。'}</div>
       ) : (
         <div style={loadedStackStyle}>
+          <HistoricalPriceNote market={market} />
           <DirectionSummaryPanel data={data} />
           <div style={chartPanelStyle}>
               <div style={summaryBarStyle}>
