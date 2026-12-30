@@ -1,7 +1,57 @@
 import { client, ensureReady } from '@/lib/db/client'
-import type { DetailedFinancialFact } from '@/lib/detailed-financial-foundation'
+import {
+  DETAILED_FINANCIAL_PARSER_VERSION,
+  type DetailedFinancialFact,
+} from '@/lib/detailed-financial-foundation'
 
 const READ_CHUNK = 300
+// Documents whose recorded concept gaps name one of these are parsed again (the parser learned them later).
+const REPROCESSABLE_GAP_CONCEPTS = new Set([
+  'BorrowingsCLIFRS',
+  'BorrowingsNCLIFRS',
+  'DepreciationAndOtherAmortizationOpeCF',
+  'PurchaseOfPropertyPlantAndEquipmentAndIntangibleAssetsInvCFIFRS',
+])
+
+type Statement = { sql: string; args: Array<string | number | null> }
+
+export interface BackfillCheckpoint {
+  type: string
+  key: string
+  status: string
+  sourceRows: number
+  persistedRows: number
+  details: Record<string, unknown>
+  errorMessage?: string | null
+}
+
+function checkpointStatement(checkpoint: BackfillCheckpoint): Statement {
+  return {
+    sql: `
+      INSERT INTO financial_foundation_backfill_checkpoints (
+        checkpoint_type, checkpoint_key, status, source_rows, persisted_rows,
+        details_json, error_message, started_at, finished_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, unixepoch(), unixepoch(), unixepoch())
+      ON CONFLICT(checkpoint_type, checkpoint_key) DO UPDATE SET
+        status = excluded.status,
+        source_rows = excluded.source_rows,
+        persisted_rows = excluded.persisted_rows,
+        details_json = excluded.details_json,
+        error_message = excluded.error_message,
+        finished_at = excluded.finished_at,
+        updated_at = excluded.updated_at
+    `,
+    args: [
+      checkpoint.type, checkpoint.key, checkpoint.status, checkpoint.sourceRows, checkpoint.persistedRows,
+      JSON.stringify(checkpoint.details), checkpoint.errorMessage ?? null,
+    ],
+  }
+}
+
+export async function saveBackfillCheckpoint(checkpoint: BackfillCheckpoint): Promise<void> {
+  await ensureReady()
+  await client.execute(checkpointStatement(checkpoint))
+}
 
 function text(value: unknown): string {
   return String(value ?? '')
@@ -45,36 +95,74 @@ function rowToFact(row: Record<string, unknown>): DetailedFinancialFact {
   }
 }
 
-export async function saveDetailedFinancialFacts(
-  facts: DetailedFinancialFact[],
-  metadata: { documentType?: string | null; metadata?: Record<string, unknown> } = {},
-): Promise<void> {
-  if (facts.length === 0) return
+/**
+ * Replaces one document's facts and records its checkpoint in a single transaction, so a run that stops
+ * part-way leaves either the whole document (with its checkpoint) or none of it. A document that yields
+ * no facts keeps the rows an earlier parse stored; its checkpoint then records how many rows were kept and
+ * no parser version, so that DETAIL_FIN_REPROCESS_OLD_VERSIONS still treats it as not read by this version.
+ * Otherwise the parser version is written to the checkpoint and the disclosure metadata.
+ */
+/**
+ * The rows of one document. disclosure_id is given with document_id so that the existing index on
+ * disclosure_id is used (document_id has none): every row is written with both set to the EDINET docID
+ * (the backfill passes the docID for both, the parser falls back to documentId, and the store refuses
+ * facts whose disclosure_id differs).
+ */
+export const DETAILED_FACTS_OF_DOCUMENT = {
+  count: `SELECT COUNT(*) AS count FROM detailed_financial_facts WHERE disclosure_id = ? AND document_id = ?`,
+  delete: `DELETE FROM detailed_financial_facts WHERE disclosure_id = ? AND document_id = ?`,
+  exists: `SELECT 1 FROM detailed_financial_facts WHERE disclosure_id = ? AND document_id = ? LIMIT 1`,
+} as const
+
+export async function storeDetailedFinancialDocument(input: {
+  documentId: string
+  facts: DetailedFinancialFact[]
+  documentType?: string | null
+  metadata?: Record<string, unknown>
+  checkpoint: Omit<BackfillCheckpoint, 'type' | 'key'>
+}): Promise<void> {
+  const { documentId, facts } = input
+  if (facts.some((fact) => fact.documentId !== documentId)) {
+    throw new Error(`detailed financial facts of another document were passed for ${documentId}`)
+  }
+  // The lookups above find a document's rows by both ids: a row with another disclosure_id would be left behind.
+  if (facts.some((fact) => fact.disclosureId !== documentId)) {
+    throw new Error(`detailed financial facts of ${documentId} must have disclosure_id equal to the document id`)
+  }
   await ensureReady()
+  const statements: Statement[] = []
   const first = facts[0]
-  const statements: Array<{ sql: string; args: Array<string | number | null> }> = [{
-    sql: `DELETE FROM detailed_financial_facts WHERE document_id = ?`,
-    args: [first.documentId],
-  }, {
-    sql: `
-      INSERT INTO financial_disclosures (
-        event_id, ticker, published_at, source, disclosure_id, document_type,
-        accounting_standard, correction_status, metadata_json, imported_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
-      ON CONFLICT(event_id) DO UPDATE SET
-        published_at = excluded.published_at,
-        document_type = excluded.document_type,
-        accounting_standard = excluded.accounting_standard,
-        correction_status = excluded.correction_status,
-        metadata_json = excluded.metadata_json,
-        imported_at = excluded.imported_at
-    `,
-    args: [
-      first.eventId, first.ticker, first.publishedAt, first.source, first.disclosureId,
-      metadata.documentType ?? null, first.accountingStandard, first.correctionStatus,
-      JSON.stringify(metadata.metadata ?? {}),
-    ],
-  }]
+  const keptEarlierRows = first ? 0 : Number((await client.execute({
+    sql: DETAILED_FACTS_OF_DOCUMENT.count,
+    args: [documentId, documentId],
+  })).rows[0]?.count ?? 0)
+  // The disclosure carries the filing's standard: that of a consolidated fact when there is one.
+  const filingStandard = facts.find((fact) => fact.consolidationScope === 'consolidated')?.accountingStandard ?? first?.accountingStandard
+  if (first) {
+    statements.push({
+      sql: DETAILED_FACTS_OF_DOCUMENT.delete,
+      args: [documentId, documentId],
+    }, {
+      sql: `
+        INSERT INTO financial_disclosures (
+          event_id, ticker, published_at, source, disclosure_id, document_type,
+          accounting_standard, correction_status, metadata_json, imported_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+        ON CONFLICT(event_id) DO UPDATE SET
+          published_at = excluded.published_at,
+          document_type = excluded.document_type,
+          accounting_standard = excluded.accounting_standard,
+          correction_status = excluded.correction_status,
+          metadata_json = excluded.metadata_json,
+          imported_at = excluded.imported_at
+      `,
+      args: [
+        first.eventId, first.ticker, first.publishedAt, first.source, first.disclosureId,
+        input.documentType ?? null, filingStandard, first.correctionStatus,
+        JSON.stringify({ ...input.metadata, parserVersion: DETAILED_FINANCIAL_PARSER_VERSION }),
+      ],
+    })
+  }
   for (const fact of facts) {
     statements.push({
       sql: `
@@ -106,9 +194,16 @@ export async function saveDetailedFinancialFacts(
       ],
     })
   }
-  for (let offset = 0; offset < statements.length; offset += 100) {
-    await client.batch(statements.slice(offset, offset + 100))
-  }
+  statements.push(checkpointStatement({
+    ...input.checkpoint,
+    type: 'detailed_financial',
+    key: documentId,
+    details: keptEarlierRows > 0
+      ? { ...input.checkpoint.details, keptEarlierRows }
+      : { ...input.checkpoint.details, parserVersion: DETAILED_FINANCIAL_PARSER_VERSION },
+  }))
+  // One batch is one transaction in libsql: any failing statement rolls back the delete as well.
+  await client.batch(statements, 'write')
 }
 
 export async function loadDetailedFinancialFacts(
@@ -162,11 +257,46 @@ export async function loadDetailedFinancialFactsForTickers(
   return output
 }
 
-export async function detailedFinancialDocumentExists(documentId: string): Promise<boolean> {
-  await ensureReady()
+async function detailedFinancialDocumentExists(documentId: string): Promise<boolean> {
   const result = await client.execute({
-    sql: `SELECT 1 FROM detailed_financial_facts WHERE document_id = ? LIMIT 1`,
-    args: [documentId],
+    sql: DETAILED_FACTS_OF_DOCUMENT.exists,
+    args: [documentId, documentId],
   })
   return result.rows.length > 0
+}
+
+/**
+ * True when the document needs no new parse. With reprocessOldVersions, a document whose checkpoint
+ * records another parser version (or none) is parsed again, and one at the current version is kept.
+ */
+export async function detailedFinancialDocumentAlreadyProcessed(
+  documentId: string,
+  options: { reprocessOldVersions?: boolean; retryFailed?: boolean } = {},
+): Promise<boolean> {
+  await ensureReady()
+  const result = await client.execute({
+    sql: `
+      SELECT status, details_json FROM financial_foundation_backfill_checkpoints
+      WHERE checkpoint_type = 'detailed_financial' AND checkpoint_key = ?
+      LIMIT 1
+    `,
+    args: [documentId],
+  })
+  const checkpointRow = result.rows[0]
+  let details: { conceptGaps?: Record<string, string[]>; parserVersion?: unknown } = {}
+  if (checkpointRow) {
+    try {
+      details = JSON.parse(String(checkpointRow.details_json ?? '{}'))
+    } catch {
+      // A malformed diagnostic must not invalidate an otherwise persisted document.
+    }
+    const needsReprocessing = Object.values(details.conceptGaps ?? {}).flat().some((concept) => (
+      REPROCESSABLE_GAP_CONCEPTS.has(concept.split(':').at(-1) ?? '')
+    ))
+    if (needsReprocessing) return false
+  }
+  if (options.reprocessOldVersions && details.parserVersion !== DETAILED_FINANCIAL_PARSER_VERSION) return false
+  if (options.retryFailed && String(checkpointRow?.status ?? '') === 'failed') return false
+  if (await detailedFinancialDocumentExists(documentId)) return true
+  return ['completed', 'no_data'].includes(String(checkpointRow?.status ?? ''))
 }
