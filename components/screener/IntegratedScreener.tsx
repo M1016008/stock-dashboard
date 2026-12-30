@@ -756,11 +756,11 @@ export function IntegratedScreener() {
     { key: 'volume', label: '出来高', group: '売買・規模', sortKey: 'volume', align: 'right', width: 'w-[80px]', className: 'font-mono', cell: (row) => formatLargeJp(row.volume) },
     { key: 'turnover', label: <span title="終値×出来高で代用">売買代金</span>, group: '売買・規模', sortKey: 'turnover', align: 'right', width: 'w-[84px]', className: 'font-mono', cell: (row) => formatLargeJp(row.turnover) },
     { key: 'marketCap', label: '時価総額', group: '売買・規模', sortKey: 'marketCap', align: 'right', width: 'w-[88px]', className: 'font-mono', cell: (row) => formatValue(row, 'marketCap') },
-    // 確率 4 列（見本の案D の右端。日本株 従来テクニカルの表と同じ見せ方・同じ読み方）
-    prob('probUp10', '上昇確率10日', 10, '#d9898a'),
-    prob('probDown10', '下落確率10日', 10, '#7fa7d6'),
-    prob('probUp20', '上昇確率20日', 20, '#d9898a', true),
+    // 確率 4 列（見本の案D の右端。日本株 従来テクニカルの表と同じ見せ方・同じ読み方）。20 日を先、10 日を後（12/30 オーナー）
+    prob('probUp20', '上昇確率20日', 20, '#d9898a'),
     prob('probDown20', '下落確率20日', 20, '#7fa7d6'),
+    prob('probUp10', '上昇確率10日', 10, '#d9898a', true),
+    prob('probDown10', '下落確率10日', 10, '#7fa7d6'),
     ...visibleColumns.map((key): DataColumn<IntegratedScreeningResultRow> => {
       const definition = SCREENING_METRIC_MAP.get(key)!
       const numeric = definition.valueType !== 'text'

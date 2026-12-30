@@ -152,7 +152,7 @@ async function main(): Promise<void> {
     assert.match(screen, /import \{ MlProbabilityNote, probabilityColumn, type (?:MlProbabilityDay, type )?ProbKey \} from '@\/components\/screener\/MlProbability'/)
     assert.doesNotMatch(screen, /function ProbabilityCell|const ML_PROBABILITY_MEANING/, '同じものを 2 つ持たない')
   }
-  assert.match(integrated, /prob\('probUp10', '上昇確率10日', 10, '#d9898a'\),\n\s+prob\('probDown10', '下落確率10日', 10, '#7fa7d6'\),\n\s+prob\('probUp20', '上昇確率20日', 20, '#d9898a', true\),\n\s+prob\('probDown20', '下落確率20日', 20, '#7fa7d6'\),/)
+  assert.match(integrated, /prob\('probUp20', '上昇確率20日', 20, '#d9898a'\),\n\s+prob\('probDown20', '下落確率20日', 20, '#7fa7d6'\),\n\s+prob\('probUp10', '上昇確率10日', 10, '#d9898a', true\),\n\s+prob\('probDown10', '下落確率10日', 10, '#7fa7d6'\),/, '20 日を先（12/30 オーナー）')
   assert.match(integrated, /\{response && <MlProbabilityNote probability=\{response\.mlProbability \?\? null\} \/>\}/, '統合スクリーナーでも意味は表の上にいつも出す')
   const classic = ML_PROBABILITY_LABELS.classic
   assert.deepEqual(classic[10], classic[20], '10 日と 20 日の条件が同じ（見出しの文は 1 つ）')

@@ -191,7 +191,7 @@ const order = [...resultList.matchAll(/(?:\bkey: |\b(?:text|pct|prob)\()'([A-Za-
 // T3b で見本の案D の残りの列（20日の値動き・前日比・20日騰落・出来高・売買代金・確率 4 列）を足した
 assert.deepEqual(order, [
   'stock', 'marketSegment', 'sector17', 'sector33', 'majorCategory', 'stage', 'sparkline20d', 'price', 'change1d', 'return20d',
-  'volume', 'turnover', 'marketCap', 'probUp10', 'probDown10', 'probUp20', 'probDown20',
+  'volume', 'turnover', 'marketCap', 'probUp20', 'probDown20', 'probUp10', 'probDown10',
 ])
 // 銘柄の列: スマホ（640 未満）は 160px（248px だと箱の 7 割を覆った。オーナー 12/30）。640 以上は前のまま
 assert.match(integrated, /key: 'stock', label: 'コード・銘柄名', group: '銘柄', width: 'w-\[248px\] max-\[640px\]:w-\[160px\] min-\[1600px\]:w-\[360px\]'/)
