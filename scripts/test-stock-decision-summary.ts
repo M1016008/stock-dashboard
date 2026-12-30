@@ -548,6 +548,10 @@ const basicInfoCard = stockDetailSource.slice(
   stockDetailSource.indexOf('function buildBasicDecisionSummary'),
 )
 assert.doesNotMatch(basicInfoCard, /\/api\/physical-momentum/, 'BasicInfoCard must not issue a duplicate physical request')
+// ③ S2：6ステージの最新の 1 行は画面で 1 回読んだ /api/stage-history から（概要のタブは読まない）
+assert.doesNotMatch(basicInfoCard, /fetch\(`\/api\/stage-history/, 'BasicInfoCard must not issue a duplicate stage-history request')
+assert.match(basicInfoCard, /const combinedLoading = summaryLoading \|\| stageLoading \|\| physicalLoading/)
+assert.match(stockDetailSource, /const latestStage = firstScreen\.stage\.status === 'ready' \? firstScreen\.stage\.entries\.at\(-1\) \?\? null : null/)
 const marketSnapshotCard = stockDetailSource.slice(
   stockDetailSource.indexOf('function MarketSnapshotCard'),
   stockDetailSource.indexOf('function CurrentOnlyDataNotice'),
@@ -566,7 +570,7 @@ assert.match(performanceSource, /mobileExpanded \? '' : 'hidden sm:block'/)
 
 const overviewBasicInfo = stockDetailSource.slice(
   stockDetailSource.indexOf('function OverviewBasicInfoPanel'),
-  stockDetailSource.indexOf('function StockHeaderClassifications'),
+  stockDetailSource.indexOf('function OverviewCompanyDetails'),
 )
 assert.match(overviewBasicInfo, /id="company-basic-info"/)
 assert.match(overviewBasicInfo, /<ShikihoOverviewSection/)
@@ -577,7 +581,7 @@ assert.match(overviewBasicInfo, /data-overview-basic-grid/)
 assert.match(overviewBasicInfo, /className="grid items-start gap-x-4 gap-y-3/)
 assert.match(overviewBasicInfo, /marketSnapshot=\{\(/)
 assert.match(stockDetailSource, /<CompanyInformationDetail ticker=\{ticker\} analysisDate=\{analysisDate\} \/>/)
-assert.match(stockDetailSource, /会社四季報の会社概要は現在情報のため/)
+assert.match(stockDetailSource, /会社四季報の数字と記事は現在情報のため/)
 
 assert.match(basicInfoCard, /className=\{embedded \? 'contents' : 'card'\}/)
 assert.match(basicInfoCard, /data-overview-signal-row/)
@@ -601,57 +605,84 @@ for (const label of ['基準週', '信用倍率', '買残', '売残', '買残増
   assert.match(marginInfoCard, new RegExp(`label="${label}"`))
 }
 
+// ③ S1：上の帯は「銘柄の概要」のカード（components/stock/StockSummaryCard.tsx）に。固定の帯はタブと細い 1 行（Q5）
 const stockHeader = stockDetailSource.slice(
-  stockDetailSource.indexOf('<div className="stock-detail-sticky'),
-  stockDetailSource.indexOf('<StockDetailTabs'),
+  stockDetailSource.indexOf('<StockSummaryCard'),
+  stockDetailSource.indexOf('<HistoricalAnalysisModeBar'),
 )
-assert.match(stockHeader, /<StockHeaderClassifications/)
-const headerClassifications = stockDetailSource.slice(
-  stockDetailSource.indexOf('function StockHeaderClassifications'),
-  stockDetailSource.indexOf('function ShikihoOverviewSection'),
-)
-const orderedHeaderClassifications = ['市場', '17業種', '33業種', '独自60分類', '独自細分類']
-for (const label of orderedHeaderClassifications) {
-  assert.match(headerClassifications, new RegExp(`item\\('${label}'`))
-}
-for (let index = 1; index < orderedHeaderClassifications.length; index += 1) {
-  assert.ok(
-    headerClassifications.indexOf(`item('${orderedHeaderClassifications[index - 1]}'`) <
-      headerClassifications.indexOf(`item('${orderedHeaderClassifications[index]}'`),
-  )
-}
-assert.match(headerClassifications, /data-classification-group=\{group\.key\}/)
-for (const group of ['market', 'official', 'custom']) {
-  assert.match(headerClassifications, new RegExp(`key: '${group}'`))
-}
-for (const groupLabel of ['市場属性', '公式業種分類', '独自分類']) {
-  assert.match(headerClassifications, new RegExp(`label: '${groupLabel}'`))
-}
-assert.match(headerClassifications, /value\?\.trim\(\)/)
-assert.match(headerClassifications, /text-\[9px\] font-medium text-\[var\(--color-text-tertiary\)\]/)
-assert.match(headerClassifications, /text-\[10px\] font-bold/)
-assert.match(headerClassifications, /group\.tone === 'official'/)
-assert.match(headerClassifications, /group\.tone === 'custom'/)
-assert.doesNotMatch(headerClassifications, /\btruncate\b/)
-assert.match(headerClassifications, /whitespace-normal break-words/)
-assert.doesNotMatch(stockDetailSource, /function StockClassificationBar/)
-assert.match(stockDetailSource, /title="会社概要" body=\{profile\.companyFeature\}/)
-assert.match(stockDetailSource, /title="連結事業" body=\{profile\.consolidatedBusiness\}/)
+assert.ok(stockHeader.indexOf('<StockSummaryCard') < stockHeader.indexOf('<div className="stock-detail-sticky'), 'カードは固定の帯の上（固定しない）')
+assert.match(stockHeader, /onOutOfViewChange=\{setSummaryOutOfView\}/)
+assert.match(stockHeader, /shikiho=\{shikihoInfo\?\.profile \?\? null\}/)
+assert.match(stockHeader, /quote=\{displayedQuote\}/)
+const stickyBar = stockHeader.slice(stockHeader.indexOf('<div className="stock-detail-sticky'))
+assert.match(stickyBar, /\{summaryOutOfView && \(/)
+assert.match(stickyBar, /hidden h-9 shrink-0 items-center gap-2 min-\[1440px\]:flex/, '細い 1 行はタブと同じ行・同じ高さ（帯が固定される 1440 以上だけ）')
+assert.ok(stickyBar.indexOf('data-stock-compact-identity') < stickyBar.indexOf('<StockDetailTabs'), '細い 1 行はタブの左')
+assert.match(stickyBar, /\{analysisDate && \([\s\S]*?過去終値 \{displayedQuote\?\.priceDate \?\? analysisDate\}/, '過去の日は細い 1 行にも過去の印')
+assert.doesNotMatch(stockDetailSource, /function StockHeaderClassifications|<PriceDisplay/)
+const summaryCardSource = readFileSync(new URL('../components/stock/StockSummaryCard.tsx', import.meta.url), 'utf8')
+assert.doesNotMatch(summaryCardSource, />個別銘柄<\/p>/, '「個別銘柄」の小見出しは出さない（オーナー 12/30）')
+for (const label of ['17業種', '33業種', '60分類']) assert.match(summaryCardSource, new RegExp(`label: '${label}'`))
+assert.ok(summaryCardSource.indexOf("label: '17業種'") < summaryCardSource.indexOf("label: '33業種'") && summaryCardSource.indexOf("label: '33業種'") < summaryCardSource.indexOf("label: '60分類'"))
+assert.match(summaryCardSource, /細分類：\{sub\}/)
+assert.match(summaryCardSource, /\$\{showSub \? 'block' : 'hidden group-hover:block'\}/, '細分類はカーソルで出る')
+assert.doesNotMatch(summaryCardSource, /group-focus-within/, '押して閉じたのに focus で出たままにしない')
+assert.match(summaryCardSource, /aria-expanded=\{showSub\}/, '携帯は押して出す')
+assert.match(summaryCardSource, /onBlur=\{\(\) => setShowSub\(false\)\}/)
+assert.match(summaryCardSource, /event\.key === 'Escape'/)
+assert.match(summaryCardSource, /aria-describedby=\{tooltipId\}/)
+assert.match(summaryCardSource, /w-max max-w-\[min\(320px,80vw\)\]/, '携帯で吹き出しが画面の外に出ない')
+assert.match(summaryCardSource, /max-sm:min-h-\[44px\]/, '60分類のボタンは携帯で 44px')
+assert.match(summaryCardSource, /label: '細分類', value: majorCategory\?\.trim\(\) \? undefined : sub/, '60分類が無いときは細分類をそのまま')
+assert.match(summaryCardSource, /\{marketSegment\?\.trim\(\) && \(/, '市場区分の札')
+assert.match(summaryCardSource, /min-w-0 break-words text-\[20px\]/, '長い名前は折り返す')
+assert.doesNotMatch(summaryCardSource.slice(summaryCardSource.indexOf('function ClassificationPath')), /\btruncate\b/)
+assert.match(summaryCardSource, /const entry = entries\[entries\.length - 1\]/, '溜まった entry は新しい方で決める')
+assert.match(summaryCardSource, /現在属性/)
+for (const label of ['始値', '高値', '安値', '出来高', '売買代金', '時価総額']) assert.match(summaryCardSource, new RegExp(`label="${label}"`))
+assert.match(summaryCardSource, /note="終値×出来高"/, '売買代金は代用と書く（オーナー Q2）')
+assert.match(summaryCardSource, /const turnover = quote \? quote\.price \* quote\.volume : null/)
+assert.match(summaryCardSource, /RETURN_DAYS = \[5, 20, 60\] as const/)
+assert.match(summaryCardSource, /sessionReturn\(history\.rows, history\.marketSessions, anchorDate, days\)/)
+// ③ S2：/api/history は画面で 1 回（1年）読み、カードとチャートで分け合う。過去の日はその日までの値で数える
+const firstScreenSource = readFileSync(new URL('../components/stock/StockChartStagePanels.tsx', import.meta.url), 'utf8')
+assert.match(firstScreenSource, /period: '2y', meta: '1', calendar: '1'/)
+assert.match(firstScreenSource, /if \(analysisDate\) historyParams\.set\('asOfDate', analysisDate\)/, '過去の日はその日までの値で数える')
+assert.doesNotMatch(summaryCardSource, /fetch\(/)
+assert.match(stockHeader, /history=\{firstScreen\.history\}\n\s+historyFailed=\{firstScreen\.historyFailed\}/)
+assert.match(summaryCardSource, /analysisDate \? '—' : formatLargeJp\(quote\?\.marketCap\)/, '過去の日の時価総額は今の株数で作らない')
+assert.match(summaryCardSource, /特色・連結事業は現在情報のため、過去の日では表示していません/)
+assert.match(summaryCardSource, /出典：会社四季報/)
+assert.match(summaryCardSource, /parseConsolidatedBusiness\(business\)/)
+// 単独事業を連結事業と、輸出を海外売上と見せない（Codex 12/30）
+assert.match(summaryCardSource, /\{parsed\?\.kind \?\? businessKindOf\(business\)\}事業（売上の構成）/, '文のまま出すときも見出しは文の先頭で決める')
+assert.match(summaryCardSource, /\{parsed\.overseasLabel === '輸出' \? '輸出' : '海外売上'\} \{parsed\.overseas\}%/)
+assert.match(summaryCardSource, /max-sm:line-clamp-2/, '携帯の特色は 2 行で切り、押すと全部（計画書 11 章）')
+assert.match(summaryCardSource, /min-h-\[44px\] self-start[^"]*sm:hidden/)
+assert.match(summaryCardSource, /\{value === '—' && reason && <dd className="m-0 max-w-\[11em\] text-\[11px\][^"]*">\{reason\}<\/dd>\}/, '値が無いときは「—」と理由を画面に（決まり 2.4）')
+assert.doesNotMatch(summaryCardSource, /title=\{value === '—' && reason/, '理由を hover だけにしない')
+// 監視に追加は字と枠つき、携帯は 44px（見本・決まり 3.1。⑤の読み 12/30）。ほかの画面の星だけの形は変えない
+assert.match(summaryCardSource, /<WatchlistButton ticker=\{ticker\} size="md" withLabel \/>/)
+// 前日比の値幅と率は、それぞれ出した字の符号で色を決める（Codex 12/30）
+assert.match(summaryCardSource, /signedTextTone\(formatSignedPrice\(quote\.change\)\)[\s\S]*<span className=\{signedTextTone\(formatSignedPercent\(quote\.changePercent\)\)\}>/)
+assert.match(readFileSync('app/stock/[ticker]/StockDetailClient.tsx', 'utf8'), /signedTextTone\(formatSignedPrice\(displayedQuote\.change\)\)[\s\S]*<span className=\{signedTextTone\(formatSignedPercent\(displayedQuote\.changePercent\)\)\}>/)
+const watchlistButtonSource = readFileSync('components/ui/WatchlistButton.tsx', 'utf8')
+assert.match(watchlistButtonSource, /withLabel = false/)
+assert.match(watchlistButtonSource, /withLabel \? 'min-h-11 [^']*sm:min-h-8' : undefined/)
+assert.match(watchlistButtonSource, /\{withLabel && <span aria-hidden="true">\{active \? '監視中' : '監視に追加'\}<\/span>\}/)
+// 読み上げの名前に見える字を入れる（WCAG 2.5.3。Codex 前の見直し 12/30）。字の無い星だけの形は前のまま
+assert.match(watchlistButtonSource, /aria-label=\{withLabel\s+\? `\$\{active \? '監視中' : '監視に追加'\}（\$\{market\} \$\{normalizedTicker\}）`\s+: `\$\{market\} \$\{normalizedTicker\}を\$\{active \? 'ウォッチリストから削除' : 'ウォッチリストに追加'\}`\}/)
 const shikihoOverview = stockDetailSource.slice(
   stockDetailSource.indexOf('function ShikihoOverviewSection'),
-  stockDetailSource.indexOf('function ShikihoNarrativeSection'),
+  stockDetailSource.indexOf('function ShikihoArticle'),
 )
+assert.doesNotMatch(shikihoOverview, /profile\.companyFeature|profile\.consolidatedBusiness/, '特色・連結事業は上のカードだけ（重ねて出さない）')
 assert.doesNotMatch(shikihoOverview, /<details|<summary/)
 assert.doesNotMatch(shikihoOverview, /四季報の指標・記事を見る/)
 assert.doesNotMatch(shikihoOverview, /clampLines=\{3\}/)
 for (const label of ['四季報サマリー', '業績展望・注目点', '収録号', '発売日']) {
   assert.match(shikihoOverview, new RegExp(label))
 }
-const shikihoNarrative = stockDetailSource.slice(
-  stockDetailSource.indexOf('function ShikihoNarrativeSection'),
-  stockDetailSource.indexOf('function ShikihoArticle'),
-)
-assert.doesNotMatch(shikihoNarrative, /clampLines|WebkitLineClamp|全文表示|折りたたむ/)
 assert.doesNotMatch(shikihoOverview, /index="0\d"/, 'Shikiho sections read by headings and rules, not ordinal numbers')
 
 for (const legacyHash of ['performance', 'financial', 'valuation', 'returns']) {

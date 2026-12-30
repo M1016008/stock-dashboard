@@ -91,10 +91,31 @@ const scenario = fs.readFileSync('components/stock/ScenarioProjectionChart.tsx',
 assert.match(scenario, /color: `rgba\(198, 40, 40, \$\{opacity\}\)`/)
 assert.match(scenario, /color: `rgba\(21, 101, 192, \$\{opacity\}\)`/)
 assert.doesNotMatch(scenario, /rgba\((220, 38, 38|37, 99, 235), (\$\{opacity\}|0\.7)\)/, 'シナリオの線と寄与の帯')
+// 4 位以下の札：枠は順位で薄く、字と順位の印は 1〜3 位と同じ濃さ（12/30 オーナー: 字と印だけ濃く）
+assert.match(scenario, /const ink = scenarioTone\(scenario\.direction, 1\)\.color\n[^\n]*\n\s+<li[\s\S]{0,80}style=\{\{ \.\.\.scenarioRailItemStyle, borderColor: tone\.color, color: ink \}\}/)
+assert.match(scenario, /<span style=\{\{ \.\.\.endpointLabelNumberStyle, background: ink \}\}>#\{scenario\.probabilityRank\}<\/span>/)
+assert.match(scenario, /const opacity = rank <= 3 \? 1 : rank <= 5 \? 0\.74 : 0\.55/, '線の濃さは今のまま')
 for (const file of ['components/stock/HistoricalAnalysisModeBar.tsx', 'components/ai/HistoricalPatternSearchPanel.tsx', 'components/hex/HexStageMapView.tsx']) {
   const source = fs.readFileSync(file, 'utf8')
   assert.match(source, /--color-price-up\)[^\n]*--color-price-down\)/, file)
   assert.doesNotMatch(source, /(>= 0|=== 'up') \? '[^']*--color-market-red/, `${file}: 騰落の色に古い変数`)
 }
+
+// 印の色（T0b、#203。12/30 オーナー: Q-a・Q-b・Q-c は A）
+// 米国株の「買い指値下書き」の「作成可」は、日本株の買いと同じ赤
+assert.match(fs.readFileSync('app/us/trade/workbench/page.tsx', 'utf8'), /draft\.valid \? 'border-red-300 text-red-700' : 'border-slate-300 text-slate-600'/)
+assert.match(fs.readFileSync('app/trade/workbench/page.tsx', 'utf8'), /isShort \? 'border-blue-300 bg-white text-blue-700' : 'border-red-300 bg-white text-red-700'/)
+// 「好転候補」は日米のスクリーナーと同じティール。「強気優勢」の赤は変えない
+const TEAL = "if (label === '好転候補') return 'border-[rgba(20,184,166,0.3)] bg-[rgba(20,184,166,0.07)] text-[#0f766e]'"
+for (const file of ['app/themes/[themeId]/page.tsx', 'components/dashboard/KabutanMaterialNews.tsx', 'components/us/UsScreenerClient.tsx']) {
+  const source = fs.readFileSync(file, 'utf8')
+  assert.ok(source.includes(TEAL), `${file}: 好転候補はティール`)
+  assert.match(source, /if \(label === '強気優勢'\) return '[^']*(price-up|text-red-700)/, `${file}: 強気優勢は赤のまま`)
+}
+assert.match(fs.readFileSync('components/screener/JpScreenerClient.tsx', 'utf8'), /case '好転候補':\n\s+return \{\n\s+color: '#0f766e',\n\s+border: 'rgba\(20, 184, 166, 0\.3\)',\n\s+background: 'rgba\(20, 184, 166, 0\.07\)',/)
+// 業種の「条件一致の理由」は向きを持たない中立の色（紺の字・薄い灰の地）
+const reasons = fs.readFileSync('components/hex/HexSectorSelector.tsx', 'utf8').match(/candidate\.reasons\.slice\(0, 3\)\.map\(\(reason\) => <span key=\{reason\} className="[^"]*"/g) ?? []
+assert.equal(reasons.length, 2)
+for (const reason of reasons) assert.match(reason, /bg-\[var\(--color-surface-subtle\)\] px-1\.5 py-1 text-\[9px\] font-bold text-\[var\(--color-brand-900\)\]"$/)
 
 console.log('stage-colors tests passed')
