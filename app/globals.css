@@ -41,11 +41,11 @@
   --color-pattern-700: #056756;
 
   /* === 価格 (日本式: 赤=上昇 / 青=下降) === */
-  --color-price-up:          #d90000;
+  --color-price-up:          #c62828; /* 決まり（design-rules 12/26）の上昇 */
   --color-price-up-strong:   #790000;
   --color-price-up-mid:      #a40000;
   --color-price-up-bg:       #fff0f1;
-  --color-price-down:        #005bac;
+  --color-price-down:        #1565c0; /* 決まりの下落 */
   --color-price-down-strong: #00336e;
   --color-price-down-mid:    #004b93;
   --color-price-down-bg:     #edf5ff;
@@ -73,13 +73,13 @@
   --color-text-placeholder: #8a95a3;
   --color-text-on-brand:  #ffffff;
 
-  /* === 6 ステージ (HEX-app 配色、絶対変えない) === */
-  --color-stage-1-bg:   #dcfce7;  --color-stage-1-text: #14532d;
-  --color-stage-2-bg:   #fef3c7;  --color-stage-2-text: #713f12;
-  --color-stage-3-bg:   #fee2e2;  --color-stage-3-text: #7f1d1d;
-  --color-stage-4-bg:   #fce7f3;  --color-stage-4-text: #831843;
-  --color-stage-5-bg:   #dbeafe;  --color-stage-5-text: #1e3a8a;
-  --color-stage-6-bg:   #f3e8ff;  --color-stage-6-text: #581c87;
+  /* === 6 ステージの数字チップ (決まり design-rules 12/26。旧 HEX-app 配色から 12/28 オーナー決定で替えた) === */
+  --color-stage-1-bg:   #c62828;  --color-stage-1-text: #ffffff;
+  --color-stage-2-bg:   #f6d0a8;  --color-stage-2-text: #5a3410;
+  --color-stage-3-bg:   #a9c9ee;  --color-stage-3-text: #0d2f66;
+  --color-stage-4-bg:   #1565c0;  --color-stage-4-text: #ffffff;
+  --color-stage-5-bg:   #c9d1db;  --color-stage-5-text: #2b3542;
+  --color-stage-6-bg:   #f29a9a;  --color-stage-6-text: #5c1010;
 
   /* === 角丸 (カードは最大 8px) === */
   --radius-card:  6px;
@@ -140,13 +140,13 @@
   --spacing-card-x: 16px;
   --spacing-card-y: 14px;
 
-  /* 旧 HEX-app stage 値 (大きな円や旧 UI で参照) */
-  --stage-1: #22c55e;
-  --stage-2: #f59e0b;
-  --stage-3: #ef4444;
-  --stage-4: #ec4899;
-  --stage-5: #3b82f6;
-  --stage-6: #a855f7;
+  /* ステージの濃い色 (線・帯・字。決まりの「濃淡の帯の濃い色」) */
+  --stage-1: #c62828;
+  --stage-2: #d6781e;
+  --stage-3: #3c82cd;
+  --stage-4: #1565c0;
+  --stage-5: #607086;
+  --stage-6: #d65064;
 
   --font-display: var(--font-sans);
 
@@ -2575,61 +2575,6 @@ main td {
   .stock-move-signal-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-}
-
-/* Screener column presets keep the decision columns visible without losing the full dataset. */
-.jp-screener-table--compact tr > :is(
-  :nth-child(3),
-  :nth-child(7),
-  :nth-child(8),
-  :nth-child(9),
-  :nth-child(10),
-  :nth-child(11),
-  :nth-child(12),
-  :nth-child(15),
-  :nth-child(16),
-  :nth-child(17),
-  :nth-child(18),
-  :nth-child(19),
-  :nth-child(20),
-  :nth-child(21),
-  :nth-child(22),
-  :nth-child(23),
-  :nth-child(24),
-  :nth-child(25),
-  :nth-child(26),
-  :nth-child(29),
-  :nth-child(30),
-  :nth-child(31),
-  :nth-child(32),
-  :nth-child(33),
-  :nth-child(34),
-  :nth-child(35)
-) {
-  display: none;
-}
-
-.jp-screener-table--core tr > :is(
-  :nth-child(3),
-  :nth-child(7),
-  :nth-child(10),
-  :nth-child(15),
-  :nth-child(16),
-  :nth-child(17),
-  :nth-child(18),
-  :nth-child(19),
-  :nth-child(21),
-  :nth-child(22),
-  :nth-child(24),
-  :nth-child(25),
-  :nth-child(26),
-  :nth-child(31),
-  :nth-child(32),
-  :nth-child(33),
-  :nth-child(34),
-  :nth-child(35)
-) {
-  display: none;
 }
 
 :where(a, button, input, select, textarea, summary):focus-visible {

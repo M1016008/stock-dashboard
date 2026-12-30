@@ -5,6 +5,7 @@ import {
   US_ADJUSTED_PRICE_BASIS,
   toAdjustedUsOhlcv,
 } from '@/lib/us-adjusted-ohlcv'
+import { epochDateInTokyo } from '@/lib/date-time'
 import { isTiingoRateLimitError, TiingoHttpError } from '@/lib/tiingo'
 import { getUsSecondaryName } from '@/lib/us-symbol-aliases'
 import {
@@ -549,6 +550,10 @@ assert.match(usMlStatusRoute, /derived_price_basis/)
 assert.match(usMlStatusRoute, /analog_index_price_basis/)
 assert.match(usMlStatusRoute, /FROM ohlcv_daily INDEXED BY ohlcv_date_idx/)
 assert.doesNotMatch(usMlStatusRoute, /market_ohlcv_daily/)
+// found-issues 11: the US 学習日 is the Tokyo date of trained_at (UTC 15:30 is the next day in Tokyo).
+assert.match(usMlStatusRoute, /function trainedAtText\(epoch: number \| null\): string \| null \{\n  return epochDateInTokyo\(epoch\)\n\}/)
+assert.equal(epochDateInTokyo(Date.UTC(2026, 11, 26, 15, 30) / 1000), '2026-12-27')
+assert.equal(epochDateInTokyo(Date.UTC(2026, 11, 26, 14, 59) / 1000), '2026-12-26')
 assert.match(
   usMlStatusRoute,
   /adjustedFoundationReady = adjustedOhlcvReady && adjustedDerivedReady && adjustedAnalogReady/,
