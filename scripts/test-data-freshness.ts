@@ -7,7 +7,10 @@ import {
   US_DAILY_UPDATE_DONE_DATE_KEY,
   US_UPDATE_LAUNCHD_WEEKDAYS,
   decideUsUpdateStart,
-  usDailyUpdateCompletionEntries,
+  US_DAILY_UPDATE_FAILED_DATE_KEY,
+  US_DAILY_UPDATE_FAILED_STAGES_KEY,
+  usDailyUpdateFailedPlan,
+  usDailyUpdateMarkerPlan,
   usDailyUpdateStatus,
   usUpdateRunOptions,
   usUpdateScheduleTimes,
@@ -83,6 +86,7 @@ const fakeDeps = (fake: Fake): UsUpdateStartDeps => ({
   completion: async () => ({
     completeExpectedDate: fake.store.get(US_DAILY_UPDATE_COMPLETE_DATE_KEY) ?? null,
     doneExpectedDate: fake.store.get(US_DAILY_UPDATE_DONE_DATE_KEY) ?? null,
+    failedExpectedDate: fake.store.get(US_DAILY_UPDATE_FAILED_DATE_KEY) ?? null,
   }),
   priceCoveragePct: async () => fake.coverage,
   staleSampleTickers: async (_expected, limit) => fake.stale.slice(0, limit),
@@ -94,8 +98,9 @@ const fakeDeps = (fake: Fake): UsUpdateStartDeps => ({
   heavyMlActive: () => fake.heavyMl ?? false,
 })
 // writeUsAnalyticsMetadata と同じく、書いたキーだけを上書きする。
-const writeMarker = (fake: Fake, entries: Array<[string, string]> | null) => {
-  for (const [key, value] of entries ?? []) fake.store.set(key, value)
+const writeMarker = (fake: Fake, plan: { write: Array<[string, string]>; remove: string[] } | null) => {
+  for (const key of plan?.remove ?? []) fake.store.delete(key)
+  for (const [key, value] of plan?.write ?? []) fake.store.set(key, value)
 }
 const expectedUs = '2026-12-28'
 const previousUs = '2026-12-24'
@@ -162,7 +167,7 @@ async function decisionTests(): Promise<void> {
   assert.equal((await decideUsUpdateStart(light, fakeDeps(day))).action, 'run', '08:00 slot finds the first tickers')
   day.stale = ['MSFT', 'AMZN', 'TSLA', 'META']
   day.coverage = 40
-  const deferred = usDailyUpdateCompletionEntries({ ...entry, coveragePct: 40, ohlcvComplete: false })
+  const deferred = usDailyUpdateMarkerPlan({ ...entry, coveragePct: 40, ohlcvComplete: false })
   assert.equal(deferred, null, 'a run deferred by the coverage gate is not marked')
   writeMarker(day, deferred)
   day.calls = []
@@ -178,8 +183,8 @@ async function decisionTests(): Promise<void> {
   day.coverage = 99.1
   day.stale = ['META']
   day.tiingo = new Set()
-  const partialMarker = usDailyUpdateCompletionEntries({ ...entry, coveragePct: 99.1, ohlcvComplete: false })
-  assert.deepEqual(partialMarker?.map(([key]) => key), [US_DAILY_UPDATE_COMPLETE_DATE_KEY, US_DAILY_UPDATE_COMPLETE_AT_KEY])
+  const partialMarker = usDailyUpdateMarkerPlan({ ...entry, coveragePct: 99.1, ohlcvComplete: false })
+  assert.deepEqual(partialMarker?.write.map(([key]) => key), [US_DAILY_UPDATE_COMPLETE_DATE_KEY, US_DAILY_UPDATE_COMPLETE_AT_KEY])
   writeMarker(day, partialMarker)
   day.calls = []
   const afterPartial = await decideUsUpdateStart(light, fakeDeps(day))
@@ -199,22 +204,44 @@ async function decisionTests(): Promise<void> {
     completedExpectedDate: day.store.get(US_DAILY_UPDATE_COMPLETE_DATE_KEY) ?? null,
   }).notice, null)
   // 10:30 の回で価格の取得も complete になれば done。後の枠はすぐ抜ける。
-  writeMarker(day, usDailyUpdateCompletionEntries(entry))
+  writeMarker(day, usDailyUpdateMarkerPlan(entry))
   assert.equal(day.store.get(US_DAILY_UPDATE_DONE_DATE_KEY), expectedUs)
   assert.equal((await decideUsUpdateStart(light, fakeDeps(day))).reason, 'already_complete', 'the slot after a complete run exits at once')
 
-  // 直し 2: 途中の段が失敗して先へ進んだ回は、どちらの印も書かない。次の枠は後ろの段をやり直し、10:30 も回る。
-  const stageFailed = fake({ coverage: 99.1 })
-  const failedMarker = usDailyUpdateCompletionEntries({ ...entry, failedStages: ['batch:two-year-line-serving'] })
-  assert.equal(failedMarker, null, 'a caught stage failure is not marked')
+  // 直し 2（2 周目）: 段が失敗した回は complete・done を消して失敗の印を書く。軽い枠は後ろの段を回さず 10:30 を待つ。
+  const stageFailed = fake({ coverage: 99.1, tiingo: new Set(sample) })
+  const failedMarker = usDailyUpdateMarkerPlan({ ...entry, failedStages: ['batch:two-year-line-serving'] })
   writeMarker(stageFailed, failedMarker)
-  assert.equal((await decideUsUpdateStart(light, fakeDeps(stageFailed))).reason, 'downstream_pending', 'the next slot retries the stages')
-  assert.equal((await decideUsUpdateStart(full, fakeDeps(stageFailed))).reason, 'full_slot', '10:30 retries the stages')
-  assert.equal(usDailyUpdateCompletionEntries({ ...entry, failedStages: ['current-serving-projection'] }), null)
+  assert.equal(stageFailed.store.get(US_DAILY_UPDATE_FAILED_STAGES_KEY), 'batch:two-year-line-serving')
+  const waitAfterFailure = await decideUsUpdateStart(light, fakeDeps(stageFailed))
+  assert.deepEqual([waitAfterFailure.action, waitAfterFailure.reason], ['skip', 'stage_failed_wait_1030'], 'light slots do not rerun the pipeline')
+  assert.equal(stageFailed.calls.length, 0)
+  assert.equal((await decideUsUpdateStart(full, fakeDeps(stageFailed))).reason, 'full_slot', '10:30 ignores the failed marker')
+  assert.equal((await decideUsUpdateStart({ ...light, rerunWhenDone: true }, fakeDeps(stageFailed))).action, 'run', 'US_FORCE_* ignores it too')
+  // 止まった回（例外）も同じ形の失敗の印になる。
+  assert.deepEqual(usDailyUpdateFailedPlan(expectedUs, ['fatal:batch:us-ml-daily'], new Date()).remove, failedMarker?.remove)
+
+  // 直し 1（2 周目）: partial で complete → 残りが届いてやり直し → その回で段が失敗。古い complete を残さない。
+  const stale = fake({ coverage: 99.1, stale: ['META'], tiingo: new Set() })
+  writeMarker(stale, usDailyUpdateMarkerPlan({ ...entry, ohlcvComplete: false }))
+  stale.tiingo.add('META')
+  assert.equal((await decideUsUpdateStart(light, fakeDeps(stale))).action, 'run', 'missing ticker arrived: rerun')
+  writeMarker(stale, usDailyUpdateMarkerPlan({ ...entry, ohlcvComplete: false, failedStages: ['current-serving-projection'] }))
+  assert.equal(stale.store.get(US_DAILY_UPDATE_COMPLETE_DATE_KEY), undefined, 'the old complete marker is removed')
+  assert.equal(stale.store.get(US_DAILY_UPDATE_DONE_DATE_KEY), undefined)
+  assert.equal(usDailyUpdateStatus({
+    now: jst('2026-12-29', '13:30'), expected: expectedUs, latestPriceDate: expectedUs, priceCoveragePct: 99.1,
+    completedExpectedDate: stale.store.get(US_DAILY_UPDATE_COMPLETE_DATE_KEY) ?? null,
+  }).notice, '終わっていない', '13:30 shows the failed run as not finished')
+  assert.equal((await decideUsUpdateStart(light, fakeDeps(stale))).reason, 'stage_failed_wait_1030', 'even though META arrived')
+  // 10:30 の回が段の失敗なく終われば、失敗の印を消し complete・done を書く。後の枠はすぐ抜ける。
+  writeMarker(stale, usDailyUpdateMarkerPlan(entry))
+  assert.equal(stale.store.get(US_DAILY_UPDATE_FAILED_DATE_KEY), undefined, 'a clean run removes the failed marker')
+  assert.equal((await decideUsUpdateStart(light, fakeDeps(stale))).reason, 'already_complete')
 
   // 古い日付のまま進めた回・ML を飛ばした回も、終わりの印を書かない。
-  assert.equal(usDailyUpdateCompletionEntries({ ...entry, finalOhlcv: '2026-12-24' }), null)
-  assert.equal(usDailyUpdateCompletionEntries({ ...entry, mlSkipped: true }), null)
+  assert.equal(usDailyUpdateMarkerPlan({ ...entry, finalOhlcv: '2026-12-24' }), null)
+  assert.equal(usDailyUpdateMarkerPlan({ ...entry, mlSkipped: true }), null)
 }
 
 // 11:30「届いていない」・13:30「終わっていない」。締め切りは期待する日付の翌日（JST）の時刻。

@@ -26,6 +26,10 @@ export const US_UPDATE_SCHEDULE_TEXT = 'Tue-Sat 07:30-10:15 JST every 15 min (li
 export const US_DAILY_UPDATE_COMPLETE_DATE_KEY = 'daily_update_complete_expected_date'
 export const US_DAILY_UPDATE_COMPLETE_AT_KEY = 'daily_update_complete_at'
 export const US_DAILY_UPDATE_DONE_DATE_KEY = 'daily_update_done_expected_date'
+// - failed: 段が失敗した回（失敗しても先へ進んだ段・止まった段）。complete・done を消し、軽い枠は 10:30 まで待つ。
+export const US_DAILY_UPDATE_FAILED_DATE_KEY = 'daily_update_failed_expected_date'
+export const US_DAILY_UPDATE_FAILED_AT_KEY = 'daily_update_failed_at'
+export const US_DAILY_UPDATE_FAILED_STAGES_KEY = 'daily_update_failed_stages'
 
 export type UsUpdateRunMode = 'light' | 'full'
 type Env = Record<string, string | undefined>
@@ -71,6 +75,7 @@ export function usUpdateRunOptions(now: Date, env: Env = {}): { mode: UsUpdateRu
 
 export type UsUpdateStartReason =
   | 'already_complete'
+  | 'stage_failed_wait_1030'
   | 'full_slot'
   | 'downstream_pending'
   | 'heavy_ml_active'
@@ -89,7 +94,7 @@ export type UsUpdateStartDecision = {
 }
 
 export type UsUpdateStartDeps = {
-  completion: () => Promise<{ completeExpectedDate: string | null; doneExpectedDate: string | null }>
+  completion: () => Promise<{ completeExpectedDate: string | null; doneExpectedDate: string | null; failedExpectedDate: string | null }>
   // 期待する日付の価格の被覆（effective、%）。
   priceCoveragePct: (date: string) => Promise<number>
   // 前の取引日に行があり、期待する日の行がまだ無い銘柄（売買代金の大きい順）。
@@ -107,10 +112,12 @@ export async function decideUsUpdateStart(
   })
   const reached = (date: string | null) => Boolean(date && date >= input.expected)
   const completion = input.rerunWhenDone
-    ? { completeExpectedDate: null, doneExpectedDate: null }
+    ? { completeExpectedDate: null, doneExpectedDate: null, failedExpectedDate: null }
     : await deps.completion()
   if (reached(completion.doneExpectedDate)) return result('skip', 'already_complete')
   if (input.mode === 'full') return result('run', 'full_slot')
+  // 段が失敗した日は、軽い枠で後ろの段を何度も回さない（1 日の全部の回は今と同じく多くて 10:30 の 1 回）。
+  if (reached(completion.failedExpectedDate)) return result('skip', 'stage_failed_wait_1030')
 
   // 最後の段まで終わったが価格が partial の日は、後ろの段をやり直さない。まだ無い銘柄に新しい日が出たときだけ回す。
   const finishedPartial = reached(completion.completeExpectedDate)
@@ -142,9 +149,23 @@ export function formatUsUpdateStartLine(decision: UsUpdateStartDecision): string
     + `found=${decision.found.join('/') || '-'}, errors=${decision.errors}`
 }
 
-// 最後まで終わった回だけ、終わりの印を書く。被覆の関所で見送った回・古い日付のまま進めた回・ML を飛ばした回・
-// 途中の段が失敗して先へ進んだ回は書かない（次の枠と 10:30 の回がやり直す）。価格の取得が partial なら done は書かない。
-export function usDailyUpdateCompletionEntries(input: {
+export type UsDailyUpdateMarkerPlan = { write: Array<[key: string, value: string]>; remove: string[] }
+
+// 段が失敗した回: その日の complete・done を消し、失敗の印を書く。
+export function usDailyUpdateFailedPlan(expected: string, failedStages: readonly string[], now: Date): UsDailyUpdateMarkerPlan {
+  return {
+    write: [
+      [US_DAILY_UPDATE_FAILED_DATE_KEY, expected],
+      [US_DAILY_UPDATE_FAILED_AT_KEY, now.toISOString()],
+      [US_DAILY_UPDATE_FAILED_STAGES_KEY, failedStages.join(',')],
+    ],
+    remove: [US_DAILY_UPDATE_COMPLETE_DATE_KEY, US_DAILY_UPDATE_COMPLETE_AT_KEY, US_DAILY_UPDATE_DONE_DATE_KEY],
+  }
+}
+
+// 最後まで終わった回だけ、終わりの印を書き、失敗の印を消す。被覆の関所で見送った回・古い日付のまま進めた回・
+// ML を飛ばした回は何も変えない（次の枠がやり直す）。価格の取得が partial なら done は書かない。
+export function usDailyUpdateMarkerPlan(input: {
   expected: string
   finalOhlcv: string | null
   coveragePct: number
@@ -153,14 +174,18 @@ export function usDailyUpdateCompletionEntries(input: {
   ohlcvComplete: boolean
   failedStages: readonly string[]
   now: Date
-}): Array<[key: string, value: string]> | null {
+}): UsDailyUpdateMarkerPlan | null {
+  if (input.failedStages.length > 0) return usDailyUpdateFailedPlan(input.expected, input.failedStages, input.now)
   if (!input.finalOhlcv || input.finalOhlcv < input.expected) return null
-  if (input.coveragePct < input.minimumCoveragePct || input.mlSkipped || input.failedStages.length > 0) return null
-  return [
-    [US_DAILY_UPDATE_COMPLETE_DATE_KEY, input.expected],
-    [US_DAILY_UPDATE_COMPLETE_AT_KEY, input.now.toISOString()],
-    ...(input.ohlcvComplete ? [[US_DAILY_UPDATE_DONE_DATE_KEY, input.expected] as [string, string]] : []),
-  ]
+  if (input.coveragePct < input.minimumCoveragePct || input.mlSkipped) return null
+  return {
+    write: [
+      [US_DAILY_UPDATE_COMPLETE_DATE_KEY, input.expected],
+      [US_DAILY_UPDATE_COMPLETE_AT_KEY, input.now.toISOString()],
+      ...(input.ohlcvComplete ? [[US_DAILY_UPDATE_DONE_DATE_KEY, input.expected] as [string, string]] : []),
+    ],
+    remove: [US_DAILY_UPDATE_FAILED_DATE_KEY, US_DAILY_UPDATE_FAILED_AT_KEY, US_DAILY_UPDATE_FAILED_STAGES_KEY],
+  }
 }
 
 export type UsDailyUpdateState = 'complete' | 'pending' | 'not_arrived' | 'not_finished'

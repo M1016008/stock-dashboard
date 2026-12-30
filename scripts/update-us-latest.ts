@@ -14,7 +14,8 @@ import { loadUsDailyUpdateCompletion } from '@/lib/server/us-daily-update-status
 import {
   decideUsUpdateStart,
   formatUsUpdateStartLine,
-  usDailyUpdateCompletionEntries,
+  usDailyUpdateFailedPlan,
+  usDailyUpdateMarkerPlan,
   usUpdateRunOptions,
 } from '@/lib/server/us-update-schedule'
 import { loadUsDailyCoverageSla } from '@/lib/server/us-source-availability-store'
@@ -206,16 +207,20 @@ async function usAnalyticsPriceBasis(): Promise<string | null> {
 async function writeUsAnalyticsMetadata(
   dbPath: string,
   entries: Array<[key: string, value: string]>,
+  removeKeys: readonly string[] = [],
 ): Promise<void> {
   const client = openExistingGuardedClient(dbPath, 'us-update-latest')
   try {
     await client.execute('PRAGMA busy_timeout=30000')
-    await client.batch(entries.map(([key, value]) => ({
-      sql: `INSERT INTO us_analytics_metadata (key, value, updated_at)
-            VALUES (?, ?, unixepoch())
-            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = unixepoch()`,
-      args: [key, value],
-    })), 'write')
+    await client.batch([
+      ...removeKeys.map((key) => ({ sql: 'DELETE FROM us_analytics_metadata WHERE key = ?', args: [key] })),
+      ...entries.map(([key, value]) => ({
+        sql: `INSERT INTO us_analytics_metadata (key, value, updated_at)
+              VALUES (?, ?, unixepoch())
+              ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = unixepoch()`,
+        args: [key, value],
+      })),
+    ], 'write')
   } finally {
     client.close()
   }
@@ -270,7 +275,11 @@ async function runCommand(command: string, args: string[], envOverrides: EnvOver
   })
 }
 
+// 止まった回の失敗の印に、最後に始めた段の名前を書く。
+let lastStartedStage: string | null = null
+
 async function runNpm(script: string, envOverrides: EnvOverrides = {}, heartbeat?: Heartbeat): Promise<void> {
+  lastStartedStage = script
   const attempts = numberEnv('US_UPDATE_STEP_MAX_ATTEMPTS', 2)
   const retryDelaySeconds = numberEnv('US_UPDATE_STEP_RETRY_DELAY_SECONDS', 300)
 
@@ -306,6 +315,7 @@ async function main() {
   }
 
   const heartbeat = () => lock.heartbeat()
+  let failureContext: { expected: string; dbPath: string } | null = null
 
   try {
     const expected = process.env.US_EXPECTED_LATEST_DATE?.trim() || expectedLatestUsTradingDate()
@@ -326,7 +336,7 @@ async function main() {
       { ...usUpdateRunOptions(new Date(), process.env), expected, minimumCoveragePct },
       {
         completion: () => loadUsDailyUpdateCompletion()
-          .catch(() => ({ completeExpectedDate: null, doneExpectedDate: null })),
+          .catch(() => ({ completeExpectedDate: null, doneExpectedDate: null, failedExpectedDate: null })),
         priceCoveragePct: async (date) => (await usOhlcvCoverage(date)).coveragePct,
         staleSampleTickers,
         tiingoHasDate,
@@ -335,11 +345,12 @@ async function main() {
     )
     console.log(formatUsUpdateStartLine(decision))
     if (decision.action === 'skip') return
+    failureContext = { expected, dbPath: usAnalyticsDbPath }
 
     const beforeOhlcv = await latestUsOhlcvDate()
     const beforeSnapshots = await latestUsSnapshotDate()
     console.log(`US latest update started: expected=${expected}, ohlcv=${beforeOhlcv ?? '-'}, snapshots=${beforeSnapshots ?? '-'}`)
-    // 失敗しても先へ進む段。1 つでも失敗した回は終わりの印を書かず、次の枠と 10:30 の回がやり直す。
+    // 失敗しても先へ進む段。1 つでも失敗した回は complete・done を消して失敗の印を書く。軽い枠は待ち、10:30 の回がやり直す。
     const failedStages: string[] = []
 
     try {
@@ -517,6 +528,9 @@ async function main() {
 
     const priceBasis = await usAnalyticsPriceBasis()
     if (priceBasis !== US_ADJUSTED_PRICE_BASIS) {
+      // 週次の作り直しまで続く見送り。軽い枠で何度も回さない。
+      const plan = usDailyUpdateFailedPlan(expected, ['us-analytics-price-basis'], new Date())
+      await writeUsAnalyticsMetadata(usAnalyticsDbPath, plan.write, plan.remove)
       console.log(
         `US analytics publication deferred: priceBasis=${priceBasis ?? 'missing'}, `
         + `expected=${US_ADJUSTED_PRICE_BASIS}. The weekly foundation job will rebuild full history safely.`,
@@ -601,7 +615,7 @@ async function main() {
     const finalSnapshots = await latestUsSnapshotDate()
     // 終わりの印。done がある間、同じ期待する日付の後の枠はすぐ抜ける。
     const ohlcvComplete = (await latestUsOhlcvRunStatus()) === 'success'
-    const completion = usDailyUpdateCompletionEntries({
+    const markerPlan = usDailyUpdateMarkerPlan({
       expected,
       finalOhlcv,
       coveragePct: coverage.coveragePct,
@@ -611,13 +625,21 @@ async function main() {
       failedStages,
       now: new Date(),
     })
-    if (completion) await writeUsAnalyticsMetadata(usAnalyticsDbPath, completion)
+    if (markerPlan) await writeUsAnalyticsMetadata(usAnalyticsDbPath, markerPlan.write, markerPlan.remove)
     if (failedStages.length > 0) {
-      console.log(`US latest update not marked complete: failed stages=${failedStages.join(',')}; the next slot and 10:30 retry`)
+      console.log(`US latest update not marked complete: failed stages=${failedStages.join(',')}; light slots wait and 10:30 retries`)
     } else if (!ohlcvComplete) {
       console.log('US latest update not marked done: the US OHLCV fetch is partial; later slots check missing tickers and 10:30 retries them')
     }
     console.log(`US latest update complete: ohlcv=${finalOhlcv ?? '-'}, snapshots=${finalSnapshots ?? '-'}`)
+  } catch (error) {
+    // 止まった回も失敗の印を書く（軽い枠で後ろの段を何度も回さない）。書けなくても元の失敗を投げ直す。
+    if (failureContext) {
+      const plan = usDailyUpdateFailedPlan(failureContext.expected, [`fatal:${lastStartedStage ?? 'start'}`], new Date())
+      await writeUsAnalyticsMetadata(failureContext.dbPath, plan.write, plan.remove)
+        .catch((markerError) => console.error(`US daily failed marker was not written: ${errorMessage(markerError)}`))
+    }
+    throw error
   } finally {
     await lock.release()
   }

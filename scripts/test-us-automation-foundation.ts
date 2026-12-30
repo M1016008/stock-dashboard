@@ -152,7 +152,7 @@ assert.ok(lockIndex < lockSkipIndex && lockSkipIndex < decisionIndex && decision
 assert.match(updater, /\.\.\.usUpdateRunOptions\(new Date\(\), process\.env\)/)
 assert.match(updater, /console\.log\(formatUsUpdateStartLine\(decision\)\)/)
 // 終わりの印は、見送り・止まりのどの return よりも後、ホームのまとめ（ML の後）の後にだけ書く。
-const markerIndex = usUpdateOrder('const completion = usDailyUpdateCompletionEntries(')
+const markerIndex = usUpdateOrder('const markerPlan = usDailyUpdateMarkerPlan(')
 for (const earlyExit of [
   'Tiingo EOD is not available yet',
   'US latest update deferred: effective price coverage is below the publication threshold',
@@ -165,16 +165,22 @@ for (const earlyExit of [
   assert.ok(usUpdateOrder(earlyExit) < markerIndex, `completion marker must be written after: ${earlyExit}`)
 }
 assert.ok(markerIndex < usUpdateOrder('US latest update complete: ohlcv='), 'marker before the complete line')
-assert.match(updater, /if \(completion\) await writeUsAnalyticsMetadata\(usAnalyticsDbPath, completion\)/)
+assert.match(updater, /if \(markerPlan\) await writeUsAnalyticsMetadata\(usAnalyticsDbPath, markerPlan\.write, markerPlan\.remove\)/)
 assert.match(updater, /mlSkipped: process\.env\.US_SKIP_DAILY_ML === '1'/)
 // 価格の取得が partial なら done にしない（直し 1）。失敗しても先へ進んだ段があれば印を書かない（直し 2）。
 assert.match(updater, /const ohlcvComplete = \(await latestUsOhlcvRunStatus\(\)\) === 'success'/)
-assert.match(updater, /usDailyUpdateCompletionEntries\(\{[\s\S]*?ohlcvComplete,\s*failedStages,[\s\S]*?\}\)/)
+assert.match(updater, /usDailyUpdateMarkerPlan\(\{[\s\S]*?ohlcvComplete,\s*failedStages,[\s\S]*?\}\)/)
 assert.match(updater, /if \(!beforeOhlcv\) throw error\s*failedStages\.push\('batch:us-universe'\)/)
 for (const stage of ['batch:us-earnings', 'batch:two-year-line-serving', 'current-serving-projection']) {
   assert.match(updater, new RegExp(`catch \\(error\\) \\{\\s*failedStages\\.push\\('${stage}'\\)`), stage)
 }
-assert.equal(updater.match(/catch \(error\) \{/g)?.length, 4, 'every caught-and-continued stage is listed in failedStages')
+assert.equal(updater.match(/catch \(error\) \{/g)?.length, 5, 'every caught-and-continued stage is listed in failedStages (+ the fatal handler)')
+// 止まった回・週次まで続く価格の基準の見送りも失敗の印を書き、complete・done を消す（削除と書き込みは 1 つの batch）。
+assert.match(updater, /\} catch \(error\) \{\s*\/\/[^\n]*\n\s*if \(failureContext\) \{\s*const plan = usDailyUpdateFailedPlan\(failureContext\.expected, \[`fatal:\$\{lastStartedStage \?\? 'start'\}`\]/)
+assert.match(updater, /\.catch\(\(markerError\) => console\.error[\s\S]*?\}\s*throw error\s*\} finally \{/)
+assert.match(updater, /usDailyUpdateFailedPlan\(expected, \['us-analytics-price-basis'\], new Date\(\)\)/)
+assert.match(updater, /\.\.\.removeKeys\.map\(\(key\) => \(\{ sql: 'DELETE FROM us_analytics_metadata WHERE key = \?'/)
+assert.ok(usUpdateOrder("failureContext = { expected, dbPath: usAnalyticsDbPath }") > decisionExitIndex, 'a skipped slot never writes the failed marker')
 assert.match(updater, /US latest update not marked complete: failed stages=\$\{failedStages\.join\(','\)\}/)
 // 段の行に時刻と経過時間を付ける。
 assert.match(updater, /▶ npm run \$\{script\}.*\[start \$\{jstClock\(\)\} JST\]/)

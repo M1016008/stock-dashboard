@@ -8,24 +8,28 @@ import {
   US_DAILY_UPDATE_COMPLETE_AT_KEY,
   US_DAILY_UPDATE_COMPLETE_DATE_KEY,
   US_DAILY_UPDATE_DONE_DATE_KEY,
+  US_DAILY_UPDATE_FAILED_DATE_KEY,
   usDailyUpdateStatus,
   type UsDailyUpdateStatus,
 } from '@/lib/server/us-update-schedule'
 
-type UsDailyUpdateCompletion = { completeExpectedDate: string | null; completedAt: string | null; doneExpectedDate: string | null }
-const NO_COMPLETION: UsDailyUpdateCompletion = { completeExpectedDate: null, completedAt: null, doneExpectedDate: null }
+type UsDailyUpdateCompletion = {
+  completeExpectedDate: string | null; completedAt: string | null; doneExpectedDate: string | null; failedExpectedDate: string | null
+}
+const NO_COMPLETION: UsDailyUpdateCompletion = { completeExpectedDate: null, completedAt: null, doneExpectedDate: null, failedExpectedDate: null }
 
 export async function loadUsDailyUpdateCompletion(): Promise<UsDailyUpdateCompletion> {
   if (!hasUsAnalyticsDb()) return NO_COMPLETION
   const rows = await execUsAnalyticsAll<{ key: string; value: string }>(
-    'SELECT key, value FROM us_analytics_metadata WHERE key IN (?, ?, ?)',
-    [US_DAILY_UPDATE_COMPLETE_DATE_KEY, US_DAILY_UPDATE_COMPLETE_AT_KEY, US_DAILY_UPDATE_DONE_DATE_KEY],
+    'SELECT key, value FROM us_analytics_metadata WHERE key IN (?, ?, ?, ?)',
+    [US_DAILY_UPDATE_COMPLETE_DATE_KEY, US_DAILY_UPDATE_COMPLETE_AT_KEY, US_DAILY_UPDATE_DONE_DATE_KEY, US_DAILY_UPDATE_FAILED_DATE_KEY],
   )
   const value = (key: string) => rows.find((row) => row.key === key)?.value ?? null
   return {
     completeExpectedDate: value(US_DAILY_UPDATE_COMPLETE_DATE_KEY),
     completedAt: value(US_DAILY_UPDATE_COMPLETE_AT_KEY),
     doneExpectedDate: value(US_DAILY_UPDATE_DONE_DATE_KEY),
+    failedExpectedDate: value(US_DAILY_UPDATE_FAILED_DATE_KEY),
   }
 }
 
