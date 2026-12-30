@@ -271,6 +271,14 @@ assert.equal(diagramProblem({ statement: 'pl', ok: false, reason: 'missing_total
   const intoTotal = bs.links.find((link) => link.to === 'total_assets' && !link.balance)
   assert.ok(intoTotal && bandLook(intoTotal, nodeLooks(bs)).meaning === nodeLooks(bs).get(intoTotal.from)?.meaning)
 }
+// Codex PRC1-r2: a rest with no band takes the items it stands for; 資産の回転 knows the P/L's items.
+{
+  const lone = { id: 'equity_rest', label: 'その他', flow: 1, value: null, opposite: false }
+  const looks = nodeLooks({ statement: 'bs', nodes: [lone], links: [], rests: [{ id: 'equity_rest', standsFor: ['treasury_stock'] }] })
+  assert.deepEqual(looks.get('equity_rest'), { meaning: 'profit', hatched: true })
+  const turn = nodeLooks({ statement: 'turnover', nodes: ['cost_of_sales', 'operating_income', 'total_assets'].map((id) => ({ id, label: id, flow: 1, value: null, opposite: false })), links: [] })
+  assert.deepEqual(['cost_of_sales', 'operating_income', 'total_assets'].map((id) => turn.get(id)?.meaning), ['cost', 'profit', 'asset'])
+}
 assert.deepEqual(Object.values(MONEY_FLOW_LOOK.color), ['#475A73', '#C08457', '#C9A227', '#0F8A7E', '#7FBDB4'])
 const dollars = (value: number | null | undefined) => (value == null ? '—' : `$${(value / 1e9).toFixed(1)}B`)
 assert.deepEqual(labelLines({ id: 'sales', label: 'Revenue', flow: 2.5e9, value: null, opposite: false }, 5e9, dollars), ['Revenue', '$2.5B　50.0%'])

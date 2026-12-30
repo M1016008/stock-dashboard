@@ -117,8 +117,9 @@ const GATHERING = new Set([
  * placed opposite on the P/L or B/S, 税引前損失 or a negative 営業 CF) is a hatched cost; 自己株式 is a hatched
  * deduction of net assets, a loss of 持分法 a hatched income outside the main business.
  */
-export function nodeLooks(diagram: { statement: FlowStatement; nodes: FlowNode[]; links: FlowLink[]; rests?: Array<{ id: string }> }): Map<string, NodeLook> {
-  const table = MEANINGS[diagram.statement === 'turnover' ? 'bs' : diagram.statement]
+export function nodeLooks(diagram: { statement: FlowStatement; nodes: FlowNode[]; links: FlowLink[]; rests?: Array<{ id: string; standsFor?: readonly string[] }> }): Map<string, NodeLook> {
+  // 資産の回転 shows the balance sheet's items and the P/L's (sales, costs, profits).
+  const table = diagram.statement === 'turnover' ? { ...MEANINGS.pl, ...MEANINGS.bs } : MEANINGS[diagram.statement]
   const rests = new Set([...(diagram.rests ?? []).map((rest) => rest.id), ...diagram.nodes.filter((node) => node.value?.kind === 'difference').map((node) => node.id)])
   const own = (node: FlowNode): NodeLook => {
     const meaning = table[node.id] ?? 'asset'
@@ -132,7 +133,9 @@ export function nodeLooks(diagram: { statement: FlowStatement; nodes: FlowNode[]
   for (const node of diagram.nodes) {
     if (!rests.has(node.id)) continue
     const partner = diagram.links.map((link) => (link.from === node.id ? link.to : link.to === node.id ? link.from : null)).find((id) => id != null && looks.has(id))
-    looks.set(node.id, { meaning: partner ? looks.get(partner)!.meaning : 'asset', hatched: true })
+    // A rest with no band to a partner takes the meaning of the items it stands for (a deduction of net assets stays net assets).
+    const standsFor = diagram.rests?.find((rest) => rest.id === node.id)?.standsFor?.map((key) => table[key]).find((meaning) => meaning != null)
+    looks.set(node.id, { meaning: partner ? looks.get(partner)!.meaning : standsFor ?? 'asset', hatched: true })
   }
   return looks
 }
