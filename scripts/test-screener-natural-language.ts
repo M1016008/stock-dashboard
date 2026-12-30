@@ -30,6 +30,33 @@ async function proposal(query: string) {
 }
 
 async function main() {
+  // 終値（③ T3b）は、円と向きがあるときだけ代わりの読み方でも条件にする（Codex 12/30）
+  const withPrice = await proposal('ROE 10%以上、終値1,000円以下')
+  assertCondition(withPrice.conditions, 'roe', 'gte', 10)
+  assertCondition(withPrice.conditions, 'price', 'lte', 1000)
+  assertCondition((await proposal('株価500円以上の銘柄')).conditions, 'price', 'gte', 500)
+  assert.ok(!(await proposal('株価1000円の銘柄')).conditions.some((item) => item.metric === 'price'), '向きが無いときは決めない')
+  // 未満・超は境い目を含めない。カンマと小数。別の指標の金額・向きを拾わない（Codex 12/30 2 周目）
+  assertCondition((await proposal('株価500円未満')).conditions, 'price', 'lt', 500)
+  assertCondition((await proposal('株価が500円を超える銘柄')).conditions, 'price', 'gt', 500)
+  assertCondition((await proposal('株価1,234.5円以下')).conditions, 'price', 'lte', 1234.5)
+  // 「を超え」「を超す」「超え」も超として読む（Codex 前の見直し 12/30）
+  const overAndPbr = await proposal('株価が1000円を超え、PBR1倍以下')
+  assertCondition(overAndPbr.conditions, 'price', 'gt', 1000)
+  assertCondition(overAndPbr.conditions, 'pbr', 'lte', 1)
+  assertCondition((await proposal('株価1000円を超す')).conditions, 'price', 'gt', 1000)
+  assertCondition((await proposal('終値1000円超え')).conditions, 'price', 'gt', 1000)
+  assertCondition((await proposal('株価500円を 超える')).conditions, 'price', 'gt', 500)
+  assertCondition((await proposal('株価500円より高い')).conditions, 'price', 'gt', 500)
+  assertCondition((await proposal('株価500円以内')).conditions, 'price', 'lte', 500)
+  // 打ち消しは向きが逆になるので、終値の条件を作らない（Codex 12/30）
+  for (const text of ['株価500円を超えない', '株価500円より高くない', '株価500円以下ではない', '株価500円以上でない', '株価500円未満じゃない', '株価500円を超えず']) {
+    assert.ok(!(await proposal(text)).conditions.some((item) => item.metric === 'price'), text)
+  }
+  assert.ok(!(await proposal('株価が上昇、配当100円以上')).conditions.some((item) => item.metric === 'price'), '配当の 100 円を終値にしない')
+  const otherDirection = await proposal('株価500円 PBR1倍以下')
+  assert.ok(!otherDirection.conditions.some((item) => item.metric === 'price'), 'PBR の「以下」を終値の向きにしない')
+  assertCondition(otherDirection.conditions, 'pbr', 'lte', 1)
   const largeValue = await proposal('ROEが高くて割安な大型株')
   assertCondition(largeValue.conditions, 'roe', 'gte', 10)
   assertCondition(largeValue.conditions, 'forwardPer', 'lte', 15)

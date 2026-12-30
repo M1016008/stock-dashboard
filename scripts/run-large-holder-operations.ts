@@ -5,7 +5,8 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 // @ts-expect-error The pinned Node types predate Node 24's built-in SQLite module.
 import { DatabaseSync } from 'node:sqlite'
-import { planLargeHolderIndexDay, type StoredLargeHolderDocument } from '@/lib/large-holders/daily-update-plan'
+import { checkDailyUpdateRange, dailyUpdateRanges, dailyUpdateRequest, dailyUpdateStart, planLargeHolderIndexDay, readDailyRanges,
+  runDailyUpdateRanges, type StoredLargeHolderDocument } from '@/lib/large-holders/daily-update-plan'
 import { LARGE_HOLDER_PARSER_VERSION } from '@/lib/server/large-holders/ingest'
 import { POSITION_FINGERPRINT_SQL, type RankingSnapshot } from '@/lib/large-holders/ranking-core'
 import { sha256 } from '@/lib/large-holders/evidence-provenance'
@@ -92,13 +93,23 @@ async function lastEvents(): Promise<OperationEvent[]> {
   return text.trim().split('\n').filter(Boolean).slice(-100).map((line) => JSON.parse(line) as OperationEvent)
 }
 
-async function defaultDailyFrom(to: string): Promise<string> {
-  const latest = (await lastEvents()).filter((item) => item.stage === 'ingestion'
-    && ['PASS', 'SKIPPED'].includes(item.status) && typeof item.detail?.to === 'string').at(-1)
-  const anchor = typeof latest?.detail?.to === 'string' ? latest.detail.to
-    : sourceState().latestSubmittedAt?.slice(0, 10)
-  if (!anchor || !datePattern.test(anchor)) throw new Error('daily_bootstrap_requires_bounded_backfill')
-  return dateShift(anchor > to ? to : anchor, -1)
+// The whole record, not its last 100 lines: after many failed runs the last recorded ingestion is further back (Codex 12/30).
+async function allEvents(): Promise<OperationEvent[]> {
+  const text = await readFile(join(operationsDir, 'events.ndjson'), 'utf8').catch((error) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''
+    throw error
+  })
+  // A line that cannot be read stops the start (skipping it could skip the last recorded part), naming the line to look at
+  // (Codex 12/30, #197 round 2).
+  return text.split('\n').flatMap((line, index) => {
+    if (!line.trim()) return []
+    try { return [JSON.parse(line) as OperationEvent] }
+    catch { throw new Error(`large_holder_events_unreadable_line:${index + 1} (${join(operationsDir, 'events.ndjson')})`) }
+  })
+}
+
+async function defaultDailyFrom(to: string, catchUp: boolean): Promise<string> {
+  return dailyUpdateStart(await allEvents(), () => sourceState().latestSubmittedAt, to, { requireRecord: catchUp })
 }
 
 async function previousPublication() {
@@ -199,7 +210,9 @@ async function child(script: string, childArgs: string[], lock: UpdateLockHandle
       shadowPhysicalState('child_close')
       if (guardError) reject(guardError)
       else if (code !== 0) reject(new Error(`${script} failed: ${stderr.slice(-1200) || `exit ${code}`}`))
-      else resolve(stdout)
+      // The lock is extended after every child (not while one runs: the parent's connection stays closed), so a
+      // run of children, each shorter than the lease, never outlasts it.
+      else lock.heartbeat().then(() => resolve(stdout), reject)
     })
   })
 }
@@ -320,7 +333,6 @@ async function refreshLocked(lock: UpdateLockHandle, historicalOnly = false) {
     || before.currentPositionHash !== state.currentPositionHash) {
     await child('scripts/audit-large-holder-instruments.ts',
       [`--as-of=${state.marketDate}`, '--operational'], lock)
-    await lock.heartbeat()
   }
   const afterEvidence = sourceState()
   if (afterEvidence.priceEvidenceDate !== state.marketDate)
@@ -399,13 +411,15 @@ async function discover(from: string, to: string) {
     const missing: string[] = []
     const changed: string[] = []
     const withdrawals: string[] = []
+    const pending = new Set<string>()
     const days: { date: string; largeHolderDocuments: number; changed: boolean }[] = []
     let requests = 0
     for (let date = from; date <= to; date = dateShift(date, 1)) {
       storagePreflight()
       const documents = await listEdinetDocuments(date)
       requests++
-      const plan = planLargeHolderIndexDay(documents, stored, LARGE_HOLDER_PARSER_VERSION)
+      const plan = planLargeHolderIndexDay(documents, stored, LARGE_HOLDER_PARSER_VERSION, pending)
+      for (const id of [...plan.missing, ...plan.changed]) pending.add(id)
       missing.push(...plan.missing)
       changed.push(...plan.changed)
       withdrawals.push(...plan.withdrawals)
@@ -438,26 +452,25 @@ async function ingestChangedDays(found: Awaited<ReturnType<typeof discover>>,
     result.review += batch.review
     result.quarantined += batch.quarantined
     result.examined += batch.examined
-    await lock.heartbeat()
   }
   return result
 }
 
 async function dailyLocked(lock: UpdateLockHandle, from: string, to: string) {
   const start = Date.now()
-  const found = await discover(from, to)
-  if (dryRun) return { dryRun: true, source: found, snapshot: await snapshotStatus() }
-  await event('ingestion', 'STARTED', { from, to, indexRequests: found.requests,
-    newDocuments: found.missing.length, changedDocuments: found.changed.length,
-    withdrawals: found.withdrawals.length })
-  if (found.missing.length || found.changed.length || found.withdrawals.length) {
-    const ingest = await ingestChangedDays(found, lock)
-    await event('ingestion', 'PASS', { from, to, processed: ingest.processed, indexRequests: found.requests })
-  } else await event('ingestion', 'SKIPPED', { from, to,
-    reason: 'no_new_source', indexRequests: found.requests })
-  await lock.heartbeat()
-  const snapshot = await refreshLocked(lock)
-  return { dryRun: false, source: found, snapshot, elapsedMs: Date.now() - start }
+  // After a long stop the range is read in parts of at most 14 days, oldest first (runDailyUpdateRanges).
+  const ranges = dailyUpdateRanges(from, to)
+  if (dryRun) {
+    const sources = await readDailyRanges(ranges, (range) => discover(range.from, range.to))
+    return { dryRun: true, ranges, source: sources.length === 1 ? sources[0] : sources, snapshot: await snapshotStatus() }
+  }
+  const { sources, snapshot } = await runDailyUpdateRanges(ranges, {
+    discover: (range: { from: string; to: string }) => discover(range.from, range.to),
+    ingest: (found) => ingestChangedDays(found, lock),
+    event, heartbeat: () => lock.heartbeat(), refresh: () => refreshLocked(lock),
+  })
+  return { dryRun: false, ranges, source: sources.length === 1 ? sources[0] : sources, snapshot,
+    elapsedMs: Date.now() - start }
 }
 
 async function backfillLocked(lock: UpdateLockHandle, from: string, to: string, chunkDays: number) {
@@ -477,6 +490,7 @@ async function backfillLocked(lock: UpdateLockHandle, from: string, to: string, 
     if (completed.has(chunk)) { results.push({ chunk, status: 'SKIPPED_COMPLETED' }); continue }
     const source = await discover(cursor, end)
     if (dryRun) { results.push({ chunk, status: 'PLANNED', source }); continue }
+    await lock.heartbeat()
     const record = async (status: string) => {
       await mkdir(operationsDir, { recursive: true, mode: 0o700 })
       await appendFile(checkpoint, `${JSON.stringify({ at: new Date().toISOString(), chunk, status })}\n`, { mode: 0o600 })
@@ -514,10 +528,9 @@ async function main() {
   }
   if (command === 'update-daily') {
     const to = validatedDate(args.get('--to') || todayJst(), 'to')
-    const from = validatedDate(args.get('--from') || await defaultDailyFrom(to), 'from')
-    if (from > to || to > todayJst()
-      || Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`) > 13 * 86_400_000)
-      throw new Error('daily_range_exceeds_14_days')
+    const request = dailyUpdateRequest(process.argv.slice(3))
+    const from = validatedDate(request.from ?? await defaultDailyFrom(to, request.catchUp), 'from')
+    checkDailyUpdateRange(from, to, todayJst(), { givenFrom: request.from != null, catchUp: request.catchUp })
     const result = dryRun ? await dailyLocked(null as never, from, to)
       : await withLock((lock) => dailyLocked(lock, from, to))
     console.log(JSON.stringify(result, null, 2)); return
