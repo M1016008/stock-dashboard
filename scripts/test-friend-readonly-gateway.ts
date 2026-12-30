@@ -105,8 +105,8 @@ async function main() {
   assert.equal(originRequests.length, 8)
 
   for (const path of [
-    '/api/us/trigger-discovery/search',
-    '/api/us/trigger-discovery/mini-charts',
+    '/api/trigger-discovery/search?area=us',
+    '/api/trigger-discovery/mini-charts?area=us',
   ]) {
     const response = await fetch(`${base}${path}`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
@@ -160,15 +160,22 @@ async function main() {
   assert.deepEqual(friendReadonlyDecision('POST', '/api/trigger-discovery/saved'), {
     allowed: false, status: 405, code: 'READ_ONLY_ACCESS',
   })
-  assert.deepEqual(friendReadonlyDecision('POST', '/api/us/trigger-discovery/search'), {
+  assert.deepEqual(friendReadonlyDecision('POST', '/api/trigger-discovery/search?area=us'), {
     allowed: true,
-    pathname: '/api/us/trigger-discovery/search',
+    pathname: '/api/trigger-discovery/search?area=us',
     forwardJsonBody: true,
   })
-  assert.deepEqual(friendReadonlyDecision('POST', '/api/us/trigger-discovery/mini-charts'), {
+  assert.deepEqual(friendReadonlyDecision('POST', '/api/trigger-discovery/mini-charts?area=us'), {
     allowed: true,
-    pathname: '/api/us/trigger-discovery/mini-charts',
+    pathname: '/api/trigger-discovery/mini-charts?area=us',
     forwardJsonBody: true,
+  })
+  assert.deepEqual(friendReadonlyDecision('POST', '/api/trigger-discovery/saved?area=us'), {
+    allowed: false, status: 405, code: 'READ_ONLY_ACCESS',
+  })
+  // もとの /api/us/trigger-discovery/* は消した（?area=us に 1 本にした）。書き込みは通さない
+  assert.deepEqual(friendReadonlyDecision('POST', '/api/us/trigger-discovery/search'), {
+    allowed: false, status: 405, code: 'READ_ONLY_ACCESS',
   })
   assert.throws(() => createFriendReadonlyGateway({
     host: '0.0.0.0', port: 3136, origin: new URL('http://127.0.0.1:3000'),

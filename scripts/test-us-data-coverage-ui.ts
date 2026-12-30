@@ -50,7 +50,7 @@ for (const href of US_ANALYSIS_DATE_CONTEXT_HREFS) {
   )
 }
 for (const href of [
-  '/us/trigger-discovery',
+  '/explore/ma?area=us&view=trigger',
   '/us/analysis/ml-lens',
   '/us/analysis/transitions',
   '/us/analysis/backtest',
@@ -68,7 +68,6 @@ const NAV_PAGES = [
   'components/us/UsDashboardShell.tsx',
   'app/us/market-momentum/page.tsx',
   'app/us/sectors/page.tsx',
-  'app/us/trigger-discovery/page.tsx',
   'app/us/analysis/ml-lens/page.tsx',
   'app/us/analysis/transitions/page.tsx',
   'app/us/analysis/backtest/page.tsx',
@@ -82,10 +81,11 @@ for (const page of NAV_PAGES) {
     pageRoutes.add(route)
   }
 }
-// 「銘柄探索」(/explore) へ移した 2 つは ExploreNav の下に帯を直接置く（UsAnalysisNav は出さない）
+// 「銘柄探索」(/explore) へ移した 3 つは ExploreNav の下に帯を直接置く（UsAnalysisNav は出さない）
 const EXPLORE_STRIPS: Array<[string, string, UsDataCoverageScope]> = [
   ['/explore?area=us', 'components/us/UsScreenerClient.tsx', 'screener'],
   ['/explore?area=us&view=matrix', 'app/explore/page.tsx', 'stage-screener'],
+  ['/explore/ma?area=us&view=trigger', 'components/explore/trigger/UsTriggerDiscovery.tsx', 'trigger-discovery'],
 ]
 for (const [href, file, scope] of EXPLORE_STRIPS) {
   assert.equal(usDataCoverageScopeForRoute(href), scope, `${href} keeps its coverage scope`)
