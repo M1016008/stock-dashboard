@@ -58,6 +58,14 @@ assert.match(render({ stages: '123456', size: 'md' }), /h-6 min-w-\[26px\]/)
 const hiddenCaptions = render({ stages: '123456', layout: 'grouped', captionClassName: 'md:sr-only' })
 assert.equal(hiddenCaptions.match(/md:sr-only/g)?.length, 3)
 
+// 「今日」①: changed の桁だけ黒い枠と読み上げの文。無い・空なら今のまま（StageTag は変えない）
+const marked = render({ stages: '111111', changed: [0, 3] })
+assert.equal(marked.match(/outline-2/g)?.length, 2)
+assert.match(marked, /outline-2[^"]*" style="[^"]*" title="日足A 1[^]*outline-2[^"]*" style="[^"]*" title="週足B 1/)
+assert.match(marked, /aria-label="6ステージ 日A1 日B1 週A1 週B1 月A1 月B1、変わった桁 日A・週B"/)
+assert.equal(render({ stages: '111111', changed: [] }), render({ stages: '111111' }))
+assert.doesNotMatch(render({ stages: '111111', fill: true }), /outline/)
+
 // 表の見出しも StagePairs で同じ形にする（四角と位置がそろう）
 const header = renderToStaticMarkup(createElement(StagePairs, { fill: true, cells: ['日A', '日B', '週A', '週B', '月A', '月B'] }))
 assert.equal(separators(header), 2)
