@@ -35,9 +35,19 @@ function loadUsStageChanges(minTurnover: number, onlyTickers: NonNullable<TodayS
 }
 
 async function loadStageChanges(market: TodayStatusMarket, minTurnover: number): Promise<TodayLoad> {
+  // 株の一覧（本体の DB）が読めない・空のときは「読めなかった」にする（絞らずに出すと ETF が上に並ぶ）。
+  // 帯には分析用の DB ではなく株の一覧のせいと出す
+  let onlyTickers: Awaited<ReturnType<typeof loadUsTodayStockFilter>> | null = null
+  if (market === 'US') {
+    try {
+      onlyTickers = await loadUsTodayStockFilter()
+    } catch (error) {
+      console.error('[today] US stock list read failed', error)
+      return { changes: null, failed: true, failedReason: '株の一覧（本体の DB）が読めない' }
+    }
+  }
   try {
-    // 株の一覧が読めない・空のときは投げて「読めなかった」にする（絞らずに出すと ETF が上に並ぶ）
-    const changes = market === 'US' ? await loadUsStageChanges(minTurnover, await loadUsTodayStockFilter()) : await getTodayStageChanges({ minTurnover })
+    const changes = onlyTickers ? await loadUsStageChanges(minTurnover, onlyTickers) : await getTodayStageChanges({ minTurnover })
     return { changes, failed: false }
   } catch (error) {
     console.error('[today] stage changes read failed', error)

@@ -25,7 +25,8 @@ export function boxStatusText(item: TodayStatusItem): string {
   return item.kind === 'ok' && item.asOf && !item.text.includes('の値') ? `${shortDate(item.asOf)} の値・${item.text}` : item.text
 }
 
-export type TodayLoad = { changes: TodayStageChanges | null; failed: boolean }
+// failedReason：読めなかった所が分かる時の言葉（米国株の株の一覧は本体の DB から読むので、分析用の DB のせいにしない。⑤ U-T1）
+export type TodayLoad = { changes: TodayStageChanges | null; failed: boolean; failedReason?: string }
 
 // 条件・ML・日経はまだ読む口が無いので「— 理由」（③ 計画 8 章の字。米国株は見本 us の字）
 const NONE_REASONS = {
@@ -36,7 +37,7 @@ const NONE_REASONS = {
 /** 更新の帯（P5）の項目。株価・6 ステージは ① の読み出しの日、日経平均は日本株だけ */
 export function todayStatusItems(market: TodayStatusMarket, load: TodayLoad, now: Date): TodayStatusItem[] {
   const { changes, failed } = load
-  const unread = market === 'US' ? '分析用の DB が読めない' : '読めなかった'
+  const unread = load.failedReason ?? (market === 'US' ? '分析用の DB が読めない' : '読めなかった')
   const reasons = NONE_REASONS[market]
   // 書いている途中の日を見分ける数は日本株だけ渡す（Claude Code の判断：米国株は分析用の DB を丸ごと写して入れ替え、遅れは ② の
   // us.dailyUpdate が決める。銘柄の数も日ごとの揺れが大きく、98% の線で誤って「途中」と出しうる）

@@ -82,10 +82,16 @@ assert.doesNotMatch(layout.replace(/<[^>]*>/g, ''), /的中率|基準率|Lift/, 
 const failedLayout = renderToStaticMarkup(createElement(TodayUsLayout, { floor, load: { changes: null, failed: true }, item: todayStatusItems('US', { changes: null, failed: true }, now)[1], savedTriggerCount: null, jpHref: '/today' }))
 assert.match(failedLayout, /— 読めなかった/, '株の一覧が読めない時も ① は「読めなかった」')
 assert.match(failedLayout, /条件トリガーは、押した時だけ当てはめる/)
+// 株の一覧（本体の DB）が読めない時、帯は分析用の DB のせいにしない
+const listFailed = usTodayBandItems(todayStatusItems('US', { changes: null, failed: true, failedReason: '株の一覧（本体の DB）が読めない' }, now))
+assert.ok(listFailed.every((item) => item.text.includes('株の一覧（本体の DB）が読めない')), listFailed.map((item) => item.text).join(' / '))
+assert.ok(listFailed.every((item) => !item.text.includes('分析用')))
+assert.ok(todayStatusItems('US', { changes: null, failed: true }, now).slice(0, 2).every((item) => item.text.includes('分析用の DB が読めない')), '理由が無い時は今の言葉')
 
 // 画面のつなぎ（page.tsx）：米国株は株だけの絞りを必ず渡し、日本株は案 A のまま
 const page = readFileSync('app/today/page.tsx', 'utf8')
-assert.match(page, /loadUsStageChanges\(minTurnover, await loadUsTodayStockFilter\(\)\)/)
+assert.match(page, /onlyTickers = await loadUsTodayStockFilter\(\)\n {4}\} catch \(error\) \{\n[^\n]*\n {6}return \{ changes: null, failed: true, failedReason: '株の一覧（本体の DB）が読めない' \}/, '株の一覧が読めない時は ① を読まずに返す')
+assert.match(page, /onlyTickers \? await loadUsStageChanges\(minTurnover, onlyTickers\) : await getTodayStageChanges\(\{ minTurnover \}\)/)
 assert.match(page, /onlyTickers: NonNullable</, '米国株は絞り無しでは読めない形')
 const [usBranch, jpBranch] = page.split(/market === 'US' \? \(/)[1].split(/\) : \(/)
 assert.match(usBranch, /<TodayUsLayout /)
