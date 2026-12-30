@@ -86,7 +86,7 @@ function Sparkline({ values }: { values: number[] }) {
   const min = Math.min(...values), max = Math.max(...values), span = max - min || 1
   const points = values.map((value, index) => `${(index / (values.length - 1)) * 100},${32 - ((value - min) / span) * 28}`).join(' ')
   const up = values.at(-1)! >= values[0]
-  return <svg className={styles.sparkline} viewBox="0 0 100 36" role="img" aria-label="24営業日価格推移"><polyline points={points} fill="none" stroke={up ? '#15803d' : '#b91c1c'} strokeWidth="2" vectorEffect="non-scaling-stroke" /></svg>
+  return <svg className={styles.sparkline} viewBox="0 0 100 36" role="img" aria-label="24営業日価格推移"><polyline points={points} fill="none" stroke={up ? '#c62828' : '#1565c0'} strokeWidth="2" vectorEffect="non-scaling-stroke" /></svg>
 }
 
 function HeatCell({ value, maxAbs }: { value: number | null; maxAbs: number }) {
