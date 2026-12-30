@@ -97,7 +97,8 @@ async function main() {
       }
     }
 
-    if (shouldReconcileUsUniverse({ targeted: Boolean(TICKERS?.length), limit: LIMIT, failed })) {
+    const reconciled = shouldReconcileUsUniverse({ targeted: Boolean(TICKERS?.length), limit: LIMIT, failed })
+    if (reconciled) {
       await db.update(marketUniverse).set({
         active: sql`CASE
           WHEN ${marketUniverse.endDate} IS NOT NULL
@@ -123,9 +124,16 @@ async function main() {
         includeEtf: INCLUDE_ETF,
         requireDateRange: REQUIRE_DATE_RANGE,
         strictSymbols: STRICT_SYMBOLS,
+        // Every US active flag was set with this cutoff: the weekly's health check reads it (lib/us-universe-activity.ts).
+        reconciled,
+        activityCutoff,
       }),
     }).where(eq(marketDataRuns.id, run.id))
-    console.log(`US universe complete: fetched=${allRows.length}, saved=${succeeded}, failed=${failed}`)
+    // After the record above is written: reconciled=true here means the weekly's health check can use this cutoff.
+    console.log(
+      `US universe complete: fetched=${allRows.length}, saved=${succeeded}, failed=${failed}, `
+      + `reconciled=${reconciled}, activityCutoff=${activityCutoff}, run=${run.id}`,
+    )
   } catch (error) {
     await db.update(marketDataRuns).set({
       status: 'failed',
