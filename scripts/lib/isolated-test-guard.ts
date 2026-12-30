@@ -23,6 +23,8 @@ function assertNoLink(file: string, script: string): void {
  * before any folder is made, so a refused path makes nothing outside the root, not even through a link (12/30, ②-3 Codex 1).
  */
 function assertInsideRoot(file: string, realRoot: string, script: string): void {
+  // path.resolve drops `..` by text, but the OS follows a link before `..`, so a path with `..` is refused (②-3 Codex 2).
+  if (file.split(/[\\/]/).includes('..')) throw new Error(`${script} refuses ${file}: a path with ..`)
   let folder = path.dirname(path.resolve(file))
   while (!fs.existsSync(folder) && path.dirname(folder) !== folder) {
     if (fs.lstatSync(folder, { throwIfNoEntry: false })) throw new Error(`${script} refuses ${file}: a link to a missing place`)

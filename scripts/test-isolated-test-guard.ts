@@ -65,6 +65,10 @@ refuses(path.join(cases, 'out', path.basename(outside)), /outside the isolated t
 refuses(path.join(missing, 'sub', 'x.db'), /outside the isolated test root/) // folders not there yet stay not there
 refuses(path.join(cases, 'out', path.basename(missing), 'x.db'), /outside the isolated test root/)
 refuses(path.join(cases, 'to-missing', 'x.db'), /a link to a missing place/)
+// By text cases/out/.. is cases, but the OS goes through the link first, so out/.. is outside: a path with .. is refused.
+const dotdotPlace = path.join(path.dirname(path.dirname(root)), `${path.basename(root)}-dotdot`)
+refuses(`${cases}/out/../${path.basename(dotdotPlace)}/x.db`, /a path with \.\./)
+assert.equal(fs.existsSync(dotdotPlace), false, `${dotdotPlace} made`)
 for (const file of ['link.db', 'wal.db', 'second-name.db']) refuses(path.join(cases, file), /a link or a second name/)
 // An applied test started by hand (no runtime scope; every path still inside this root, so a miss would write only here)
 // stops at its first import, before anything makes its database.
