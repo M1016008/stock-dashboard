@@ -50,8 +50,8 @@
     { "id": "theme-detail", "path": "/themes/synthetic" },
     { "id": "trade-workbench", "path": "/trade/workbench" },
     { "id": "trade-workbench-us", "path": "/us/trade/workbench" },
-    { "id": "trigger-discovery-jp", "path": "/trigger-discovery" },
-    { "id": "trigger-discovery-us", "path": "/us/trigger-discovery" },
+    { "id": "trigger-discovery-jp", "path": "/explore/ma?view=trigger" },
+    { "id": "trigger-discovery-us", "path": "/explore/ma?area=us&view=trigger" },
     { "id": "watchlist", "path": "/watchlist" }
   ]
 }

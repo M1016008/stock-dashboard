@@ -238,12 +238,15 @@ export class XbrlFactReader {
   readonly contexts: ReadonlyMap<string, XbrlContext>
   readonly units: ReadonlyMap<string, XbrlUnit>
   readonly facts: readonly XbrlFact[]
+  /** The namespaces declared on the root element, by prefix ('' for a default namespace). */
+  readonly namespaces: Readonly<Record<string, string>>
 
   constructor(xml: string) {
     const parsed = parseXbrl(xml)
     this.contexts = parsed.contexts
     this.units = parsed.units
     this.facts = parsed.facts
+    this.namespaces = parsed.namespaces
   }
 
   findFacts(pattern: RegExp | string): XbrlFact[] {
@@ -309,7 +312,9 @@ function parseXbrl(xml: string): {
   contexts: Map<string, XbrlContext>
   units: Map<string, XbrlUnit>
   facts: XbrlFact[]
+  namespaces: Record<string, string>
 } {
+  let namespaces: Record<string, string> | null = null
   const contexts = new Map<string, XbrlContext>()
   const units = new Map<string, XbrlUnit>()
   const pendingFacts: PendingFact[] = []
@@ -328,6 +333,8 @@ function parseXbrl(xml: string): {
   const parser = new SaxesParser({ xmlns: true })
 
   parser.on('opentag', (tag) => {
+    // The root element's own namespace declarations ('' for a default namespace).
+    namespaces ??= Object.fromEntries(Object.entries(tag.ns))
     const localName = tag.local
     if (localName === 'context') {
       const id = attribute(tag, 'id')
@@ -491,5 +498,5 @@ function parseXbrl(xml: string): {
     }
   })
 
-  return { contexts, units, facts }
+  return { contexts, units, facts, namespaces: namespaces ?? {} }
 }
