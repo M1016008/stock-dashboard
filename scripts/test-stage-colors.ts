@@ -159,5 +159,12 @@ assert.doesNotMatch(axisChips, /22, 163, 74|#166534|#f0fdf4|37, 99, 235|#1d4ed8/
 assert.match(axisChips, /improving: \{ background: 'var\(--color-price-up-bg\)', border: 'rgba\(198, 40, 40, 0\.35\)', color: 'var\(--color-price-up-mid\)'/)
 assert.match(axisChips, /deteriorating: \{ background: 'var\(--color-price-down-bg\)', border: 'rgba\(21, 101, 192, 0\.35\)', color: 'var\(--color-price-down-mid\)'/)
 for (const side of ['up', 'down']) assert.ok(contrast(token(`color-price-${side}-bg`), token(`color-price-${side}-mid`)) >= 4.5, `札の字 ${side}`)
+// ⑤-32 A5 上のナビ・日経225 の切り替え・開いたメニューで選んでいる所は赤を使わない（赤は上昇だけ。12/30 オーナー: 案 A 白い地に紺の字）
+const header = fs.readFileSync('components/layout/Header.tsx', 'utf8')
+assert.doesNotMatch(header, /color-market-red/)
+assert.match(header, /active\n\s+\? 'border-white text-\[var\(--color-brand-900\)\]'\n\s+: 'border-\[#b4c9e6\]/, 'ナビのアイコン')
+assert.match(header, /active\n\s+\? 'border-white bg-white text-\[var\(--color-brand-900\)\] shadow-/, 'ナビの項目')
+assert.equal(header.match(/activeUniverse === 'nikkei225'\n\s+\? 'border-\[var\(--color-brand-700\)\] bg-white text-\[var\(--color-brand-700\)\]/g)?.length, 2, '日経225 の切り替え（広い・狭い）')
+assert.match(header, /itemActive\n\s+\? 'border-\[var\(--color-brand-700\)\] bg-\[var\(--color-surface-subtle\)\] text-\[var\(--color-brand-900\)\]'/, 'メニューの今の頁')
 
 console.log('stage-colors tests passed')
