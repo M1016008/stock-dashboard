@@ -1,0 +1,102 @@
+// 「今日」の更新の帯: 箱ごとに「いつの値・済んだか・遅れか・無しか」を決める（DB は読まない）
+import { expectedLatestTradingDate } from '@/lib/server/data-freshness'
+import { getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
+import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
+
+export type TodayStatusMarket = 'JP' | 'US'
+export type TodayStatusKey = 'price' | 'stage' | 'conditions' | 'ml' | 'nikkei'
+export type TodayStatusKind = 'ok' | 'waiting' | 'late' | 'none'
+export type TodayStatusItem = { key: TodayStatusKey; label: string; kind: TodayStatusKind; text: string; asOf: string | null }
+// 米国株の毎日の更新の状態（② の PR の `us.dailyUpdate`、まだ main に無い）のうち、読む欄だけ
+export type UsDailyUpdateStatus = { expected?: string | null; state?: string | null; notice?: string | null }
+export type TodayStatusInput = {
+  key: TodayStatusKey
+  valueDate: string | null
+  finishedAt: number | null // 済んだ時刻（unix 秒かミリ秒。daily_snapshots.computed_at は秒）
+  noneReason?: string
+  usDailyUpdate?: UsDailyUpdateStatus | null // 米国株だけ。無ければ米国株の遅れの知らせは出さない
+}
+
+export const TODAY_STATUS_LABELS: Record<TodayStatusKey, string> = {
+  price: '株価', stage: '6ステージ', conditions: '条件の当てはめ', ml: 'ML の確率', nikkei: '日経平均の内訳',
+}
+// 日本株はこの時刻（JST）を過ぎても期待する取引日の値が無ければ遅れ。毎日の更新は 17:40 ごろまで（Claude Code の判断）
+const JP_LATE_AFTER_MINUTES = 18 * 60
+const YMD = /^\d{4}-\d{2}-\d{2}$/
+const WEEKDAYS = '日月火水木金土'
+
+export function expectedTodayTradingDate(market: TodayStatusMarket, now: Date): string {
+  return market === 'US' ? expectedLatestUsTradingDate(now) : expectedLatestTradingDate(now)
+}
+
+// 「12/29」と「12/29（火）」
+export function shortDate(date: string): string {
+  const [, m, d] = date.split('-').map(Number)
+  return `${m}/${d}`
+}
+export function formatTodayDate(date: string): string {
+  return `${shortDate(date)}（${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}）`
+}
+
+// 日本は夏時間が無いので、UTC に 9 時間を足して日付と分を読む
+function jst(time: number): { date: string; minute: number; hhmm: string } {
+  const iso = new Date(time + 9 * 3600_000).toISOString()
+  return { date: iso.slice(0, 10), minute: Number(iso.slice(11, 13)) * 60 + Number(iso.slice(14, 16)), hhmm: iso.slice(11, 16) }
+}
+
+// O2（オーナーの答え待ち）: 済んだ時刻が無い値（株価）は日付だけ「12/29 の値・済み」。
+// 時刻を出すことになったら、呼ぶ側が finishedAt を渡すだけでよい（日が値の日と違えば「12/30 12:48 済み」）
+function doneText(valueDate: string, finishedAt: number | null): string {
+  if (finishedAt == null || !Number.isFinite(finishedAt)) return `${shortDate(valueDate)} の値・済み`
+  const done = jst(finishedAt < 1e11 ? finishedAt * 1000 : finishedAt)
+  return done.date === valueDate ? `${done.hhmm} 済み` : `${shortDate(done.date)} ${done.hhmm} 済み`
+}
+
+// O1（オーナーの答え待ち）: 更新の途中（前の日の値のまま）の出し方。
+// おすすめ = 灰色の字「更新待ち・12/29 の値」で、「平常と違う」に数えない。黄の印にするなら kind を 'late' にするだけ
+// （数え方は todayStatusSummary が kind で決めるので、ほかは直さなくてよい）
+function waitingStatus(valueDate: string): { kind: TodayStatusKind; text: string } {
+  return { kind: 'waiting', text: `更新待ち・${shortDate(valueDate)} の値` }
+}
+
+// 米国株の遅れ（「届いていない」「終わっていない」）の時刻と状態は ② の us.dailyUpdate が決める。P5 は読むだけ。
+// 欄が無い・state が 4 つ（complete・pending・not_arrived・not_finished）のどれでもない・notice が合わないときは出さない
+const US_NOTICES: Record<string, readonly [TodayStatusKey, string]> = {
+  not_arrived: ['price', '届いていない'],
+  not_finished: ['stage', '終わっていない'],
+}
+export function usDailyNotice(update: UsDailyUpdateStatus | null | undefined): { key: TodayStatusKey; day: string; text: string } | null {
+  if (!update || typeof update.state !== 'string' || typeof update.expected !== 'string' || !YMD.test(update.expected)) return null
+  const entry = Object.hasOwn(US_NOTICES, update.state) ? US_NOTICES[update.state] : null
+  return entry && update.notice === entry[1] ? { key: entry[0], day: update.expected, text: entry[1] } : null
+}
+
+export function todayStatusItem(market: TodayStatusMarket, input: TodayStatusInput, now: Date): TodayStatusItem {
+  const head = { key: input.key, label: TODAY_STATUS_LABELS[input.key] }
+  const value = input.valueDate
+  if (!value) return { ...head, kind: 'none', text: `— ${input.noneReason || 'まだ無い'}`, asOf: null }
+  if (!YMD.test(value)) return { ...head, kind: 'none', text: '— 値の日付が読めない', asOf: null }
+  const expected = expectedTodayTradingDate(market, now)
+  if (value >= expected) return { ...head, kind: 'ok', text: doneText(value, input.finishedAt), asOf: value }
+  if (market === 'US') {
+    const notice = usDailyNotice(input.usDailyUpdate)
+    if (notice && notice.key === input.key && value < notice.day) {
+      return { ...head, kind: 'late', text: `${shortDate(notice.day)} 分が${notice.text}・${shortDate(value)} の値`, asOf: value }
+    }
+    return { ...head, ...waitingStatus(value), asOf: value }
+  }
+  // 日本株: 期待する取引日の 16:30〜18:00 に前の営業日の値なら更新待ち。ほかは遅れ（前の日の更新も済んでいない、など）
+  const at = jst(now.getTime())
+  if (at.date === expected && at.minute < JP_LATE_AFTER_MINUTES && value === getPreviousJpTradingDate(expected)) {
+    return { ...head, ...waitingStatus(value), asOf: value }
+  }
+  return { ...head, kind: 'late', text: `${shortDate(expected)} 分はまだ・${shortDate(value)} の値`, asOf: value }
+}
+
+// 「平常と違う」に数えるのは late だけ（更新待ちと「— 理由」は数えない。見本 01-today.html の statusRow）
+export function todayStatusSummary(items: readonly TodayStatusItem[]): { unusual: number; text: string } {
+  const unusual = items.filter((item) => item.kind === 'late').length
+  if (unusual > 0) return { unusual, text: `${unusual} 件が平常と違う` }
+  if (items.some((item) => item.kind === 'waiting')) return { unusual, text: '平常・更新待ちあり' }
+  return { unusual, text: items.some((item) => item.kind === 'ok') ? 'すべて済み' : '— 済んだ値が無い' }
+}
