@@ -35,7 +35,7 @@ for (const file of [
   'app/backtest/page.tsx',
   'components/research/SixStageRealEventPathLab.tsx',
   'components/sectors/MlObjectiveValidationBoard.tsx',
-  'app/trigger-discovery/TriggerDiscoveryClient.tsx',
+  'components/explore/trigger/TriggerDiscoveryClient.tsx',
   // 「その後を見る」は全画面で開き、ページの上の注意書きを覆うので、中にも出す（Codex #179）
   'components/trigger-discovery/TriggerFollowUpDrawer.tsx',
 ]) {

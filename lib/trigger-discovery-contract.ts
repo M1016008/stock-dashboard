@@ -218,3 +218,11 @@ export interface TriggerDiscoveryMiniChartsResponse {
     }
   }
 }
+
+/**
+ * 条件トリガーの API の URL。米国株は ?area=us（もとの /api/us/trigger-discovery/* は 1 本にした）。
+ * path は `/api/trigger-discovery/` より後（例: `saved/${id}/evaluate`）。
+ */
+export function triggerDiscoveryApiUrl(path: string, market: 'JP' | 'US' = 'JP'): string {
+  return `/api/trigger-discovery/${path}${market === 'US' ? '?area=us' : ''}`
+}

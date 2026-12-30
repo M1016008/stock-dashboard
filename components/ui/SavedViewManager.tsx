@@ -2,12 +2,41 @@
 
 import { useEffect, useState } from 'react'
 import { BookmarkPlus, Trash2 } from 'lucide-react'
+import { takeSavedConditionParam } from '@/components/explore/explore-links'
 
-type SavedView<T> = {
+export type SavedView<T> = {
   id: string
   name: string
   value: T
   updatedAt: number
+}
+
+/** スクリーナーの保存（このブラウザの localStorage）。「保存した条件」の一覧も読む */
+export const SCREENER_VIEW_STORAGE_KEYS = { jp: 'stockboard_jp_screener_views', us: 'stockboard_us_screener_views' } as const
+
+function readStoredItems(storageKey: string): unknown[] {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]')
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function isSavedView(item: unknown): boolean {
+  const view = item as Partial<SavedView<unknown>> | null
+  return typeof view?.id === 'string' && typeof view.name === 'string' && view.value != null && typeof view.value === 'object'
+}
+
+/** 形の違う項目（手で変えた・途中まで書かれた）は除く。開いたときに当てて画面が落ちないように */
+export function readSavedViews<T>(storageKey: string): Array<SavedView<T>> {
+  return readStoredItems(storageKey).filter(isSavedView) as Array<SavedView<T>>
+}
+
+/** 読むときに除いた項目は消さずに後ろへ残す（保存・削除で消えないように） */
+export function writeSavedViews<T>(storageKey: string, next: Array<SavedView<T>>) {
+  const skipped = readStoredItems(storageKey).filter((item) => !isSavedView(item))
+  window.localStorage.setItem(storageKey, JSON.stringify([...next, ...skipped]))
 }
 
 export function SavedViewManager<T>({
@@ -22,19 +51,27 @@ export function SavedViewManager<T>({
   const [views, setViews] = useState<Array<SavedView<T>>>([])
   const [name, setName] = useState('')
   const [selectedId, setSelectedId] = useState('')
+  const [notFound, setNotFound] = useState(false)
 
   useEffect(() => {
-    try {
-      const parsed = JSON.parse(window.localStorage.getItem(storageKey) ?? '[]')
-      if (Array.isArray(parsed)) setViews(parsed)
-    } catch {
-      setViews([])
+    const stored = readSavedViews<T>(storageKey)
+    setViews(stored)
+    // 「保存した条件」の一覧の「開く」（?saved=ビューの id）
+    const requested = takeSavedConditionParam()
+    const view = requested ? stored.find((item) => item.id === requested) : undefined
+    if (view) {
+      setSelectedId(view.id)
+      onApply(view.value)
+    } else if (requested) {
+      setNotFound(true)
     }
+    // onApply は開いたときに 1 回だけ使う
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey])
 
   const persist = (next: Array<SavedView<T>>) => {
     setViews(next)
-    window.localStorage.setItem(storageKey, JSON.stringify(next))
+    writeSavedViews(storageKey, next)
   }
 
   const save = () => {
@@ -60,6 +97,11 @@ export function SavedViewManager<T>({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
+      {notFound && (
+        <span role="status" className="w-full text-[11px] font-semibold text-[var(--color-price-up-strong)]">
+          開こうとしたビューが見つかりませんでした（削除されたか、別のブラウザで保存したものです）。
+        </span>
+      )}
       <select
         value={selectedId}
         onChange={(event) => {
