@@ -17,14 +17,14 @@ function Rate({ value }: { value: number | null }) {
 /** 決算・材料の要点 4 つ。日数は今の部品のまま暦日。決算予定・四季報は今の値しか無いので、過去の日は「—」と理由 */
 function earningsKeyPoints({ analysisDate, snapshot, revisions, shikiho, shikihoLoading }: {
   analysisDate: string | null
-  snapshot: { data: SnapshotInfo | null; loading: boolean }
+  snapshot: { data: SnapshotInfo | null; loading: boolean; failed: boolean }
   revisions: ForecastRevisionState
   shikiho: ShikihoInfo | null
   shikihoLoading: boolean
 }): KeyPoint[] {
-  const data = analysisDate ? null : snapshot.data
+  const data = analysisDate || snapshot.loading ? null : snapshot.data
   const summary = data && (data.earningsLastDate || data.earningsNextDate) ? summarizeEarnings(data) : null
-  const reason = analysisDate ? '決算予定は現在情報のため' : snapshot.loading ? '読み込み中' : '決算日情報は未取得'
+  const reason = analysisDate ? '決算予定は現在情報のため' : snapshot.loading ? '読み込み中' : snapshot.failed ? '決算日を読めなかった' : '決算日情報は未取得'
   const days = summary?.daysToNext
   const [first, ...rest] = revisions.revisions
   const profile = analysisDate ? null : shikiho?.profile ?? null
@@ -60,8 +60,9 @@ function earningsKeyPoints({ analysisDate, snapshot, revisions, shikiho, shikiho
     },
     {
       label: '直近の予想修正',
-      value: revisions.status !== 'ready' ? null : first ? <>{first.metric} <Rate value={first.ratePercent} /></> : '修正なし',
-      sub: first && (
+      value: revisions.status !== 'ready' || revisions.compared === 0 ? null : first ? <>{first.metric} <Rate value={first.ratePercent} /></> : '修正なし',
+      // 「修正なし」は比べられた予想がある時だけ（予想が無い・前の予想が無い時は「—」と理由。Codex 12/30）
+      sub: !first ? `会社の予想 ${revisions.compared} 項目の最新を、その前の予想と比べた` : (
         <>
           {first.period}・{monthDay(first.publishedAt)} 公表
           {rest.map((item) => (
@@ -70,7 +71,7 @@ function earningsKeyPoints({ analysisDate, snapshot, revisions, shikiho, shikiho
           （会社の予想）
         </>
       ),
-      reason: revisions.status === 'loading' ? '読み込み中' : '業績タイムラインを取得できなかった',
+      reason: revisions.status === 'loading' ? '読み込み中' : revisions.status === 'ready' ? '比べる前の予想が無い' : '業績タイムラインを取得できなかった',
     },
     {
       label: '四季報の見出し',
@@ -85,7 +86,7 @@ function earningsKeyPoints({ analysisDate, snapshot, revisions, shikiho, shikiho
 function EarningsTab({ ctx }: { ctx: StockTabContext }) {
   const { ticker, analysisDate, focus, onFocused } = ctx
   const snapshot = useEarningsSnapshot(analysisDate ? null : ticker)
-  const [revisions, setRevisions] = useState<ForecastRevisionState>({ status: 'loading', revisions: [] })
+  const [revisions, setRevisions] = useState<ForecastRevisionState>({ status: 'loading', revisions: [], compared: 0 })
   const profile = analysisDate ? null : ctx.shikihoInfo?.profile ?? null
   const lastDate = analysisDate ? null : snapshot.data?.earningsLastActualDate ?? snapshot.data?.earningsLastDate
   const asOf = [profile?.issueLabel && `四季報 ${profile.issueLabel}`, lastDate && `決算 ${monthDay(lastDate)} 発表まで`].filter(Boolean).join('・') || null

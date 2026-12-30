@@ -154,8 +154,10 @@ function FundamentalTabBody({ ctx }: { ctx: StockTabContext }) {
       <KeyPoints
         items={glance.items.map((item) => ({
           label: item.label,
-          reason: '財務の概要を読み込めなかった',
-          value: glance.failed && item.id !== 'safety' ? null : (
+          // 値が無い・読み込み中・失敗は、ボタンにせず「—」と理由（Codex 12/30）
+          reason: item.value === '読み込み中' ? '読み込み中' : item.value === '取得不可' ? '財務の詳細を読み込めなかった'
+            : glance.failed && item.id !== 'safety' ? '財務の概要を読み込めなかった' : item.value !== '—' ? item.value : '決算の値が無い',
+          value: item.unavailable || (glance.failed && item.id !== 'safety') ? null : (
             <button
               type="button"
               onClick={() => {

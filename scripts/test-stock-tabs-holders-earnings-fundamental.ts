@@ -8,7 +8,7 @@ import { KeyPoints, type KeyPoint } from '@/components/stock/tabs/StockTabFrame'
 import { holderKeyPoints } from '@/components/stock/tabs/HoldersTab'
 import { earningsKeyPoints } from '@/components/stock/tabs/EarningsTab'
 import { ShikihoOverviewSection } from '@/components/stock/tabs/shikiho/ShikihoParts'
-import { latestForecastRevisions, type ForecastRevisionState } from '@/components/stock/FinancialPerformanceTimeline'
+import { comparedForecastMetrics, latestForecastRevisions, type ForecastRevisionState } from '@/components/stock/FinancialPerformanceTimeline'
 import { FundamentalSummaryBoard, useFundamentalGlance } from '@/components/stock/fundamentals/FundamentalSummaryBoard'
 import type { StockLargeHolderSummary } from '@/components/large-holders/StockLargeHolders'
 import type { SnapshotInfo } from '@/components/stock/tabs/earnings/earnings-summary'
@@ -113,7 +113,7 @@ assert.match(earningsTab, /useEarningsSnapshot\(analysisDate \? null : ticker\)/
 assert.match(earningsTab, /会社四季報の数字と記事は現在情報のため/)
 assert.doesNotMatch(earningsTab, /<EarningsCard/)
 assert.doesNotMatch(timelineSource, />直近の予想修正</, 'タイムラインの「直近の予想修正」の行は要点へ移した')
-assert.match(timelineSource, /onRevisions\?\.\(loading \? \{ status: 'loading', revisions: \[\] \}/)
+assert.match(timelineSource, /onRevisions\?\.\(loading \? \{ status: 'loading', revisions: \[\], compared: 0 \}/)
 
 const snapshot: SnapshotInfo = {
   ticker: '7203.T', date: '2026-12-30', earningsLastDate: '2026-11-07', earningsNextDate: '2099-02-06',
@@ -128,9 +128,10 @@ const revisions: ForecastRevisionState = {
     { period: 'FY2027', metric: '売上高', ratePercent: 3.1, publishedAt: '2026-11-07T06:30:00.000Z' },
     { period: 'FY2028', metric: 'EPS', ratePercent: -2, publishedAt: '2026-11-07T06:30:00.000Z' },
   ],
+  compared: 5,
 }
 {
-  const out = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: snapshot, loading: false }, revisions, shikiho, shikihoLoading: false }))
+  const out = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: snapshot, loading: false, failed: false }, revisions, shikiho, shikihoLoading: false }))
   assert.match(out, /2\/6<span[^>]+>確定<\/span>/)
   assert.match(out, /あと \d+ 日（暦日）・15:00頃（予想時刻）・過去8回のうち6回が15:00前後に開示/, '時刻と根拠も下の行に残す')
   assert.match(out, />11\/7</)
@@ -144,15 +145,25 @@ const revisions: ForecastRevisionState = {
   assert.match(out, /2026年4集/)
 }
 {
-  const none = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: null, loading: false }, revisions: { status: 'ready', revisions: [] }, shikiho: null, shikihoLoading: false }))
+  // 比べられる予想が無い時は「修正なし」と言わず「—」と理由。比べた上で修正が無い時だけ「修正なし」（Codex 12/30）
+  const none = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: null, loading: false, failed: false }, revisions: { status: 'ready', revisions: [], compared: 0 }, shikiho: null, shikihoLoading: false }))
   assert.equal(none.match(/決算日情報は未取得/g)?.length, 2)
-  assert.match(none, />修正なし</)
+  assert.doesNotMatch(none, /修正なし/)
+  assert.match(none, /比べる前の予想が無い/)
+  const unchanged = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: null, loading: false, failed: false }, revisions: { status: 'ready', revisions: [], compared: 2 }, shikiho: null, shikihoLoading: false }))
+  assert.match(unchanged, />修正なし<[^]*会社の予想 2 項目の最新を、その前の予想と比べた/)
+  // 読み直している間・読めなかった時は、前の決算日を出さない（Codex 12/30）
+  const reloading = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: snapshot, loading: true, failed: false }, revisions, shikiho, shikihoLoading: false }))
+  assert.doesNotMatch(reloading, /2\/6<span/)
+  assert.equal(reloading.match(/読み込み中/g)?.length, 2)
+  const snapshotFailed = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: null, loading: false, failed: true }, revisions, shikiho, shikihoLoading: false }))
+  assert.equal(snapshotFailed.match(/決算日を読めなかった/g)?.length, 2)
   assert.match(none, />未収録</)
-  const loading = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: null, loading: true }, revisions: { status: 'loading', revisions: [] }, shikiho: null, shikihoLoading: true }))
+  const loading = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: null, loading: true, failed: false }, revisions: { status: 'loading', revisions: [], compared: 0 }, shikiho: null, shikihoLoading: true }))
   assert.equal(loading.match(/読み込み中/g)?.length, 4)
-  const failed = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: snapshot, loading: false }, revisions: { status: 'error', revisions: [] }, shikiho, shikihoLoading: false }))
+  const failed = render(earningsKeyPoints({ analysisDate: null, snapshot: { data: snapshot, loading: false, failed: false }, revisions: { status: 'error', revisions: [], compared: 0 }, shikiho, shikihoLoading: false }))
   assert.match(failed, /業績タイムラインを取得できなかった/)
-  const past = render(earningsKeyPoints({ analysisDate: '2026-06-30', snapshot: { data: snapshot, loading: false }, revisions, shikiho, shikihoLoading: false }))
+  const past = render(earningsKeyPoints({ analysisDate: '2026-06-30', snapshot: { data: snapshot, loading: false, failed: false }, revisions, shikiho, shikihoLoading: false }))
   assert.equal(past.match(/決算予定は現在情報のため/g)?.length, 2)
   assert.match(past, /四季報は現在情報のため/)
   assert.doesNotMatch(past, /【増額】/)
@@ -175,6 +186,10 @@ const revisions: ForecastRevisionState = {
   const unchanged = { modes: { FY: { periods: [period('FY2027 会社予想', 'forecast', { revenue: value(0), operating_profit: value(0.001) })] } } } as unknown as FinancialPerformanceTimelineReadModel
   assert.deepEqual(latestForecastRevisions(unchanged), [], '据え置きだけなら「修正なし」')
   assert.deepEqual(latestForecastRevisions(null), [])
+  // 比べられた予想の数（実績・前の予想が無い項目は数えない）
+  assert.equal(comparedForecastMetrics(model), 5)
+  assert.equal(comparedForecastMetrics(unchanged), 2)
+  assert.equal(comparedForecastMetrics(null), 0)
 }
 {
   // 四季報：財務のタブは数字（metrics）、決算・材料のタブは記事（articles）。どちらもたたんだ中
@@ -219,6 +234,9 @@ assert.match(fundamentalBody, /if \(focus !== 'company'\) return\n\s+document\.g
 assert.match(fundamentalTab, /const \[expanded, setExpanded\] = useState\(initiallyExpanded\)/)
 assert.match(fundamentalTab, /<CompanyInformationDetail ticker=\{ticker\} analysisDate=\{analysisDate\} \/>/)
 // サマリーの部品：既定は今のまま（5軸の段を出し、自分で読む）
+// 財務の要点：値が無い・読み込み中・失敗はボタンにせず「—」と理由（Codex 12/30）
+assert.match(fundamentalBody, /value: item\.unavailable \|\| \(glance\.failed && item\.id !== 'safety'\) \? null : \(/)
+assert.match(fundamentalBody, /reason: item\.value === '読み込み中' \? '読み込み中' : item\.value === '取得不可' \? '財務の詳細を読み込めなかった'\n\s+: glance\.failed && item\.id !== 'safety' \? '財務の概要を読み込めなかった' : item\.value !== '—' \? item\.value : '決算の値が無い',/)
 assert.match(boardSource, /showGlance = true,/)
 assert.match(boardSource, /\{showGlance && <div [^\n]+aria-label="5軸の現在地">/)
 assert.match(boardSource, /useRemote<FinancialDetailReadModel>\(shared \? null : detailUrl\('\/api\/financial-detail'/)

@@ -34,7 +34,7 @@ export interface ForecastRevision {
   ratePercent: number | null
   publishedAt: string
 }
-export type ForecastRevisionState = { status: 'loading' | 'error' | 'ready'; revisions: ForecastRevision[] }
+export type ForecastRevisionState = { status: 'loading' | 'error' | 'ready'; revisions: ForecastRevision[]; compared: number }
 
 type TimelineRange = '3' | '5' | '10' | 'all'
 
@@ -148,6 +148,12 @@ export function latestForecastRevisions(model: FinancialPerformanceTimelineReadM
     .slice(0, 3)
 }
 
+/** 前の予想と比べられた会社予想の項目の数（0 なら「修正なし」とは言えない） */
+export function comparedForecastMetrics(model: FinancialPerformanceTimelineReadModel | null): number {
+  return (model?.modes.FY.periods ?? []).filter((period) => period.pointType !== 'actual')
+    .reduce((count, period) => count + FINANCIAL_TIMELINE_METRICS.filter((metric) => period.metrics[metric]?.revision?.ratePercent != null).length, 0)
+}
+
 export function FinancialPerformanceTimeline({ ticker, analysisDate, onRevisions }: FinancialPerformanceTimelineProps) {
   const { model, loading, error } = useFundamentalReadModel<FinancialPerformanceTimelineReadModel>(
     '/api/financial-performance-timeline/', ticker, analysisDate,
@@ -159,9 +165,9 @@ export function FinancialPerformanceTimeline({ ticker, analysisDate, onRevisions
   const series = model?.modes[mode] ?? null
   const periods = useMemo(() => visiblePeriods(series?.periods ?? [], range), [range, series?.periods])
   useEffect(() => {
-    onRevisions?.(loading ? { status: 'loading', revisions: [] }
-      : error || !model ? { status: 'error', revisions: [] }
-        : { status: 'ready', revisions: latestForecastRevisions(model) })
+    onRevisions?.(loading ? { status: 'loading', revisions: [], compared: 0 }
+      : error || !model ? { status: 'error', revisions: [], compared: 0 }
+        : { status: 'ready', revisions: latestForecastRevisions(model), compared: comparedForecastMetrics(model) })
   }, [error, loading, model, onRevisions])
 
   return (

@@ -42,20 +42,24 @@ interface SnapshotInfo {
 function useEarningsSnapshot(ticker: string | null) {
   const [data, setData] = useState<SnapshotInfo | null>(null)
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     if (!ticker) return
     let cancelled = false
     setLoading(true)
+    setFailed(false)
+    // 読み直す前の値・HTTP の失敗の中身を残さない（前の銘柄の決算日を出し続けない。Codex 12/30）
+    setData(null)
     fetch(`/api/stock-snapshot/${encodeURIComponent(ticker)}`, { cache: 'no-store' })
-      .then((r) => r.json())
+      .then((r) => r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))
       .then((d) => { if (!cancelled) setData(d) })
-      .catch(() => {})
+      .catch(() => { if (!cancelled) setFailed(true) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [ticker])
 
-  return { data, loading }
+  return { data, loading, failed }
 }
 
 /** 次回・前回の決算の日数（暦日）・確定か推定か・時刻と根拠 */
