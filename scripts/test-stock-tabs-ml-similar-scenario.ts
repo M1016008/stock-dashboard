@@ -317,4 +317,23 @@ for (const [source, count, label] of [[notebook, 3, 'TradeScenarioNotebook'], [m
   for (const text of ['価格データが不足しているため、シナリオを表示できません。', 'シナリオメモを読めませんでした（HTTP 500）']) assert.ok(failed.includes(text), text)
 }
 
+// オーナー 12/31：日本株の新しい画面は使わない AI の説明文を頼まない（llm=0）。米国株は今のまま。API は変えない
+{
+  const effect = slice(projection, 'const params = new URLSearchParams({', '}, [ticker, activeTab')
+  assert.match(effect, /if \(!showSummaryPanels\) params\.set\('llm', '0'\)/)
+  assert.match(projection, /\}, \[ticker, activeTab, analysisDate, showActual, market, refreshNonce, showSummaryPanels\]\)/)
+  assert.match(slice(client, '<ScenarioProjectionChart', '/>'), /showSummaryPanels=\{false\}/, '日本株の新しい画面だけ')
+  assert.doesNotMatch(slice(usClient, '<ScenarioProjectionChart', '/>'), /showSummaryPanels/, '米国株は AI に頼むまま')
+  // 見た目は変わらない：説明文は画面に描かず、使うのは米国株のメモの 1 か所だけ
+  assert.deepEqual(projection.match(/\.narrative\b/g), ['.narrative'])
+  assert.match(projection, /showSummaryPanels \? scenario\.narrative : scenario\.thesis,/)
+  // シナリオの数字は変わらない：API は llm=0 なら頼まずにそのまま返し、頼む時も説明文だけを置きかえる
+  const route = read('app/api/stock-scenario-projections/[ticker]/route.ts')
+  assert.match(route, /&& request\.nextUrl\.searchParams\.get\('llm'\) !== '0'/)
+  assert.match(route, /if \(!enabled\) \{\n\s+return \{ projection, status: \{ attempted: false, used: false, model: config\.model, reason: 'disabled_by_query' \} \}/)
+  assert.match(route, /scenarios: projection\.scenarios\.map\(\(scenario\) => \(\{\n\s+\.\.\.scenario,\n\s+narrative: narratives\[scenario\.id\] \?\? scenario\.narrative,\n\s+\}\)\),/)
+  // 帯の字は API の答えどおり（頼まなければ「ルールベース説明」）
+  assert.match(projection, /data\.llmNarrative\?\.used \? `AI説明 \$\{data\.llmNarrative\.model\}` : 'ルールベース説明',/)
+}
+
 console.log('stock tabs ML / 類似局面 / シナリオ tests passed')

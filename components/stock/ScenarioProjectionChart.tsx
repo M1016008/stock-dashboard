@@ -451,6 +451,8 @@ export function ScenarioProjectionChart({
     })
     if (requestDate) params.set('date', requestDate)
     if (requestDate && showActual) params.set('actual', '1')
+    // 日本株の新しい画面は説明文をどこにも出さない（メモも決まった一文）ので、AI に頼まない（オーナー 12/31）
+    if (!showSummaryPanels) params.set('llm', '0')
     if (!requestDate || isManualRefresh) params.set('_ts', String(Date.now()))
     fetch(`/api/stock-scenario-projections/${encodeURIComponent(ticker)}?${params.toString()}`, { cache: 'no-store' })
       .then((res) => res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))
@@ -472,7 +474,7 @@ export function ScenarioProjectionChart({
         if (!cancelled) setLoading(false)
       })
     return () => { cancelled = true }
-  }, [ticker, activeTab, analysisDate, showActual, market, refreshNonce])
+  }, [ticker, activeTab, analysisDate, showActual, market, refreshNonce, showSummaryPanels])
 
   function regenerateLatest() {
     refreshSourceRef.current = 'manual'
