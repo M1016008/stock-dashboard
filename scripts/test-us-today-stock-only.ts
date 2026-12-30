@@ -11,6 +11,7 @@ import {
   countUsSavedTriggers,
   getUsTodayDates,
   loadUsTodayStockFilter,
+  UsTodayStockListEmptyError,
   type UsTodayQueryExecutor,
 } from '@/lib/server/us-today-stock-only'
 
@@ -60,9 +61,7 @@ async function stockFilterTests() {
   assert.equal(filter.allows('aapl'), true, '大文字・小文字の違いでは落とさない')
   assert.equal(filter.allows(' AAPL '), true)
 
-  const empty = await loadUsTodayStockFilter(createDb().executor)
-  assert.equal(empty.stockCount, 0, '一覧が空なら 0（画面は「準備中」にする）')
-  assert.equal(empty.allows('AAPL'), false)
+  await assert.rejects(loadUsTodayStockFilter(createDb().executor), UsTodayStockListEmptyError, '一覧が空なら投げる（絞らずに出さない）')
 }
 
 async function dateAndTriggerTests() {
