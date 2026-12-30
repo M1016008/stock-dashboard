@@ -220,7 +220,7 @@ export const PAGE_CATALOG = {
     searchTerms: '月足 移動平均',
   },
   triggerDiscovery: {
-    href: '/trigger-discovery',
+    href: '/explore/ma?view=trigger',
     label: '条件トリガー',
     description: '上向きの月足MAへ接近する銘柄を探索',
     icon: Crosshair,
@@ -328,7 +328,7 @@ export const PAGE_CATALOG = {
     searchTerms: '米国株 HEX 6ステージ',
   },
   usTriggerDiscovery: {
-    href: '/us/trigger-discovery',
+    href: '/explore/ma?area=us&view=trigger',
     label: 'US条件トリガー',
     description: '上向きの月足MAへ接近する米国株を探索',
     icon: Crosshair,

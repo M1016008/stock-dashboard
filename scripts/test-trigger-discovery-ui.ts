@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
-const client = fs.readFileSync('app/trigger-discovery/TriggerDiscoveryClient.tsx', 'utf8')
+const client = fs.readFileSync('components/explore/trigger/TriggerDiscoveryClient.tsx', 'utf8')
 const historicalWorkspace = fs.readFileSync('components/trigger-discovery/HistoricalScanWorkspace.tsx', 'utf8')
 const outcomeWorkspace = fs.readFileSync('components/trigger-discovery/HistoricalOutcomeWorkspace.tsx', 'utf8')
 const outcomeSegmentation = fs.readFileSync('components/trigger-discovery/OutcomeSegmentationPanel.tsx', 'utf8')
@@ -205,7 +205,7 @@ assert.ok(notificationPanel.includes("definition.evaluationConfig.timeframe === 
 for (const forbidden of ['Gmail認証', 'テストメールを送る', '今すぐ通知', 'PENDING送信']) {
   assert.equal(notificationPanel.includes(forbidden), false, `${forbidden} must not be introduced in Phase 11`)
 }
-assert.ok(navigation.includes("href: '/trigger-discovery'"))
+assert.ok(navigation.includes("href: '/explore/ma?view=trigger'"))
 assert.ok(navigation.includes("label: 'MA 接近', pageIds: ['ma25mMonitor', 'triggerDiscovery']"))
 
 for (const text of [

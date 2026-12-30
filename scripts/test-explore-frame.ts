@@ -5,7 +5,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import nextConfig from '../next.config'
 import { ExploreNav } from '@/components/explore/ExploreNav'
-import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreTabFromPath, exploreTabHref, exploreViewHref, parseExploreArea, parseExploreView, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
+import { EXPLORE_AREAS, EXPLORE_TABS, exploreAreaHref, exploreMaViewHref, exploreTabFromPath, exploreTabHref, exploreViewHref, exploreViewKey, parseExploreArea, parseExploreMaView, parseExploreView, type ExploreArea, type ExploreTab } from '@/components/explore/explore-links'
 import { buildMarketSwitchLinks, resolveHeaderArea } from '@/components/layout/market-switch'
 import { ChoiceChips, Chip } from '@/components/explore/ScreenerFilterParts'
 import { hasAnyStage, screenerField, SCREENER_FIELDS, toggleStage } from '@/lib/explore/screener-fields'
@@ -47,7 +47,7 @@ const HEADER_AREA: Record<ExploreArea, string> = { jp: 'jp', us: 'us', commodity
 const tabPaths: Record<ExploreTab, string> = { screen: '/explore', ranking: '/explore/ranking', ma: '/explore/ma', saved: '/explore/saved' }
 for (const { tab } of EXPLORE_TABS) {
   for (const { area: current } of EXPLORE_AREAS) {
-    for (const view of ['list', 'matrix'] as const) {
+    for (const view of ['list', 'matrix', 'trigger'] as const) {
       assert.equal(resolveHeaderArea(tabPaths[tab], 'プライム', current), HEADER_AREA[current], `${tab}?area=${current} header area`)
       const links = buildMarketSwitchLinks({ pathname: tabPaths[tab], marketParam: 'プライム', areaParam: current, viewParam: view })
       for (const { area } of EXPLORE_AREAS) {
@@ -80,6 +80,17 @@ assert.match(usMatrix, /<a class="view-tab" href="\/explore\?area=us"><svg[^]*?<
 assert.match(usMatrix, /<a aria-current="page" class="view-tab" href="\/explore\?area=us&amp;view=matrix"><svg[^]*?<\/svg>ステージ行列で選ぶ<\/a>/)
 assert.match(usMatrix, /<a class="view-tab" href="\/explore\?view=matrix">日本株<\/a>/)
 assert.match(usMatrix, /<a class="view-tab" href="\/explore\?area=commodity">商品<\/a>/)
+// MA 接近の見せ方: 月足 MA 監視と条件トリガー（?view=trigger）。市場を替えても条件トリガーのまま（商品は「条件で絞る」へ）
+const usTrigger = renderToStaticMarkup(createElement(ExploreNav, { tab: 'ma', area: 'us', view: 'trigger' }))
+assert.match(usTrigger, /<a aria-current="page" class="view-tab" href="\/explore\/ma\?area=us"><svg[^]*?<\/svg>MA 接近<\/a>/)
+assert.match(usTrigger, /<a class="view-tab" href="\/explore\/ma\?area=us"><svg[^]*?<\/svg>月足 MA 監視<\/a>/)
+assert.match(usTrigger, /<a aria-current="page" class="view-tab" href="\/explore\/ma\?area=us&amp;view=trigger"><svg[^]*?<\/svg>条件トリガー<\/a>/)
+assert.match(usTrigger, /<a class="view-tab" href="\/explore\/ma\?view=trigger">日本株<\/a>/)
+assert.match(usTrigger, /<a class="view-tab" href="\/explore\?area=commodity">商品<\/a>/)
+const jpMonthly = renderToStaticMarkup(createElement(ExploreNav, { tab: 'ma', area: 'jp' }))
+assert.match(jpMonthly, /<a aria-current="page" class="view-tab" href="\/explore\/ma"><svg[^]*?<\/svg>月足 MA 監視<\/a>/)
+assert.match(jpMonthly, /<a class="view-tab" href="\/explore\/ma\?view=trigger"><svg[^]*?<\/svg>条件トリガー<\/a>/)
+assert.match(jpMonthly, /<a class="view-tab" href="\/explore\/ma\?area=us">米国株<\/a>/)
 
 // 古い URL は一時的な飛ばし（307）。問い合わせは Next.js がそのまま付ける
 void Promise.resolve(nextConfig.redirects!()).then((redirects) => assert.deepEqual(redirects, [
@@ -92,6 +103,8 @@ void Promise.resolve(nextConfig.redirects!()).then((redirects) => assert.deepEqu
   { source: '/screener', destination: '/explore', permanent: false },
   { source: '/ma25m-monitor', destination: '/explore/ma', permanent: false },
   { source: '/us/ma25m-monitor', destination: '/explore/ma?area=us', permanent: false },
+  { source: '/trigger-discovery', destination: '/explore/ma?view=trigger', permanent: false },
+  { source: '/us/trigger-discovery', destination: '/explore/ma?area=us&view=trigger', permanent: false },
   { source: '/ai/research', has: [{ type: 'query', key: 'market', value: 'US' }], destination: '/explore?area=us', permanent: false },
   { source: '/ai/research', destination: '/explore', permanent: false },
 ])).then(() => console.log('explore frame tests passed'))
@@ -202,7 +215,35 @@ assert.match(jpMa, /fetch\(`\/api\/ma25m-monitor\?\$\{apiQueryString\}`/)
 // 画面は知らない area・重複を日本株にする。日本株の一覧は area を付けずに API を呼ぶ（付けると API が 400 にする）
 for (const value of ['US', '', 'jp']) assert.equal(parseExploreArea(value), 'jp')
 assert.match(jpMa, /const query = new URLSearchParams\(queryString\)\n\s*\/\/[^\n]*\n\s*query\.delete\(EXPLORE_AREA_PARAM\)/)
-assert.match(maPage, /return parseExploreArea\(Array\.isArray\(value\) \? value\[0\] : value\)/, 'a repeated area must use the first value, as the header does')
+assert.match(maPage, /const first = \(value: string \| string\[\] \| undefined\) => Array\.isArray\(value\) \? value\[0\] : value/, 'a repeated area must use the first value, as the header does')
+assert.match(maPage, /area: parseExploreArea\(first\(params\[EXPLORE_AREA_PARAM\]\)\)/)
+assert.match(maPage, /view: parseExploreMaView\(first\(params\[EXPLORE_VIEW_PARAM\]\)\)/)
+// 条件トリガー: MA 接近の ?view=trigger（日本株・米国株だけ）。`mode` は条件トリガーの画面が期間のスキャン（mode=period）に使うので view
+assert.equal(parseExploreMaView('trigger'), 'trigger')
+assert.equal(parseExploreMaView('TRIGGER'), 'monthly')
+assert.equal(parseExploreMaView('matrix'), 'monthly')
+assert.equal(parseExploreMaView(null), 'monthly')
+assert.equal(exploreMaViewHref('jp', 'trigger'), '/explore/ma?view=trigger')
+assert.equal(exploreMaViewHref('us', 'trigger'), '/explore/ma?area=us&view=trigger')
+assert.equal(exploreMaViewHref('commodity', 'trigger'), null)
+assert.equal(exploreMaViewHref('us', 'monthly'), '/explore/ma?area=us')
+assert.equal(exploreAreaHref('ma', 'us', 'trigger'), '/explore/ma?area=us&view=trigger', '条件トリガーを見ていれば条件トリガーのまま市場を替える')
+assert.equal(exploreAreaHref('ma', 'commodity', 'trigger'), '/explore?area=commodity')
+assert.equal(exploreAreaHref('screen', 'us', 'trigger'), '/explore?area=us', 'trigger は MA 接近の中だけ')
+assert.equal(exploreAreaHref('ma', 'us', 'matrix'), '/explore/ma?area=us', 'matrix は条件で絞るの中だけ')
+assert.equal(exploreViewKey('ma', 'trigger'), 'trigger')
+assert.equal(exploreViewKey('ma', null), 'monthly')
+assert.equal(exploreViewKey('screen', 'trigger'), 'list')
+assert.equal(exploreViewKey('ranking', 'matrix'), '')
+assert.match(maPage, /if \(view === 'trigger'\) \{[^]*?\{us \? <UsTriggerDiscovery \/> : <JpTriggerDiscovery \/>\}/)
+const jpTrigger = readFileSync('components/explore/trigger/TriggerDiscoveryClient.tsx', 'utf8')
+const usTriggerPage = readFileSync('components/explore/trigger/UsTriggerDiscovery.tsx', 'utf8')
+const usTriggerClient = readFileSync('components/explore/trigger/UsTriggerDiscoveryClient.tsx', 'utf8')
+assert.match(jpTrigger, /<ExploreNav tab="ma" area="jp" view="trigger" \/>/)
+assert.match(usTriggerPage, /<ExploreNav tab="ma" area="us" view="trigger" \/>/)
+for (const [file, source] of [['TriggerDiscoveryClient', jpTrigger], ['UsTriggerDiscovery', usTriggerPage], ['UsTriggerDiscoveryClient', usTriggerClient], ['UsSavedTriggerBar', readFileSync('components/us/trigger-discovery/UsSavedTriggerBar.tsx', 'utf8')], ['HistoricalScanWorkspace', readFileSync('components/trigger-discovery/HistoricalScanWorkspace.tsx', 'utf8')]] as const) {
+  assert.doesNotMatch(source, /['`"]\/(us\/)?trigger-discovery|\/api\/us\/trigger-discovery|\/api\/trigger-discovery\/options/, `${file} must not use the old trigger URLs or the options API`)
+}
 for (const client of [jpMa, usMa]) {
   assert.match(client, /from '@\/components\/explore\/ma\/MaMonitorParts'/)
   assert.match(client, /<MonitorPager offset=\{offset\} limit=\{limit\} total=\{total\}/)
@@ -212,7 +253,7 @@ for (const client of [jpMa, usMa]) {
 const maApi = readFileSync('app/api/ma25m-monitor/route.ts', 'utf8')
 assert.match(maApi, /if \(area === 'us'\) return usMonthlyMaMonitorResponse\(request\)/)
 // 古い画面のファイルは消した（URL は飛ばしで残る）
-for (const old of ['app/ma25m-monitor/page.tsx', 'app/us/ma25m-monitor/page.tsx', 'app/api/us/ma25m-monitor/route.ts', 'app/screener/page.tsx', 'app/screener/layout.tsx', 'app/us/screener/page.tsx', 'app/commodities/screener/page.tsx', 'app/stage-screener/page.tsx', 'app/us/stage-screener/page.tsx']) {
+for (const old of ['app/trigger-discovery/page.tsx', 'app/us/trigger-discovery/page.tsx', 'app/us/trigger-discovery/loading.tsx', 'app/api/trigger-discovery/options/route.ts', 'app/api/us/trigger-discovery/options/route.ts', 'app/api/us/trigger-discovery/search/route.ts', 'app/api/us/trigger-discovery/mini-charts/route.ts', 'app/api/us/trigger-discovery/saved/route.ts', 'app/ma25m-monitor/page.tsx', 'app/us/ma25m-monitor/page.tsx', 'app/api/us/ma25m-monitor/route.ts', 'app/screener/page.tsx', 'app/screener/layout.tsx', 'app/us/screener/page.tsx', 'app/commodities/screener/page.tsx', 'app/stage-screener/page.tsx', 'app/us/stage-screener/page.tsx']) {
   assert.throws(() => readFileSync(old), `${old} must be removed`)
 }
 
