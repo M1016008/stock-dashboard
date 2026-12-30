@@ -13,7 +13,7 @@ import path from 'node:path'
 import { createClient } from '@libsql/client'
 
 import { ensureSchema } from '@/lib/db/migrate'
-import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
+import { assertIsolatedRuntimeEnvironment, createIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { PRACTICE_ROOT_MARKER } from '@/lib/us-weekly-practice'
@@ -337,14 +337,98 @@ function testNoProductionUse(): void {
   assert.match(commands['practice:us-weekly-tail'], /^tsx scripts\/check-practice-root\.ts "\$\{PRACTICE_ROOT:\?[^"]*\}" && tsx scripts\/run-isolated-runtime\.ts development --root "\$PRACTICE_ROOT" -- /)
 }
 
+/**
+ * Owner 12/30 (②-9, plan 1): the one exception in lib/runtime/isolation.ts. The child is the real validate, given the
+ * foundation's `.building` copies as ensure-us-adjusted-foundation.ts gives them to its validate (:640-642, :751-754) and its
+ * analog index (:737-740): US_ANALYTICS_DB_PATH and ANALOG_US_DB_PATH = the pinned places + `.<basis>.building`. The copy is the
+ * base DB above. Each case is its own isolated test runtime under the test root (createIsolatedRuntimeEnvironment).
+ */
+async function testBuildingException(base: string): Promise<void> {
+  const suffix = `.${US_ADJUSTED_PRICE_BASIS}.building`
+  const outside = path.join(folder, 'outside.db')
+  fs.copyFileSync(base, outside)
+  let runtimes = 0
+  const runtime = (mark: 'data' | 'root' | 'none' | 'copied' | 'inner' = 'data', kind: 'test' | 'preview' = 'test') => {
+    const dir = path.join(folder, `runtime-${runtimes += 1}`)
+    for (const sub of ['data', 'tmp', 'home', 'cache', 'storage-incidents']) fs.mkdirSync(path.join(dir, sub), { recursive: true })
+    const env = createIsolatedRuntimeEnvironment(kind, dir, process.env)
+    const data = path.dirname(env.US_ANALYTICS_DB_PATH!)
+    const marked = mark === 'root' ? path.dirname(data) : mark === 'inner' ? path.join(data, 'inner') : data
+    fs.mkdirSync(marked, { recursive: true })
+    if (mark !== 'none') {
+      fs.writeFileSync(path.join(marked, PRACTICE_ROOT_MARKER), JSON.stringify({ createdBy: 'test', root: mark === 'copied' ? outside : marked }))
+    }
+    const building = env.US_ANALYTICS_DB_PATH + suffix
+    fs.copyFileSync(base, building)
+    // TMPDIR (not pinned) stays the test's own: tsx's socket path under this deeper root would pass the length limit.
+    const child = { ...env, ...LOW, US_ANALYTICS_DB_PATH: building, ANALOG_US_DB_PATH: env.ANALOG_US_DB_PATH + suffix,
+      US_ANALYTICS_EXPECTED_DATE: D, US_ANALYTICS_EXPECTED_DATE_SOURCE: 'practice-entry', TMPDIR: process.env.TMPDIR }
+    return { env, data, building, child }
+  }
+  const validate = (env: Record<string, string | undefined>) => run('scripts/validate-us-analytics-db.ts', [], env)
+  // The practice root is data/ (the test shape) or the isolation root (the development shape: the launcher's --root).
+  for (const mark of ['data', 'root'] as const) {
+    const result = validate(runtime(mark).child)
+    assert.equal(result.status, 0, `${mark}\n${result.out}`)
+    assert.match(result.out, /US analytics validation passed/, mark)
+  }
+  const refused = (name: string, place: string, env: Record<string, string | undefined>, watched: string[], pinnedName = 'US_ANALYTICS_DB_PATH') => {
+    const before = watched.map(fingerprint)
+    const result = validate(env)
+    assert.equal(result.status, 1, `${name}\n${result.out}`)
+    assert.match(result.out, new RegExp(`${pinnedName} must be pinned by the isolation launcher`), name)
+    assert.deepEqual(watched.map(fingerprint), before, `${name}: ${place} not opened`)
+  }
+  // The same settings outside a practice: no mark, a copied mark, a practice root that does not hold the copy, a mark above the
+  // isolation root, another name, the preview runtime.
+  for (const mark of ['none', 'copied', 'inner'] as const) {
+    const { building, child } = runtime(mark)
+    refused(mark, building, child, [building])
+  }
+  const above = runtime('none')
+  const aboveMark = path.join(path.dirname(path.dirname(above.data)), PRACTICE_ROOT_MARKER)
+  fs.writeFileSync(aboveMark, JSON.stringify({ createdBy: 'test', root: path.dirname(aboveMark) }))
+  refused('a mark above the isolation root', above.building, above.child, [above.building])
+  fs.rmSync(aboveMark)
+  const named = runtime()
+  fs.renameSync(named.building, named.building.replace(suffix, '.other.building'))
+  refused('another name', named.building, { ...named.child, US_ANALYTICS_DB_PATH: named.building.replace(suffix, '.other.building') }, [named.building.replace(suffix, '.other.building')])
+  const preview = runtime('data', 'preview')
+  refused('preview', preview.building, preview.child, [preview.building])
+  // Links: the copy, its folder, a second name, a -wal or -shm that is a link. The file it would reach is not opened.
+  for (const [name, prepare] of [
+    ['a symbolic link as the copy', (building: string) => { fs.rmSync(building); fs.symlinkSync(outside, building) }],
+    ['a hard link as the copy', (building: string) => { fs.rmSync(building); fs.linkSync(outside, building) }],
+    ['a -wal that is a symbolic link', (building: string) => fs.symlinkSync(outside, `${building}-wal`)],
+    ['a -shm that is a hard link', (building: string) => fs.linkSync(outside, `${building}-shm`)],
+  ] as const) {
+    const { building, child } = runtime()
+    prepare(building)
+    refused(name, outside, child, [outside, building])
+  }
+  const folderLink = runtime('none')
+  const realData = path.join(path.dirname(folderLink.data), 'real-data')
+  fs.renameSync(folderLink.data, realData)
+  fs.symlinkSync(realData, folderLink.data)
+  fs.writeFileSync(path.join(realData, PRACTICE_ROOT_MARKER), JSON.stringify({ createdBy: 'test', root: folderLink.data }))
+  refused('a symbolic link as the folder', folderLink.building, folderLink.child, [folderLink.building])
+  // The role and every other place stay pinned, with a practice root and its copy in place.
+  const pinnedCase = runtime()
+  for (const [name, value] of [
+    ['STOCKBOARD_DB_ROLE', 'us-analytics'], ['STOCKBOARD_DB_PATH', pinnedCase.building],
+    ['STOCKBOARD_SOURCE_DB_PATH', pinnedCase.env.STOCKBOARD_SOURCE_DB_PATH + suffix], ['ANALOG_JP_DB_PATH', pinnedCase.env.ANALOG_JP_DB_PATH + suffix],
+  ] as const) refused(name, pinnedCase.building, { ...pinnedCase.child, [name]: value }, [pinnedCase.building], name)
+}
+
 async function main(): Promise<void> {
   const base = path.join(folder, 'base.db')
   await buildAnalytics(base)
   testNoProductionUse()
   await testValidate(base)
   await testEntry(base)
+  await testBuildingException(base)
   fs.rmSync(folder, { recursive: true, force: true })
-  console.log('ok: us-weekly-practice (P2-P8: validate 12 runs, entry 25 runs, no production use; P1 waits for the tail)')
+  console.log('ok: us-weekly-practice (P2-P8: validate 12 runs, entry 25 runs, no production use; the .building exception 17 runs; P1 waits for the tail)')
 }
 
 main().catch((error) => {

@@ -6,12 +6,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import {
-  assertIsolatedRuntimeEnvironment, assertOwcDevelopmentVolume, OWC_DEVELOPMENT_ROOT, OWC_WORKTREE_ROOT, resolveThroughExistingAncestor,
+  assertIsolatedRuntimeEnvironment, assertOwcDevelopmentVolume, hasPracticeRootMark, OWC_DEVELOPMENT_ROOT, OWC_WORKTREE_ROOT,
+  PRACTICE_ROOT_MARKER, resolveThroughExistingAncestor,
 } from '@/lib/runtime/isolation'
 import { expectedLatestUsTradingDate, isUsMarketTradingDate } from '@/lib/server/us-data-freshness'
 import { usFoundationPaths } from '@/lib/us-weekly-paths'
 
-export const PRACTICE_ROOT_MARKER = '.stockboard-practice-root'
+export { PRACTICE_ROOT_MARKER }
 /** The only accepted US_ANALYTICS_EXPECTED_DATE_SOURCE for now; weekly-frozen comes with its checks (report-15 part 6, 13-3 4). */
 export const PRACTICE_ENTRY_SOURCE = 'practice-entry'
 
@@ -85,31 +86,8 @@ export function checkPracticeRoot(givenRoot: string, env: NodeJS.ProcessEnv = pr
     }
     testRoot = true
   }
-  // The mark is read only as a small regular file of its own (no link, no other name, no pipe), never through a link.
-  const markerFile = path.join(root, PRACTICE_ROOT_MARKER)
-  const markerStat = fs.lstatSync(markerFile, { throwIfNoEntry: false })
-  if (!markerStat) throw new Error(`${root} has no ${PRACTICE_ROOT_MARKER}: not a practice root`)
-  if (!markerStat.isFile() || markerStat.nlink > 1 || markerStat.size > 4_096) {
-    throw new Error(`${markerFile} is not a small regular file of its own: not read`)
-  }
-  // Opened without waiting (a pipe put in its place after the check does not block) and checked again on the open file: the
-  // same file as checked, still small and of its own; read up to the limit only (Codex 12/30, #219 fix check).
-  const markerHandle = fs.openSync(markerFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
-  let markerText: string
-  try {
-    const opened = fs.fstatSync(markerHandle)
-    if (!opened.isFile() || opened.nlink > 1 || opened.dev !== markerStat.dev || opened.ino !== markerStat.ino) {
-      throw new Error(`${markerFile} changed while it was checked: not read`)
-    }
-    const buffer = Buffer.alloc(4_097)
-    const length = fs.readSync(markerHandle, buffer, 0, buffer.length, 0)
-    if (length > 4_096) throw new Error(`${markerFile} grew past 4 KiB while it was read: not used`)
-    markerText = buffer.subarray(0, length).toString('utf8')
-  } finally {
-    fs.closeSync(markerHandle)
-  }
-  const marker = JSON.parse(markerText) as { root?: unknown }
-  if (marker.root !== root) throw new Error(`${PRACTICE_ROOT_MARKER} names ${String(marker.root)}, not ${root} (a copied mark is refused)`)
+  // The mark (lib/runtime/isolation.ts): a small regular file of its own, read never through a link, naming this root.
+  if (!hasPracticeRootMark(root)) throw new Error(`${root} has no ${PRACTICE_ROOT_MARKER}: not a practice root`)
   if (!testRoot) {
     assertOwcDevelopmentVolume()
     if (![OWC_DEVELOPMENT_ROOT, OWC_WORKTREE_ROOT].some((top) => inside(top, root))) throw new Error(`the practice root ${root} is not on the OWC development area`)
