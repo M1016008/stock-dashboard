@@ -211,7 +211,8 @@ async function jpTests() {
   run("INSERT INTO trigger_definitions VALUES ('trig-us', 'US', 'US の条件', 1, NULL)")
   // 決算
   run("INSERT INTO earnings_calendar VALUES ('7203', '2026-12-20'), ('7203', '2027-01-05'), ('7203', '2027-02-05'), ('6758', '2027-01-06'), ('130A', '')")
-  run("INSERT INTO batch_runs VALUES (1, 'earnings_calendar', 1798600000, 1798600100, 'success')")
+  // 1798545600 = 2026-12-29 21:00 JST（済んだ回）。その後に失敗した回がある
+  run("INSERT INTO batch_runs VALUES (1, 'earnings_calendar', 1798545000, 1798545600, 'success'), (2, 'earnings_calendar', 1798600000, 1798600100, 'failed')")
 
   const result = await getWatchlistChanges({ market: 'JP', tickers: ['7203', '6758', '9984', '130A'] }, executor)
   assert.equal(result.tradeDate, LATEST)
@@ -243,7 +244,11 @@ async function jpTests() {
 
   assert.deepEqual(byTicker.get('7203')?.nextEarnings, { date: '2027-01-05', timeBucket: null }, '取引日以降の最初の予定')
   assert.equal(byTicker.get('130A')?.nextEarnings, null, '空の日付は予定にしない')
-  assert.equal(result.sources.earnings.status, 'ok')
+  assert.deepEqual(
+    [result.sources.earnings.status, result.sources.earnings.valueDate, result.sources.earnings.finishedAt],
+    ['failed', LATEST, 1798545600],
+    '状態は最新の回、日付と時刻は最後に済んだ回（日本の日付）',
+  )
 
   const decide = (ticker: string, changePercent: number) => decideWatchlistChangeKinds(
     buildWatchlistKindInput(result, byTicker.get(ticker)!, { changePercent, priceDate: LATEST }),
@@ -308,6 +313,7 @@ async function usTests() {
   assert.equal(byTicker.get('AAPL')?.stage?.currentCode, '322222')
   assert.equal(byTicker.get('BRK.B')?.stage, null)
   assert.deepEqual(byTicker.get('AAPL')?.nextEarnings, { date: '2027-01-02', timeBucket: 'after_close' })
+  assert.match(result.sources.earnings.valueDate ?? '', /^\d{4}-\d{2}-\d{2}$/, '米国株の決算の予定は米国の日付')
   assert.equal(byTicker.get('F')?.nextEarnings, null, 'finnhub でない行は読まない')
   const aapl = decideWatchlistChangeKinds(buildWatchlistKindInput(result, byTicker.get('AAPL')!, { changePercent: 0.4, priceDate: LATEST }))
   assert.deepEqual(aapl.kinds, ['stage', 'earnings'])

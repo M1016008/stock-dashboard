@@ -228,12 +228,18 @@ async function readEarnings(executor: WatchlistQueryExecutor, market: MarketCode
       `, [...tickers, tradeDate])
       for (const row of rows) nextByTicker.set(row.ticker, { date: row.date, timeBucket: row.timeBucket })
     }
-    return { source: { status: 'ok' as const, valueDate: run?.toDate ?? null, finishedAt: run?.finishedAt ?? null, reason: null }, nextByTicker }
+    const finishedAt = run?.finishedAt ?? null
+    return { source: { status: 'ok' as const, valueDate: dateInZone(finishedAt, 'America/New_York'), finishedAt, reason: null }, nextByTicker }
   }
-  const run = await executor.get<{ status: string | null; finishedAt: number | null }>(`
-    SELECT status, finished_at AS finishedAt FROM batch_runs
-    WHERE job_type = 'earnings_calendar' ORDER BY started_at DESC LIMIT 1
-  `)
+  const [run, success] = await Promise.all([
+    executor.get<{ status: string | null }>(`
+      SELECT status FROM batch_runs WHERE job_type = 'earnings_calendar' ORDER BY started_at DESC LIMIT 1
+    `),
+    executor.get<{ finishedAt: number | null }>(`
+      SELECT finished_at AS finishedAt FROM batch_runs
+      WHERE job_type = 'earnings_calendar' AND status = 'success' ORDER BY started_at DESC LIMIT 1
+    `),
+  ])
   if (tradeDate && tickers.length > 0) {
     const rows = await executor.all<{ ticker: string; date: string }>(`
       SELECT ticker, MIN(announce_date) AS date FROM earnings_calendar
@@ -243,7 +249,17 @@ async function readEarnings(executor: WatchlistQueryExecutor, market: MarketCode
     for (const row of rows) nextByTicker.set(row.ticker, { date: row.date, timeBucket: null })
   }
   const status: WatchlistSourceStatus = !run ? 'not_run' : run.status === 'success' ? 'ok' : run.status === 'running' ? 'running' : 'failed'
-  return { source: { status, valueDate: null, finishedAt: run?.finishedAt ?? null, reason: null }, nextByTicker }
+  const finishedAt = success?.finishedAt ?? null
+  return { source: { status, valueDate: dateInZone(finishedAt, 'Asia/Tokyo'), finishedAt, reason: null }, nextByTicker }
+}
+
+/** 済んだ時刻（unix 秒）を、その市場の日付にする（更新の帯が取引日と比べる）。 */
+function dateInZone(seconds: number | null, timeZone: 'Asia/Tokyo' | 'America/New_York'): string | null {
+  if (seconds == null || !Number.isFinite(seconds) || seconds <= 0) return null
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+    .formatToParts(new Date(seconds * 1000))
+  const value = (type: string) => parts.find((part) => part.type === type)?.value ?? ''
+  return `${value('year')}-${value('month')}-${value('day')}`
 }
 
 export async function getWatchlistChanges(
