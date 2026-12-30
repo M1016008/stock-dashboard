@@ -3,7 +3,8 @@
 // 列ラベルは見出し側が担い、行内の .micro ラベルは mobile（見出しが無い幅）でのみ表示される。
 
 import { ArrowDown, ArrowRight, ArrowUp, Minus } from 'lucide-react'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK } from '@/lib/stage-colors'
 import { angleFlow, maAlignment, type Dir, type FlowTone, type MaSource } from './ma-flow'
 import type { SortKey } from './filters'
 import type { HexMapStock } from '../HexMap'
@@ -13,16 +14,6 @@ export const TONE_COLOR: Record<FlowTone, string> = {
   up: 'var(--color-price-up)',
   down: 'var(--color-price-down)',
   flat: 'var(--color-text-tertiary)',
-}
-
-/** 小さな文字でも判読できる濃度の Stage 文字色（背景は既存 STAGE_BG_COLORS）。 */
-const STAGE_INK: Record<number, string> = {
-  1: '#15803d',
-  2: '#a16207',
-  3: '#b91c1c',
-  4: '#be185d',
-  5: '#1d4ed8',
-  6: '#7e22ce',
 }
 
 export function formatPercent(val?: number | null) {

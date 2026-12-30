@@ -1,7 +1,6 @@
 // components/hex/StageCodeDigits.tsx
 // 6桁ステージコードの表示。相手側 (other) と異なる桁を枠付きで強調し、変化桁を一目で示す。
 
-import { STAGE_BG_COLORS } from '@/lib/hex-stage'
 import { STAGE_TRANSITION_ANY_CODE } from '@/lib/stage-transition-scanner'
 
 const SIZE = {
@@ -34,7 +33,7 @@ export function StageCodeDigits({
           <span
             key={index}
             className={`inline-flex ${box} items-center justify-center rounded-[3px] border-2 border-[var(--color-brand-700)] font-bold`}
-            style={{ background: STAGE_BG_COLORS[Number(digit)] ?? undefined, color: `var(--color-stage-${digit}-text)` }}
+            style={{ background: `var(--color-stage-${digit}-bg)`, color: `var(--color-stage-${digit}-text)` }}
           >
             {digit}
           </span>

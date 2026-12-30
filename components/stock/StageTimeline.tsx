@@ -2,7 +2,8 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { STAGE_BORDER_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import type { MarketCode } from '@/lib/markets'
 import {
   DEFAULT_STAGE_TIMELINE_DISPLAY_COUNTS,
