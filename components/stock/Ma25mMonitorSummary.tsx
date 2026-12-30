@@ -19,7 +19,7 @@ type MonitorPoint = {
   crossAgeSessions: number | null
 }
 
-type ClusterPoint = {
+export type ClusterPoint = {
   clusterKey: string
   periods: number[]
   isStrong: number | boolean
@@ -40,6 +40,11 @@ type DetailResponse = {
   clusters: ClusterPoint[]
 }
 
+/** 2年足の要点へ渡す集中帯。missing は月足MAの算出履歴が足りないとき */
+export type Ma25mClusterState =
+  | { status: 'loading' | 'failed' | 'missing' }
+  | { status: 'ready'; clusters: ClusterPoint[] }
+
 function formatPrice(value: number): string {
   return new Intl.NumberFormat('ja-JP', { maximumFractionDigits: value < 100 ? 2 : 1 }).format(value)
 }
@@ -55,7 +60,16 @@ function monitorState(point: MonitorPoint): string {
   return '監視'
 }
 
-export function Ma25mMonitorSummary({ ticker, analysisDate }: { ticker: string; analysisDate: string | null }) {
+export function Ma25mMonitorSummary({
+  ticker,
+  analysisDate,
+  onClusters,
+}: {
+  ticker: string
+  analysisDate: string | null
+  /** 渡すと集中帯を要点へ渡し、ここの集中帯の行は出さない（日本株の 2年足のタブ） */
+  onClusters?: (state: Ma25mClusterState) => void
+}) {
   const [payload, setPayload] = useState<DetailResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState<string | null>(null)
@@ -83,6 +97,14 @@ export function Ma25mMonitorSummary({ ticker, analysisDate }: { ticker: string; 
 
   const monitors = payload?.monitors ?? []
   const clusters = payload?.clusters ?? []
+
+  useEffect(() => {
+    onClusters?.(loading
+      ? { status: 'loading' }
+      : failed
+        ? { status: 'failed' }
+        : !payload?.monitors?.length ? { status: 'missing' } : { status: 'ready', clusters: payload.clusters ?? [] })
+  }, [failed, loading, onClusters, payload])
 
   return (
     <section className="@container border border-[var(--color-border-default)] bg-white" aria-labelledby="monthly-ma-structure-title">
@@ -141,7 +163,7 @@ export function Ma25mMonitorSummary({ ticker, analysisDate }: { ticker: string; 
               )
             })}
           </div>
-          {clusters.length > 0 && (
+          {clusters.length > 0 && !onClusters && (
             <div className="border-t border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[var(--color-text-secondary)]"><Layers3 size={12} aria-hidden="true" /> MA集中帯</span>
