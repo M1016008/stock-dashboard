@@ -621,6 +621,7 @@ assert.ok(stickyBar.indexOf('data-stock-compact-identity') < stickyBar.indexOf('
 assert.match(stickyBar, /\{analysisDate && \([\s\S]*?過去終値 \{displayedQuote\?\.priceDate \?\? analysisDate\}/, '過去の日は細い 1 行にも過去の印')
 assert.doesNotMatch(stockDetailSource, /function StockHeaderClassifications|<PriceDisplay/)
 const summaryCardSource = readFileSync(new URL('../components/stock/StockSummaryCard.tsx', import.meta.url), 'utf8')
+assert.doesNotMatch(summaryCardSource, />個別銘柄<\/p>/, '「個別銘柄」の小見出しは出さない（オーナー 12/30）')
 for (const label of ['17業種', '33業種', '60分類']) assert.match(summaryCardSource, new RegExp(`label: '${label}'`))
 assert.ok(summaryCardSource.indexOf("label: '17業種'") < summaryCardSource.indexOf("label: '33業種'") && summaryCardSource.indexOf("label: '33業種'") < summaryCardSource.indexOf("label: '60分類'"))
 assert.match(summaryCardSource, /細分類：\{sub\}/)

@@ -98,7 +98,6 @@ export function StockSummaryCard({
       className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white px-4 py-4 sm:px-5"
     >
       <div className="flex min-w-0 flex-col gap-2.5">
-        <p className="m-0 text-[12px] font-bold leading-tight text-[var(--color-brand-700)]">個別銘柄</p>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <h1 className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
             <span className="font-mono text-[15px] font-medium tabular-nums text-[var(--color-text-secondary)]">{code}</span>

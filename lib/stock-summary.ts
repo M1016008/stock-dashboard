@@ -28,26 +28,29 @@ export type SessionReturn =
  * 基準日か n 日前の日に、この銘柄の正の終値が無ければ値なし（売買停止の日は前の日で埋めない。
  * 基準日の終値が 0 円のときも −100% にしない。#204 の c59954c の表と同じ）。
  */
+// 理由は騰落の値の下に 1 行で出す（幅 11 字。長い文は 3 行に折れていた、オーナー 12/30）
+const monthDay = (date: string) => date.slice(5).replace('-', '/')
+
 export function sessionReturn(
   rows: readonly SummaryOhlcvRow[],
   sessions: readonly string[],
   anchorDate: string | null,
   n: number,
 ): SessionReturn {
-  if (!anchorDate) return { value: null, reason: '基準の営業日が分かりません' }
+  if (!anchorDate) return { value: null, reason: '基準の日が不明' }
   const closeOn = (date: string) => rows.find((row) => row.date === date)?.close
   // 表の SQL は値のある日を全部数えるので、基準日に行があれば営業日に入れる（2 回に分けて読んだ間のずれ）
   const withAnchor = closeOn(anchorDate) == null ? sessions : [...sessions, anchorDate]
   const ordered = [...new Set(withAnchor)].filter((date) => date <= anchorDate).sort()
   const baseDate = ordered[ordered.length - 1 - n]
-  if (!baseDate) return { value: null, reason: `${n}営業日前までの値がありません` }
+  if (!baseDate) return { value: null, reason: `${n}営業日前の値なし` }
   const current = closeOn(anchorDate)
   if (current == null || !Number.isFinite(current) || current <= 0) {
-    return { value: null, reason: `${anchorDate} の終値がありません` }
+    return { value: null, reason: `${monthDay(anchorDate)} の終値なし` }
   }
   const base = closeOn(baseDate)
   if (base == null || !Number.isFinite(base) || base <= 0) {
-    return { value: null, reason: `${n}営業日前（${baseDate}）の終値がありません` }
+    return { value: null, reason: `${monthDay(baseDate)} の終値なし` }
   }
   return { value: (100 * (current - base)) / base, reason: null }
 }
