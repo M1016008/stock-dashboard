@@ -101,20 +101,37 @@ assert.deepEqual(view.changed.map((row) => [row.ticker, row.kinds]), [
   ['1003', ['condition', 'earnings']],
   ['1004', ['surge']],
 ], '種類の多い順 → 前日比の絶対値の大きい順')
-assert.deepEqual(view.unchanged.map((row) => row.ticker), ['1002', '1005'], '変わらない銘柄は登録した順')
+assert.deepEqual(view.unchanged.map((row) => row.ticker), ['1002'], '変わらない銘柄は登録した順')
+assert.deepEqual(view.unknown.map((row) => row.ticker), ['1005'], 'WL1 の返事に無い銘柄は「変わらなかった」に混ぜない')
 assert.deepEqual(view.counts, { stage: 1, condition: 1, surge: 2, earnings: 1 })
-assert.equal(view.unchanged[1].check, '取得失敗')
+assert.equal(view.unknown[0].check, '取得失敗')
 assert.equal(view.changed[0].decision?.stageChange?.direction, 'improved')
 
 // 読み込み中（quote がまだ無い）は「更新中」で、変わったに数えない
 const loading = buildWatchlistView({ market: 'JP', tickers, quotes: {}, result: jpResult() })
 assert.equal(loading.changed.some((row) => row.kinds.includes('surge')), false)
-assert.equal(loading.unchanged.find((row) => row.ticker === '1005')?.check, null)
+assert.equal(loading.unknown.find((row) => row.ticker === '1005')?.check, null)
 
-// 変わったかを読めない（API が失敗）時は、全部「変わらなかった」に入る（急変の印だけ出る）
+// 変わったかを読めない（API が失敗・読み込み中）時は、全部「読めていない」に入る（急変の印だけ出る）
 const noResult = buildWatchlistView({ market: 'JP', tickers, quotes, result: null })
 assert.equal(noResult.changed.length, 0)
-assert.equal(noResult.unchanged.find((row) => row.ticker === '1001')?.surge, true)
+assert.equal(noResult.unchanged.length, 0, '「変わらなかった」と言わない')
+assert.equal(noResult.unknown.length, tickers.length)
+assert.equal(noResult.unknown.find((row) => row.ticker === '1001')?.surge, true)
+
+// 価格日が取引日と違う前日比には、急変の印を付けない（判定に合わせる）
+const stale = buildWatchlistView({ market: 'JP', tickers: ['1001'], quotes: { 1001: quote({ changePercent: 6.1, priceDate: PREV }) }, result: jpResult() })
+assert.equal(stale.changed[0].surge, false)
+assert.deepEqual(stale.changed[0].kinds, ['stage'])
+
+// 保存した形（.T 付き）でも、WL1 がそろえて返した形で引ける
+const suffixed = buildWatchlistView({ market: 'JP', tickers: ['1001.T'], quotes: { '1001.T': quote({ changePercent: 6.1 }) }, result: jpResult() })
+assert.deepEqual(suffixed.changed.map((row) => [row.ticker, row.kinds]), [['1001.T', ['stage', 'surge']]])
+
+// 米国株には条件の種類が無いので、?kind=condition は「すべて」
+assert.equal(parseWatchlistKind('condition', 'US'), 'all')
+assert.equal(parseWatchlistKind('condition', 'JP'), 'condition')
+assert.equal(parseWatchlistKind('stage', 'US'), 'stage')
 
 // ---- 表と詰めた行 ----
 const context = (over: Partial<WatchlistTableContext> = {}): WatchlistTableContext => ({
@@ -128,7 +145,8 @@ const bar = (props: Parameters<typeof WatchlistKindsBar>[0]) => renderToStaticMa
 const jpHtml = table({ view, total: tickers.length, context: context() })
 assert.equal(jpHtml.match(/<th scope="col"/g)?.length, 10, '日本株は 10 列')
 assert.match(jpHtml, /変わった <span class="font-mono">3<\/span> 銘柄/)
-assert.match(jpHtml, /変わらなかった <span class="font-mono">2<\/span> 銘柄/)
+assert.match(jpHtml, /変わらなかった <span class="font-mono">1<\/span> 銘柄/)
+assert.match(jpHtml, /変わったかを読めていない <span class="font-mono">1<\/span> 銘柄/)
 assert.match(jpHtml, /良くなった/)
 assert.match(jpHtml, /日A 3→1/)
 assert.equal(jpHtml.match(/outline-2/g)?.length, 2, '変わった桁の黒い枠（表と詰めた行で 1 つずつ）')
@@ -202,5 +220,13 @@ const noDefinitions = watchlistStatusItems({
   sources: { ...jpResult().sources, conditions: { status: 'unavailable', valueDate: null, finishedAt: null, reason: 'no_definitions' } },
 }, now)
 assert.equal(noDefinitions.find((item) => item.key === 'conditions')?.text, '— 毎日当てはめている条件が無い')
+
+// 読めていない時の表：「変わらなかった」「予定無し」「当たらない」と言わない
+const unknownHtml = table({ view: noResult, total: tickers.length, context: context() })
+assert.match(unknownHtml, /変わったかを読めていない <span class="font-mono">5<\/span> 銘柄/)
+assert.match(unknownHtml, /変わったかをまだ読めていない（下の一覧）/)
+assert.match(unknownHtml, /変わらなかった <span class="font-mono">0<\/span> 銘柄/)
+assert.doesNotMatch(unknownHtml, />予定無し</, "決算の欄に予定無しと出さない（下の注の説明の文は別)")
+assert.doesNotMatch(unknownHtml, /に当たらない/)
 
 console.log('watchlist view tests passed')

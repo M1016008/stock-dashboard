@@ -128,6 +128,8 @@ function ConditionCell({ row }: { row: WatchlistViewRow }) {
 
 function EarningsCell({ row, context }: { row: WatchlistViewRow; context: WatchlistTableContext }) {
   if (context.earningsUnavailable) return <span className={FAINT}>— <span className="text-[11px]">{context.earningsUnavailable}</span></span>
+  // 変わったかを読めていない銘柄は「予定無し」と言わない
+  if (!row.decision) return <span className={FAINT}>—</span>
   const next = row.change?.nextEarnings
   const days = row.decision?.earningsInDays
   if (!next || days == null) return <span className={FAINT}>予定無し</span>
@@ -213,7 +215,10 @@ function ListRow({ row, context, changed }: { row: WatchlistViewRow; context: Wa
   )
 }
 
-function emptyText(context: WatchlistTableContext, total: number): string {
+function emptyText(context: WatchlistTableContext, total: number, unknown = 0): string {
+  // 読めていない銘柄は「当たらない」に数えない
+  if (unknown > 0 && unknown >= total) return '変わったかをまだ読めていない（下の一覧）'
+  total -= unknown
   const kinds = context.market === 'JP' ? 'ステージ・条件・急変 ±5%・決算 7 日以内' : 'ステージ・急変 ±5%・決算 7 日以内'
   return `前の営業日 ${shortWatchlistDate(context.previousDate)} から、${total} 銘柄のどれも、${kinds}${context.earningsUnavailable ? '（決算は —）' : ''}に当たらない`
 }
@@ -266,6 +271,7 @@ export function WatchlistTable({ view, total, context }: { view: WatchlistView; 
     : context.kind === 'all'
       ? <>変わった <span className="font-mono">{view.changed.length}</span> 銘柄</>
       : <>{WATCHLIST_KIND_LABELS[context.kind as WatchlistChangeKind].heading} <span className="font-mono">{shown.length}</span> 銘柄</>
+  const unknownTitle = <>変わったかを読めていない <span className="font-mono">{view.unknown.length}</span> 銘柄</>
   const changedSub = view.changed.length === 0
     ? null
     : context.kind === 'all'
@@ -300,22 +306,34 @@ export function WatchlistTable({ view, total, context }: { view: WatchlistView; 
               <td colSpan={columns} className="px-2.5 py-1.5 text-[12px]">{groupHead(changedTitle, changedSub)}</td>
             </tr>
             {view.changed.length === 0 ? (
-              <tr><td colSpan={columns} className="px-2.5 py-3 text-[12px] text-[var(--color-text-secondary)]"><b>無し</b><br />{emptyText(context, total)}</td></tr>
+              <tr><td colSpan={columns} className="px-2.5 py-3 text-[12px] text-[var(--color-text-secondary)]"><b>無し</b><br />{emptyText(context, total, view.unknown.length)}</td></tr>
             ) : shown.map((row) => <TableRow key={row.ticker} row={row} context={context} changed />)}
             <tr className="border-b border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)]">
               <td colSpan={columns} className="px-2.5 py-1.5 text-[12px]">{groupHead(<>変わらなかった <span className="font-mono">{view.unchanged.length}</span> 銘柄</>, '登録した順')}</td>
             </tr>
             {view.unchanged.map((row) => <TableRow key={row.ticker} row={row} context={context} changed={false} />)}
+            {view.unknown.length > 0 && (
+              <tr className="border-b border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)]">
+                <td colSpan={columns} className="px-2.5 py-1.5 text-[12px]">{groupHead(unknownTitle, '登録した順')}</td>
+              </tr>
+            )}
+            {view.unknown.map((row) => <TableRow key={row.ticker} row={row} context={context} changed={false} />)}
           </tbody>
         </table>
       </div>
       <div className="md:hidden">
         <div className="border-b border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-1.5 text-[12px]">{groupHead(changedTitle, changedSub)}</div>
         {view.changed.length === 0
-          ? <p className="px-3 py-2 text-[12px] text-[var(--color-text-secondary)]"><b>無し</b><br />{emptyText(context, total)}</p>
+          ? <p className="px-3 py-2 text-[12px] text-[var(--color-text-secondary)]"><b>無し</b><br />{emptyText(context, total, view.unknown.length)}</p>
           : <ul className="divide-y divide-[var(--color-border-soft)]">{shown.map((row) => <ListRow key={row.ticker} row={row} context={context} changed />)}</ul>}
         <div className="border-y border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-1.5 text-[12px]">{groupHead(<>変わらなかった <span className="font-mono">{view.unchanged.length}</span> 銘柄</>, '登録した順')}</div>
         <ul className="divide-y divide-[var(--color-border-soft)]">{view.unchanged.map((row) => <ListRow key={row.ticker} row={row} context={context} changed={false} />)}</ul>
+        {view.unknown.length > 0 && (
+          <>
+            <div className="border-y border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-1.5 text-[12px]">{groupHead(unknownTitle, '登録した順')}</div>
+            <ul className="divide-y divide-[var(--color-border-soft)]">{view.unknown.map((row) => <ListRow key={row.ticker} row={row} context={context} changed={false} />)}</ul>
+          </>
+        )}
       </div>
       <div className="flex flex-col gap-1 border-t border-[var(--color-border-soft)] px-3.5 py-2 text-[11px] leading-relaxed text-[var(--color-text-tertiary)]">
         <span>良くなった・悪くなったは 6ステージの決まり（隣りは表、飛び越しは強さの差）。良くなった桁と悪くなった桁が両方ある時は「混在」（決まりはまだ無い）。週・月の桁は暫定。</span>

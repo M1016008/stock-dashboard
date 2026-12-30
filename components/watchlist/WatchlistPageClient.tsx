@@ -30,7 +30,7 @@ export function WatchlistPageClient({ area, band }: { area: WatchlistArea; band:
   const searchParams = useSearchParams()
   const activeUniverse = parseUniverseFilter(searchParams.get(UNIVERSE_FILTER_PARAM))
   const activeUniverseMeta = market === 'JP' ? getUniverseFilterMeta(activeUniverse) : null
-  const kind = parseWatchlistKind(searchParams.get('kind'))
+  const kind = parseWatchlistKind(searchParams.get('kind'), market)
   const [mounted, setMounted] = useState(false)
   const [quotes, setQuotes] = useState<Record<string, WatchlistQuote | null>>({})
   const [changes, setChanges] = useState<ChangesResponse | null>(null)
@@ -61,6 +61,7 @@ export function WatchlistPageClient({ area, band }: { area: WatchlistArea; band:
       setQuotes({})
       setChanges(null)
       setChangesFailed(false)
+      setLoading(false)
       return
     }
     setLoading(true)
@@ -70,6 +71,8 @@ export function WatchlistPageClient({ area, band }: { area: WatchlistArea; band:
         .catch(() => null)
       const entries: Array<readonly [string, WatchlistQuote | null]> = []
       for (let index = 0; index < shown.length; index += QUOTE_BATCH) {
+        // 次の読み込みが始まった・画面を離れた時は、残りの quote を読まない（60 秒を超えても重ねない）
+        if (seq !== requestSeq.current) return
         entries.push(...await Promise.all(shown.slice(index, index + QUOTE_BATCH).map(async (ticker) => {
           const endpoint = market === 'US' ? `/api/us/quote/${encodeURIComponent(ticker)}` : `/api/quote/${encodeURIComponent(ticker)}`
           try {
@@ -100,6 +103,8 @@ export function WatchlistPageClient({ area, band }: { area: WatchlistArea; band:
     return () => {
       window.clearInterval(intervalId)
       document.removeEventListener('visibilitychange', refreshIfVisible)
+      // 読み込みの途中で離れた・替わった時は、その読み込みの残りを止める
+      requestSeq.current += 1
     }
   }, [refresh])
 

@@ -13,13 +13,15 @@ import {
   type WatchlistKindResult,
   type WatchlistTickerChange,
 } from '@/lib/watchlist-changes'
-import type { MarketCode } from '@/lib/markets'
+import { normalizeTickerForMarket, type MarketCode } from '@/lib/markets'
 import { STAGE_CODE_AXES, changedStageCodeAxes } from '@/lib/stage-transition-scanner'
 
 export type WatchlistKindFilter = 'all' | WatchlistChangeKind
 
 /** ?kind= の値。読めない値は「すべて」に戻す。 */
-export function parseWatchlistKind(value: string | null): WatchlistKindFilter {
+export function parseWatchlistKind(value: string | null, market: MarketCode = 'JP'): WatchlistKindFilter {
+  // 米国株には条件の種類が無い（押すボタンも無い）。?kind=condition で変わった銘柄を隠さない
+  if (market === 'US' && value === 'condition') return 'all'
   return value != null && (WATCHLIST_CHANGE_KINDS as readonly string[]).includes(value) ? value as WatchlistChangeKind : 'all'
 }
 
@@ -87,6 +89,8 @@ export interface WatchlistViewRow {
 export interface WatchlistView {
   changed: WatchlistViewRow[]
   unchanged: WatchlistViewRow[]
+  /** 変わったかを読めていない（WL1 が読み込み中・失敗、WL1 の返事に無い銘柄）。「変わらなかった」と混ぜない。 */
+  unknown: WatchlistViewRow[]
   counts: Record<WatchlistChangeKind, number>
 }
 
@@ -100,7 +104,8 @@ export function buildWatchlistView(input: {
   const changes = new Map((result?.tickers ?? []).map((change) => [change.ticker, change]))
   const rows: WatchlistViewRow[] = tickers.map((ticker) => {
     const quote = quotes[ticker]
-    const change = changes.get(ticker) ?? null
+    // WL1 は銘柄コードを市場ごとの形にそろえて返す（米国株の空白・小文字、日本株の .T）。保存した形のままでは引けない
+    const change = changes.get(watchlistLookupKey(ticker, market)) ?? changes.get(ticker) ?? null
     const changePercent = comparableChangePercent(quote)
     const decision = result && change
       ? decideWatchlistChangeKinds(buildWatchlistKindInput(result, change, {
@@ -114,7 +119,8 @@ export function buildWatchlistView(input: {
       change,
       decision,
       changePercent,
-      surge: isWatchlistSurge(changePercent),
+      // 判定がある時は判定に合わせる（価格日が取引日と違う前日比には急変の印を付けない）
+      surge: decision ? decision.states.surge === 'counted' : isWatchlistSurge(changePercent),
       kinds: decision?.kinds ?? [],
       conditions: change ? summarizeWatchlistConditions(change.conditions, result?.tradeDate ?? null) : null,
       check: quote === undefined ? null : watchlistCheckLabel(quote, market, result?.tradeDate ?? null),
@@ -123,8 +129,17 @@ export function buildWatchlistView(input: {
   const counts = Object.fromEntries(WATCHLIST_CHANGE_KINDS.map((kind) => [kind, rows.filter((row) => row.kinds.includes(kind)).length])) as Record<WatchlistChangeKind, number>
   return {
     changed: sortWatchlistRows(rows.filter((row) => row.kinds.length > 0)),
-    unchanged: rows.filter((row) => row.kinds.length === 0),
+    unchanged: rows.filter((row) => row.decision != null && row.kinds.length === 0),
+    unknown: rows.filter((row) => row.decision == null),
     counts,
+  }
+}
+
+function watchlistLookupKey(ticker: string, market: MarketCode): string {
+  try {
+    return normalizeTickerForMarket(ticker, market)
+  } catch {
+    return ticker
   }
 }
 
