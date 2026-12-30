@@ -240,8 +240,8 @@ function ChartPanel({
           </span>
         ))}
         <span className="inline-flex items-center gap-1">
-          <span aria-hidden="true" className="h-3 w-3 rounded-[2px]" style={{ background: 'var(--color-surface-subtle)' }} />
-          灰色＝記録なし・未判定
+          <span aria-hidden="true" className="stage-none h-3 w-3 rounded-[2px] border border-[var(--color-border-default)]" />
+          斜線＝記録なし・未判定
         </span>
       </div>
     </section>

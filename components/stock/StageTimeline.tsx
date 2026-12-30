@@ -589,7 +589,7 @@ export function StageTimeline({
                   </span>
                   <div
                     ref={laneIndex === 0 ? trackRef : undefined}
-                    className="relative col-span-2 row-start-2 flex h-6 min-w-0 overflow-hidden bg-[var(--color-surface-subtle)] sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                    className="stage-none relative col-span-2 row-start-2 flex h-6 min-w-0 overflow-hidden sm:col-span-1 sm:col-start-2 sm:row-start-1"
                   >
                     {runs.map((run) => {
                       const truncated = run.startIndex === 0
@@ -617,7 +617,7 @@ export function StageTimeline({
                           title={title}
                           aria-label={title}
                           style={style}
-                          className={`${className} cursor-pointer hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-brand-900)]`}
+                          className={`${className} cursor-pointer hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-brand-900)]`}
                         >{label}</button>
                       ) : (
                         <span key={run.startIndex} title={title} style={style} className={className}>{label}</span>

@@ -147,6 +147,7 @@
   --stage-4: #2f6db0;
   --stage-5: #707070;
   --stage-6: #be6390;
+  --stage-none-line: #d5dbe3; /* 記録なし・未判定の斜線 */
 
   --font-display: var(--font-sans);
 
@@ -182,6 +183,12 @@
 
   --shadow-card:     none;
   --shadow-elevated: 0 14px 34px rgba(16,32,52,0.16);
+}
+
+/* 帯の「記録なし・未判定」：白い地に薄い斜線（ステージ 5 の灰色と見分ける、オーナー 12/31） */
+.stage-none {
+  background-color: #ffffff;
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--stage-none-line) 3px 4px);
 }
 
 * { box-sizing: border-box; }
