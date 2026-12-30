@@ -33,7 +33,7 @@ import {
   SlidersHorizontal,
   TriangleAlert,
 } from 'lucide-react'
-import { STAGE_BG_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
 import { StageCodeDigits } from '@/components/hex/StageCodeDigits'
 import { StageTransitionAxisChips } from '@/components/hex/StageTransitionAxisChips'
 import {
@@ -787,7 +787,7 @@ export function StageTransitionScanner({
                 <li key={stage} className="inline-flex items-center gap-1">
                   <span
                     className="inline-block h-2.5 w-2.5 rounded-[2px] border border-[var(--color-border-default)]"
-                    style={{ background: STAGE_BG_COLORS[stage] }}
+                    style={{ background: `var(--color-stage-${stage}-bg)` }}
                     aria-hidden
                   />
                   {stage} {STAGE_LABELS[stage]}
@@ -1151,7 +1151,7 @@ function DigitRow({
               borderWidth: changed ? 2 : 1,
               borderColor: changed ? 'var(--color-brand-700)' : 'var(--color-border-default)',
               borderRadius: 4,
-              background: valid ? STAGE_BG_COLORS[Number(digit)] : 'var(--color-surface-field)',
+              background: valid ? `var(--color-stage-${digit}-bg)` : 'var(--color-surface-field)',
               color: valid ? `var(--color-stage-${digit}-text)` : 'var(--color-text-primary)',
             }}
           />

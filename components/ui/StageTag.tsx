@@ -1,5 +1,5 @@
 // components/ui/StageTag.tsx
-// Phase 4 ステージタグ (6 色背景 + 内側テキスト)。HEX-app の STAGE_BG_COLORS に同期。
+// ステージの数字チップ (globals.css の --color-stage-N-bg / -text。決まり design-rules の色)。
 // outline 属性で「選択中」状態を強調できる。
 
 import { cn } from '@/lib/util/cn'
