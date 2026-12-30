@@ -17,6 +17,7 @@ import {
   PriceScaleMode,
   type IChartApi,
   type ISeriesApi,
+  type Logical,
   type UTCTimestamp,
 } from 'lightweight-charts'
 import type { OHLCV } from '@/types/stock'
@@ -63,6 +64,16 @@ export interface ChartDateRange {
   endDate: string
 }
 
+/** チャートの下に時間軸をそろえて描く部品（個別銘柄の日足ステージの帯）に渡す、足の位置 */
+export interface ChartTimeScaleLayout {
+  /** 足を描く幅（右の価格の目盛りを除く、px） */
+  plotWidth: number
+  /** 足 1 本の間隔（px） */
+  barSpacing: number
+  /** 足の日付 → 足の真ん中の x（px）。見えていない足は 0〜plotWidth の外 */
+  xByDate: ReadonlyMap<string, number>
+}
+
 interface CandlestickChartProps {
   ticker: string
   height?: number
@@ -96,6 +107,8 @@ interface CandlestickChartProps {
   /** 'strip': 要約をチャート直下の1〜2行にまとめる(オプトイン。既定は従来のカード表示) */
   summaryVariant?: 'cards' | 'strip'
   onVisibleRangeChange?: (range: ChartDateRange, interval: TvInterval, source?: 'visible' | 'drag') => void
+  /** 渡したときだけ、作った時・動かした時・幅が変わった時に足の位置を知らせる（既定は何もしない） */
+  onTimeScaleLayoutChange?: (layout: ChartTimeScaleLayout) => void
 }
 
 // segmented ツールバーで常時表示する足。残りは「その他の足」にまとめる
@@ -161,6 +174,7 @@ export function CandlestickChart({
   toolbarVariant = 'default',
   summaryVariant = 'cards',
   onVisibleRangeChange,
+  onTimeScaleLayoutChange,
 }: CandlestickChartProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const twoYearLineExtensionRef = useRef<SVGSVGElement>(null)
@@ -170,6 +184,7 @@ export function CandlestickChart({
   const chartRef = useRef<IChartApi | null>(null)
   const selectedRangeRef = useRef<ChartDateRange | null>(selectedRange ?? null)
   const onVisibleRangeChangeRef = useRef<typeof onVisibleRangeChange>(onVisibleRangeChange)
+  const onTimeScaleLayoutChangeRef = useRef<typeof onTimeScaleLayoutChange>(onTimeScaleLayoutChange)
   const applyingRangeRef = useRef(false)
   const readyForVisibleEventsRef = useRef(false)
   const lastEmittedRangeKeyRef = useRef('')
@@ -207,6 +222,10 @@ export function CandlestickChart({
   useEffect(() => {
     onVisibleRangeChangeRef.current = onVisibleRangeChange
   }, [onVisibleRangeChange])
+
+  useEffect(() => {
+    onTimeScaleLayoutChangeRef.current = onTimeScaleLayoutChange
+  }, [onTimeScaleLayoutChange])
 
   useEffect(() => {
     if (!enableRangeDragSelect) setRangeDragEnabled(false)
@@ -639,12 +658,32 @@ export function CandlestickChart({
         })
       }
     }
+    let lastLayoutKey = ''
+    const emitTimeScaleLayout = () => {
+      const notify = onTimeScaleLayoutChangeRef.current
+      if (!notify) return
+      const timeScale = chart.timeScale()
+      const first = timeScale.logicalToCoordinate(0 as Logical)
+      const second = timeScale.logicalToCoordinate(1 as Logical)
+      if (first === null || second === null) return
+      const key = `${timeScale.width()}:${first}:${second}`
+      // 十字線を動かすだけ（足の位置が同じ）のときは知らせない
+      if (key === lastLayoutKey) return
+      lastLayoutKey = key
+      const xByDate = new Map<string, number>()
+      for (const date of candleDates) {
+        const x = timeScale.timeToCoordinate(dateToTime(date))
+        if (x !== null) xByDate.set(date, Number(x))
+      }
+      notify({ plotWidth: timeScale.width(), barSpacing: Number(second) - Number(first), xByDate })
+    }
     let extensionPaintFrame: number | null = null
     const scheduleTwoYearLineExtensionPaint = () => {
       if (extensionPaintFrame !== null) window.cancelAnimationFrame(extensionPaintFrame)
       extensionPaintFrame = window.requestAnimationFrame(() => {
         extensionPaintFrame = null
         paintTwoYearLineExtensions()
+        emitTimeScaleLayout()
       })
     }
     paintTwoYearLineExtensionsRef.current = paintTwoYearLineExtensions
@@ -706,8 +745,12 @@ export function CandlestickChart({
     }
     paintSelectedRange()
     paintTwoYearLineExtensions()
+    // 足の位置を知らせるのは、onTimeScaleLayoutChange を渡されたときだけ（ほかの画面の動きは変えない）
+    const reportsLayout = Boolean(onTimeScaleLayoutChangeRef.current)
+    if (reportsLayout) scheduleTwoYearLineExtensionPaint()
     chart.timeScale().subscribeVisibleTimeRangeChange(emitVisibleRange)
     chart.timeScale().subscribeVisibleLogicalRangeChange(repaintTwoYearLineExtensions)
+    if (reportsLayout) chart.timeScale().subscribeSizeChange(repaintTwoYearLineExtensions)
     chartRef.current = chart
     const readyTimer = window.setTimeout(() => {
       applyingRangeRef.current = false
@@ -743,6 +786,7 @@ export function CandlestickChart({
       window.clearTimeout(readyTimer)
       chart.timeScale().unsubscribeVisibleTimeRangeChange(emitVisibleRange)
       chart.timeScale().unsubscribeVisibleLogicalRangeChange(repaintTwoYearLineExtensions)
+      if (reportsLayout) chart.timeScale().unsubscribeSizeChange(repaintTwoYearLineExtensions)
       paintTwoYearLineExtensionsRef.current = () => {}
       twoYearSeriesEntriesRef.current = []
       twoYearLineExtensionRef.current?.replaceChildren()
