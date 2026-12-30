@@ -34,8 +34,8 @@ assert.deepEqual(pick('JP', '2026-12-29T18:30', { key: 'stage', valueDate: '2026
 assert.equal(item('JP', '2026-12-29T18:30', { valueDate: '2026-12-29' }).asOf, '2026-12-29')
 // 済んだ日が値の日と違えば日付も。ミリ秒でも同じ
 assert.deepEqual(pick('US', '2026-11-24T13:10', { key: 'stage', valueDate: '2026-11-23', finishedAt: sec('2026-11-24T12:48') * 1000 }), ['ok', '11/24 12:48 済み'])
-// 壊れた時刻（Date の範囲の外・NaN）は投げずに日付だけ
-for (const finishedAt of [1e17, -1e17, Number.NaN, Number.POSITIVE_INFINITY]) {
+// 壊れた時刻（2000〜2100 年の外・Date の範囲の外・NaN）は投げずに日付だけ
+for (const finishedAt of [1e17, -1e17, 8.64e15, 8.64e15 - 9 * 3600_000, 1e14, 1, Number.NaN, Number.POSITIVE_INFINITY]) {
   assert.deepEqual(pick('JP', '2026-12-29T18:30', { valueDate: '2026-12-29', finishedAt }), ['ok', '12/29 の値・済み'], String(finishedAt))
 }
 
@@ -100,6 +100,12 @@ for (const bad of [update('broken', '届いていない'), update('toString', '�
   assert.equal(usDailyNotice(bad), null, JSON.stringify(bad))
 }
 assert.deepEqual(usDailyNotice(finished), { key: 'stage', day: '2026-11-23', text: '終わっていない' })
+// ② の期待する日がこの画面の期待する日より後でも、遅れを隠さない（知らせを先に見る）
+assert.deepEqual(pick('US', '2026-11-24T08:00', { valueDate: '2026-11-23', usDailyUpdate: update('not_arrived', '届いていない', '2026-11-24') }), ['late', '11/24 分が届いていない・11/23 の値'])
+// ない日は読まない（形だけ合う 2026-99-99、うるう年でない 2/29）。うるう年の 2/29 は読む
+for (const expected of ['2026-99-99', '2026-02-29', '2026-13-01']) assert.equal(usDailyNotice(update('not_arrived', '届いていない', expected)), null, expected)
+assert.deepEqual(pick('JP', '2026-12-29T18:30', { valueDate: '2026-99-99' }), ['none', '— 値の日付が読めない'])
+assert.equal(usDailyNotice(update('not_arrived', '届いていない', '2028-02-29'))?.day, '2028-02-29')
 // 日本株の側は us.dailyUpdate を読まない
 assert.equal(item('JP', '2026-12-29T17:00', { valueDate: '2026-12-28', usDailyUpdate: arrived }).kind, 'waiting')
 
