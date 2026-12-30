@@ -20,8 +20,12 @@ export type TodayStatusInput = {
 export const TODAY_STATUS_LABELS: Record<TodayStatusKey, string> = {
   price: '株価', stage: '6ステージ', conditions: '条件の当てはめ', ml: 'ML の確率', nikkei: '日経平均の内訳',
 }
-// 日本株はこの時刻（JST）を過ぎても期待する取引日の値が無ければ遅れ。毎日の更新は 17:40 ごろまで（Claude Code の判断）
-const JP_LATE_AFTER_MINUTES = 18 * 60
+// 日本株はこの時刻（JST）を過ぎても期待する取引日の値が無ければ遅れ（Claude Code の判断）。夕方の回（16:40〜18:10）は
+// 株価・6 ステージと ML の速い回（上限 75 分）まで。指数・保存した条件の評価は 21:10 の回だけ
+// （scripts/install-local-auto-update.ts の UPDATE_LATEST_OPTIONAL_AFTER_HOUR=21、scripts/update-latest.ts の optionalScripts）
+export const JP_LATE_AFTER_MINUTES: Record<TodayStatusKey, number> = {
+  price: 18 * 60, stage: 18 * 60, ml: 19 * 60 + 30, conditions: 23 * 60 + 30, nikkei: 23 * 60 + 30,
+}
 const YMD = /^\d{4}-\d{2}-\d{2}$/
 const WEEKDAYS = '日月火水木金土'
 
@@ -47,8 +51,10 @@ function jst(time: number): { date: string; minute: number; hhmm: string } {
 // O2（オーナーの答え待ち）: 済んだ時刻が無い値（株価）は日付だけ「12/29 の値・済み」。
 // 時刻を出すことになったら、呼ぶ側が finishedAt を渡すだけでよい（日が値の日と違えば「12/30 12:48 済み」）
 function doneText(valueDate: string, finishedAt: number | null): string {
-  if (finishedAt == null || !Number.isFinite(finishedAt)) return `${shortDate(valueDate)} の値・済み`
-  const done = jst(finishedAt < 1e11 ? finishedAt * 1000 : finishedAt)
+  const ms = finishedAt == null ? NaN : finishedAt < 1e11 ? finishedAt * 1000 : finishedAt
+  // 時刻が無い・壊れている（Date の範囲 ±8.64e15 ms の外）ときは日付だけ（toISOString が投げて画面が落ちないように）
+  if (!Number.isFinite(ms) || Math.abs(ms) > 8.64e15) return `${shortDate(valueDate)} の値・済み`
+  const done = jst(ms)
   return done.date === valueDate ? `${done.hhmm} 済み` : `${shortDate(done.date)} ${done.hhmm} 済み`
 }
 
@@ -85,9 +91,9 @@ export function todayStatusItem(market: TodayStatusMarket, input: TodayStatusInp
     }
     return { ...head, ...waitingStatus(value), asOf: value }
   }
-  // 日本株: 期待する取引日の 16:30〜18:00 に前の営業日の値なら更新待ち。ほかは遅れ（前の日の更新も済んでいない、など）
+  // 日本株: 期待する取引日の 16:30〜箱ごとの時刻に前の営業日の値なら更新待ち。ほかは遅れ（前の日の更新も済んでいない、など）
   const at = jst(now.getTime())
-  if (at.date === expected && at.minute < JP_LATE_AFTER_MINUTES && value === getPreviousJpTradingDate(expected)) {
+  if (at.date === expected && at.minute < JP_LATE_AFTER_MINUTES[input.key] && value === getPreviousJpTradingDate(expected)) {
     return { ...head, ...waitingStatus(value), asOf: value }
   }
   return { ...head, kind: 'late', text: `${shortDate(expected)} 分はまだ・${shortDate(value)} の値`, asOf: value }

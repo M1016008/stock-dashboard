@@ -34,11 +34,29 @@ assert.deepEqual(pick('JP', '2026-12-29T18:30', { key: 'stage', valueDate: '2026
 assert.equal(item('JP', '2026-12-29T18:30', { valueDate: '2026-12-29' }).asOf, '2026-12-29')
 // 済んだ日が値の日と違えば日付も。ミリ秒でも同じ
 assert.deepEqual(pick('US', '2026-11-24T13:10', { key: 'stage', valueDate: '2026-11-23', finishedAt: sec('2026-11-24T12:48') * 1000 }), ['ok', '11/24 12:48 済み'])
+// 壊れた時刻（Date の範囲の外・NaN）は投げずに日付だけ
+for (const finishedAt of [1e17, -1e17, Number.NaN, Number.POSITIVE_INFINITY]) {
+  assert.deepEqual(pick('JP', '2026-12-29T18:30', { valueDate: '2026-12-29', finishedAt }), ['ok', '12/29 の値・済み'], String(finishedAt))
+}
 
 // 日本株の更新待ち（16:30〜18:00 に前の営業日の値）は灰色で数えない。18:00 ちょうどから遅れ
 assert.deepEqual(pick('JP', '2026-12-29T17:00', { valueDate: '2026-12-28' }), ['waiting', '更新待ち・12/28 の値'])
 assert.deepEqual(pick('JP', '2026-12-29T17:59', { key: 'stage', valueDate: '2026-12-28' }), ['waiting', '更新待ち・12/28 の値'])
 assert.deepEqual(pick('JP', '2026-12-29T18:00', { valueDate: '2026-12-28' }), ['late', '12/29 分はまだ・12/28 の値'])
+// 期待する取引日の 16:29 は前の日が期待する日（済み）、16:30 から更新待ち
+assert.deepEqual(pick('JP', '2026-12-29T16:29', { valueDate: '2026-12-28' }), ['ok', '12/28 の値・済み'])
+assert.equal(item('JP', '2026-12-29T16:30', { valueDate: '2026-12-28' }).kind, 'waiting')
+// 箱ごとの時刻: ML の速い回は 19:30 まで、21:10 の回で入る条件の当てはめ・日経平均の内訳は 23:30 まで更新待ち
+assert.equal(item('JP', '2026-12-29T19:29', { key: 'ml', valueDate: '2026-12-28' }).kind, 'waiting')
+assert.equal(item('JP', '2026-12-29T19:30', { key: 'ml', valueDate: '2026-12-28' }).kind, 'late')
+for (const key of ['conditions', 'nikkei'] as const) {
+  assert.equal(item('JP', '2026-12-29T22:00', { key, valueDate: '2026-12-28' }).kind, 'waiting', key)
+  assert.equal(item('JP', '2026-12-29T23:30', { key, valueDate: '2026-12-28' }).kind, 'late', key)
+}
+// 祝日の翌日（11/23 月は勤労感謝の日、11/24 火）の朝は 11/20 の値で済み、夕方は更新待ち
+assert.equal(expectedLatestTradingDate(at('2026-11-24T10:00')), '2026-11-20')
+assert.equal(item('JP', '2026-11-24T10:00', { valueDate: '2026-11-20' }).kind, 'ok')
+assert.equal(item('JP', '2026-11-24T17:00', { valueDate: '2026-11-20' }).kind, 'waiting')
 // 前の日の更新も済んでいない（2 営業日前の値）のは、時間の中でも遅れ。翌朝に残っていても遅れ
 assert.equal(item('JP', '2026-12-29T17:00', { valueDate: '2026-12-25' }).kind, 'late')
 assert.deepEqual(pick('JP', '2026-12-30T09:00', { valueDate: '2026-12-28' }), ['late', '12/29 分はまだ・12/28 の値'])
