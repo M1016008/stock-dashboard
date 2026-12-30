@@ -598,8 +598,8 @@ export function StageTimeline({
                       const style: React.CSSProperties = {
                         flex: `${run.length} 1 0`,
                         minWidth: 3,
-                        background: run.stage ? STAGE_CHIP_COLORS[run.stage].bg : 'transparent',
-                        color: run.stage ? STAGE_CHIP_COLORS[run.stage].text : undefined,
+                        background: run.stage ? STAGE_CHIP_COLORS[run.stage]?.bg ?? 'transparent' : 'transparent',
+                        color: run.stage ? STAGE_CHIP_COLORS[run.stage]?.text : undefined,
                         boxShadow: truncated ? undefined : 'inset 2px 0 0 #fff',
                       }
                       const tier = run.stage ? classifyRunLabel(runPx(run)) : 'none'
@@ -776,8 +776,8 @@ function stageButtonStyle(stage: number, clickable: boolean): React.CSSPropertie
     width: '20px',
     height: '20px',
     borderRadius: '3px',
-    background: STAGE_CHIP_COLORS[stage].bg,
-    color: STAGE_CHIP_COLORS[stage].text,
+    background: STAGE_CHIP_COLORS[stage]?.bg,
+    color: STAGE_CHIP_COLORS[stage]?.text,
     fontWeight: 700,
     fontSize: '11px',
     fontFamily: 'var(--font-mono)',

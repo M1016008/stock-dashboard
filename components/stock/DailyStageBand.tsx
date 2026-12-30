@@ -39,7 +39,7 @@ export function DailyStageBand({
       </defs>
       <rect x={0} y={0} width={layout.plotWidth} height={BAND_HEIGHT} fill={`url(#${noneId})`} />
       {segments.map((segment) => (
-        <rect key={segment.startDate} x={segment.x} y={0} width={segment.width} height={BAND_HEIGHT} fill={STAGE_CHIP_COLORS[segment.stage].bg}>
+        <rect key={segment.startDate} x={segment.x} y={0} width={segment.width} height={BAND_HEIGHT} fill={STAGE_CHIP_COLORS[segment.stage]?.bg}>
           <title>{`${segment.stage} ${STAGE_LABELS[segment.stage]} ${segment.startDate}〜${segment.endDate}`}</title>
         </rect>
       ))}

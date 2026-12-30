@@ -150,7 +150,7 @@ assert.match(chart, /if \(reportsLayout\) chart\.timeScale\(\)\.subscribeSizeCha
 assert.doesNotMatch(read('components/us/stock-detail/UsChartWorkspace.tsx'), /onTimeScaleLayoutChange/)
 // 帯：色は lib/stage-colors.ts、呼び名は STAGE_LABELS
 // 帯と凡例はチップの地（オーナー 12/31、案 D）
-assert.match(bandSource, /fill=\{STAGE_CHIP_COLORS\[segment\.stage\]\.bg\}/)
+assert.match(bandSource, /fill=\{STAGE_CHIP_COLORS\[segment\.stage\]\?\.bg\}/)
 assert.match(bandSource, /aria-label="ステージの帯（日足A）"/)
 assert.match(panels, /<span className=\{LABEL\}>ステージの帯（日足A）<\/span>/, '凡例の字は見本と同じ')
 // 記録なしは白い地に薄い斜線。ステージ 5 の灰色と見分ける（オーナー 12/31）。帯と凡例で同じ形

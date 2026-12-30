@@ -189,9 +189,9 @@ assert.match(chart, /summaryBadgeStyle\(stageTone, \(summary\.stage != null && S
 assert.match(chart, /background: STAGE_CHIP_COLORS\[stage\]\?\.bg[^\n]*\n\s+color: STAGE_CHIP_COLORS\[stage\]\?\.text/, '2 塗りと字')
 assert.match(fs.readFileSync('components/hex/HexStageMapView.tsx', 'utf8'), /color: STAGE_INK\[s\] \}\}>\{s\}/, '5 凡例の数字')
 const timeline = fs.readFileSync('components/stock/StageTimeline.tsx', 'utf8')
-assert.match(timeline, /background: run\.stage \? STAGE_CHIP_COLORS\[run\.stage\]\.bg[^\n]*\n\s+color: run\.stage \? STAGE_CHIP_COLORS\[run\.stage\]\.text/, '14 帯と字')
+assert.match(timeline, /background: run\.stage \? STAGE_CHIP_COLORS\[run\.stage\]\?\.bg[^\n]*\n\s+color: run\.stage \? STAGE_CHIP_COLORS\[run\.stage\]\?\.text/, '14 帯と字')
 assert.doesNotMatch(timeline, /font-bold text-white'/, '14 帯の字を白に決めない')
-assert.match(timeline, /background: STAGE_CHIP_COLORS\[stage\]\.bg,\n\s+color: STAGE_CHIP_COLORS\[stage\]\.text,/, '15 四角と字')
+assert.match(timeline, /background: STAGE_CHIP_COLORS\[stage\]\?\.bg,\n\s+color: STAGE_CHIP_COLORS\[stage\]\?\.text,/, '15 四角と字')
 // 帯の hover は少し暗くする（明るくすると 1 の白い字が 4.5 を割る）。CSS の brightness は色の値をそのまま掛ける
 assert.match(timeline, /cursor-pointer hover:brightness-95 /, '14 帯の hover')
 assert.match(timeline, /className="stage-none relative/, '14 帯の記録なしは斜線')
@@ -200,7 +200,7 @@ for (const stage of [1, 2, 3, 4, 5, 6]) {
   assert.ok(contrast(dim(STAGE_CHIP_COLORS[stage].bg), dim(STAGE_CHIP_COLORS[stage].text)) >= 4.5, `帯 ${stage} の hover の字が薄い`)
 }
 // 帯と凡例（13・16）はチップの地
-assert.match(fs.readFileSync('components/stock/DailyStageBand.tsx', 'utf8'), /fill=\{STAGE_CHIP_COLORS\[segment\.stage\]\.bg\}/, '13 日足の帯')
+assert.match(fs.readFileSync('components/stock/DailyStageBand.tsx', 'utf8'), /fill=\{STAGE_CHIP_COLORS\[segment\.stage\]\?\.bg\}/, '13 日足の帯')
 assert.match(fs.readFileSync('components/stock/StockChartStagePanels.tsx', 'utf8'), /background: STAGE_CHIP_COLORS\[stage\]\.bg/, '16 帯の凡例')
 
 console.log('stage-colors tests passed')
