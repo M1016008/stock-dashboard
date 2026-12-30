@@ -106,7 +106,7 @@ async function main() {
     'components/screener/IntegratedScreener.tsx',
     'app/sectors/page.tsx',
     'components/sectors/SectorStructureBoard.tsx',
-    'app/watchlist/page.tsx',
+    'components/watchlist/WatchlistPageClient.tsx',
     'app/backtest/page.tsx',
     'components/dashboard/DashboardTradeSignalTableClient.tsx',
     'components/dashboard/PhysicalMomentumMarket.tsx',

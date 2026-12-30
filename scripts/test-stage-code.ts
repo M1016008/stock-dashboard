@@ -123,4 +123,12 @@ for (const file of ['components/explore/trigger/TriggerDiscoveryClient.tsx', 'co
   assert.doesNotMatch(source, /grid grid-cols-6 gap-1|flex gap-0\.5 text-\[9px\]/, file)
 }
 
+// previous：前の 6 桁と違う桁にだけ黒い枠（ウォッチリスト WL2）。どちらかが不明の桁・previous が無い時は付けない
+const OUTLINE = /outline-2/g
+assert.equal(render({ stages: '133334', previous: '333333' }).match(OUTLINE)?.length, 2)
+assert.equal(render({ stages: '133333', previous: null }).match(OUTLINE), null)
+assert.equal(render({ stages: '133333' }).match(OUTLINE), null)
+assert.equal(render({ stages: '1-3333', previous: '3x3333' }).match(OUTLINE)?.length, 1, '不明の桁は比べない')
+assert.match(render({ stages: '133333', previous: '333333', fill: true }), /w-full outline/, 'fill と一緒に使える')
+
 console.log('stage-code tests passed')
