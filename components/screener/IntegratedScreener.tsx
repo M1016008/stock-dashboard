@@ -10,9 +10,12 @@ import {
   SCREENING_METRICS,
   SCREENING_METRIC_MAP,
   SCREENING_PRESETS,
+  isIntegratedScreeningSortKey,
   latestDataPendingNotice,
   type IntegratedScreeningResponse,
+  type IntegratedScreeningResultRow,
   type IntegratedScreeningRow,
+  type IntegratedScreeningSortKey,
   type ScreeningCondition,
   type ScreeningMetricKey,
   type ScreeningOperator,
@@ -32,8 +35,10 @@ import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrig
 import { takeSavedConditionParam } from '@/components/explore/explore-links'
 import { StageCode } from '@/components/ui/StageCode'
 import { DataTable, type DataColumn } from '@/components/ui/DataTable'
-import { formatLargeJp, formatPrice } from '@/lib/table-format'
 import { parsePendingTableScroll, tableScrollAfterResponse, tableSearchKey, type PendingTableScroll } from '@/components/screener/table-scroll'
+import { Sparkline } from '@/components/ui/Sparkline'
+import { MlProbabilityNote, probabilityColumn, type ProbKey } from '@/components/screener/MlProbability'
+import { changeToneClass, formatChangePct, formatLargeJp, formatPrice, NO_VALUE } from '@/lib/table-format'
 
 const STATE_KEY = 'stockboard_integrated_screener_state_v1'
 const SAVED_KEY = 'stockboard_integrated_screener_saved_v1'
@@ -41,12 +46,12 @@ const SCROLL_KEY = 'stockboard_integrated_screener_scroll_v1'
 // 結果の表は 72vh の箱の中で縦に動く（T3a）。詳細から戻ったとき、窓の位置（SCROLL_KEY）と一緒に箱の中の位置も戻す。1 回使ったら消す
 const TABLE_SCROLL_KEY = 'stockboard_integrated_screener_table_scroll_v1'
 // 見本の案D の列として先に出す指標（T3a）。「選んだ指標」の列と列の選び方には重ねて出さない（保存した列の値はそのまま持つ）
-const FIXED_COLUMN_METRICS: ReadonlySet<ScreeningMetricKey> = new Set(['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'marketCap'])
+const FIXED_COLUMN_METRICS: ReadonlySet<ScreeningMetricKey> = new Set(['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'price', 'marketCap'])
 
 interface ScreenState {
   asOf: string
   conditions: ScreeningCondition[]
-  sort: ScreeningMetricKey
+  sort: IntegratedScreeningSortKey
   direction: 'asc' | 'desc'
   columns: ScreeningMetricKey[]
   page: number
@@ -84,7 +89,7 @@ function parseState(value: string | null): ScreenState | null {
     const columns = Array.isArray(parsed.columns) ? parsed.columns.filter((column) => SCREENING_METRIC_MAP.has(column)) : DEFAULT_SCREENING_COLUMNS
     return {
       asOf: typeof parsed.asOf === 'string' ? parsed.asOf : '', conditions,
-      sort: parsed.sort && SCREENING_METRIC_MAP.has(parsed.sort) ? parsed.sort : 'marketCap',
+      sort: isIntegratedScreeningSortKey(parsed.sort) ? parsed.sort : 'marketCap',
       direction: parsed.direction === 'asc' ? 'asc' : 'desc', columns: columns.length > 0 ? columns : DEFAULT_SCREENING_COLUMNS,
       page: Number.isInteger(parsed.page) && Number(parsed.page) >= 0 ? Number(parsed.page) : 0,
     }
@@ -371,6 +376,20 @@ export function IntegratedScreener() {
     if (top != null) box.scrollTop = top
     pendingTableScroll.current = null
     shownKey.current = responseKey.current
+  }, [response])
+
+  // 20日の値動き（③ T4 の API）。描いている 100 行の銘柄だけを、一覧と同じ日（snapshotDate）までで読む。全銘柄は読まない
+  const [sparklines, setSparklines] = useState<{ response: IntegratedScreeningResponse; series: Record<string, number[]> } | null>(null)
+  useEffect(() => {
+    if (!response || response.rows.length === 0) return
+    const controller = new AbortController()
+    const tickers = response.rows.map((row) => row.ticker).slice(0, 500).join(',')
+    fetch(`/api/screener/sparklines?${new URLSearchParams({ date: response.snapshotDate, tickers })}`, { cache: 'no-store', signal: controller.signal })
+      .then((result) => (result.ok ? result.json() : null))
+      .then((body: { series?: Record<string, number[]> } | null) => setSparklines({ response, series: body?.series ?? {} }))
+      // 中断（次の結果に替わった）ときは空けたまま。通信が切れた・読めなかったときは、HTTP の失敗と同じく「—」（Codex 12/30）
+      .catch((cause) => { if ((cause as Error).name !== 'AbortError') setSparklines({ response, series: {} }) })
+    return () => controller.abort()
   }, [response])
 
   useEffect(() => {
@@ -666,18 +685,24 @@ export function IntegratedScreener() {
 
   const visibleColumns = state.columns.filter((column) => SCREENING_METRIC_MAP.has(column) && !FIXED_COLUMN_METRICS.has(column))
   const sortBy = (key: string) => {
-    if (!SCREENING_METRIC_MAP.has(key as ScreeningMetricKey)) return
-    const metric = key as ScreeningMetricKey
-    setState((current) => ({ ...current, page: 0, sort: metric, direction: current.sort === metric && current.direction === 'desc' ? 'asc' : 'desc' }))
+    if (!isIntegratedScreeningSortKey(key)) return
+    setState((current) => ({ ...current, page: 0, sort: key, direction: current.sort === key && current.direction === 'desc' ? 'asc' : 'desc' }))
   }
   // 結果の表の列（見本の案D）。先に案D の列（今の API で出せるもの）、その後ろにユーザーが選んだ指標。並べ替えはサーバー（指標の key）
   // 字の列の見た目は日本株 従来テクニカルの表（JpScreenerClient の案D の列）と同じ
-  const text = (key: 'sector17' | 'majorCategory', label: string, width: string, className = ''): DataColumn<IntegratedScreeningRow> => ({
+  const text = (key: 'sector17' | 'majorCategory', label: string, width: string, className = ''): DataColumn<IntegratedScreeningResultRow> => ({
     key, label, group: '市場・業種', sortKey: key, width, className: `truncate ${className}`.trim(),
     title: (row) => row[key] || undefined,
     cell: (row) => row[key] || '—',
   })
-  const resultColumns: DataColumn<IntegratedScreeningRow>[] = [
+  // 終値・前日比・20日騰落・出来高・売買代金は、全部サーバーが結んだ ohlcv_daily の同じ行（並べ替えもその値。③ T3b）
+  const pct = (key: 'change1d' | 'return20d', label: string): DataColumn<IntegratedScreeningResultRow> => ({
+    key, label, group: '値動き', sortKey: key, align: 'right', width: 'w-[80px]',
+    className: (row) => `font-mono ${changeToneClass(row[key])}`,
+    cell: (row) => formatChangePct(row[key]),
+  })
+  const prob = (key: ProbKey, label: string, horizon: 10 | 20, color: string, divider = false) => probabilityColumn<IntegratedScreeningResultRow>(response?.mlProbability ?? null, key, label, horizon, color, divider)
+  const resultColumns: DataColumn<IntegratedScreeningResultRow>[] = [
     {
       // スマホ（640 未満）は 160px（248px だと止めた列が箱の 7 割を覆った。オーナー 12/30）。欄の中は 160−8×2−罫線 1＝143px、
       // のぞき見の四角 2 つ（24px×2＋間 2px）と理由の四角 24px、間 4px×2 を引いて、コードと名前に 61px（コード 4 字と名前 1〜2 字。名前はのぞき見と欄の title で読める。Codex 12/30）
@@ -719,11 +744,25 @@ export function IntegratedScreener() {
     // 幅は StageCode size="sm" から決める（150px では 6 桁目が次の列に重なった。オーナー 12/30）: 四角 22px×6＋組の中 2px×3＋区切り 1px×2＋間 4px×4＝156px、
     // 欄の左右 8px×2 と右の罫線 1px で 173px。少し余して 180px
     { key: 'stage', label: 'ステージ 日｜週｜月', group: '状態', sortKey: 'stageCode', width: 'w-[180px]', cell: (row) => <StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} size="sm" className="align-middle" /> },
-    // 株価は今の保存の表の値（s.price）。並べ替え・絞り込みは無い（今と同じ）。ohlcv_daily の終値に替えるのは T3b。
-    // 書き方は表の部品の formatPrice（2,845・645.5。日本株の表と同じ。⑤の読み 12/30）
-    { key: 'price', label: '株価', group: '値動き', align: 'right', width: 'w-[84px]', className: 'font-mono', cell: (row) => formatPrice(row.price) },
+    {
+      // 20 営業日前からの終値の線。線の両端は 20日騰落と同じ 2 日（どちらかの日の終値が無い銘柄は線も「—」。#204 の 7e1945f）。並べ替えない
+      key: 'sparkline20d', label: '20日の値動き', group: '値動き', width: 'w-[104px]',
+      cell: (row) => sparklines?.response !== response
+        ? <span className="inline-block h-[24px] w-[92px]" aria-hidden="true" />
+        : <Sparkline values={sparklines.series[row.ticker] ?? []} label={`${row.ticker} の20日の値動き`} width={92} height={24} emptyText={NO_VALUE} />,
+    },
+    { key: 'price', label: '終値', group: '値動き', sortKey: 'price', align: 'right', width: 'w-[84px]', className: 'font-mono', cell: (row) => formatPrice(row.price) },
+    pct('change1d', '前日比'),
+    pct('return20d', '20日騰落'),
+    { key: 'volume', label: '出来高', group: '売買・規模', sortKey: 'volume', align: 'right', width: 'w-[80px]', className: 'font-mono', cell: (row) => formatLargeJp(row.volume) },
+    { key: 'turnover', label: <span title="終値×出来高で代用">売買代金</span>, group: '売買・規模', sortKey: 'turnover', align: 'right', width: 'w-[84px]', className: 'font-mono', cell: (row) => formatLargeJp(row.turnover) },
     { key: 'marketCap', label: '時価総額', group: '売買・規模', sortKey: 'marketCap', align: 'right', width: 'w-[88px]', className: 'font-mono', cell: (row) => formatValue(row, 'marketCap') },
-    ...visibleColumns.map((key): DataColumn<IntegratedScreeningRow> => {
+    // 確率 4 列（見本の案D の右端。日本株 従来テクニカルの表と同じ見せ方・同じ読み方）。20 日を先、10 日を後（12/30 オーナー）
+    prob('probUp20', '上昇確率20日', 20, '#d9898a'),
+    prob('probDown20', '下落確率20日', 20, '#7fa7d6'),
+    prob('probUp10', '上昇確率10日', 10, '#d9898a', true),
+    prob('probDown10', '下落確率10日', 10, '#7fa7d6'),
+    ...visibleColumns.map((key): DataColumn<IntegratedScreeningResultRow> => {
       const definition = SCREENING_METRIC_MAP.get(key)!
       const numeric = definition.valueType !== 'text'
       return {
@@ -967,6 +1006,7 @@ export function IntegratedScreener() {
         {latestDataPendingNotice(response) && <div role="status" data-latest-pending className="m-3 flex items-center gap-1.5 rounded-[6px] border border-amber-300 bg-amber-50 p-3 text-[12px] font-bold text-amber-800"><TriangleAlert size={14} />{latestDataPendingNotice(response)}</div>}
         {loading && !response && <div className="flex h-28 items-center justify-center gap-1.5 text-[11px] text-[var(--color-text-muted)]"><LoaderCircle size={14} className="animate-spin" />検索しています…</div>}
         {/* 0 件のときも見出しは出す（前の表と同じ）。最初の読み込みの間だけ表の代わりに「検索しています」 */}
+        {response && <MlProbabilityNote probability={response.mlProbability ?? null} />}
         {response && <div ref={tableRef} data-integrated-screener-table>
           <DataTable
             caption="統合スクリーナーの結果"
@@ -997,7 +1037,7 @@ export function IntegratedScreener() {
           </div>
         </nav>}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border-soft)] px-3 py-2 text-[11px] text-[var(--color-text-muted)]">
-          <span>欠損・N/A・N/Mは0へ置き換えず、数値条件の対象外です。</span>
+          <span>欠損・N/A・N/Mは0へ置き換えず、数値条件の対象外です。売買代金は終値×出来高で代用。</span>
           <span className="tabular-nums">応答 {response?.elapsedMs ?? '—'}ms{response?.cacheHit ? '（キャッシュ）' : ''}</span>
         </div>
       </section>

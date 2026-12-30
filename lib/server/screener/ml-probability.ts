@@ -39,7 +39,8 @@ const emptyDay = (date: string, status: ScreenerProbabilityDay['status']): Loade
   byTicker: new Map(),
 })
 
-export async function loadScreenerProbabilities(date: string): Promise<Loaded> {
+// tickers を渡すと、その銘柄の確率だけ読む（統合スクリーナーの出す行だけ。日の状態・モデル・解決した日の数は同じ）
+export async function loadScreenerProbabilities(date: string, tickers?: string[]): Promise<Loaded> {
   const tables = await execAll<{ name: string }>(
     `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('ml_probability_daily', 'ml_probability_runs')`,
   )
@@ -53,9 +54,9 @@ export async function loadScreenerProbabilities(date: string): Promise<Loaded> {
        ORDER BY r.horizon_days`,
       [date, CLASSIC],
     ),
-    execAll<{ ticker: string; horizon_days: number; up_prob_pm: number; down_prob_pm: number }>(
-      `SELECT ticker, horizon_days, up_prob_pm, down_prob_pm FROM ml_probability_daily WHERE as_of_date = ? AND model_family = ?`,
-      [date, CLASSIC],
+    tickers?.length === 0 ? [] : execAll<{ ticker: string; horizon_days: number; up_prob_pm: number; down_prob_pm: number }>(
+      `SELECT ticker, horizon_days, up_prob_pm, down_prob_pm FROM ml_probability_daily WHERE as_of_date = ? AND model_family = ?${tickers ? ` AND ticker IN (${tickers.map(() => '?').join(',')})` : ''}`,
+      [date, CLASSIC, ...(tickers ?? [])],
     ),
     // 20 営業日が過ぎた日 = 一番新しい株価の日から数えて 21 番目に新しい日（/api/screener の pd.d20 と同じ決め方）以前。
     // 使える行の決まりは ML_PROBABILITY_ACCURACY_SELECT（r.status = 'complete' AND d.late_record = 0）と同じ。
@@ -107,9 +108,9 @@ export async function loadScreenerProbabilities(date: string): Promise<Loaded> {
 }
 
 // 確率は参考の列なので、読めなくても一覧は出す。読めなかった時は「記録なし」と分けて error にする
-export async function loadScreenerProbabilitiesSafely(date: string): Promise<Loaded> {
+export async function loadScreenerProbabilitiesSafely(date: string, tickers?: string[]): Promise<Loaded> {
   try {
-    return await loadScreenerProbabilities(date)
+    return await loadScreenerProbabilities(date, tickers)
   } catch (error) {
     console.error('screener ML probabilities failed:', error)
     return emptyDay(date, 'error')
