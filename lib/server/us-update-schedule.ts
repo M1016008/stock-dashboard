@@ -19,9 +19,13 @@ export const US_UPDATE_LIGHT_CHECK_SAMPLE_SIZE = 5
 // launchd の Weekday（1=月 … 6=土）。JST の火〜土が、米国の月〜金の取引の分。
 export const US_UPDATE_LAUNCHD_WEEKDAYS = [2, 3, 4, 5, 6] as const
 export const US_UPDATE_SCHEDULE_TEXT = 'Tue-Sat 07:30-10:15 JST every 15 min (light check), 10:30 JST (full fetch)'
-// 終わりの印。us_analytics_metadata に、最後まで終わった回の期待する日付と時刻を書く。
+// 終わりの印（us_analytics_metadata）。
+// - complete: 最後の段まで、どの段も失敗せずに終わった（価格の取得は partial のこともある）。13:30 の知らせはこれを見る。
+// - done: complete で、価格の取得も complete（status=success）。これがあれば後の枠はすぐ抜ける。
+//   partial のままなら done にしない。後の枠がまだ無い銘柄を聞き、10:30 の回がやり直す。
 export const US_DAILY_UPDATE_COMPLETE_DATE_KEY = 'daily_update_complete_expected_date'
 export const US_DAILY_UPDATE_COMPLETE_AT_KEY = 'daily_update_complete_at'
+export const US_DAILY_UPDATE_DONE_DATE_KEY = 'daily_update_done_expected_date'
 
 export type UsUpdateRunMode = 'light' | 'full'
 type Env = Record<string, string | undefined>
@@ -85,7 +89,7 @@ export type UsUpdateStartDecision = {
 }
 
 export type UsUpdateStartDeps = {
-  completedExpectedDate: () => Promise<string | null>
+  completion: () => Promise<{ completeExpectedDate: string | null; doneExpectedDate: string | null }>
   // 期待する日付の価格の被覆（effective、%）。
   priceCoveragePct: (date: string) => Promise<number>
   // 前の取引日に行があり、期待する日の行がまだ無い銘柄（売買代金の大きい順）。
@@ -101,17 +105,22 @@ export async function decideUsUpdateStart(
   const result = (action: 'run' | 'skip', reason: UsUpdateStartReason, checked: string[] = [], found: string[] = [], errors = 0) => ({
     action, reason, mode: input.mode, expected: input.expected, checked, found, errors,
   })
-  const completed = input.rerunWhenDone ? null : await deps.completedExpectedDate()
-  if (completed && completed >= input.expected) return result('skip', 'already_complete')
+  const reached = (date: string | null) => Boolean(date && date >= input.expected)
+  const completion = input.rerunWhenDone
+    ? { completeExpectedDate: null, doneExpectedDate: null }
+    : await deps.completion()
+  if (reached(completion.doneExpectedDate)) return result('skip', 'already_complete')
   if (input.mode === 'full') return result('run', 'full_slot')
 
+  // 最後の段まで終わったが価格が partial の日は、後ろの段をやり直さない。まだ無い銘柄に新しい日が出たときだけ回す。
+  const finishedPartial = reached(completion.completeExpectedDate)
   // 値はもう届いている（前の回が後ろの段で見送り・失敗した）。Tiingo に聞かずに後ろの段をやり直す。
-  if (await deps.priceCoveragePct(input.expected) >= input.minimumCoveragePct) {
+  if (!finishedPartial && await deps.priceCoveragePct(input.expected) >= input.minimumCoveragePct) {
     return deps.heavyMlActive() ? result('skip', 'heavy_ml_active') : result('run', 'downstream_pending')
   }
   // 被覆の関所で見送った後も、まだ無い銘柄だけを聞くので、次の枠でやり直せる。
   const tickers = await deps.staleSampleTickers(input.expected, US_UPDATE_LIGHT_CHECK_SAMPLE_SIZE)
-  if (tickers.length === 0) return result('run', 'no_sample')
+  if (tickers.length === 0) return finishedPartial ? result('skip', 'not_yet') : result('run', 'no_sample')
   const checked: string[] = []
   let errors = 0
   for (const ticker of tickers) {
@@ -133,20 +142,24 @@ export function formatUsUpdateStartLine(decision: UsUpdateStartDecision): string
     + `found=${decision.found.join('/') || '-'}, errors=${decision.errors}`
 }
 
-// 最後まで終わった回だけ、終わりの印を書く。被覆の関所で見送った回・古い日付のまま進めた回・ML を飛ばした回は書かない。
+// 最後まで終わった回だけ、終わりの印を書く。被覆の関所で見送った回・古い日付のまま進めた回・ML を飛ばした回・
+// 途中の段が失敗して先へ進んだ回は書かない（次の枠と 10:30 の回がやり直す）。価格の取得が partial なら done は書かない。
 export function usDailyUpdateCompletionEntries(input: {
   expected: string
   finalOhlcv: string | null
   coveragePct: number
   minimumCoveragePct: number
   mlSkipped: boolean
+  ohlcvComplete: boolean
+  failedStages: readonly string[]
   now: Date
 }): Array<[key: string, value: string]> | null {
   if (!input.finalOhlcv || input.finalOhlcv < input.expected) return null
-  if (input.coveragePct < input.minimumCoveragePct || input.mlSkipped) return null
+  if (input.coveragePct < input.minimumCoveragePct || input.mlSkipped || input.failedStages.length > 0) return null
   return [
     [US_DAILY_UPDATE_COMPLETE_DATE_KEY, input.expected],
     [US_DAILY_UPDATE_COMPLETE_AT_KEY, input.now.toISOString()],
+    ...(input.ohlcvComplete ? [[US_DAILY_UPDATE_DONE_DATE_KEY, input.expected] as [string, string]] : []),
   ]
 }
 
@@ -188,6 +201,7 @@ export function usDailyUpdateStatus(input: {
   )
   const notArrived = !complete && !priceArrived && input.now >= notArrivedAt
   const notFinished = !complete && input.now >= notFinishedAt
+  // 13:30 を過ぎても値が届いていなければ、知らせは原因の「届いていない」にする（わざと）。notFinished も true で返す。
   const state: UsDailyUpdateState = complete ? 'complete' : notArrived ? 'not_arrived' : notFinished ? 'not_finished' : 'pending'
   return {
     expected: input.expected,

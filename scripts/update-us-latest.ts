@@ -170,6 +170,17 @@ function elapsedText(ms: number): string {
   return `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, '0')}s`
 }
 
+async function latestUsOhlcvRunStatus(): Promise<string | null> {
+  const row = await execGet<{ status: string }>(
+    `SELECT status
+     FROM market_data_runs
+     WHERE market = 'US' AND job_type = 'tiingo_ohlcv'
+     ORDER BY started_at DESC
+     LIMIT 1`,
+  )
+  return row?.status ?? null
+}
+
 async function latestUsOhlcvRunNeedsRetry(): Promise<boolean> {
   const row = await execGet<{ status: string; payloadJson: string }>(
     `
@@ -314,9 +325,8 @@ async function main() {
     const decision = await decideUsUpdateStart(
       { ...usUpdateRunOptions(new Date(), process.env), expected, minimumCoveragePct },
       {
-        completedExpectedDate: () => loadUsDailyUpdateCompletion()
-          .then((completion) => completion.expectedDate)
-          .catch(() => null),
+        completion: () => loadUsDailyUpdateCompletion()
+          .catch(() => ({ completeExpectedDate: null, doneExpectedDate: null })),
         priceCoveragePct: async (date) => (await usOhlcvCoverage(date)).coveragePct,
         staleSampleTickers,
         tiingoHasDate,
@@ -329,6 +339,8 @@ async function main() {
     const beforeOhlcv = await latestUsOhlcvDate()
     const beforeSnapshots = await latestUsSnapshotDate()
     console.log(`US latest update started: expected=${expected}, ohlcv=${beforeOhlcv ?? '-'}, snapshots=${beforeSnapshots ?? '-'}`)
+    // 失敗しても先へ進む段。1 つでも失敗した回は終わりの印を書かず、次の枠と 10:30 の回がやり直す。
+    const failedStages: string[] = []
 
     try {
       await runNpm('batch:us-universe', {
@@ -337,6 +349,7 @@ async function main() {
       }, heartbeat)
     } catch (error) {
       if (!beforeOhlcv) throw error
+      failedStages.push('batch:us-universe')
       console.warn(`US universe refresh failed; continuing with existing universe because OHLCV already exists: ${errorMessage(error)}`)
     }
     await lock.heartbeat()
@@ -347,6 +360,7 @@ async function main() {
           UPDATE_CHILD_TIMEOUT_MINUTES: process.env.US_EARNINGS_TIMEOUT_MINUTES ?? '15',
         }, heartbeat)
       } catch (error) {
+        failedStages.push('batch:us-earnings')
         console.warn(
           `Finnhub earnings refresh failed; price/snapshot/ML update will continue: ${errorMessage(error)}`,
         )
@@ -479,6 +493,7 @@ async function main() {
         UPDATE_CHILD_TIMEOUT_MINUTES: process.env.US_TWO_YEAR_LINE_SERVING_TIMEOUT_MINUTES ?? '45',
       }, heartbeat)
     } catch (error) {
+      failedStages.push('batch:two-year-line-serving')
       console.error(
         `US 24-month screener serving build failed closed; other daily publication will continue: ${errorMessage(error)}`,
       )
@@ -574,6 +589,7 @@ async function main() {
           )
         }
       } catch (error) {
+        failedStages.push('current-serving-projection')
         console.error(
           `Current Serving projection remains on its prior generation: ${errorMessage(error)}`,
         )
@@ -583,16 +599,24 @@ async function main() {
 
     const finalOhlcv = await latestUsOhlcvDate()
     const finalSnapshots = await latestUsSnapshotDate()
-    // 終わりの印。これがある間、同じ期待する日付の後の枠はすぐ抜ける。
+    // 終わりの印。done がある間、同じ期待する日付の後の枠はすぐ抜ける。
+    const ohlcvComplete = (await latestUsOhlcvRunStatus()) === 'success'
     const completion = usDailyUpdateCompletionEntries({
       expected,
       finalOhlcv,
       coveragePct: coverage.coveragePct,
       minimumCoveragePct,
       mlSkipped: process.env.US_SKIP_DAILY_ML === '1',
+      ohlcvComplete,
+      failedStages,
       now: new Date(),
     })
     if (completion) await writeUsAnalyticsMetadata(usAnalyticsDbPath, completion)
+    if (failedStages.length > 0) {
+      console.log(`US latest update not marked complete: failed stages=${failedStages.join(',')}; the next slot and 10:30 retry`)
+    } else if (!ohlcvComplete) {
+      console.log('US latest update not marked done: the US OHLCV fetch is partial; later slots check missing tickers and 10:30 retries them')
+    }
     console.log(`US latest update complete: ohlcv=${finalOhlcv ?? '-'}, snapshots=${finalSnapshots ?? '-'}`)
   } finally {
     await lock.release()

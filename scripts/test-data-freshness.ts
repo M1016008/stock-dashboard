@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { expectedLatestTradingDate } from '@/lib/server/data-freshness'
 import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
 import {
+  US_DAILY_UPDATE_COMPLETE_AT_KEY,
   US_DAILY_UPDATE_COMPLETE_DATE_KEY,
+  US_DAILY_UPDATE_DONE_DATE_KEY,
   US_UPDATE_LAUNCHD_WEEKDAYS,
   decideUsUpdateStart,
   usDailyUpdateCompletionEntries,
@@ -67,9 +69,9 @@ assert.deepEqual(usUpdateRunOptions(jst('2026-12-29', '08:00'), { US_UPDATE_RERU
 assert.equal(expectedLatestUsTradingDate(jst('2026-12-29', '06:29')), '2026-12-24')
 assert.equal(expectedLatestUsTradingDate(jst('2026-12-29', '06:30')), '2026-12-28')
 
-// Tiingo の偽物。本物の通信はしない。
+// Tiingo の偽物。本物の通信はしない。終わりの印は us_analytics_metadata の代わりの Map に書く。
 type Fake = {
-  completed: string | null
+  store: Map<string, string>
   coverage: number
   stale: string[]
   tiingo: Set<string>
@@ -78,7 +80,10 @@ type Fake = {
   calls: string[]
 }
 const fakeDeps = (fake: Fake): UsUpdateStartDeps => ({
-  completedExpectedDate: async () => fake.completed,
+  completion: async () => ({
+    completeExpectedDate: fake.store.get(US_DAILY_UPDATE_COMPLETE_DATE_KEY) ?? null,
+    doneExpectedDate: fake.store.get(US_DAILY_UPDATE_DONE_DATE_KEY) ?? null,
+  }),
   priceCoveragePct: async () => fake.coverage,
   staleSampleTickers: async (_expected, limit) => fake.stale.slice(0, limit),
   tiingoHasDate: async (ticker) => {
@@ -88,13 +93,26 @@ const fakeDeps = (fake: Fake): UsUpdateStartDeps => ({
   },
   heavyMlActive: () => fake.heavyMl ?? false,
 })
+// writeUsAnalyticsMetadata と同じく、書いたキーだけを上書きする。
+const writeMarker = (fake: Fake, entries: Array<[string, string]> | null) => {
+  for (const [key, value] of entries ?? []) fake.store.set(key, value)
+}
 const expectedUs = '2026-12-28'
+const previousUs = '2026-12-24'
 const light = { mode: 'light' as const, rerunWhenDone: false, expected: expectedUs, minimumCoveragePct: 95 }
 const full = { ...light, mode: 'full' as const }
 const sample = ['NVDA', 'AAPL', 'MSFT', 'AMZN', 'TSLA', 'META']
+const markedStore = (date: string) => new Map([
+  [US_DAILY_UPDATE_COMPLETE_DATE_KEY, date],
+  [US_DAILY_UPDATE_DONE_DATE_KEY, date],
+])
 const fake = (overrides: Partial<Fake> = {}): Fake => ({
-  completed: '2026-12-24', coverage: 0, stale: [...sample], tiingo: new Set(), calls: [], ...overrides,
+  store: markedStore(previousUs), coverage: 0, stale: [...sample], tiingo: new Set(), calls: [], ...overrides,
 })
+const entry = {
+  expected: expectedUs, finalOhlcv: expectedUs, coveragePct: 99.2, minimumCoveragePct: 95, mlSkipped: false,
+  ohlcvComplete: true, failedStages: [] as string[], now: new Date('2026-12-29T00:20:00Z'),
+}
 
 async function decisionTests(): Promise<void> {
   // 届いていない: 5 銘柄だけ聞いて「まだ」で抜ける。
@@ -123,14 +141,14 @@ async function decisionTests(): Promise<void> {
   )
   assert.equal((await decideUsUpdateStart(full, fakeDeps(fake()))).reason, 'full_slot')
 
-  // 今日の期待する日付の更新が終わっていれば、軽い回も 10:30 の回もすぐ抜ける。
+  // 今日の期待する日付の更新が済んでいれば（done）、軽い回も 10:30 の回もすぐ抜ける。
   for (const input of [light, full]) {
-    const done = fake({ completed: expectedUs, tiingo: new Set(sample) })
+    const done = fake({ store: markedStore(expectedUs), tiingo: new Set(sample) })
     const decision = await decideUsUpdateStart(input, fakeDeps(done))
     assert.deepEqual([decision.action, decision.reason, done.calls.length], ['skip', 'already_complete', 0], input.mode)
   }
   // 手で US_FORCE_* を付けたときは、終わりの印を見ない。
-  assert.equal((await decideUsUpdateStart({ ...full, rerunWhenDone: true }, fakeDeps(fake({ completed: expectedUs })))).action, 'run')
+  assert.equal((await decideUsUpdateStart({ ...full, rerunWhenDone: true }, fakeDeps(fake({ store: markedStore(expectedUs) })))).action, 'run')
 
   // 値はもう届いている（前の回が後ろの段で見送った）: Tiingo に聞かずに後ろの段をやり直す。重い ML の間は待つ。
   const downstream = fake({ coverage: 99.1 })
@@ -144,11 +162,9 @@ async function decisionTests(): Promise<void> {
   assert.equal((await decideUsUpdateStart(light, fakeDeps(day))).action, 'run', '08:00 slot finds the first tickers')
   day.stale = ['MSFT', 'AMZN', 'TSLA', 'META']
   day.coverage = 40
-  assert.equal(
-    usDailyUpdateCompletionEntries({ expected: expectedUs, finalOhlcv: expectedUs, coveragePct: 40, minimumCoveragePct: 95, mlSkipped: false, now: new Date() }),
-    null,
-    'a run deferred by the coverage gate is not marked done',
-  )
+  const deferred = usDailyUpdateCompletionEntries({ ...entry, coveragePct: 40, ohlcvComplete: false })
+  assert.equal(deferred, null, 'a run deferred by the coverage gate is not marked')
+  writeMarker(day, deferred)
   day.calls = []
   const stillLate = await decideUsUpdateStart(light, fakeDeps(day))
   assert.deepEqual([stillLate.action, stillLate.reason], ['skip', 'not_yet'], '08:15 slot asks only the stale tickers')
@@ -157,14 +173,46 @@ async function decisionTests(): Promise<void> {
   const retry = await decideUsUpdateStart(light, fakeDeps(day))
   assert.deepEqual([retry.action, retry.reason, retry.found], ['run', 'tiingo_has_expected', ['TSLA']], '08:30 slot retries')
   assert.equal((await decideUsUpdateStart(full, fakeDeps({ ...day, tiingo: new Set() }))).action, 'run', '10:30 retries anyway')
-  const marker = usDailyUpdateCompletionEntries({
-    expected: expectedUs, finalOhlcv: expectedUs, coveragePct: 99.2, minimumCoveragePct: 95, mlSkipped: false, now: new Date('2026-12-29T00:20:00Z'),
-  })
-  assert.deepEqual(marker?.[0], [US_DAILY_UPDATE_COMPLETE_DATE_KEY, expectedUs])
-  day.completed = marker?.[0][1] ?? null
-  assert.equal((await decideUsUpdateStart(light, fakeDeps(day))).reason, 'already_complete', '08:45 slot exits at once')
+
+  // 直し 1: 被覆は 95% 以上でも価格の取得が partial の回は done にしない。後ろの段は公開するが、後の枠と 10:30 がやり直す。
+  day.coverage = 99.1
+  day.stale = ['META']
+  day.tiingo = new Set()
+  const partialMarker = usDailyUpdateCompletionEntries({ ...entry, coveragePct: 99.1, ohlcvComplete: false })
+  assert.deepEqual(partialMarker?.map(([key]) => key), [US_DAILY_UPDATE_COMPLETE_DATE_KEY, US_DAILY_UPDATE_COMPLETE_AT_KEY])
+  writeMarker(day, partialMarker)
+  day.calls = []
+  const afterPartial = await decideUsUpdateStart(light, fakeDeps(day))
+  assert.deepEqual([afterPartial.action, afterPartial.reason], ['skip', 'not_yet'], 'a partial run is not done: the next slot asks the missing tickers')
+  assert.deepEqual(day.calls, ['META'], 'and does not rerun the later stages unless a missing ticker arrived')
+  day.tiingo.add('META')
+  assert.equal((await decideUsUpdateStart(light, fakeDeps(day))).action, 'run', 'a missing ticker arrived: retry')
+  assert.equal((await decideUsUpdateStart(light, fakeDeps({ ...day, stale: [] }))).action, 'skip', 'nothing to ask: wait for 10:30')
+  assert.deepEqual(
+    [(await decideUsUpdateStart(full, fakeDeps(day))).action, (await decideUsUpdateStart(full, fakeDeps(day))).reason],
+    ['run', 'full_slot'],
+    '10:30 retries a partial run',
+  )
+  // 13:30 の知らせは「最後の段まで終わった」で決まる。partial の日に「終わっていない」は出ない。
+  assert.equal(usDailyUpdateStatus({
+    now: jst('2026-12-29', '13:30'), expected: expectedUs, latestPriceDate: expectedUs, priceCoveragePct: 99.1,
+    completedExpectedDate: day.store.get(US_DAILY_UPDATE_COMPLETE_DATE_KEY) ?? null,
+  }).notice, null)
+  // 10:30 の回で価格の取得も complete になれば done。後の枠はすぐ抜ける。
+  writeMarker(day, usDailyUpdateCompletionEntries(entry))
+  assert.equal(day.store.get(US_DAILY_UPDATE_DONE_DATE_KEY), expectedUs)
+  assert.equal((await decideUsUpdateStart(light, fakeDeps(day))).reason, 'already_complete', 'the slot after a complete run exits at once')
+
+  // 直し 2: 途中の段が失敗して先へ進んだ回は、どちらの印も書かない。次の枠は後ろの段をやり直し、10:30 も回る。
+  const stageFailed = fake({ coverage: 99.1 })
+  const failedMarker = usDailyUpdateCompletionEntries({ ...entry, failedStages: ['batch:two-year-line-serving'] })
+  assert.equal(failedMarker, null, 'a caught stage failure is not marked')
+  writeMarker(stageFailed, failedMarker)
+  assert.equal((await decideUsUpdateStart(light, fakeDeps(stageFailed))).reason, 'downstream_pending', 'the next slot retries the stages')
+  assert.equal((await decideUsUpdateStart(full, fakeDeps(stageFailed))).reason, 'full_slot', '10:30 retries the stages')
+  assert.equal(usDailyUpdateCompletionEntries({ ...entry, failedStages: ['current-serving-projection'] }), null)
+
   // 古い日付のまま進めた回・ML を飛ばした回も、終わりの印を書かない。
-  const entry = { expected: expectedUs, finalOhlcv: expectedUs, coveragePct: 99, minimumCoveragePct: 95, mlSkipped: false, now: new Date() }
   assert.equal(usDailyUpdateCompletionEntries({ ...entry, finalOhlcv: '2026-12-24' }), null)
   assert.equal(usDailyUpdateCompletionEntries({ ...entry, mlSkipped: true }), null)
 }
@@ -182,7 +230,8 @@ const noticeCases = [
   ['arrived, still running at 13:29', jst('2026-12-29', '13:29'), '2026-12-28', { latestPriceDate: '2026-12-28', priceCoveragePct: 99 }, 'pending', null],
   ['winter 13:30 not finished', jst('2026-12-29', '13:30'), '2026-12-28', { latestPriceDate: '2026-12-28', priceCoveragePct: 99 }, 'not_finished', '終わっていない'],
   ['summer 13:30 not finished', jst('2026-07-28', '13:30'), '2026-07-27', { latestPriceDate: '2026-07-27', priceCoveragePct: 99 }, 'not_finished', '終わっていない'],
-  ['13:30 not arrived keeps the cause', jst('2026-12-29', '13:30'), '2026-12-28', {}, 'not_arrived', '届いていない'],
+  // わざと: 13:30 を過ぎても値が届いていなければ原因の「届いていない」を出す（notFinished も true で返す。下で確かめる）。
+  ['13:30 not arrived keeps the cause (deliberate)', jst('2026-12-29', '13:30'), '2026-12-28', {}, 'not_arrived', '届いていない'],
   ['complete', jst('2026-12-29', '13:30'), '2026-12-28', { completedExpectedDate: '2026-12-28' }, 'complete', null],
   // 日本の祝日（成人の日 2027-01-11）は米国の取引日。翌日 1/12 の 11:30 に知らせる。
   ['US trading day on a JP holiday', jst('2027-01-12', '11:30'), '2027-01-11', { latestPriceDate: '2027-01-08' }, 'not_arrived', '届いていない'],

@@ -167,6 +167,15 @@ for (const earlyExit of [
 assert.ok(markerIndex < usUpdateOrder('US latest update complete: ohlcv='), 'marker before the complete line')
 assert.match(updater, /if \(completion\) await writeUsAnalyticsMetadata\(usAnalyticsDbPath, completion\)/)
 assert.match(updater, /mlSkipped: process\.env\.US_SKIP_DAILY_ML === '1'/)
+// 価格の取得が partial なら done にしない（直し 1）。失敗しても先へ進んだ段があれば印を書かない（直し 2）。
+assert.match(updater, /const ohlcvComplete = \(await latestUsOhlcvRunStatus\(\)\) === 'success'/)
+assert.match(updater, /usDailyUpdateCompletionEntries\(\{[\s\S]*?ohlcvComplete,\s*failedStages,[\s\S]*?\}\)/)
+assert.match(updater, /if \(!beforeOhlcv\) throw error\s*failedStages\.push\('batch:us-universe'\)/)
+for (const stage of ['batch:us-earnings', 'batch:two-year-line-serving', 'current-serving-projection']) {
+  assert.match(updater, new RegExp(`catch \\(error\\) \\{\\s*failedStages\\.push\\('${stage}'\\)`), stage)
+}
+assert.equal(updater.match(/catch \(error\) \{/g)?.length, 4, 'every caught-and-continued stage is listed in failedStages')
+assert.match(updater, /US latest update not marked complete: failed stages=\$\{failedStages\.join\(','\)\}/)
 // 段の行に時刻と経過時間を付ける。
 assert.match(updater, /▶ npm run \$\{script\}.*\[start \$\{jstClock\(\)\} JST\]/)
 assert.match(updater, /✓ npm run \$\{script\} done: elapsed=\$\{elapsed\}/)

@@ -7,18 +7,26 @@ import { loadUsDailyCoverageSla } from '@/lib/server/us-source-availability-stor
 import {
   US_DAILY_UPDATE_COMPLETE_AT_KEY,
   US_DAILY_UPDATE_COMPLETE_DATE_KEY,
+  US_DAILY_UPDATE_DONE_DATE_KEY,
   usDailyUpdateStatus,
   type UsDailyUpdateStatus,
 } from '@/lib/server/us-update-schedule'
 
-export async function loadUsDailyUpdateCompletion(): Promise<{ expectedDate: string | null; completedAt: string | null }> {
-  if (!hasUsAnalyticsDb()) return { expectedDate: null, completedAt: null }
+type UsDailyUpdateCompletion = { completeExpectedDate: string | null; completedAt: string | null; doneExpectedDate: string | null }
+const NO_COMPLETION: UsDailyUpdateCompletion = { completeExpectedDate: null, completedAt: null, doneExpectedDate: null }
+
+export async function loadUsDailyUpdateCompletion(): Promise<UsDailyUpdateCompletion> {
+  if (!hasUsAnalyticsDb()) return NO_COMPLETION
   const rows = await execUsAnalyticsAll<{ key: string; value: string }>(
-    'SELECT key, value FROM us_analytics_metadata WHERE key IN (?, ?)',
-    [US_DAILY_UPDATE_COMPLETE_DATE_KEY, US_DAILY_UPDATE_COMPLETE_AT_KEY],
+    'SELECT key, value FROM us_analytics_metadata WHERE key IN (?, ?, ?)',
+    [US_DAILY_UPDATE_COMPLETE_DATE_KEY, US_DAILY_UPDATE_COMPLETE_AT_KEY, US_DAILY_UPDATE_DONE_DATE_KEY],
   )
   const value = (key: string) => rows.find((row) => row.key === key)?.value ?? null
-  return { expectedDate: value(US_DAILY_UPDATE_COMPLETE_DATE_KEY), completedAt: value(US_DAILY_UPDATE_COMPLETE_AT_KEY) }
+  return {
+    completeExpectedDate: value(US_DAILY_UPDATE_COMPLETE_DATE_KEY),
+    completedAt: value(US_DAILY_UPDATE_COMPLETE_AT_KEY),
+    doneExpectedDate: value(US_DAILY_UPDATE_DONE_DATE_KEY),
+  }
 }
 
 export async function loadUsDailyUpdateStatus(now = new Date()): Promise<UsDailyUpdateStatus> {
@@ -32,14 +40,14 @@ export async function loadUsDailyUpdateStatus(now = new Date()): Promise<UsDaily
        LIMIT 1`,
     ),
     loadUsDailyCoverageSla(expected).catch(() => null),
-    loadUsDailyUpdateCompletion().catch(() => ({ expectedDate: null, completedAt: null })),
+    loadUsDailyUpdateCompletion().catch(() => NO_COMPLETION),
   ])
   return usDailyUpdateStatus({
     now,
     expected,
     latestPriceDate: latest?.date ?? null,
     priceCoveragePct: coverage?.effectivePercent ?? null,
-    completedExpectedDate: completion.expectedDate,
+    completedExpectedDate: completion.completeExpectedDate,
     completedAt: completion.completedAt,
   })
 }
