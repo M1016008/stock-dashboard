@@ -90,6 +90,10 @@ const scenario = fs.readFileSync('components/stock/ScenarioProjectionChart.tsx',
 assert.match(scenario, /color: `rgba\(198, 40, 40, \$\{opacity\}\)`/)
 assert.match(scenario, /color: `rgba\(21, 101, 192, \$\{opacity\}\)`/)
 assert.doesNotMatch(scenario, /rgba\((220, 38, 38|37, 99, 235), (\$\{opacity\}|0\.7)\)/, 'シナリオの線と寄与の帯')
+// 4 位以下の札：枠は順位で薄く、字と順位の印は 1〜3 位と同じ濃さ（12/30 オーナー: 字と印だけ濃く）
+assert.match(scenario, /const ink = scenarioTone\(scenario\.direction, 1\)\.color\n[^\n]*\n\s+<li[\s\S]{0,80}style=\{\{ \.\.\.scenarioRailItemStyle, borderColor: tone\.color, color: ink \}\}/)
+assert.match(scenario, /<span style=\{\{ \.\.\.endpointLabelNumberStyle, background: ink \}\}>#\{scenario\.probabilityRank\}<\/span>/)
+assert.match(scenario, /const opacity = rank <= 3 \? 1 : rank <= 5 \? 0\.74 : 0\.55/, '線の濃さは今のまま')
 for (const file of ['components/stock/HistoricalAnalysisModeBar.tsx', 'components/ai/HistoricalPatternSearchPanel.tsx', 'components/hex/HexStageMapView.tsx']) {
   const source = fs.readFileSync(file, 'utf8')
   assert.match(source, /--color-price-up\)[^\n]*--color-price-down\)/, file)
