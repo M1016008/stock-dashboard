@@ -271,4 +271,3 @@ const dollars = (value: number | null | undefined) => (value == null ? '—' : `
 assert.deepEqual(labelLines({ id: 'sales', label: 'Revenue', flow: 2.5e9, value: null, opposite: false }, 5e9, dollars), ['Revenue', '$2.5B　50.0%'])
 
 console.log('money-flow layout: ok')
-
