@@ -1256,7 +1256,8 @@ export default function BacktestPage() {
               </div>
               <div className="bt-rank-list" style={{ marginTop: 12 }}>
                 {(mlModelStatus?.models ?? []).slice(0, 4).map((model) => (
-                  <div className="bt-rank" key={model.modelName}>
+                  // The sample count (N=330,000) is wider than the 44px column the other lists use (owner 12/30 14:0x).
+                  <div className="bt-rank" key={model.modelName} style={{ gridTemplateColumns: '24px minmax(0, 1fr) auto' }}>
                     <span className="bt-rank-no">{model.horizonDays}</span>
                     <div>
                       <strong style={{ color: 'var(--color-brand-900)', textAlign: 'left' }}>
@@ -1266,7 +1267,7 @@ export default function BacktestPage() {
                         {model.metrics.trainStartDate ?? '2008-05-07'}〜{model.metrics.trainEndDate ?? '-'}
                       </p>
                     </div>
-                    <strong>N={Number(model.metrics.samples ?? 0).toLocaleString()}</strong>
+                    <strong style={{ whiteSpace: 'nowrap' }}>N={Number(model.metrics.samples ?? 0).toLocaleString()}</strong>
                   </div>
                 ))}
                 {!mlModelStatus?.models?.length && <p className="bt-empty">モデル状態は未作成です</p>}
