@@ -89,7 +89,7 @@ async function main(): Promise<void> {
   const unguarded = (await import(copy)) as typeof import('./lib/isolated-test-guard')
   assert.equal(unguarded.assertIsolatedTestDatabase(outside, name).db, outside)
   assert.equal(fs.existsSync(outside), false)
-  console.log(`isolated test guard: PASS (${APPLIED.length} tests import it first; 10 refusals and one by hand, nothing made or deleted)`)
+  console.log(`isolated test guard: PASS (${APPLIED.length} tests import it first; 11 refusals and one by hand, nothing made or deleted)`)
 }
 
 main().catch((error) => {
