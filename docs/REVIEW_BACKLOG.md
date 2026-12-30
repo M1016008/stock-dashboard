@@ -58,3 +58,4 @@
 | 2026-12-26 | `scripts/test-us-ma25m-monitor.ts`（PR #193） | 試験の anchor の銘柄は SPY の月末にも Snapshot があるので、上の食い違いを試していない。 | 上の指摘を直すときに一緒に足す（Codex R2）。 |
 | 2026-12-30 | `lib/ml/evaluation-labels.ts:60`（PR #216） | 開始日が不明な行と分かる行が混ざると、分かる行の最小の開始日を範囲の始めにする（終わりのようには「不明の行あり」と出さない） | 開始日が空の行は今の評価の表に無い（推測）。終わりの不明は出している |
 | 2026-12-30 | `scripts/test-ml-evaluation-window.ts:68`・`scripts/test-ml-reliability.ts:174`（PR #216） | 過去日の印と、ふだんの validationUnknownEnd を false でしか確かめていない | 細かい。mixed は true の場合を確かめている |
+| 2026-12-30 | `app/backtest/page.tsx:1260`（#216、「MLデータ」のモデルの一覧） | N= の列を文字の幅（auto）にしたので、右の列がとても狭い画面（例 280px）では、まん中の期間が今までより早く「…」で切れる。 | 1280 の画面では切れない。数（N=）が切れるより、期間の後ろが「…」になる方がよい（Codex、低）。 |
