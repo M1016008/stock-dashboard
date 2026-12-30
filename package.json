@@ -160,6 +160,7 @@
     "test:six-stage-real-research-store": "SIX_STAGE_REAL_RESEARCH_ONLY=1 tsx scripts/test-six-stage-real-research-store.ts",
     "test:stage-transition-scanner-ui": "tsx scripts/test-stage-transition-scanner-ui.ts",
     "test:today-us-fold": "tsx scripts/test-today-us-fold.ts",
+    "test:us-today-stock-only": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-us-today-stock-only.ts",
     "test:us-stage-transition-scanner": "tsx scripts/test-us-stage-transition-scanner.ts",
     "test:today-stage-changes": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-today-stage-changes.ts",
     "test:us-market-intelligence": "tsx scripts/test-us-market-intelligence.ts",
