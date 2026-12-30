@@ -156,6 +156,15 @@ async function run() {
   assert.deepEqual(tickers(usOnly.summary.improved.first), ['AAPL', 'ZERO'])
   assert.deepEqual([usOnly.summary.improved.first[1].marketCap, usOnly.summary.counts.missingMarketCap], [null, 1], 'zero shares has no market cap')
 
+  // 20 日平均は直近 20 本だけ（21 本目より古い日と先の日の大きな値は入らない）
+  const window20 = createDb()
+  window20.seed('7203', '111111', { prev: '211111', close: 100, volume: 2e6 })
+  for (let day = 1; day <= 18; day += 1) window20.price('7203', `2026-11-${String(day).padStart(2, '0')}`, 100, 2e6)
+  for (let day = 1; day <= 5; day += 1) window20.price('7203', `2026-10-${String(day).padStart(2, '0')}`, 100, 1e12)
+  window20.price('7203', FUTURE, 100, 1e12)
+  const w = await getTodayStageChanges({ minTurnover: 0 }, window20.executor)
+  assert.equal(w.summary.improved.first[0]?.averageTurnover20, 2e8, 'only the latest 20 sessions up to the stage date')
+
   const pure = summarizeTodayStageChanges([
     { ticker: 'X1', name: 'X1', fromCode: '11111', toCode: '211111', close: 1, previousClose: 1, sharesOutstanding: 1, averageTurnover20: 1 },
     { ticker: 'X2', name: 'X2', fromCode: '111111', toCode: '211111', close: 1, previousClose: 0, sharesOutstanding: null, averageTurnover20: 0 },
