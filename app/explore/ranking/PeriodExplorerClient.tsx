@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { StageCode } from '@/components/ui/StageCode'
-import { RankingTable, type RankingColumn } from '@/components/ui/RankingTable'
+import { DataTable, type DataColumn } from '@/components/ui/DataTable'
 import { RankingStockCell } from '@/components/ui/RankingStockCell'
 import { StageTag } from '@/components/ui/StageTag'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
@@ -657,12 +657,12 @@ function StockResults({ market, rows, ranking, duplicateReturn, adoptedTo, tradi
   const price = (row: PeriodExplorerStockRow) => `${isUs ? '$' : ''}${fmtNumber(row.endClose, isUs ? 2 : 1)}${isUs ? '' : '円'}`
   const stages = (row: PeriodExplorerStockRow) => <StageCode stages={PERIOD_EXPLORER_AXIS_KEYS.map((axis) => row.endStages[axis])} layout="grouped" />
   const coverage = (observations: number | null) => <span className="block text-[8px] font-semibold text-[var(--color-text-tertiary)]">{observationCoverage(observations, tradingDays)}</span>
-  const columns: Array<RankingColumn<PeriodExplorerStockRow>> = [
+  const columns: Array<DataColumn<PeriodExplorerStockRow>> = [
     { key: 'stock', label: '銘柄', width: 'w-[238px]', className: 'overflow-hidden', cell: (row) => <RankingStockCell market={market} ticker={row.ticker} name={row.name} href={stockHref(row.ticker)} analysisDate={adoptedTo} context="periodExplorer" badge={row.historicalOnly && <span className="shrink-0 border border-[var(--color-border-soft)] px-1 py-0.5 text-[8px] font-bold text-[var(--color-text-tertiary)]">履歴</span>} /> },
     { key: 'ranking', label: 'ランキング値', width: 'w-[104px]', align: 'right', sortKey: 'ranking', className: (row) => `font-black tabular-nums ${tone(row.rankingValue)}`, cell: (row) => rankingText(row.rankingValue, ranking, market) },
     { key: 'stage', label: '6軸Stage', width: 'w-[205px]', className: 'overflow-hidden', cell: stages },
     { key: 'price', label: '株価', width: 'w-[86px]', align: 'right', sortKey: 'price', className: 'font-bold tabular-nums', cell: price },
-    ...(duplicateReturn ? [] : [{ key: 'periodReturn', label: '期間騰落率', width: 'w-[82px]', align: 'right', sortKey: 'periodReturn', className: (row) => `font-bold tabular-nums ${tone(row.periodReturnPct)}`, cell: (row) => fmtPercent(row.periodReturnPct) } satisfies RankingColumn<PeriodExplorerStockRow>]),
+    ...(duplicateReturn ? [] : [{ key: 'periodReturn', label: '期間騰落率', width: 'w-[82px]', align: 'right', sortKey: 'periodReturn', className: (row) => `font-bold tabular-nums ${tone(row.periodReturnPct)}`, cell: (row) => fmtPercent(row.periodReturnPct) } satisfies DataColumn<PeriodExplorerStockRow>]),
     { key: 'sector', label: '業種', width: 'w-[150px]', className: 'truncate font-semibold', title: (row) => row.selectedSector ?? '', cell: (row) => row.selectedSector ?? '未分類' },
     { key: 'segment', label: '市場', width: 'w-[96px]', cell: (row) => <span className="inline-flex max-w-full whitespace-nowrap border border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[9px] font-bold [word-break:keep-all]">{row.marketSegment ?? '未設定'}</span> },
     { key: 'margin', label: '貸/信', width: 'w-[64px]', wideOnly: true, className: 'text-[10px] font-semibold [word-break:keep-all]', cell: (row) => row.marginType ?? '未設定' },
@@ -676,12 +676,12 @@ function StockResults({ market, rows, ranking, duplicateReturn, adoptedTo, tradi
     <p className="mt-2 pl-9 text-[10px] font-semibold text-[var(--color-text-secondary)]">{row.selectedSector ?? '未分類'} ｜ {row.marketSegment ?? '未設定'} ｜ {row.marginType ?? '未設定'}</p>
     <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 pl-9 text-[10px] font-semibold text-[var(--color-text-tertiary)]"><span>株価 <b className="text-[var(--color-text-primary)]">{price(row)}</b></span>{!duplicateReturn && <span>騰落 <b className={tone(row.periodReturnPct)}>{fmtPercent(row.periodReturnPct)}</b></span>}<span>時価総額 <b className="text-[var(--color-text-primary)]">{fmtCurrency(row.marketCap, market)}</b></span><span>売買代金 <b className="text-[var(--color-text-primary)]">{fmtCurrency(row.avgTurnover, market)}</b> <small>{observationCoverage(row.turnoverObservations, tradingDays)}</small></span></div>
   </>
-  return <RankingTable caption="期間ランキング（銘柄）" rows={rows} rowKey={(row) => row.ticker} rank={(row) => row.rank} columns={columns} minWidth="min-w-[1160px]" onSort={onSort} card={card} rowClassName="h-[58px]" />
+  return <DataTable caption="期間ランキング（銘柄）" rows={rows} rowKey={(row) => row.ticker} rank={(row) => row.rank} columns={columns} minWidth="min-w-[1160px]" onSort={onSort} card={card} rowClassName="h-[58px]" />
 }
 
 function SectorResults({ market, taxonomies, rows, taxonomy, ranking, onFilter }: { market: PeriodExplorerMarket; taxonomies: Array<{ value: PeriodExplorerTaxonomy; label: string }>; rows: PeriodExplorerSectorRow[]; taxonomy: PeriodExplorerTaxonomy; ranking: PeriodExplorerRankingKey; onFilter: (sector: string) => void }) {
-  const percent = (key: 'avgReturnPct' | 'medianReturnPct', label: string): RankingColumn<PeriodExplorerSectorRow> => ({ key, label, width: 'w-[112px]', align: 'right', className: (row) => `font-bold tabular-nums ${tone(row[key])}`, cell: (row) => fmtPercent(row[key]) })
-  const columns: Array<RankingColumn<PeriodExplorerSectorRow>> = [
+  const percent = (key: 'avgReturnPct' | 'medianReturnPct', label: string): DataColumn<PeriodExplorerSectorRow> => ({ key, label, width: 'w-[112px]', align: 'right', className: (row) => `font-bold tabular-nums ${tone(row[key])}`, cell: (row) => fmtPercent(row[key]) })
+  const columns: Array<DataColumn<PeriodExplorerSectorRow>> = [
     { key: 'sector', label: taxonomies.find((item) => item.value === taxonomy)?.label, className: 'truncate', title: (row) => row.sector, cell: (row) => <button type="button" onClick={() => onFilter(row.sector)} className="font-black text-[var(--color-brand-900)] hover:underline">{row.sector}</button> },
     { key: 'ranking', label: 'ランキング値', width: 'w-[128px]', align: 'right', className: (row) => `font-black tabular-nums ${tone(row.rankingValue)}`, cell: (row) => rankingText(row.rankingValue, ranking, market) },
     { key: 'stocks', label: '銘柄数', width: 'w-[96px]', align: 'right', className: 'font-bold tabular-nums', cell: (row) => row.stocks },
@@ -690,5 +690,5 @@ function SectorResults({ market, taxonomies, rows, taxonomy, ranking, onFilter }
     { key: 'advancing', label: '上昇比率', width: 'w-[112px]', align: 'right', className: 'font-bold tabular-nums', cell: (row) => fmtPercent(row.advancingRatePct) },
     { key: 'stageImprove', label: 'Stage改善比率', width: 'w-[128px]', align: 'right', className: 'font-bold tabular-nums', cell: (row) => fmtPercent(row.stageImproveRatePct) },
   ]
-  return <RankingTable caption="期間ランキング（業種）" rows={rows} rowKey={(row) => row.sector} rank={(row) => row.rank} columns={columns} minWidth="min-w-[900px]" />
+  return <DataTable caption="期間ランキング（業種）" rows={rows} rowKey={(row) => row.sector} rank={(row) => row.rank} columns={columns} minWidth="min-w-[900px]" />
 }
