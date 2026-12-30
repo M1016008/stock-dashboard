@@ -48,7 +48,8 @@ function scenarioKeyPoints({ direction, moves, memos }: ScenarioKeyPointsProps):
       reason: `${HIT_RATE_HIDDEN_REASON}（的中率・基準率・Lift・平均最大上昇・平均最大下落${calibrationDate}）`,
     },
     moves
-      ? { label: '過去の上昇・下落局面', value: moves.up + moves.down === 0 ? '0 件' : `上昇 ${moves.up}・下落 ${moves.down}`, sub: 'この銘柄の過去の事実' }
+      // 数は下の一覧（大きい順に最大 8 件、下落から並ぶ）の数で、本当の件数ではない（見直し 12/30）
+      ? { label: '過去の上昇・下落局面', value: moves.up + moves.down === 0 ? '0 件' : `一覧 ${moves.up + moves.down} 件`, sub: `上昇 ${moves.up}・下落 ${moves.down}（大きい順に最大 8 件）・この銘柄の過去の事実` }
       : { label: '過去の上昇・下落局面', value: null, reason: '読み込み中' },
     !memos || memos.loading || (memos.error && memos.count === 0)
       ? { label: 'シナリオメモ', value: null, reason: memos?.error && !memos.loading ? `シナリオメモを読めませんでした（${memos.error}）` : '読み込み中' }

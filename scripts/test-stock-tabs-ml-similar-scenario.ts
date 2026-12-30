@@ -167,7 +167,7 @@ assert.doesNotMatch(physicalPlanCards, /text-\[(?:8|9|10)px\]/)
     evaluationDate: '2026-11-01', candidates: [],
     levels: { baseDate: '2026-11-10', close: 2900, support: level('支持', 2800), resistance: level('抵抗', 3050), breakdown: level('割れ注意', 2700) },
     suggestion: {
-      tone: 'positive', stance: '架空の見方', headline: '上昇継続を観察', summary: '架空', checklist: [], conditionLabel: '支持の上', invalidation: '割れ注意を割ったら見直す',
+      tone: 'positive', stance: '小さく打診。5日線維持が条件。統計も同方向', headline: '上昇継続を観察', summary: '架空', checklist: [], conditionLabel: '支持の上', invalidation: '割れ注意を割ったら見直す',
       decision: { direction: 'up', structureDirection: 'up', momentumDirection: 'up', candidateDirection: 'wait', calibrationDirection: 'up', statisticsQuality: 'supportive', caution: false },
     },
   }
@@ -175,6 +175,9 @@ assert.doesNotMatch(physicalPlanCards, /text-\[(?:8|9|10)px\]/)
   const rendered = renderToStaticMarkup(createElement(PhysicalTradePlanCards, { loading: false, error: '', plan }))
   for (const text of ['的中率', '基準率', 'Lift', '信頼', '61.0%', '52.0%', '1.17', '統計も同方向']) assert.ok(!rendered.includes(text), `出さない: ${text}`)
   for (const text of ['統計 —', '測り直す前の値も使った計算', '支持', '抵抗', '割れ注意', '候補・検証日', '上昇継続を観察']) assert.ok(rendered.includes(text), `残す: ${text}`)
+  // 開いた所の文（API の形「…。統計も同方向」）も末尾の統計の文を外す（見直し 12/30）
+  assert.match(planSource, /stance\.replace\(\/。統計\[\^。\]\*\$\/, ''\)/)
+  assert.equal('小さく打診。5日線維持が条件。統計も同方向'.replace(/。統計[^。]*$/, ''), '小さく打診。5日線維持が条件')
 }
 
 // ---------- 類似局面 ----------
@@ -252,6 +255,11 @@ assert.match(projection, /\{showSummaryPanels && <CalibrationStrip stats=\{data\
 assert.match(projection, /\{!showSummaryPanels && data\.stats\.atrPct != null && \(\n\s+<p style=\{noteStyle\}>ATR \{data\.stats\.atrPct\.toFixed\(2\)\}%（値動きから計算）<\/p>/)
 assert.match(projection, /periodLabel: `\$\{activeTab\.label\} \$\{activeTab\.note\}`/, '方向は下で選んだ期間')
 assert.doesNotMatch(slice(usClient, '<ScenarioProjectionChart', '/>'), /showSummaryPanels/)
+// 最上位カードの根拠とスコアの説明に、過去検証の的中率・lift を出さない（日本株の新しい画面だけ。見直し 12/30）
+assert.match(projection, /hideValidation=\{!showSummaryPanels\}/)
+assert.match(projection, /scenario\.evidence\.filter\(\(item\) => !\(hideValidation && item\.startsWith\('過去検証'\)\)\)\.slice\(0, 4\)/)
+assert.match(projection, /detail=\{hideValidation && part\.key === 'historical_validation' \? HIT_RATE_HIDDEN_REASON : part\.detail\}/)
+assert.equal((projection.match(/title=\{detail\}/g) ?? []).length, 2, 'ScoreRow の 2 つの形とも')
 // 件数は今の一覧の数（書く形は足さない）
 assert.match(movePeriods, /onCount\?\.\(loading \? null : \{/)
 assert.match(notebook, /onCount\?\.\(\{ loading, count: scenarios\.length, error \}\)/)
@@ -272,7 +280,7 @@ for (const [source, count, label] of [[notebook, 3, 'TradeScenarioNotebook'], [m
   for (const text of [
     '方向（下で選んだ期間：週足 20営業日）', '上昇 46%', '横ばい 31%・下落 23%・測り直す前の値も使った計算',
     `${HIDDEN}（的中率・基準率・Lift・平均最大上昇・平均最大下落。検証 2026-11-01）`,
-    '上昇 2・下落 2', 'この銘柄の過去の事実', '2 件', '自分のメモ（DB に保存、端末をまたいで残る）',
+    '一覧 4 件', '上昇 2・下落 2（大きい順に最大 8 件）・この銘柄の過去の事実', '2 件', '自分のメモ（DB に保存、端末をまたいで残る）',
   ]) assert.ok(ready.includes(text), text)
   const mixed = render({
     direction: { periodLabel: '日足 5営業日', status: 'ready', message: null, primary: 'mixed', totals: { up: 36, range: 34, down: 30 }, calibrationDate: null },

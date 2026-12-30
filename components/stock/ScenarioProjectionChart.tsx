@@ -18,6 +18,7 @@ import type { MarketCode } from '@/lib/markets'
 import type { ChartIntervalCode } from '@/lib/timeframes'
 import { ScoreRuler, StackedShareBar } from '@/components/stock/StockAnalysisVisuals'
 import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
+import { HIT_RATE_HIDDEN_REASON } from '@/components/stock/tabs/ml/key-points'
 
 type ScenarioInterval = ChartIntervalCode
 type ProjectionDirection = 'up' | 'down' | 'range'
@@ -664,6 +665,7 @@ export function ScenarioProjectionChart({
           {topScenario && (
             <LeadScenarioMatrix
               scenario={topScenario}
+              hideValidation={!showSummaryPanels}
               data={data}
               market={market}
               saved={savedIds.has(topScenario.id)}
@@ -765,10 +767,10 @@ function CalibrationStrip({ stats, calibrationDate }: { stats: ProjectionRespons
   )
 }
 
-function ScoreRow({ part }: { part: ScenarioScoreBreakdown }) {
+function ScoreRow({ part, detail }: { part: ScenarioScoreBreakdown; detail: string }) {
   if (part.availability === 'unavailable') {
     return (
-      <div className="grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-2" title={part.detail}>
+      <div className="grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-2" title={detail}>
         <span className="truncate text-[10px] font-bold text-[var(--text-secondary)]">{part.label}</span>
         <strong className="text-right text-[10px] font-black text-[var(--text-muted)]">判定不能</strong>
       </div>
@@ -777,7 +779,7 @@ function ScoreRow({ part }: { part: ScenarioScoreBreakdown }) {
   const positive = part.value >= 0
   const ratio = Math.min(1, Math.abs(part.value) / Math.max(1, part.max))
   return (
-    <div className="grid h-6 grid-cols-[minmax(0,1fr)_minmax(56px,.8fr)_56px] items-center gap-2" title={part.detail}>
+    <div className="grid h-6 grid-cols-[minmax(0,1fr)_minmax(56px,.8fr)_56px] items-center gap-2" title={detail}>
       <span className="truncate text-[10px] font-bold text-[var(--text-secondary)]">{part.label}</span>
       <span className="block h-2 bg-[var(--bg-elevated)]" aria-hidden="true">
         <span className="block h-full" style={{ width: `${ratio * 100}%`, background: positive ? 'rgba(198, 40, 40, 0.7)' : 'rgba(21, 101, 192, 0.7)' }} />
@@ -838,8 +840,11 @@ function LeadScenarioMatrix({
   saved,
   saving,
   onSave,
+  hideValidation = false,
 }: {
   scenario: ProjectionScenario
+  /** 日本株の新しい画面：過去検証の的中率・lift を根拠とスコアの説明に出さない（オーナー 12/30。見直し 12/30） */
+  hideValidation?: boolean
   data: ProjectionResponse
   market: MarketCode
   saved: boolean
@@ -847,7 +852,7 @@ function LeadScenarioMatrix({
   onSave: () => void
 }) {
   const tone = scenarioTone(scenario.direction, scenario.probabilityRank)
-  const evidence = scenario.evidence.slice(0, 4)
+  const evidence = scenario.evidence.filter((item) => !(hideValidation && item.startsWith('過去検証'))).slice(0, 4)
   return (
     <article className="border bg-white" style={{ borderColor: tone.border }} aria-label={`最上位シナリオ ${scenario.label}`}>
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-2" style={{ borderColor: tone.border, background: tone.bg }}>
@@ -882,7 +887,7 @@ function LeadScenarioMatrix({
         <section className="min-w-0" aria-label="スコア寄与">
           <h4 className="mb-1.5 text-[11px] font-black text-[var(--text-secondary)]">スコア寄与 <span className="font-semibold text-[var(--text-muted)]">値/上限</span></h4>
           <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-            {scenario.scoreBreakdown.map((part) => <ScoreRow key={`${scenario.id}-${part.key}`} part={part} />)}
+            {scenario.scoreBreakdown.map((part) => <ScoreRow key={`${scenario.id}-${part.key}`} part={part} detail={hideValidation && part.key === 'historical_validation' ? HIT_RATE_HIDDEN_REASON : part.detail} />)}
           </div>
         </section>
         <section className="min-w-0" aria-label="価格水準">

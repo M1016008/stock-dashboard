@@ -160,7 +160,8 @@ function PhysicalTradePlanCard({ horizon }: { horizon: PhysicalPlanHorizon }) {
       </div>
       {open && (
         <div id={detailsId} className="space-y-1.5 pb-1 pt-0.5 text-[12px] font-medium leading-5 text-[var(--color-text-secondary)]">
-          <p className="m-0">{horizon.suggestion.stance}</p>
+          {/* 末尾の「統計も同方向」などは過去検証の値から作るので外す（カードの「統計 —」と同じ。見直し 12/30） */}
+          <p className="m-0">{horizon.suggestion.stance.replace(/。統計[^。]*$/, '')}</p>
           <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
             {topCandidates.length > 0 ? topCandidates.map((candidate) => (
               <span key={`${candidate.direction}-${candidate.rank}`} className="border border-[var(--color-border-soft)] px-1.5">
