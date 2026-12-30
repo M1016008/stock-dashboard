@@ -42,9 +42,10 @@ export function MlReliabilityStrip({ assessment, showDatesAndCandidates = true }
   showDatesAndCandidates?: boolean
 }) {
   const tone = toneStyle(assessment.tone)
+  // 実際の予測の結果なので出すが、件数と「参考」を必ず添える（オーナー 12/30）
   const accuracy = assessment.historicalAccuracy == null
-    ? '実績確定待ち'
-    : `${Math.round(assessment.historicalAccuracy * 100)}% (${assessment.hitPredictions}/${assessment.completedPredictions})`
+    ? `実績確定待ち（確定 ${assessment.completedPredictions} 件）`
+    : `${Math.round(assessment.historicalAccuracy * 100)}% (${assessment.hitPredictions}/${assessment.completedPredictions} 件)`
   const similarValue = assessment.topSimilarity == null
     ? `${assessment.similarCount}件`
     : `${assessment.similarCount}件 / 最高${Math.round(assessment.topSimilarity * 100)}%`
@@ -89,7 +90,7 @@ export function MlReliabilityStrip({ assessment, showDatesAndCandidates = true }
         {showDatesAndCandidates && <Metric icon={CalendarClock} label="特徴量基準日" value={assessment.featureDate ?? '-'} />}
         {showDatesAndCandidates && <Metric icon={Gauge} label="モデル学習日" value={assessment.modelDate ?? '-'} />}
         {showDatesAndCandidates && <Metric icon={Database} label="類似候補" value={similarValue} />}
-        <Metric icon={History} label="銘柄別の過去一致率" value={accuracy} />
+        <Metric icon={History} label="銘柄別の過去一致率" value={accuracy} detail="参考（この銘柄の過去の予測の結果）" />
         <Metric icon={ShieldCheck} label="全体検証" value={validationValue} detail={validationDetail} />
       </div>
       {(assessment.warnings.length > 0 || assessment.notes.length > 0) && (

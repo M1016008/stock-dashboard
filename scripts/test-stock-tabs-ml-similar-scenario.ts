@@ -92,7 +92,10 @@ assert.match(mlInsights, /\}, \[analysisDate, loadSimilars, market, ticker\]\)/)
   for (const text of ['特徴量基準日', 'モデル学習日', '類似候補', '銘柄別の過去一致率', '全体検証']) assert.ok(full.includes(text), `米国株・商品は今のまま: ${text}`)
   const jp = renderToStaticMarkup(createElement(MlReliabilityStrip, { assessment, showDatesAndCandidates: false }))
   for (const text of ['特徴量基準日', 'モデル学習日', '類似候補']) assert.ok(!jp.includes(text), `日本株は外す: ${text}`)
-  for (const text of ['銘柄別の過去一致率', '60% (6/10)', '全体検証']) assert.ok(jp.includes(text), `日本株も残す: ${text}`)
+  // オーナー 12/30：実際の予測の結果なので出すが、件数と「参考」を必ず添える（米国株・商品も同じ部品）
+  for (const html of [full, jp]) for (const text of ['銘柄別の過去一致率', '60% (6/10 件)', '参考（この銘柄の過去の予測の結果）', '全体検証']) assert.ok(html.includes(text), `残す: ${text}`)
+  const waiting = renderToStaticMarkup(createElement(MlReliabilityStrip, { assessment: { ...assessment, completedPredictions: 0, hitPredictions: 0, historicalAccuracy: null }, showDatesAndCandidates: false }))
+  assert.ok(waiting.includes('実績確定待ち（確定 0 件）') && waiting.includes('参考（'), '確定が無い時も件数と参考')
 }
 
 // 短期チェック：判定と上昇強度は要点、根拠と条件はたたむ部品。自分で API を読まない
@@ -263,7 +266,13 @@ assert.match(projection, /periodLabel: `\$\{activeTab\.label\} \$\{activeTab\.no
 assert.doesNotMatch(slice(usClient, '<ScenarioProjectionChart', '/>'), /showSummaryPanels/)
 // 最上位カードの根拠とスコアの説明に、過去検証の的中率・lift を出さない（日本株の新しい画面だけ。見直し 12/30）
 assert.match(projection, /hideValidation=\{!showSummaryPanels\}/)
-assert.match(projection, /scenario\.evidence\.filter\(\(item\) => !\(hideValidation && item\.startsWith\('過去検証'\)\)\)\.slice\(0, 4\)/)
+assert.match(projection, /^const withoutValidation = \(evidence: string\[\]\) => evidence\.filter\(\(item\) => !item\.startsWith\('過去検証'\)\)$/m)
+assert.match(projection, /const evidence = \(hideValidation \? withoutValidation\(scenario\.evidence\) : scenario\.evidence\)\.slice\(0, 4\)/)
+// オーナー 12/30：新しく作るメモの本文に的中率・lift を入れない（日本株の新しい画面）。前のメモ・context は変えない
+assert.match(slice(projection, 'thesis: [', '].join'), /`根拠: \$\{\(showSummaryPanels \? scenario\.evidence : withoutValidation\(scenario\.evidence\)\)\.join\(' \/ '\)\}`/)
+assert.match(slice(projection, 'context: {', 'const res'), /scoreBreakdown: scenario\.scoreBreakdown,/)
+// オーナー 12/30：スコア寄与の「過去検証」は棒と点を残し、「過去検証を含む」と小さく書く
+assert.match(projection, /値\/上限\{hideValidation && '・過去検証を含む'\}/)
 assert.match(projection, /detail=\{hideValidation && part\.key === 'historical_validation' \? HIT_RATE_HIDDEN_REASON : part\.detail\}/)
 assert.equal((projection.match(/title=\{detail\}/g) ?? []).length, 2, 'ScoreRow の 2 つの形とも')
 // 件数は今の一覧の数（書く形は足さない）

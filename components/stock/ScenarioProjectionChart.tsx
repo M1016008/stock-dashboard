@@ -542,7 +542,8 @@ export function ScenarioProjectionChart({
         thesis: [
           `自動生成: ${scenario.label}`,
           scenario.narrative,
-          `根拠: ${scenario.evidence.join(' / ')}`,
+          // 日本株の新しい画面では、新しく作るメモの本文に過去検証の的中率・lift を入れない（オーナー 12/30。前のメモは変えない）
+          `根拠: ${(showSummaryPanels ? scenario.evidence : withoutValidation(scenario.evidence)).join(' / ')}`,
         ].join('\n'),
         invalidation: scenario.invalidation,
         sourceRangeLabel: `シナリオチャート ${activeTab.label} ${activeTab.note}`,
@@ -767,6 +768,8 @@ function CalibrationStrip({ stats, calibrationDate }: { stats: ProjectionRespons
   )
 }
 
+const withoutValidation = (evidence: string[]) => evidence.filter((item) => !item.startsWith('過去検証'))
+
 function ScoreRow({ part, detail }: { part: ScenarioScoreBreakdown; detail: string }) {
   if (part.availability === 'unavailable') {
     return (
@@ -852,7 +855,7 @@ function LeadScenarioMatrix({
   onSave: () => void
 }) {
   const tone = scenarioTone(scenario.direction, scenario.probabilityRank)
-  const evidence = scenario.evidence.filter((item) => !(hideValidation && item.startsWith('過去検証'))).slice(0, 4)
+  const evidence = (hideValidation ? withoutValidation(scenario.evidence) : scenario.evidence).slice(0, 4)
   return (
     <article className="border bg-white" style={{ borderColor: tone.border }} aria-label={`最上位シナリオ ${scenario.label}`}>
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-2" style={{ borderColor: tone.border, background: tone.bg }}>
@@ -885,7 +888,7 @@ function LeadScenarioMatrix({
           )}
         </section>
         <section className="min-w-0" aria-label="スコア寄与">
-          <h4 className="mb-1.5 text-[11px] font-black text-[var(--text-secondary)]">スコア寄与 <span className="font-semibold text-[var(--text-muted)]">値/上限</span></h4>
+          <h4 className="mb-1.5 text-[11px] font-black text-[var(--text-secondary)]">スコア寄与 <span className="font-semibold text-[var(--text-muted)]">値/上限{hideValidation && '・過去検証を含む'}</span></h4>
           <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
             {scenario.scoreBreakdown.map((part) => <ScoreRow key={`${scenario.id}-${part.key}`} part={part} detail={hideValidation && part.key === 'historical_validation' ? HIT_RATE_HIDDEN_REASON : part.detail} />)}
           </div>
