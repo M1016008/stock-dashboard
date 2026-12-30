@@ -42,7 +42,7 @@ export interface ScreenerReasonComparison {
 }
 
 export interface ScreenerReasonSource {
-  source: 'stock_screening_serving' | 'normalized_financial_facts' | 'financial_forecast_snapshots'
+  source: 'stock_screening_serving' | 'ohlcv_daily' | 'normalized_financial_facts' | 'financial_forecast_snapshots'
   sourceMetric: string
   asOf: string
   sourceDate: string | null
