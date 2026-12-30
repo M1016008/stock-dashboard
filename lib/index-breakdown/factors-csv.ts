@@ -24,9 +24,9 @@ export interface FactorTable {
 }
 
 export function parseFactorsCsv(text: string): FactorTable {
-  // 最後の行は、コードらしい列も無く、数の列も 2 つ（コードと係数）に足りないときだけ注意書きとして飛ばす。
-  const { header, rows, noticeSkipped } = csvDataLines(text, (cells, names) =>
-    /^[0-9A-Z]{4,5}$/i.test(cells[names.indexOf(FACTOR_CSV_COLUMNS.code)] ?? '') || countNumericCells(cells) >= 2)
+  // 最後の行は、対象日付もコードらしい列も無く、数の列も 2 つに足りないときだけ注意書きとして飛ばす（日付だけ残った行は止める、Codex）。
+  const { header, rows, noticeSkipped } = csvDataLines(text, (cells, names) => normalizeCsvDate(cells[names.indexOf(FACTOR_CSV_COLUMNS.date)] ?? '') !== null
+    || /^[0-9A-Z]{4,5}$/i.test(cells[names.indexOf(FACTOR_CSV_COLUMNS.code)] ?? '') || countNumericCells(cells) >= 2)
   const codeIndex = header.indexOf(FACTOR_CSV_COLUMNS.code)
   const factorIndex = header.indexOf(FACTOR_CSV_COLUMNS.factor)
   const dateIndex = header.indexOf(FACTOR_CSV_COLUMNS.date)

@@ -54,6 +54,7 @@ function csvChecks(): void {
   assert.equal(parseFactorsCsv(factorCsv(200)).asOf, '2026-12-25')
   assert.throws(() => parseFactorsCsv(`${factorCsv(200)}\n2026/12/24,29990,1\n`), /対象日付が 1 つではありません: 2026-12-24, 2026-12-25/)
   assert.throws(() => parseFactorsCsv(factorCsv(200, '', '2026/13/01')), /対象日付が読めません/)
+  assert.throws(() => parseFactorsCsv(factorCsv(200, '"2026/12/24"')), /銘柄コードが読めません/) // 日付だけ残った最後の行は飛ばさない
   for (const last of ['2026/12/25,ABCD0,1.5', 'x,1.5,2']) assert.throws(() => parseFactorsCsv(factorCsv(200, last)), /銘柄コードが読めません/)
 }
 
