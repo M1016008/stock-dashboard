@@ -209,3 +209,4 @@
 | 2026-12-30 | `components/stock/tabs/ml/key-points.ts:45-47`・`scenario/ScenarioKeyPoints.tsx`・`StockMlInsights`（S4d） | 日付を替えて読みが失敗した時・読み込み中に、ML・シナリオの要点が前の日付の値のまま。最新の日で ML の読みが失敗しても「該当する銘柄はありません」と出る（部品が前の値を消さず、失敗を持たない。前からの形）（別の agent の見直し・Codex 1 周目。類似局面の同業の数は fc56d97 の後に直した） | 部品ごとの直しになる。S4 の 4 本が入った後に、on〜 のキーの形と一緒に |
 | 2026-12-30 | `components/stock/tabs/scenario/ScenarioKeyPoints.tsx:53-54`・`TradeScenarioNotebook.tsx:237`（S4d） | メモの保存に失敗すると、要点が「シナリオメモを読めませんでした」と出る（保存と読みの失敗が同じ error）（見直し） | 小さい。メモの部品の直しと一緒に |
 | 2026-12-30 | `components/stock/HistoricalAnalogExplorer.tsx:634-698`（S4d） | 過去の近い局面を検索中に日付を替えると、前の検索の結果が後から入ることがある（推測、前からの形）（見直し） | 取り消しを足す直しは部品の直し |
+| 2026-12-30 | `components/stock/tabs/ml/ShortTermCheck.tsx:252`（S4d） | `noInputs` は応答の有無だけを見るので、読めたが中身が空（latest: null・similars: []）の時は要点に「中立」が残り得る（Codex 2 周目、できれば） | 読めなかった時は直った。空の応答の見分けは、判定に使う値の有無で決める直しとして画像を見てから |
