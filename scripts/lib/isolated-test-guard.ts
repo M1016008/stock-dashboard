@@ -18,9 +18,23 @@ function assertNoLink(file: string, script: string): void {
   if (stat && (stat.isSymbolicLink() || stat.nlink > 1)) throw new Error(`${script} refuses ${file}: a link or a second name of another file`)
 }
 
+/**
+ * The nearest folder that exists, by its real path, is inside the root, and no link to a missing place is on the way. Checked
+ * before any folder is made, so a refused path makes nothing outside the root, not even through a link (12/30, ②-3 Codex 1).
+ */
+function assertInsideRoot(file: string, realRoot: string, script: string): void {
+  let folder = path.dirname(path.resolve(file))
+  while (!fs.existsSync(folder) && path.dirname(folder) !== folder) {
+    if (fs.lstatSync(folder, { throwIfNoEntry: false })) throw new Error(`${script} refuses ${file}: a link to a missing place`)
+    folder = path.dirname(folder)
+  }
+  if (!fs.realpathSync(folder).startsWith(realRoot + path.sep)) throw new Error(`${script} refuses ${file}: outside the isolated test root`)
+}
+
 export function assertIsolatedTestDatabase(dbPath: string | undefined, script: string): { root: string; db: string; folder: string } {
   const realRoot = isolatedTestRoot(script)
   if (!dbPath) throw new Error(`Run with npm run -s ${script} (the isolated test runtime)`)
+  assertInsideRoot(dbPath, realRoot, script)
   fs.mkdirSync(path.dirname(dbPath), { recursive: true })
   const folder = fs.realpathSync(path.dirname(dbPath))
   if (!folder.startsWith(realRoot + path.sep)) throw new Error(`${script} refuses ${dbPath}: outside the isolated test root`)
@@ -33,10 +47,7 @@ export function assertIsolatedTestDatabase(dbPath: string | undefined, script: s
  * folder is made: the nearest folder that exists, by its real path, is inside the root, and the file is no link or second name.
  */
 export function assertIsolatedTestFile(file: string, script: string): string {
-  const realRoot = isolatedTestRoot(script)
-  let folder = path.dirname(path.resolve(file))
-  while (!fs.existsSync(folder) && path.dirname(folder) !== folder) folder = path.dirname(folder)
-  if (!fs.realpathSync(folder).startsWith(realRoot + path.sep)) throw new Error(`${script} refuses ${file}: outside the isolated test root`)
+  assertInsideRoot(file, isolatedTestRoot(script), script)
   assertNoLink(file, script)
   return file
 }
