@@ -174,6 +174,8 @@
 | 2026-12-30 | `components/stock/tabs/EarningsTab.tsx:112`（S4c） | 決算・材料のタブの過去の日の注意が「会社四季報の数字と記事は…」のまま。四季報の数字は財務のタブへ移したので、このタブには記事しか無い（別の agent の見直し） | 文は S4a の試験（`scripts/test-stock-tabs.ts` §8）が固めている。試験と一緒に文を直す。S4c の後に |
 | 2026-12-30 | `scripts/test-stock-tabs-holders-earnings-fundamental.ts`（S4c） | 試験の足りない所：onRevisions・onData を正規表現だけで見る（描いて呼ばれ方を見ていない）、財務の要点（ボタン・押した後の移り方）を描いて試していない、決算の推定・参考・本日・経過・前回だけの場合が無い、日数が今日の日付に頼る（2099 年の日付で避けている）、増減の丸め（0 に丸まる値の符号）を試していない（別の agent の見直し） | 今の試験は要点の文・理由・並びを確かめている。部品を描く試験の形（effect を動かす）を決めるときにまとめて足す。S4c の後に |
 | 2026-12-30 | `components/stock/tabs/EarningsTab.tsx:88`・`FinancialPerformanceTimeline.tsx:158`（S4c） | 日付を替えた直後の 1 回の描画だけ、親の予想修正が前の日の値のまま（次の描画で「読み込み中」）（Codex 1 周目） | 見えるのは 1 回の描画だけ。キーで合わせる形は、S4b・S4d の on〜 と一緒に決める |
+| 2026-12-30 | `components/stock/FinancialPerformanceTimeline.tsx:134-160`（S4c） | 前の予想が 0 の項目は修正率が null なので、0 から変わっても比べた数にも修正にも入らない（ほかが据え置きなら「修正なし」）（Codex 2 周目、できれば） | 前の予想が 0 の会社予想はまれ。率を出せない修正の出し方（「修正あり（率は出せない）」など）は画像を見てから |
+| 2026-12-30 | `components/stock/tabs/earnings/earnings-summary.ts:47`・`EarningsTab.tsx:91`（S4c） | 銘柄を替えた直後の 1 回の描画だけ、前の決算日が残り得る（前の値を消すのが effect の中のため）（Codex 2 周目、できれば） | 見えるのは 1 回の描画だけ。銘柄を替えるとページが作り直される見込み。キーで合わせる形は on〜 と一緒に |
 
 ## S4d（ML予測・類似局面・シナリオ）
 | 2026-12-28 | `lib/detailed-financial-foundation.ts` の `accounts_receivable`（売上債権。PR-B #198 の 149 通の数え直しで見つけた） | 4771（S100YIXJ）と 276A（S100ZJXT）は、本表の行が「売掛金及び契約資産」（`AccountsReceivableTradeAndContractAssets`）なのに、注記の売掛金（`AccountsReceivableTrade`、区分なしの context）を `accounts_receivable` に読んでいるように見える（オーナー 12/28） | 今ある指標（売上債権・回転日数など）の値が変わるので、この PR では直さない（オーナー 12/28）。お金の流れの図は、この 2 社の売上債権を「本表に行はあるが、読めていない」とし、合計も回転日数も出さない。直すなら、上の FLOW-A7 の行と同じく、本表の行の要素を名前の順位より先に選ぶ |
