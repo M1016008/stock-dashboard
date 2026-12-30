@@ -25,7 +25,7 @@ const without = (...gone: number[]) => full.filter((_, i) => !gone.includes(i))
 const withClose = (at: number, close: number) => full.map((r, i) => (i === at ? row(r.date, close) : r))
 const ok = (value: number): SessionReturn => ({ value, reason: null })
 const ng = (reason: string): SessionReturn => ({ value: null, reason })
-const base20Missing = ng(`20営業日前（${S[49]}）の終値がありません`)
+const base20Missing = ng(`${S[49].slice(5).replace('-', '/')} の終値なし`)
 
 const returnCases: [string, SummaryOhlcvRow[], string[], string | null, number, SessionReturn][] = [
   ['5日', full, S, A, 5, ok(25)],
@@ -37,20 +37,22 @@ const returnCases: [string, SummaryOhlcvRow[], string[], string | null, number, 
   ['途中の売買停止は飛ばさない', without(52, 53, 54, 55, 56, 57), S, A, 20, ok(50)],
   ['n 日前に行が無い（前の日で埋めない）', without(49), S, A, 20, base20Missing],
   ['n 日前に行が無くても 5 日は出る', without(49), S, A, 5, ok(25)],
-  ['基準日に行が無い（売買停止）', without(69), S, A, 5, ng(`${A} の終値がありません`)],
-  ['営業日が 20 本だけ', full, S.slice(50), A, 20, ng('20営業日前までの値がありません')],
+  ['基準日に行が無い（売買停止）', without(69), S, A, 5, ng(`${A.slice(5).replace('-', '/')} の終値なし`)],
+  ['営業日が 20 本だけ', full, S.slice(50), A, 20, ng('20営業日前の値なし')],
   ['営業日がちょうど 21 本', full, S.slice(49), A, 20, ok(50)],
-  ['基準日が営業日に無い（週末）', full, S, WEEKEND, 5, ng(`${WEEKEND} の終値がありません`)],
+  ['基準日が営業日に無い（週末）', full, S, WEEKEND, 5, ng(`${WEEKEND.slice(5).replace('-', '/')} の終値なし`)],
   ['n 日前の終値 0', withClose(49, 0), S, A, 20, base20Missing],
   ['n 日前の終値が負', withClose(49, -5), S, A, 20, base20Missing],
-  ['基準日の終値 0 は値なし（表の SQL と同じ、#204 の c59954c）', withClose(69, 0), S, A, 20, ng(`${A} の終値がありません`)],
-  ['基準日の終値 NaN', withClose(69, Number.NaN), S, A, 20, ng(`${A} の終値がありません`)],
-  ['基準日が分からない', full, S, null, 20, ng('基準の営業日が分かりません')],
+  ['基準日の終値 0 は値なし（表の SQL と同じ、#204 の c59954c）', withClose(69, 0), S, A, 20, ng(`${A.slice(5).replace('-', '/')} の終値なし`)],
+  ['基準日の終値 NaN', withClose(69, Number.NaN), S, A, 20, ng(`${A.slice(5).replace('-', '/')} の終値なし`)],
+  ['基準日が分からない', full, S, null, 20, ng('基準の日が不明')],
   // 営業日と基準日を 2 回に分けて読み、間に日が足された形。表の SQL は行のある日を数えるので、基準日を入れる
   ['営業日に基準日が無いが行はある', full, S.slice(0, 69), A, 5, ok(25)],
 ]
 for (const [label, rows, sessions, anchor, n, expected] of returnCases) {
   assert.deepEqual(sessionReturn(rows, sessions, anchor, n), expected, label)
+  // 理由は値の下に 1 行で出す（幅 11 字。長い文は 3 行に折れていた、オーナー 12/30）
+  if (expected.reason) assert.ok([...expected.reason].length <= 11, `${label}: ${expected.reason}`)
 }
 
 // 表の 20日騰落と同じ数え方かを :memory: の SQLite で確かめる。出どころは T4（#204、c59954c）の app/api/screener/route.ts:
@@ -102,7 +104,7 @@ async function parity(): Promise<number> {
   // 営業日が 21 本に満たない日は、表もここも値なし（#204 の d5f31ae の前は、表だけ一番古い日で数えていた）
   const short = (await client.execute({ sql: tableSql(20), args: [S[10], S[10]] })).rows[0]
   assert.equal(short.ret, null)
-  assert.deepEqual(sessionReturn(full, sessions, S[10], 20), ng('20営業日前までの値がありません'))
+  assert.deepEqual(sessionReturn(full, sessions, S[10], 20), ng('20営業日前の値なし'))
   // 基準日の終値が 0 円の日も、表もここも値なし（−100% にしない。#204 の c59954c）
   const zero = (await client.execute({ sql: tableSql(20), args: [S[49], S[49]] })).rows.find((r) => r.ticker === 'D')
   assert.equal(zero?.ret, null)
