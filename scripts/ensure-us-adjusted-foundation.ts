@@ -17,6 +17,7 @@ import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { fullGenerationMetadata, incrementalProblems, readGenerationMeta, usDerivedRules } from '@/lib/us-derived-generation'
 import { usFoundationPaths } from '@/lib/us-weekly-paths'
+import { clearLedgerEnd, foundationBaselines, ledgerIncomplete, ledgerPricesCopying, markLedgerPricesRewritten } from '@/lib/us-weekly-ledger'
 import { and, eq } from 'drizzle-orm'
 
 const {
@@ -413,9 +414,12 @@ async function resumableAdjustedShadowExists(): Promise<boolean> {
       `SELECT MAX(date) AS date FROM market_ohlcv_daily WHERE market = 'US'`,
     ),
   ])
+  // #221 r2 check 2: a stop inside the copy can leave the latest date written (its latest sync comes first) and the basis of
+  // the seed: the copy must run again.
   return basis === US_ADJUSTED_PRICE_BASIS
     && shadowDate != null
     && shadowDate === source?.date
+    && !(await ledgerPricesCopying(adjustedShadowDbPath))
 }
 
 async function seedAdjustedAnalyticsShadow(): Promise<boolean> {
@@ -630,11 +634,15 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     console.log(`US adjusted foundation: resuming validated shadow generation ${adjustedShadowDbPath}`)
   } else {
     await onStage('analytics_copy')
+    // #221 r2 3: the copy rewrites the prices in this file in place; no step's record or checkpoint of before may pass after it
+    // (before: a stop inside the copy; after: the copy itself).
+    if (fs.existsSync(adjustedShadowDbPath)) await markLedgerPricesRewritten(adjustedShadowDbPath, 'copying')
     await runNpm('batch:us-analytics-db', {
       US_ANALYTICS_DB_PATH: adjustedShadowDbPath,
       US_ANALYTICS_REBUILD_PRICE_BASIS: '1',
       US_ANALYTICS_NATIVE_CHUNK: process.env.US_FOUNDATION_ANALYTICS_CHUNK ?? '100',
     })
+    await markLedgerPricesRewritten(adjustedShadowDbPath, 'copied')
   }
   await onStage('validation')
   await runNpm('batch:us-analytics-validate', {
@@ -648,11 +656,17 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
     analyticsMetadataValue(adjustedShadowDbPath, 'derived_price_date'),
   ])
   if (derivedBasis !== US_ADJUSTED_PRICE_BASIS || derivedPriceDate !== priceDate) {
-    const [extremaBaselineExists, derivedBaselineExists, physicsLabelBaselineExists] = await Promise.all([
-      adjustedForwardExtremaBaselineExists(adjustedShadowDbPath),
-      reusableAdjustedDerivedBaselineExists(adjustedShadowDbPath),
-      reusablePhysicsLabelBaselineExists(adjustedShadowDbPath),
-    ])
+    // #221 r2 1: as found at this file's first start; a start again keeps them (a stopped run's rows are no baseline).
+    const baselines = await foundationBaselines(adjustedShadowDbPath, async () => {
+      const [extrema, derived, physicsLabel] = await Promise.all([
+        adjustedForwardExtremaBaselineExists(adjustedShadowDbPath),
+        reusableAdjustedDerivedBaselineExists(adjustedShadowDbPath),
+        reusablePhysicsLabelBaselineExists(adjustedShadowDbPath),
+      ])
+      return { extrema, derived, physicsLabel }
+    })
+    const { extrema: extremaBaselineExists, derived: derivedBaselineExists, physicsLabel: physicsLabelBaselineExists } = baselines
+    if (baselines.kept) console.log('US adjusted foundation: keeping the baselines found at this file\'s first start (a start again)')
     const extremaRecalcDays = extremaBaselineExists
       ? (process.env.US_FOUNDATION_EXTREMA_RECALC_DAYS ?? '201')
       : '0'
@@ -670,6 +684,7 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
       console.log('US adjusted foundation: full-history physics labels are missing; building the one-time baseline')
     }
     await onStage('features_models')
+    await clearLedgerEnd(adjustedShadowDbPath)
     await runNpm('batch:us-ml-full-history', {
       US_ANALYTICS_DB_PATH: adjustedShadowDbPath,
       US_ML_FULL_START_DATE: '1900-01-01',
@@ -712,7 +727,12 @@ async function buildAdjustedShadow(onStage: (stage: FoundationStage) => Promise<
       US_ML_SKIP_PHYSICS_CANDIDATES: '0',
       US_ML_SKIP_INSIGHTS: '0',
       US_ML_SKIP_SHORT_LABELS: '0',
+      // report-15 3-2: the steps done are kept in the .building; started again, the run goes on after them.
+      US_ML_STEP_LEDGER: '1',
     })
+    // Codex 4: exit 0 is not enough (a run that finds another US ML job active does nothing and exits 0).
+    const unfinished = await ledgerIncomplete(adjustedShadowDbPath, priceDate)
+    if (unfinished) throw new Error(`US adjusted foundation: the full-history ML did not finish in ${adjustedShadowDbPath} (${unfinished})`)
     await writeAnalyticsMetadata(adjustedShadowDbPath, 'derived_price_basis', US_ADJUSTED_PRICE_BASIS)
     await writeAnalyticsMetadata(adjustedShadowDbPath, 'derived_price_date', priceDate)
     // The record the weekly's short path compares with (lib/us-derived-generation.ts): this full generation's date and rules.

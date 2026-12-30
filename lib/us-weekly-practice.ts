@@ -3,6 +3,7 @@
 // report-15 10-5・13-2・13-3: the places of the practice of the last part of the US full-history weekly (practice root, copies),
 // and the validate's rule for an expected date given from outside (US_ANALYTICS_EXPECTED_DATE_SOURCE).
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 import {
@@ -13,8 +14,12 @@ import { expectedLatestUsTradingDate, isUsMarketTradingDate } from '@/lib/server
 import { usFoundationPaths } from '@/lib/us-weekly-paths'
 
 export { PRACTICE_ROOT_MARKER }
-/** The only accepted US_ANALYTICS_EXPECTED_DATE_SOURCE for now; weekly-frozen comes with its checks (report-15 part 6, 13-3 4). */
+/** The two accepted US_ANALYTICS_EXPECTED_DATE_SOURCE values: the practice entry's, and the weekly's (report-15 5-1, 13-3 4). */
 export const PRACTICE_ENTRY_SOURCE = 'practice-entry'
+export const WEEKLY_FROZEN_SOURCE = 'weekly-frozen'
+/** The US expected date the weekly froze: the JST week (its Sunday), the date and when. */
+export type FrozenUsDate = { week: string; date: string; frozenAt: string }
+const FROZEN_MAX_DAYS = 7
 
 export type PracticePlaces = {
   root: string; analytics: string; building: string; analog: string; analogBuilding: string; source: string; record: string
@@ -144,6 +149,44 @@ export function checkPracticePlaces(
   return places
 }
 
+/** The weekly's state file (scripts/run-weekly-optimization.ts), where it keeps the date it froze. */
+export function weeklyStatePath(): string {
+  return path.join(os.homedir(), 'Library', 'Application Support', 'StockBoard', 'weekly-optimization-state.json')
+}
+
+/** The JST week of `now`, as the date of its Sunday (the weekly's run key and its frozen date use it). */
+export function currentJstWeek(now = new Date()): string {
+  const formatted = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+  const date = new Date(`${formatted}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() - date.getUTCDay())
+  return date.toISOString().slice(0, 10)
+}
+
+/**
+ * Why a frozen date may not be used (null: it may): it must be a US trading date 0 to 7 days before `clock`, the latest US
+ * trading date by the wall clock (expectedLatestUsTradingDate). The week is checked by freezeUsExpectedDate, not here.
+ */
+function frozenProblem(date: string, clock: string): string | null {
+  if (!isUsMarketTradingDate(date)) return `${date} is not a US trading date`
+  const days = (Date.parse(`${clock}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000
+  return days >= 0 && days <= FROZEN_MAX_DAYS ? null : `${date} is ${days} days before the wall clock's ${clock} (0 to ${FROZEN_MAX_DAYS})`
+}
+
+/**
+ * report-15 5-1 and Codex 5: the date the weekly's US validates compare with. Frozen at the week's first start; a start again
+ * in the same JST week keeps it whatever its run key, while it is within 7 days of the latest US trading date by the wall clock.
+ * Otherwise that date.
+ */
+export function freezeUsExpectedDate(previous: FrozenUsDate | undefined, now = new Date()): FrozenUsDate & { line: string } {
+  const clock = expectedLatestUsTradingDate(now)
+  const week = currentJstWeek(now)
+  const problem = !previous ? 'none frozen' : previous.week !== week ? `frozen in the week of ${previous.week}` : frozenProblem(previous.date, clock)
+  if (previous && !problem) {
+    return { ...previous, line: `US expected date ${previous.date} frozen at ${previous.frozenAt} (this week's first start); wall clock ${clock}` }
+  }
+  return { week, date: clock, frozenAt: now.toISOString(), line: `US expected date ${clock} frozen now from the wall clock (${problem})` }
+}
+
 /**
  * report-15 13-2・13-3: the validate's expected date. A given date needs its source (practice-entry), is a US trading date, and
  * is used only inside the isolated runtime on a database that is no production place. A missing source stops the validate: it
@@ -154,11 +197,20 @@ export function usExpectedDate(dbPath: string, env: NodeJS.ProcessEnv = process.
   const date = env.US_ANALYTICS_EXPECTED_DATE?.trim() ?? ''
   const source = env.US_ANALYTICS_EXPECTED_DATE_SOURCE?.trim() ?? ''
   if (!date && !source) return { date: clock, line: `expected date ${clock} from the wall clock` }
-  if (!date || source !== PRACTICE_ENTRY_SOURCE) {
-    throw new Error(`US_ANALYTICS_EXPECTED_DATE=${date || '(none)'} needs US_ANALYTICS_EXPECTED_DATE_SOURCE=${PRACTICE_ENTRY_SOURCE} `
-      + `(given: ${source || 'none'}); not falling back to the wall clock`)
+  if (!date || (source !== PRACTICE_ENTRY_SOURCE && source !== WEEKLY_FROZEN_SOURCE)) {
+    throw new Error(`US_ANALYTICS_EXPECTED_DATE=${date || '(none)'} needs US_ANALYTICS_EXPECTED_DATE_SOURCE=${PRACTICE_ENTRY_SOURCE} or `
+      + `${WEEKLY_FROZEN_SOURCE} (given: ${source || 'none'}); not falling back to the wall clock`)
   }
   assertUsTradingDate(date)
+  if (source === WEEKLY_FROZEN_SOURCE) {
+    // 13-3 4: only the date the weekly wrote in its state at the week's first start, within 7 days of the latest US trading date
+    // by the wall clock.
+    let frozen: FrozenUsDate | undefined
+    try { frozen = (JSON.parse(fs.readFileSync(weeklyStatePath(), 'utf8')) as { usExpectedDate?: FrozenUsDate }).usExpectedDate } catch { frozen = undefined }
+    const problem = frozen?.date !== date ? `the weekly's state holds ${frozen?.date ?? 'no frozen date'}` : frozenProblem(date, clock)
+    if (problem) throw new Error(`${WEEKLY_FROZEN_SOURCE} ${date} refused (${problem}); not falling back to the wall clock`)
+    return { date, line: `expected date ${date} frozen by the weekly at ${frozen!.frozenAt}; wall clock ${clock}` }
+  }
   const scope = env.STOCKBOARD_RUNTIME_SCOPE ? assertIsolatedRuntimeEnvironment(env) : null
   if (scope !== 'development' && scope !== 'test') throw new Error(`${PRACTICE_ENTRY_SOURCE} is accepted inside the isolated runtime only`)
   const hit = productionHit(resolveThroughExistingAncestor(dbPath), productionPlaces(env), env)

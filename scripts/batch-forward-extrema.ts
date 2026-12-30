@@ -98,6 +98,9 @@ function buildCheckpointSignature(codes: string[], latestDate: string | null): s
     writeModelLabels: WRITE_MODEL_LABELS,
     horizons: HORIZONS,
     tickers: codes,
+    // #221 1: run by the US full history's step ledger (lib/us-weekly-ledger.ts), the checkpoint is its record's: another
+    // signature (the ledger runs the step again) uses none of it. Without the ledger the signature is as before.
+    ...(process.env.US_ML_LEDGER_SIGNATURE ? { ledger: process.env.US_ML_LEDGER_SIGNATURE } : {}),
   })
   return createHash('sha256').update(payload).digest('hex').slice(0, 24)
 }

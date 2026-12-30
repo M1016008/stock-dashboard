@@ -44,6 +44,7 @@ export const US_DERIVED_NOT_RULES: Record<string, string> = {
   'lib/storage/guarded-libsql-client.ts': 'a connection with storage checks',
   'lib/storage/sqlite-cli-read.ts': 'read-only queries through sqlite3',
   'lib/system/memory-guard.ts': 'the memory watch',
+  'lib/us-weekly-ledger.ts': 'which steps a resumed run skips (report-15 3-2), not how a step computes',
 }
 export const US_GENERATION_KEYS = [
   'ohlcv_price_basis', 'derived_price_basis', 'derived_price_date', 'analog_index_price_basis', 'analog_index_price_date',
@@ -55,10 +56,10 @@ type Read = (sql: string, args?: InValue[]) => Promise<Array<Record<string, unkn
 
 const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
 
-const IMPORT = /\b(?:import|export)\s[^'"]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)|\brequire\(\s*['"]([^'"]+)['"]\s*\)/g
+export const IMPORT = /\b(?:import|export)\s[^'"]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)|\brequire\(\s*['"]([^'"]+)['"]\s*\)/g
 
 /** A project file an import names ('@/…' or relative); packages and node: are left out. Not found: `<path>.ts` (it reads as missing). */
-function importedFile(root: string, from: string, spec: string): string | null {
+export function importedFile(root: string, from: string, spec: string): string | null {
   const base = spec.startsWith('@/') ? spec.slice(2) : spec.startsWith('.') ? path.join(path.dirname(from), spec) : null
   if (base == null) return null
   return ['.ts', '.tsx', '', '/index.ts', '.js'].map((ext) => path.normalize(base + ext)).find((file) => fs.statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()) ?? path.normalize(`${base}.ts`)
