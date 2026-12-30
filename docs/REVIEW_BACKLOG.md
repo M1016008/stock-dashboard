@@ -169,6 +169,7 @@
 | 2026-12-30 | `Ma25mMonitorSummary.tsx:137-138`・要点 3 の 20日変化・`PhysicalMomentumSection.tsx:317・351-353`（S4b） | 小数を丸めると「+0.00」になる値が赤・青のまま。PMS の線と各日の値は 0.00 でも赤（別の agent の見直し） | 数字の色の決まり（丸めた後の字で色を決める）を、ほかのタブとまとめて直す |
 | 2026-12-30 | `components/stock/tabs/sma/SmaKeyPoints.tsx:108-112`・`chart/ChartKeyPoints.tsx`（S4b） | 75日線・300日線が無い理由を書かない。前の「市場データ」の欄の基準日（technicals.asOfDate）が出ない（見直し） | 小さい。画像を見てから |
 | 2026-12-30 | `scripts/test-stock-tabs-sma-chart.ts`・`scripts/test-stock-decision-summary.ts:206`（S4b） | onClusters の切り替わりと MaStateRows を描いて試していない。`indexOf('function LedgerItem')` が -1 で後ろを全部読んでいる（見直し） | 試験だけの直し。S4 の 4 本が入った後にまとめる |
+| 2026-12-30 | `components/stock/tabs/sma/SmaKeyPoints.tsx:146`（S4b） | 前の日のスコア行を使う時も、市場内の順位・直近の向き・20日変化は最新の側の値から作ることがあり、「スコアは MM/DD の値」の横に別の日の値が並び得る（Codex 2 周目、できれば） | 最新の行に PMS だけある日に限る。基準日を分けて書くかは画像を見てから |
 
 ## S4c（大口投資家・決算・材料・財務）
 
