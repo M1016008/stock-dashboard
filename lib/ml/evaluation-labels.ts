@@ -10,6 +10,14 @@ export function evaluationDirectionLabel(direction: string | null | undefined): 
   return direction || '-'
 }
 
+// The word before 「モデル」 in the model list of /backtest. A wait model is not a down model (found-issues 22, owner 12/30 ②-13).
+export function modelDirectionWord(direction: string | null | undefined): string {
+  if (direction === 'up') return '上昇'
+  if (direction === 'down') return '下落'
+  if (direction === 'wait') return '見送り候補'
+  return direction || '-'
+}
+
 export function evaluationModelKind(modelType: string | null | undefined): 'classic' | 'physics' | 'objective' | 'other' {
   const value = modelType ?? ''
   if (value.includes('_objective_')) return 'objective'

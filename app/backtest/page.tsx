@@ -24,7 +24,7 @@ import { MarginBadges } from '@/components/ui/MarginBadges'
 import { BacktestHighlightChart, type HighlightChartPoint } from '@/components/charts/BacktestHighlightChart'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
-import { evaluationDirectionLabel, evaluationModelKind, evaluationWindowWords } from '@/lib/ml/evaluation-labels'
+import { evaluationDirectionLabel, evaluationModelKind, evaluationWindowWords, modelDirectionWord } from '@/lib/ml/evaluation-labels'
 import { StageCode } from '@/components/ui/StageCode'
 
 type DateOption = {
@@ -214,7 +214,7 @@ type MlModelStatus = {
   models: Array<{
     modelName: string
     modelType: string
-    direction: 'up' | 'down'
+    direction: 'up' | 'down' | 'wait'
     horizonDays: number
     trainedAt: number | string | null
     metrics: {
@@ -1260,7 +1260,7 @@ export default function BacktestPage() {
                     <span className="bt-rank-no">{model.horizonDays}</span>
                     <div>
                       <strong style={{ color: 'var(--color-brand-900)', textAlign: 'left' }}>
-                        {model.direction === 'up' ? '上昇' : '下落'}モデル
+                        {modelDirectionWord(model.direction)}モデル
                       </strong>
                       <p>
                         {model.metrics.trainStartDate ?? '2008-05-07'}〜{model.metrics.trainEndDate ?? '-'}

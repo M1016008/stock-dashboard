@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { assessMlReliability } from '@/lib/ml/reliability'
 import { summarizeJpMlReliabilityStatus } from '@/lib/ml/reliability-status'
 import {
@@ -7,6 +8,7 @@ import {
   lastValidatedDate,
   summarizeEvaluationWindow,
   evaluationWindowWords,
+  modelDirectionWord,
 } from '@/lib/ml/evaluation-labels'
 
 const healthy = assessMlReliability({
@@ -211,5 +213,12 @@ assert.equal(evaluationModelKind('ma_stage_up_h5_v1'), 'other')
   assert.match(assessMlReliability({ ...base, evaluationComputedDate: '2026-12-27', validationStartDate: '2025-01-01', validationEndDate: '2025-12-31', validationMixed: true }).notes.join(' '),
     /2026-12-27（最新）に計算（検証の区切りの範囲2025-01-01〜2025-12-31）/)
 }
+
+// /backtest's model list called every non-up model 「下落モデル」, wait models too (found-issues 22, before #216: app/backtest/page.tsx:1256).
+assert.equal(modelDirectionWord('up'), '上昇')
+assert.equal(modelDirectionWord('down'), '下落')
+assert.equal(modelDirectionWord('wait'), '見送り候補')
+assert.equal(modelDirectionWord('sideways'), 'sideways')
+assert.doesNotMatch(fs.readFileSync('app/backtest/page.tsx', 'utf8'), /direction === 'up' \? '上昇' : '下落'\}モデル/)
 
 console.log('ML reliability tests passed')
