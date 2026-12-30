@@ -76,7 +76,7 @@ function unavailableEvidenceLabel(item: string): string {
 }
 
 function actionClasses(action: UsTradeWorkbenchAction): string {
-  if (action === 'buy_candidate') return 'border-emerald-300 bg-emerald-50 text-emerald-800'
+  if (action === 'buy_candidate') return 'border-red-300 bg-red-50 text-red-700'
   if (action === 'downside_watch') return 'border-blue-300 bg-blue-50 text-blue-800'
   if (action === 'watch') return 'border-amber-300 bg-amber-50 text-amber-800'
   return 'border-slate-300 bg-slate-50 text-slate-600'
@@ -201,7 +201,7 @@ function CandidateCard({ candidate }: { candidate: UsTradeWorkbenchCandidate }) 
                 <div className="text-[12px] font-black text-[var(--color-brand-900)]">買い指値下書き</div>
                 <p className="mt-1 text-[11px] font-semibold text-[var(--color-text-tertiary)]">発注機能ではありません。</p>
               </div>
-              <span className={`rounded-[3px] border bg-white px-2 py-1 text-[11px] font-black ${draft.valid ? 'border-emerald-300 text-emerald-800' : 'border-slate-300 text-slate-600'}`}>
+              <span className={`rounded-[3px] border bg-white px-2 py-1 text-[11px] font-black ${draft.valid ? 'border-red-300 text-red-700' : 'border-slate-300 text-slate-600'}`}>
                 {draft.valid ? '作成可' : '参考のみ'}
               </span>
             </div>
