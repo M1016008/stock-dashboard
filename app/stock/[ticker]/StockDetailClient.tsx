@@ -19,13 +19,13 @@ import {
   Users,
   WalletCards,
 } from 'lucide-react'
-import { MarketBadge } from '@/components/ui/MarketBadge'
 import { MarginBadges } from '@/components/ui/MarginBadges'
-import { PriceDisplay } from '@/components/ui/PriceDisplay'
 import { CandlestickChart } from '@/components/charts/CandlestickChart'
 import { PerformanceCard } from '@/components/stock/PerformanceCard'
 import { EarningsCard } from '@/components/stock/EarningsCard'
-import { WatchlistButton } from '@/components/ui/WatchlistButton'
+import { StockSummaryCard } from '@/components/stock/StockSummaryCard'
+import { StockChartStagePanels, useStockFirstScreenData } from '@/components/stock/StockChartStagePanels'
+import { formatPrice as formatSummaryPrice, formatSignedPercent, formatSignedPrice, signedTextTone } from '@/lib/stock-summary'
 import { Notice } from '@/components/ui/EmptyState'
 import { StageTimeline, type StageTimelineSnapshot } from '@/components/stock/StageTimeline'
 import { SmaDynamicsSection } from '@/components/stock/sma-dynamics/SmaDynamicsSection'
@@ -288,6 +288,12 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
   const [analysisReview, setAnalysisReview] = useState<StockAnalysisReview | null>(null)
   const [activeTab, setActiveTab] = useState<StockDetailTab>('overview')
   const [fundamentalTab, setFundamentalTab] = useState<FundamentalTab>('summary')
+  // タブを押した・画面の中のリンク・戻る進むでタブが変わった後だけ、タブまで縦にも動かす（開いたときの URL のハッシュでは動かさない）
+  const revealTabRef = useRef(false)
+  const [summaryOutOfView, setSummaryOutOfView] = useState(false)
+  // 最初の画面の「すべて見る」→ チャートのタブのステージの変遷まで動かす（動かし終えたら false）
+  const [stageTimelineFocus, setStageTimelineFocus] = useState(false)
+  const finishStageTimelineFocus = useCallback(() => setStageTimelineFocus(false), [])
 
   const hardcoded = findTicker(ticker)
 
@@ -348,6 +354,9 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
 
   const displayCode = ticker.replace('.T', '')
   const name = smaster?.name ?? hardcoded?.name ?? quote?.name ?? '---'
+  // /api/history（カード・チャート）と /api/stage-history（6ステージ・帯・概要のタブ）は、ここで 1 回ずつ読む
+  const firstScreen = useStockFirstScreenData(displayCode, analysisDate, analysisParamsReady)
+  const latestStage = firstScreen.stage.status === 'ready' ? firstScreen.stage.entries.at(-1) ?? null : null
   const displayedQuote = useMemo<StockQuote | null>(() => {
     if (!analysisParamsReady) return null
     if (!analysisDate) return quote
@@ -396,14 +405,19 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
     }
     readTab()
     recordRecentSymbol({ market: 'JP', ticker: displayCode, name: name === '---' ? null : name })
-    window.addEventListener('hashchange', readTab)
+    const onHashChange = () => {
+      revealTabRef.current = true
+      readTab()
+    }
+    window.addEventListener('hashchange', onHashChange)
     return () => {
       if (legacyFocusTimer != null) window.clearTimeout(legacyFocusTimer)
-      window.removeEventListener('hashchange', readTab)
+      window.removeEventListener('hashchange', onHashChange)
     }
   }, [displayCode, name])
 
   const selectTab = (tab: StockDetailTab) => {
+    revealTabRef.current = true
     setActiveTab(tab)
     if (tab === 'fundamental') setFundamentalTab('summary')
     const url = new URL(window.location.href)
@@ -412,6 +426,7 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
   }
 
   const selectFundamentalTab = (tab: FundamentalTab) => {
+    revealTabRef.current = true
     setActiveTab('fundamental')
     setFundamentalTab(tab)
     const url = new URL(window.location.href)
@@ -450,60 +465,63 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
   return (
     <div className="flex min-w-0 flex-col gap-4">
 
-      <div className="stock-detail-sticky border-b border-[var(--color-border-default)] bg-white">
-        {/* 銘柄の識別 (コード・名称・分類) と価格を 1 段に。狭い画面では価格が下段に回る */}
-        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-3 pt-0.5">
-          <div className="flex min-w-0 flex-1 basis-[420px] flex-col gap-2">
-            <p className="m-0 text-[12px] font-bold leading-tight text-[var(--color-brand-700)]">個別銘柄</p>
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
-              <WatchlistButton ticker={ticker} size="md" />
-              <h1 className="m-0 flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-1">
-                <span className="font-mono text-[22px] font-bold leading-none tabular-nums text-[var(--color-brand-800)] sm:text-[24px]">
-                  {displayCode}
-                </span>
-                <span className="min-w-0 break-words text-[18px] font-bold leading-tight text-[var(--color-text-primary)] sm:text-[20px]">
-                  {name}
-                </span>
-              </h1>
-              <MarketBadge />
-            </div>
-            <StockHeaderClassifications
-              marketSegment={displayMarketSegment}
-              sector17={displaySectorLarge}
-              sector33={displaySector33}
-              majorCategory={displayMajorCategory}
-              subIndustry={displaySubIndustry}
-              analysisDate={analysisDate}
-            />
-          </div>
+      <StockSummaryCard
+        code={displayCode}
+        ticker={ticker}
+        name={name}
+        marketSegment={displayMarketSegment}
+        sector17={displaySectorLarge}
+        sector33={displaySector33}
+        majorCategory={displayMajorCategory}
+        subIndustry={displaySubIndustry}
+        quote={displayedQuote}
+        analysisDate={analysisDate}
+        analysisParamsReady={analysisParamsReady}
+        loading={loading}
+        shikiho={shikihoInfo?.profile ?? null}
+        history={firstScreen.history}
+        historyFailed={firstScreen.historyFailed}
+        onOutOfViewChange={setSummaryOutOfView}
+      />
 
-          <div className="flex shrink-0 items-end gap-3">
-            {displayedQuote && (
-              <div className="text-right">
-                <PriceDisplay
-                  value={displayedQuote.price}
-                  change={displayedQuote.change}
-                  changePercent={displayedQuote.changePercent}
-                  currency={displayedQuote.currency}
-                  size="lg"
-                />
-                <div className="mt-1 font-mono text-[11px] font-medium tabular-nums text-[var(--color-text-tertiary)]">
-                  {analysisDate ? `過去終値 ${displayedQuote.priceDate ?? analysisDate}` : displayedQuote.priceDate ? `価格日 ${displayedQuote.priceDate}` : '最新価格'}
-                </div>
-              </div>
-            )}
-            {analysisParamsReady && analysisDate && !displayedQuote && (
-              <div className="min-w-[112px] text-right" aria-label="過去終値を読み込み中">
-                <div className="font-mono text-lg font-bold text-[var(--color-text-tertiary)]">—</div>
-                <div className="mt-1 text-[11px] font-medium text-[var(--color-text-tertiary)]">過去終値を読み込み中</div>
-              </div>
-            )}
-            {loading && !displayedQuote && !analysisDate && (
-              <span className="text-[12px] text-[var(--color-text-tertiary)]" role="status">価格を読み込み中…</span>
-            )}
+      <StockChartStagePanels
+        code={displayCode}
+        history={firstScreen.history}
+        historyFailed={firstScreen.historyFailed}
+        stage={firstScreen.stage}
+        analysisDate={analysisDate}
+        onShowAllStages={() => {
+          selectTab('chart')
+          setStageTimelineFocus(true)
+        }}
+      />
+
+      {/* 固定の帯（1440 以上で固定、今と同じ）。概要のカードが上に隠れたら、タブの左に細い 1 行（オーナー Q5） */}
+      <div className="stock-detail-sticky border-b border-[var(--color-border-default)] bg-white">
+        <div className="flex min-w-0 items-end gap-4">
+          {summaryOutOfView && (
+            <div className="hidden h-9 shrink-0 items-center gap-2 min-[1440px]:flex" data-stock-compact-identity>
+              <span className="font-mono text-[13px] font-medium tabular-nums text-[var(--color-text-secondary)]">{displayCode}</span>
+              <span className="max-w-[220px] truncate text-[13px] font-bold text-[var(--color-text-primary)]">{name}</span>
+              {analysisDate && (
+                <span className="rounded-[4px] bg-[var(--color-surface-subtle)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--color-text-secondary)]">
+                  過去終値 {displayedQuote?.priceDate ?? analysisDate}
+                </span>
+              )}
+              {displayedQuote && (
+                <>
+                  <span className="num text-[13px] font-semibold text-[var(--color-text-primary)]">{formatSummaryPrice(displayedQuote.price)}円</span>
+                  <span className={`num text-[12px] font-semibold ${signedTextTone(formatSignedPrice(displayedQuote.change))}`}>
+                    {formatSignedPrice(displayedQuote.change)}（<span className={signedTextTone(formatSignedPercent(displayedQuote.changePercent))}>{formatSignedPercent(displayedQuote.changePercent)}</span>）
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+          <div className="min-w-0 flex-1">
+            <StockDetailTabs active={activeTab} onSelect={selectTab} revealOnChange={revealTabRef} />
           </div>
         </div>
-        <StockDetailTabs active={activeTab} onSelect={selectTab} />
       </div>
 
       <HistoricalAnalysisModeBar
@@ -535,6 +553,8 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
             subIndustry: displaySubIndustry,
           }}
           shikihoInfo={shikihoInfo}
+          latestStage={latestStage}
+          stageLoading={firstScreen.stage.status === 'loading'}
         />
       )}
 
@@ -544,6 +564,8 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
           companyName={name === '---' ? null : name}
           analysisDate={analysisDate}
           showActual={showActual}
+          focusStageTimeline={stageTimelineFocus}
+          onStageTimelineFocused={finishStageTimelineFocus}
         />
       )}
 
@@ -554,6 +576,7 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
           quote={displayedQuote}
           active={fundamentalTab}
           onSelect={selectFundamentalTab}
+          revealOnChange={revealTabRef}
         />
       )}
 
@@ -594,17 +617,38 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
   )
 }
 
+// 選んだタブを見える所へ動かす。開いたとき（URL のハッシュでタブが決まるときも）は横に並んだタブの中だけ
+// （scrollIntoView は縦にも動くので、携帯で開くとページがタブまで下がり、銘柄名と終値が隠れていた）。
+// タブを押した・画面の中のリンク・戻る進むで変わったときは、今までどおりタブが見える所まで縦にも動かす
+function useActiveTabInView<T>(active: T, revealOnChange: { readonly current: boolean }) {
+  const tabRef = useRef<HTMLButtonElement | null>(null)
+  const shown = useRef(active)
+  useEffect(() => {
+    const tab = tabRef.current
+    const changed = shown.current !== active
+    shown.current = active
+    if (changed && revealOnChange.current) {
+      tab?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
+      return
+    }
+    const strip = tab?.parentElement
+    if (!tab || !strip || strip.scrollWidth <= strip.clientWidth) return
+    const offset = tab.getBoundingClientRect().left - strip.getBoundingClientRect().left
+    strip.scrollTo({ left: strip.scrollLeft + offset - (strip.clientWidth - tab.offsetWidth) / 2, behavior: 'auto' })
+  }, [active])
+  return tabRef
+}
+
 function StockDetailTabs({
   active,
   onSelect,
+  revealOnChange,
 }: {
   active: StockDetailTab
   onSelect: (tab: StockDetailTab) => void
+  revealOnChange: { readonly current: boolean }
 }) {
-  const activeTabRef = useRef<HTMLButtonElement | null>(null)
-  useEffect(() => {
-    activeTabRef.current?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
-  }, [active])
+  const activeTabRef = useActiveTabInView(active, revealOnChange)
   const tabs = [
     { id: 'overview' as const, label: '概要', icon: LayoutDashboard },
     { id: 'chart' as const, label: 'チャート・6ステージ', icon: ChartCandlestick },
@@ -643,11 +687,15 @@ function ChartWorkspace({
   companyName,
   analysisDate,
   showActual,
+  focusStageTimeline,
+  onStageTimelineFocused,
 }: {
   ticker: string
   companyName: string | null
   analysisDate: string | null
   showActual: boolean
+  focusStageTimeline: boolean
+  onStageTimelineFocused: () => void
 }) {
   const [stageSnapshot, setStageSnapshot] = useState<StageTimelineSnapshot>({
     status: 'loading',
@@ -671,6 +719,16 @@ function ChartWorkspace({
     setStageSnapshot({ status: 'loading', date: null, stages: null, message: null })
     setMomentumSnapshot({ ...EMPTY_MOMENTUM_SNAPSHOT, status: 'loading', message: null })
   }, [analysisDate, ticker])
+
+  // 「すべて見る」から来たとき：開いてすぐと、変遷を読み終えたとき（上の欄の高さが変わる）に動かす
+  useEffect(() => {
+    if (!focusStageTimeline) return
+    const target = document.getElementById('stage-timeline')
+    target?.scrollIntoView({ block: 'start' })
+    // キーボード・読み上げの位置も変遷へ動かす
+    target?.focus({ preventScroll: true })
+    if (stageSnapshot.status !== 'loading') onStageTimelineFocused()
+  }, [focusStageTimeline, onStageTimelineFocused, stageSnapshot.status])
 
   const chartHeight = useChartHeight()
   const smaLinkIntent = useSmaLinkIntent(`JP:${ticker}`)
@@ -707,11 +765,13 @@ function ChartWorkspace({
 
       <SmaDynamicsSection market="JP" ticker={ticker.replace('.T', '')} name={companyName} analysisDate={analysisDate} linkIntent={smaLinkIntent} />
 
-      <StageTimeline
-        ticker={ticker}
-        analysisDate={analysisDate}
-        onSnapshotChange={handleStageSnapshot}
-      />
+      <div id="stage-timeline" tabIndex={-1} className="outline-none min-[1440px]:scroll-mt-[180px]">
+        <StageTimeline
+          ticker={ticker}
+          analysisDate={analysisDate}
+          onSnapshotChange={handleStageSnapshot}
+        />
+      </div>
 
       <div id="chart-long-term" className="scroll-mt-28">
         <Ma25mMonitorSummary ticker={ticker} analysisDate={analysisDate} />
@@ -805,17 +865,16 @@ function FundamentalWorkspace({
   quote,
   active,
   onSelect,
+  revealOnChange,
 }: {
   ticker: string
   analysisDate: string | null
   quote: StockQuote | null
   active: FundamentalTab
   onSelect: (tab: FundamentalTab) => void
+  revealOnChange: { readonly current: boolean }
 }) {
-  const activeTabRef = useRef<HTMLButtonElement | null>(null)
-  useEffect(() => {
-    activeTabRef.current?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
-  }, [active])
+  const activeTabRef = useActiveTabInView(active, revealOnChange)
   const tabs = [
     { id: 'summary' as const, label: 'サマリー', icon: LayoutDashboard },
     { id: 'performance' as const, label: '業績', icon: TrendingUp },
@@ -884,6 +943,8 @@ function OverviewWorkspace({
   loading,
   classifications,
   shikihoInfo,
+  latestStage,
+  stageLoading,
 }: {
   ticker: string
   quote: StockQuote | null
@@ -901,6 +962,8 @@ function OverviewWorkspace({
     subIndustry?: string | null
   }
   shikihoInfo: ShikihoInfo | null
+  latestStage: StageEntry | null
+  stageLoading: boolean
 }) {
   const [physicalMomentum, setPhysicalMomentum] = useState<PhysicalMomentumResponse | null>(null)
   const [physicalMomentumLoading, setPhysicalMomentumLoading] = useState(true)
@@ -950,6 +1013,8 @@ function OverviewWorkspace({
         physicalMomentumLoading={physicalMomentumLoading}
         shikihoInfo={shikihoInfo}
         loading={loading}
+        latestStage={latestStage}
+        stageLoading={stageLoading}
       />
       <StockDecisionSummary
         ticker={ticker}
@@ -976,6 +1041,8 @@ function OverviewBasicInfoPanel({
   physicalMomentumLoading,
   shikihoInfo,
   loading,
+  latestStage,
+  stageLoading,
 }: {
   ticker: string
   quote: StockQuote | null
@@ -993,6 +1060,8 @@ function OverviewBasicInfoPanel({
   physicalMomentumLoading: boolean
   shikihoInfo: ShikihoInfo | null
   loading: boolean
+  latestStage: StageEntry | null
+  stageLoading: boolean
 }) {
   return (
     <>
@@ -1022,6 +1091,8 @@ function OverviewBasicInfoPanel({
             analysisDate={analysisDate}
             physical={physicalMomentum}
             physicalLoading={physicalMomentumLoading}
+            latestStage={latestStage}
+            stageLoading={stageLoading}
             embedded
             marketSnapshot={(
               <div className="min-w-0 lg:contents" data-overview-market-column>
@@ -1045,7 +1116,7 @@ function OverviewBasicInfoPanel({
         {analysisDate
           ? (
             <div className="mx-3 border-t border-[var(--color-border-soft)] py-3 sm:mx-4">
-              <CurrentOnlyDataNotice label="会社四季報の会社概要は現在情報のため、過去分析モードでは表示していません。分類は現在属性として表示しています。" compact />
+              <CurrentOnlyDataNotice label="会社四季報の数字と記事は現在情報のため、過去分析モードでは表示していません。分類は現在属性として表示しています。" compact />
             </div>
           )
           : <ShikihoOverviewSection info={shikihoInfo} loading={loading} />}
@@ -1089,84 +1160,6 @@ function OverviewCompanyDetails({ ticker, analysisDate }: { ticker: string; anal
   )
 }
 
-function StockHeaderClassifications({
-  marketSegment,
-  sector17,
-  sector33,
-  majorCategory,
-  subIndustry,
-  analysisDate,
-}: {
-  marketSegment?: string | null
-  sector17?: string | null
-  sector33?: string | null
-  majorCategory?: string | null
-  subIndustry?: string | null
-  analysisDate: string | null
-}) {
-  const item = (label: string, value?: string | null) => (
-    value?.trim() ? { label, value } : null
-  )
-  const classificationGroups = [
-    {
-      key: 'market',
-      label: '市場属性',
-      tone: 'market',
-      items: [item('市場', marketSegment)],
-    },
-    {
-      key: 'official',
-      label: '公式業種分類',
-      tone: 'official',
-      items: [item('17業種', sector17), item('33業種', sector33)],
-    },
-    {
-      key: 'custom',
-      label: '独自分類',
-      tone: 'custom',
-      items: [item('独自60分類', majorCategory), item('独自細分類', subIndustry)],
-    },
-  ].map((group) => ({
-    ...group,
-    items: group.items.filter((entry): entry is { label: string; value: string } => entry !== null),
-  })).filter((group) => group.items.length > 0)
-  if (classificationGroups.length === 0) return null
-  return (
-    <div className="flex w-full min-w-0 max-w-full flex-wrap items-center gap-x-3 gap-y-1.5" aria-label={`銘柄分類${analysisDate ? '（現在属性）' : ''}`}>
-      {classificationGroups.map((group) => (
-        <span
-          key={group.key}
-          className="inline-flex max-w-full flex-wrap items-center gap-1"
-          role="group"
-          aria-label={group.label}
-          data-classification-group={group.key}
-        >
-          {group.items.map(({ label, value }) => (
-            <span
-              key={label}
-              title={`${label}: ${value}${analysisDate ? '（現在属性）' : ''}`}
-              className={`inline-flex max-w-full shrink-0 items-baseline gap-1.5 rounded-[4px] border px-2 py-1 leading-tight ${
-                group.tone === 'market'
-                  ? 'border-[var(--color-border-default)] bg-white'
-                  : group.tone === 'official'
-                    ? 'border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)]'
-                    : 'border-[var(--color-brand-100)] bg-[var(--color-brand-50)]'
-              }`}
-            >
-              {/* text-[9px]/[10px] は globals.css の互換ブリッジで 11px に揃う */}
-              <span className="shrink-0 text-[9px] font-medium text-[var(--color-text-tertiary)]">{label}</span>
-              <strong className={`min-w-0 whitespace-normal break-words text-[10px] font-bold ${
-                group.tone === 'custom' ? 'text-[var(--color-brand-900)]' : 'text-[var(--color-text-primary)]'
-              }`}>{value}</strong>
-            </span>
-          ))}
-        </span>
-      ))}
-      {analysisDate && <span className="text-[11px] font-medium text-[var(--color-text-tertiary)]">現在属性</span>}
-    </div>
-  )
-}
-
 function ShikihoOverviewSection({
   info,
   loading,
@@ -1183,7 +1176,7 @@ function ShikihoOverviewSection({
           <BookOpenText className="text-[var(--color-text-tertiary)]" size={18} aria-hidden="true" />
           <div className="text-left">
             <div className="text-[12px] font-semibold text-[var(--color-text-primary)]">
-              {loading ? '会社概要を読み込んでいます' : '四季報の会社概要は未収録です'}
+              {loading ? '会社四季報を読み込んでいます' : '会社四季報は未収録です'}
             </div>
             {!loading && (
               <div className="mt-1 text-[10px] font-medium text-[var(--color-text-tertiary)]">
@@ -1225,12 +1218,8 @@ function ShikihoOverviewSection({
         </dl>
       </header>
 
-      <div className="mt-2.5 grid sm:mt-4 lg:grid-cols-2">
-        <ShikihoNarrativeSection title="会社概要" body={profile.companyFeature} />
-        <ShikihoNarrativeSection title="連結事業" body={profile.consolidatedBusiness} bordered />
-      </div>
-
-      <div className="mt-3 grid gap-3 border-t border-[var(--color-border-soft)] pt-2.5 sm:mt-5 sm:gap-5 sm:pt-4 lg:grid-cols-5 lg:gap-8">
+      {/* 特色（会社概要）・連結事業は、画面の上の「銘柄の概要」の 2 段目へ移した（③ S1） */}
+      <div className="mt-2.5 grid gap-3 sm:mt-4 sm:gap-5 lg:grid-cols-5 lg:gap-8">
         <section className="lg:col-span-2" aria-labelledby="shikiho-metrics-title">
           <div className="flex items-center justify-between gap-3">
             <h4 id="shikiho-metrics-title" className="text-[11px] font-bold text-[var(--color-text-secondary)]">四季報サマリー</h4>
@@ -1253,32 +1242,6 @@ function ShikihoOverviewSection({
           </div>
         </section>
       </div>
-    </section>
-  )
-}
-
-function ShikihoNarrativeSection({
-  title,
-  body,
-  bordered = false,
-}: {
-  title: string
-  body: string | null
-  bordered?: boolean
-}) {
-  // 2本目は狭い画面では上罫線、lg の2列では左罫線で区切る(番号やカードは付けない)
-  return (
-    <section
-      className={
-        bordered
-          ? 'mt-3 border-t border-[var(--color-border-soft)] pt-3 sm:mt-4 sm:pt-4 lg:mt-0 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0'
-          : 'lg:pr-8'
-      }
-    >
-      <h4 className="text-[12px] font-bold text-[var(--color-text-primary)]">{title}</h4>
-      <p className="mt-1 whitespace-pre-wrap text-[11px] font-normal leading-[1.65] text-[var(--color-text-primary)] sm:text-[12px] sm:leading-[1.75]">
-        {body ?? '---'}
-      </p>
     </section>
   )
 }
@@ -2985,6 +2948,8 @@ function BasicInfoCard({
   analysisDate,
   physical,
   physicalLoading,
+  latestStage,
+  stageLoading,
   embedded = false,
   earnings,
   marketSnapshot,
@@ -2994,13 +2959,15 @@ function BasicInfoCard({
   analysisDate: string | null
   physical: PhysicalMomentumResponse | null
   physicalLoading: boolean
+  /** 画面で 1 回読んだ /api/stage-history の最新の 1 行（最初の画面の 6ステージと同じ） */
+  latestStage: StageEntry | null
+  stageLoading: boolean
   embedded?: boolean
   /** 判断シート「次回決算」行に置く内容 */
   earnings?: ReactNode
   /** 二次レイヤー「市場データ・需給」に続けて置く行(変化率・信用取引) */
   marketSnapshot?: ReactNode
 }) {
-  const [latestStage, setLatestStage] = useState<StageEntry | null>(null)
   const [ml, setMl] = useState<BasicMlResponse | null>(null)
   const [summaryLoading, setSummaryLoading] = useState(true)
   const [showSignalDetails, setShowSignalDetails] = useState(false)
@@ -3010,29 +2977,16 @@ function BasicInfoCard({
     const code = ticker.replace(/\.T$/i, '')
     setSummaryLoading(true)
 
-    const stageParams = new URLSearchParams({ granularity: 'daily', count: '1' })
     const mlParams = new URLSearchParams({ ticker: code, limit: '6' })
     if (analysisDate) {
-      stageParams.set('startDate', '1900-01-01')
-      stageParams.set('endDate', analysisDate)
       mlParams.set('date', analysisDate)
       mlParams.set('fallback', '1')
     }
 
-    Promise.allSettled([
-      fetch(`/api/stage-history/${encodeURIComponent(code)}?${stageParams.toString()}`, { cache: 'no-store' }).then((res) => res.ok ? res.json() : null),
-      fetch(`/api/ml/current-similars?${mlParams.toString()}`, { cache: 'no-store' }).then((res) => res.ok ? res.json() : null),
-    ])
-      .then(([stageResult, mlResult]) => {
-        if (cancelled) return
-        if (stageResult.status === 'fulfilled') {
-          const history = Array.isArray(stageResult.value?.history) ? stageResult.value.history : []
-          setLatestStage(history[history.length - 1] ?? null)
-        } else {
-          setLatestStage(null)
-        }
-        setMl(mlResult.status === 'fulfilled' ? mlResult.value as BasicMlResponse | null : null)
-      })
+    fetch(`/api/ml/current-similars?${mlParams.toString()}`, { cache: 'no-store' })
+      .then((res) => res.ok ? res.json() : null)
+      .then((value) => { if (!cancelled) setMl(value as BasicMlResponse | null) })
+      .catch(() => { if (!cancelled) setMl(null) })
       .finally(() => {
         if (!cancelled) setSummaryLoading(false)
       })
@@ -3092,7 +3046,7 @@ function BasicInfoCard({
   // 52週の高値・安値は判断シートの「52週の位置」行で、位置バー・高値比・安値比と一緒に1回だけ表示する
   const fiftyTwoWeekHighText = quote?.fiftyTwoWeekHigh != null ? `¥${quote.fiftyTwoWeekHigh.toLocaleString('ja-JP', { maximumFractionDigits: 1 })}` : '---'
   const fiftyTwoWeekLowText = quote?.fiftyTwoWeekLow != null ? `¥${quote.fiftyTwoWeekLow.toLocaleString('ja-JP', { maximumFractionDigits: 1 })}` : '---'
-  const combinedLoading = summaryLoading || physicalLoading
+  const combinedLoading = summaryLoading || stageLoading || physicalLoading
   const decision = buildBasicDecisionSummary(latestStage, physical, ml, quote)
   const physics = buildBasicPhysicsSummary(ml, summaryLoading)
 
@@ -3620,7 +3574,7 @@ function buildShortTermEvidence(
 
 function shortTermToneStyle(tone: ShortTermCheckTone) {
   if (tone === 'bullish') {
-    return { color: 'var(--price-up)', border: 'rgba(22, 163, 74, 0.32)', background: 'rgba(22, 163, 74, 0.07)' }
+    return { color: 'var(--price-up)', border: 'rgba(220, 38, 38, 0.28)', background: 'rgba(220, 38, 38, 0.07)' }
   }
   if (tone === 'positive') {
     return { color: '#0f766e', border: 'rgba(20, 184, 166, 0.3)', background: 'rgba(20, 184, 166, 0.07)' }

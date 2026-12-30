@@ -351,13 +351,15 @@ function ScenarioCanvas({ data, market }: { data: ProjectionResponse; market: Ma
       <ol style={scenarioRailStyle} aria-label="シナリオ順位（チャート線の凡例）">
         {rankedScenarios.map((scenario) => {
           const tone = scenarioLineStyle(scenario)
+          // 4 位以下は線と枠だけ薄く、字と順位の印は 1〜3 位と同じ濃さ（薄くて読みにくかった。オーナー 12/30）
+          const ink = scenarioTone(scenario.direction, 1).color
           return (
             <li
               key={scenario.id}
-              style={{ ...scenarioRailItemStyle, borderColor: tone.color, color: tone.color }}
+              style={{ ...scenarioRailItemStyle, borderColor: tone.color, color: ink }}
               title={`#${scenario.probabilityRank} ${directionLabel(scenario.direction)} ${scenario.label} / score ${scenario.score}`}
             >
-              <span style={{ ...endpointLabelNumberStyle, background: tone.color }}>#{scenario.probabilityRank}</span>
+              <span style={{ ...endpointLabelNumberStyle, background: ink }}>#{scenario.probabilityRank}</span>
               <span style={scenarioRailLabelStyle}>{scenario.label}</span>
               <span style={scenarioRailScoreStyle}>{scenario.score}</span>
             </li>
