@@ -66,9 +66,20 @@ function stockTabHash(tab: StockTabId, fundamentalTab: FundamentalTab = 'summary
   return tab === 'fundamental' && fundamentalTab !== 'summary' ? FUNDAMENTAL_HASHES[fundamentalTab] : tab
 }
 
+/**
+ * タブを選んだ時の URL（パス・クエリ・ハッシュ）。SMA の Lab を開く印（?smalab=1）は SMA のタブの外では消す
+ * （残すと、2年足の #chart が読み込み直しで SMA に読み替わる。Codex S4a 1 周目）
+ */
+function stockTabUrl(href: string, tab: StockTabId, fundamentalTab: FundamentalTab = 'summary'): string {
+  const url = new URL(href)
+  url.hash = stockTabHash(tab, fundamentalTab)
+  if (tab !== 'sma') url.searchParams.delete(SMA_LINK_PARAMS.open)
+  return `${url.pathname}${url.search}${url.hash}`
+}
+
 function stockTabDefinition(id: StockTabId): StockTabDefinition {
   return STOCK_TABS.find((definition) => definition.id === id) ?? STOCK_TABS[0]
 }
 
-export { STOCK_TABS, FUNDAMENTAL_HASHES, resolveStockTab, stockTabHash, stockTabDefinition }
+export { STOCK_TABS, FUNDAMENTAL_HASHES, resolveStockTab, stockTabHash, stockTabUrl, stockTabDefinition }
 export type { StockTabId, FundamentalTab, StockTabNeed, StockTabFocus, StockTabDefinition, StockTabTarget }

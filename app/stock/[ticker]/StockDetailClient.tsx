@@ -18,7 +18,7 @@ import { findTicker } from '@/lib/master/tickers'
 import { recordRecentSymbol } from '@/lib/client/stock-workspace'
 import type { StockQuote } from '@/types/stock'
 import type { ShikihoInfo, StockTabContext } from '@/components/stock/tabs/types'
-import { resolveStockTab, stockTabHash, type FundamentalTab, type StockTabFocus, type StockTabId } from '@/components/stock/tabs/stock-tabs'
+import { resolveStockTab, stockTabUrl, type FundamentalTab, type StockTabFocus, type StockTabId } from '@/components/stock/tabs/stock-tabs'
 import { StockTabsNav } from '@/components/stock/tabs/StockTabsNav'
 import { TabHeading } from '@/components/stock/tabs/StockTabFrame'
 import { useStockTabData } from '@/components/stock/tabs/useStockTabData'
@@ -190,18 +190,14 @@ export function StockDetailClient({ ticker }: StockDetailClientProps) {
     setActiveTab(tab)
     setPanelSeen(true)
     if (tab === 'fundamental') setFundamentalTab(subTab)
-    const url = new URL(window.location.href)
-    url.hash = stockTabHash(tab, subTab)
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+    window.history.replaceState(null, '', stockTabUrl(window.location.href, tab, subTab))
   }
 
   const selectFundamentalTab = (tab: FundamentalTab) => {
     revealTabRef.current = true
     setActiveTab('fundamental')
     setFundamentalTab(tab)
-    const url = new URL(window.location.href)
-    url.hash = stockTabHash('fundamental', tab)
-    window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`)
+    window.history.replaceState(null, '', stockTabUrl(window.location.href, 'fundamental', tab))
   }
 
   const updateAnalysisDate = useCallback((date: string | null) => {

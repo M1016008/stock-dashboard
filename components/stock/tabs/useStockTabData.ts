@@ -44,7 +44,8 @@ function useStockTabData(ticker: string, analysisDate: string | null): StockTabL
     let request = cache.current.get(url)
     if (!request) {
       request = fetch(url, { cache: 'no-store' })
-        .then((res) => res.ok ? res.json() : need === 'margin' ? null : Promise.reject(new Error(`HTTP ${res.status}`)))
+        // 信用残が無い（404）は null。ほかの失敗（500・503 など）は覚えず、次に開いた時に読み直す（Codex S4a 1 周目）
+        .then((res) => res.ok ? res.json() : need === 'margin' && res.status === 404 ? null : Promise.reject(new Error(`HTTP ${res.status}`)))
       request.catch(() => cache.current.delete(url))
       cache.current.set(url, request)
     }

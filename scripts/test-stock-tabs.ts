@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { STOCK_TABS, resolveStockTab, stockTabHash } from '@/components/stock/tabs/stock-tabs'
+import { STOCK_TABS, resolveStockTab, stockTabHash, stockTabUrl } from '@/components/stock/tabs/stock-tabs'
 import { StockTabsNav } from '@/components/stock/tabs/StockTabsNav'
 import { FoldedPart, KeyPoints, TabHeading } from '@/components/stock/tabs/StockTabFrame'
 import { stockTabDataUrl, useStockTabData, type StockTabLoad } from '@/components/stock/tabs/useStockTabData'
@@ -56,6 +56,13 @@ for (const id of ['ml', 'similar', 'holders', 'earnings', 'scenario'] as const) 
   assert.deepEqual(open(`#${id}`), { tab: id, fundamentalTab: 'summary', focus: null, rewrite: null }, `#${id}`)
 }
 assert.equal(stockTabHash('fundamental'), 'fundamental')
+// タブを選んだ時の URL：Lab のリンク（?smalab=1#chart → #sma）から 2年足を押すと smalab を消す。消さないと読み込み直しで SMA に戻る（Codex S4a 1 周目）
+const labHref = `https://example.test/stock/7203.T?${SMA_LINK_PARAMS.open}=1&${SMA_LINK_PARAMS.timeframe}=D&date=2026-06-30#sma`
+assert.equal(stockTabUrl(labHref, 'chart'), `/stock/7203.T?${SMA_LINK_PARAMS.timeframe}=D&date=2026-06-30#chart`)
+assert.deepEqual(open('#chart', new URL(`https://example.test${stockTabUrl(labHref, 'chart')}`).search).tab, 'chart', '読み込み直しても 2年足')
+assert.equal(stockTabUrl(labHref, 'sma'), `/stock/7203.T?${SMA_LINK_PARAMS.open}=1&${SMA_LINK_PARAMS.timeframe}=D&date=2026-06-30#sma`, 'SMA のタブでは残す')
+assert.equal(stockTabUrl('https://example.test/stock/7203.T?date=2026-06-30#sma', 'fundamental', 'valuation'), '/stock/7203.T?date=2026-06-30#valuation', 'ほかのクエリ（?date=）はそのまま')
+assert.equal(client.match(/window\.history\.replaceState\(null, '', stockTabUrl\(window\.location\.href, /g)?.length, 2, 'タブと財務の小タブの両方')
 assert.equal(stockTabHash('chart'), 'chart')
 // 古い ?tab= は消して、ハッシュを書き換える（戻るで古い形に戻さない）
 assert.match(client, /if \(target\.rewrite != null\) \{\n\s+const url = new URL\(window\.location\.href\)\n\s+url\.searchParams\.delete\('tab'\)\n\s+url\.hash = target\.rewrite\n\s+window\.history\.replaceState/)
@@ -202,6 +209,18 @@ async function checkSharedReads() {
     replies.set('/api/stock-margin/7203.T', [{ ok: false, status: 404, body: null }])
     assert.equal(await loadOf('margin'), null, '信用残が無いときは null（今の部品と同じ）')
     assert.equal(calls.length, 4)
+    // 信用残の 500 は覚えない。次に開いた時に読み直す（Codex S4a 1 周目）
+    const marginDated = '/api/stock-margin/6758.T'
+    let loadMargin: StockTabLoad | null = null
+    function MarginProbe() {
+      loadMargin = useStockTabData('6758.T', null)
+      return null
+    }
+    renderToStaticMarkup(createElement(MarginProbe))
+    replies.set(marginDated, [{ ok: false, status: 500, body: null }, { ok: true, status: 200, body: { marginType: '貸借' } }])
+    await assert.rejects((loadMargin as unknown as StockTabLoad)('margin'), /HTTP 500/)
+    assert.deepEqual(await (loadMargin as unknown as StockTabLoad)('margin'), { marginType: '貸借' }, '500 の後は読み直す')
+    assert.equal(calls.filter((url) => url === marginDated).length, 2)
   } finally {
     globalThis.fetch = originalFetch
   }
