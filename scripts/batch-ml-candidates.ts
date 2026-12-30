@@ -14,6 +14,8 @@ import {
   type MlFeatureProfile,
 } from '@/lib/backtest/ml'
 import { classicCandidateHorizons } from '@/lib/backtest/ml-horizons'
+import { isProbabilityHorizon, modelInputsUsable } from '@/lib/ml/probability-record'
+import { recordDailyProbabilitiesSafely } from '@/lib/ml/probability-record-db'
 
 type FeatureRow = {
   ticker: string
@@ -56,6 +58,13 @@ function modelScore(row: FeatureRow, model: ModelRow | undefined, direction: MlD
 
 async function latestDate(): Promise<string | null> {
   return (await execGet<{ date: string | null }>(`SELECT MAX(date) AS date FROM ml_feature_vectors`))?.date ?? null
+}
+
+// 全銘柄の確率（③ T5a）。モデルがあるときだけ。代わりの点数（heuristic）は確率ではないので出さない
+function modelProbability(row: FeatureRow, model: ModelRow | undefined): number | null {
+  if (!model || parseJson<MlFeatureProfile | null>(row.feature_json, null) == null) return null
+  if (!modelInputsUsable(parseJson<unknown>(row.vector_json, null), parseJson<unknown>(model.weights_json, null), ML_FEATURE_NAMES.length)) return null
+  return modelScore(row, model, model.direction)
 }
 
 async function models(horizon: number): Promise<Map<MlDirection, ModelRow>> {
@@ -211,6 +220,18 @@ async function main() {
     const up = await buildDirection(date, 'up', rows, modelMap.get('up'), horizon, index === 0)
     const down = await buildDirection(date, 'down', rows, modelMap.get('down'), horizon, index === 0)
     console.log(`ml candidates ${date}: up=${up}, down=${down}, rows=${rows.length}, horizon=${horizon}${index === 0 ? ' (serving)' : ''}`)
+    if (isProbabilityHorizon(horizon)) {
+      const upModel = modelMap.get('up')
+      const downModel = modelMap.get('down')
+      await recordDailyProbabilitiesSafely({
+        asOfDate: date,
+        family: 'classic',
+        horizon,
+        upModelName: upModel?.model_name,
+        downModelName: downModel?.model_name,
+        scores: rows.map((row) => ({ ticker: row.ticker, up: modelProbability(row, upModel), down: modelProbability(row, downModel) })),
+      })
+    }
   }
 }
 
