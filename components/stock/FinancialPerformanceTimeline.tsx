@@ -130,20 +130,22 @@ function pointTypeLabel(period: FinancialTimelinePeriod): string {
   return '実績'
 }
 
-/** 会社予想の直近の修正（FY の当期・翌期の予想、最大 3 件）。選んだ期間種別・年数によらない */
+/** 会社予想の直近の修正（FY の当期・翌期の予想）。据え置き（小数 2 桁で 0.00%）は数えず、公表日の新しい順に最大 3 件。選んだ期間種別・年数によらない */
 export function latestForecastRevisions(model: FinancialPerformanceTimelineReadModel | null): ForecastRevision[] {
   return (model?.modes.FY.periods ?? [])
     .filter((period) => period.pointType !== 'actual')
     .flatMap((period) => FINANCIAL_TIMELINE_METRICS.flatMap((metric) => {
       const value = period.metrics[metric]
-      return value?.revision ? [{
+      const rate = value?.revision?.ratePercent
+      return value && rate != null && Math.abs(rate).toFixed(2) !== '0.00' ? [{
         period: period.label.replace(' 会社予想', '').replace(' 翌期予想', ''),
         metric: METRIC_LABELS[metric],
-        ratePercent: value.revision.ratePercent,
+        ratePercent: rate,
         publishedAt: value.publishedAt,
       }] : []
     }))
-    .slice(-3)
+    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+    .slice(0, 3)
 }
 
 export function FinancialPerformanceTimeline({ ticker, analysisDate, onRevisions }: FinancialPerformanceTimelineProps) {

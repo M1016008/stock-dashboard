@@ -100,6 +100,10 @@ const ready = { loading: false, data: margin, error: '' }
   assert.equal(failed.match(/信用残を読み込めなかった/g)?.length, 2)
   const missing = render(holderKeyPoints({ analysisDate: null, margin: { loading: false, data: null, error: '' }, fallbackType: null, holders }))
   assert.equal(missing.match(/信用残のデータが無い/g)?.length, 2, '404 は「データが無い」')
+  // 最初の週など、増減が両方無い：「—・— 株」にせず「—」と理由
+  const firstWeek = render(holderKeyPoints({ analysisDate: null, margin: { ...ready, data: { ...margin, latest: { ...margin.latest!, longChange: null, shortChange: null } } }, fallbackType: null, holders }))
+  assert.match(firstWeek, /買残・売残の増減<\/dt><dd[^>]*>—<\/dd><dd[^>]*>前の週の値が無い</)
+  assert.doesNotMatch(firstWeek, /—・—/)
 }
 
 // ---- 決算・材料：要点（次回決算・前回の発表・直近の予想修正・四季報の見出し）→ 四季報の記事（たたむ）→ 業績タイムライン
@@ -154,20 +158,22 @@ const revisions: ForecastRevisionState = {
   assert.doesNotMatch(past, /【増額】/)
 }
 {
-  // 予想修正：FY の会社予想・翌期予想だけ、最大 3 件（選んだ期間種別・年数によらない）
-  const value = (ratePercent: number | null) => ({ value: 1, unit: 'JPY', publishedAt: '2026-11-07', revision: ratePercent == null ? null : { previousValue: 1, previousPublishedAt: '2026-08-01', ratePercent } })
+  // 予想修正：FY の会社予想・翌期予想だけ、据え置き（0.00%）は数えず、公表日の新しい順に最大 3 件（選んだ期間種別・年数によらない）
+  const value = (ratePercent: number | null, publishedAt = '2026-11-07') => ({ value: 1, unit: 'JPY', publishedAt, revision: ratePercent == null ? null : { previousValue: 1, previousPublishedAt: '2026-08-01', ratePercent } })
   const period = (label: string, pointType: string, metrics: Record<string, unknown>) => ({ key: label, label, pointType, metrics: { revenue: null, operating_profit: null, eps_basic: null, ...metrics } })
   const model = {
     modes: {
       FY: { periods: [
-        period('FY2026', 'actual', { revenue: value(5) }),
-        period('FY2027 会社予想', 'forecast', { revenue: value(3.1), operating_profit: value(8.2), eps_basic: value(null) }),
-        period('FY2028 翌期予想', 'forecast', { revenue: value(1), eps_basic: value(-2) }),
+        period('FY2026', 'actual', { revenue: value(5, '2026-12-01') }),
+        period('FY2027 会社予想', 'forecast', { revenue: value(3.1, '2026-05-10'), operating_profit: value(8.2, '2026-08-07'), eps_basic: value(null) }),
+        period('FY2028 翌期予想', 'forecast', { revenue: value(0, '2026-12-20'), operating_profit: value(-0.004, '2026-12-20'), eps_basic: value(-2, '2026-11-07') }),
       ] },
-      Q: { periods: [period('Q 予想', 'forecast', { revenue: value(99) })] },
+      Q: { periods: [period('Q 予想', 'forecast', { revenue: value(99, '2026-12-25') })] },
     },
   } as unknown as FinancialPerformanceTimelineReadModel
-  assert.deepEqual(latestForecastRevisions(model).map((item) => `${item.period} ${item.metric} ${item.ratePercent}`), ['FY2027 営業利益 8.2', 'FY2028 売上高 1', 'FY2028 EPS -2'])
+  assert.deepEqual(latestForecastRevisions(model).map((item) => `${item.period} ${item.metric} ${item.ratePercent}`), ['FY2028 EPS -2', 'FY2027 営業利益 8.2', 'FY2027 売上高 3.1'], '据え置きの 0.00% は数えず、新しい順')
+  const unchanged = { modes: { FY: { periods: [period('FY2027 会社予想', 'forecast', { revenue: value(0), operating_profit: value(0.001) })] } } } as unknown as FinancialPerformanceTimelineReadModel
+  assert.deepEqual(latestForecastRevisions(unchanged), [], '据え置きだけなら「修正なし」')
   assert.deepEqual(latestForecastRevisions(null), [])
 }
 {

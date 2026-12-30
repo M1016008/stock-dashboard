@@ -31,6 +31,7 @@ function holderKeyPoints({ analysisDate, margin, fallbackType, holders }: {
   const weekDate = latest?.asOfDate ?? week?.date
   const longChange = signedShares(latest?.longChange ?? week?.longChange)
   const shortChange = signedShares(latest?.shortChange ?? week?.shortChange)
+  const noChange = (latest?.longChange ?? week?.longChange) == null && (latest?.shortChange ?? week?.shortChange) == null
   const shown = analysisDate ? null : holders
   const holderReason = analysisDate ? '大口保有は現在情報のため' : '読み込み中（読めない時は下の欄に理由）'
   const counts = shown?.activityCounts
@@ -48,11 +49,11 @@ function holderKeyPoints({ analysisDate, margin, fallbackType, holders }: {
     },
     {
       label: '買残・売残の増減',
-      value: hasMargin
+      value: hasMargin && !noChange
         ? <span className="num"><span className={signedTextTone(longChange)}>{longChange}</span>・<span className={signedTextTone(shortChange)}>{shortChange}</span> 株</span>
         : null,
       sub: `前の週から・残高 買 ${formatLargeJp(latest?.longMargin ?? week?.longMargin)}・売 ${formatLargeJp(latest?.shortMargin ?? week?.shortMargin)} 株`,
-      reason: marginReason,
+      reason: hasMargin ? '前の週の値が無い' : marginReason,
     },
     {
       label: '大口保有',
