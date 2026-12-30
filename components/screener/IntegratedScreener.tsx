@@ -705,7 +705,7 @@ export function IntegratedScreener() {
   const resultColumns: DataColumn<IntegratedScreeningResultRow>[] = [
     {
       // スマホ（640 未満）は 160px（248px だと止めた列が箱の 7 割を覆った。オーナー 12/30）。欄の中は 160−8×2−罫線 1＝143px、
-      // のぞき見と理由の四角 24px×2 と間 4px×2 を引いて、コードと名前に 87px（コード 4 字と名前 3〜4 字。切れた名前は欄の title で読める）
+      // のぞき見の四角 2 つ（24px×2＋間 2px）と理由の四角 24px、間 4px×2 を引いて、コードと名前に 61px（コード 4 字と名前 1〜2 字。名前はのぞき見と欄の title で読める。Codex 12/30）
       key: 'stock', label: 'コード・銘柄名', group: '銘柄', width: 'w-[248px] max-[640px]:w-[160px] min-[1600px]:w-[360px]',
       title: (row) => `${row.ticker} ${row.name}`,
       cell: (row) => {
