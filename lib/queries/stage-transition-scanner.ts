@@ -453,6 +453,19 @@ export async function getTodayStageChanges(
   result.previousDate = range.previousMarketDate
   result.computedAt = numberOrNull(stats?.computed_at)
   result.universeCount = Number(stats?.complete_count ?? 0)
+  const filter = input.onlyTickers
+  if (filter) {
+    // 上の帯の「対象 N 銘柄」も絞った後の数にする（⑤ U-T1、③ と 12/30 に決めた）。数える条件は上の COUNT と同じで、
+    // 変化の行と同じ allows を足す。onlyTickers が無い時（日本株と今の呼び方）は上の COUNT のまま。
+    const complete = await executor.all<{ ticker: string }>(
+      `SELECT snap.ticker
+       FROM daily_snapshots AS snap
+       LEFT JOIN ticker_universe AS uni ON uni.ticker = snap.ticker
+       WHERE snap.date = ? AND ${stageCodeSql('snap')} IS NOT NULL ${activeOnly ? 'AND uni.active = 1' : ''} ${universeSql}`,
+      [range.endDate, ...universe.params],
+    )
+    result.universeCount = complete.filter((row) => filter.allows(row.ticker)).length
+  }
   if (!range.previousMarketDate) return result
 
   const rows = await executor.all<RawTodayStageChangeRow>(
@@ -496,7 +509,6 @@ export async function getTodayStageChanges(
     ${activeOnly ? 'WHERE uni.active = 1' : ''}`,
     [range.endDate, ...universe.params, range.previousMarketDate, range.endDate, range.endDate, range.previousMarketDate],
   )
-  const filter = input.onlyTickers
   const kept = filter ? rows.filter((row) => filter.allows(row.ticker)) : rows
   result.status = 'ok'
   result.excludedByFilter = rows.length - kept.length

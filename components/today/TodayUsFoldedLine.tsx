@@ -1,7 +1,11 @@
 // 「今日」の米国株（U-T1、案 B）：日本株にあって米国株に無い 3 つを、更新の帯の下に 1 行でたたむ。
 // 見本 design-20261230/us-01-today.html の foldedLine。サーバーで描く部品（状態を持たない）。
 import Link from 'next/link'
+import { TodayStageBox } from '@/components/today/TodayStageBox'
+import type { TodayLoad } from '@/components/today/today-format'
 import { usTodayFoldedItems } from '@/lib/today-us-fold'
+import type { TodayStatusItem } from '@/lib/today-status'
+import type { TurnoverFloor } from '@/lib/turnover-floor'
 
 export function TodayUsFoldedLine({
   savedTriggerCount,
@@ -32,5 +36,22 @@ export function TodayUsFoldedLine({
         日本株で見る →
       </Link>
     </div>
+  )
+}
+
+/** 米国株の「今日」の本体（案 B）：たたむ 1 行と、全幅の ①（改善｜悪化を左右）。② ③ の箱・携帯の 3 枚・日経平均の行は出さない。 */
+export function TodayUsLayout({ floor, load, item, savedTriggerCount, jpHref }: {
+  floor: TurnoverFloor
+  load: TodayLoad
+  /** 更新の帯の「6 ステージ」の項目（① の見出しの右に出す）。 */
+  item: TodayStatusItem
+  savedTriggerCount: number | null
+  jpHref: string
+}) {
+  return (
+    <>
+      <TodayUsFoldedLine savedTriggerCount={savedTriggerCount} jpHref={jpHref} />
+      <TodayStageBox market="US" floor={floor} load={load} item={item} wide />
+    </>
   )
 }

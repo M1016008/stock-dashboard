@@ -2,18 +2,22 @@
 // 「今日」（見本 01-today.html の案 A）。上の帯・更新の帯・携帯の 3 枚・① ② ③ の箱・日経平均の 1 行。
 // 市場は ?area=us（/explore と同じ）。売買代金の下限は市場ごとの名前（jpMinTurnover・usMinTurnover）。
 // まず /today だけに出す（③-4）。/ とナビは P8 まで変えない。
+// 米国株は案 B（⑤ U-T1・オーナー 12/30 ⑤-18）：② ③ と指数の内訳を 1 行にたたみ、① を全幅にする。① は株だけ（U-T2）。
 
 import type { Metadata } from 'next'
 import { TodayStatusBand } from '@/components/today/TodayStatusBand'
 import { TodayNikkeiLine, TodayPendingBoxes } from '@/components/today/TodayPendingBoxes'
 import { TodayStageBox } from '@/components/today/TodayStageBox'
 import { TodayTiles } from '@/components/today/TodayTiles'
-import { TodayToolbar } from '@/components/today/TodayToolbar'
+import { todayHref, TodayToolbar } from '@/components/today/TodayToolbar'
+import { TodayUsLayout } from '@/components/today/TodayUsFoldedLine'
 import { todayStatusItems, type TodayLoad } from '@/components/today/today-format'
 import { TurnoverFloorInput } from '@/components/ui/TurnoverFloorInput'
 import { getTodayStageChanges, type TodayStageChangesInput } from '@/lib/queries/stage-transition-scanner'
 import { usStageTransitionExecutor } from '@/lib/server/us-stage-transition-scanner'
+import { countUsSavedTriggers, loadUsTodayStockFilter } from '@/lib/server/us-today-stock-only'
 import { expectedTodayTradingDate, type TodayStatusKey, type TodayStatusMarket } from '@/lib/today-status'
+import { usTodayBandItems } from '@/lib/today-us-fold'
 import { parseTurnoverFloor, TURNOVER_FLOOR_PARAM } from '@/lib/turnover-floor'
 
 export const metadata: Metadata = {
@@ -25,18 +29,29 @@ export const dynamic = 'force-dynamic'
 
 type SearchParams = Record<string, string | string[] | undefined>
 
-// 米国株の ①（分析用 DB）。読み方はここ 1 か所だけ。⑤ の「株だけ」の口（U-T2）は onlyTickers に渡す（今は渡さない）
-function loadUsStageChanges(minTurnover: number, onlyTickers?: TodayStageChangesInput['onlyTickers']) {
+// 米国株の ①（分析用 DB）。読み方はここ 1 か所だけ。⑤ の「株だけ」の口（U-T2）を onlyTickers に渡す
+function loadUsStageChanges(minTurnover: number, onlyTickers: NonNullable<TodayStageChangesInput['onlyTickers']>) {
   return getTodayStageChanges({ minTurnover, requireActiveTicker: true, usInvestableOnly: true, onlyTickers }, usStageTransitionExecutor)
 }
 
 async function loadStageChanges(market: TodayStatusMarket, minTurnover: number): Promise<TodayLoad> {
   try {
-    const changes = market === 'US' ? await loadUsStageChanges(minTurnover) : await getTodayStageChanges({ minTurnover })
+    // 株の一覧が読めない・空のときは投げて「読めなかった」にする（絞らずに出すと ETF が上に並ぶ）
+    const changes = market === 'US' ? await loadUsStageChanges(minTurnover, await loadUsTodayStockFilter()) : await getTodayStageChanges({ minTurnover })
     return { changes, failed: false }
   } catch (error) {
     console.error('[today] stage changes read failed', error)
     return { changes: null, failed: true }
+  }
+}
+
+// たたむ 1 行の「保存した条件トリガー N 個」。読めなければ数を書かない（null）
+async function loadSavedTriggerCount(): Promise<number | null> {
+  try {
+    return await countUsSavedTriggers()
+  } catch (error) {
+    console.error('[today] US saved trigger count read failed', error)
+    return null
   }
 }
 
@@ -50,7 +65,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   }
   const floor = floors[market]
   const now = new Date()
-  const load = await loadStageChanges(market, floor.min)
+  const [load, savedTriggerCount] = await Promise.all([loadStageChanges(market, floor.min), market === 'US' ? loadSavedTriggerCount() : null])
   const items = todayStatusItems(market, load, now)
   const item = (key: TodayStatusKey) => items.find((entry) => entry.key === key)!
 
@@ -66,13 +81,19 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
       >
         <TurnoverFloorInput floor={floor} />
       </TodayToolbar>
-      <TodayStatusBand items={items} />
-      <TodayTiles load={load} />
-      <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3">
-        <TodayStageBox market={market} floor={floor} load={load} item={item('stage')} />
-        <TodayPendingBoxes market={market} conditions={item('conditions')} ml={item('ml')} />
-      </div>
-      {market === 'JP' && <TodayNikkeiLine />}
+      <TodayStatusBand items={market === 'US' ? usTodayBandItems(items) : items} />
+      {market === 'US' ? (
+        <TodayUsLayout floor={floor} load={load} item={item('stage')} savedTriggerCount={savedTriggerCount} jpHref={todayHref('JP', { JP: floors.JP.min, US: floors.US.min })} />
+      ) : (
+        <>
+          <TodayTiles load={load} />
+          <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3">
+            <TodayStageBox market={market} floor={floor} load={load} item={item('stage')} />
+            <TodayPendingBoxes market={market} conditions={item('conditions')} ml={item('ml')} />
+          </div>
+          <TodayNikkeiLine />
+        </>
+      )}
     </div>
   )
 }

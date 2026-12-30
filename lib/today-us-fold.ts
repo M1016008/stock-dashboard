@@ -1,6 +1,7 @@
 // 「今日」の米国株（U-T1、案 B）：無い 3 つをたたむ 1 行の文と、① の全幅の行の「変わった桁」の文（DB を読まない）。
 // 見本 design-20261230/us-01-today.html の foldedLine（:456-463）と moveText（:285）。オーナー 12/30 ⑤-18：米国株の今日はたたむ。
 import { changedStageCodeAxes } from '@/lib/stage-transition-scanner'
+import type { TodayStatusItem } from '@/lib/today-status'
 
 /** 「日A 2→1・週B 3→1」。どちらかが 6 桁でない・変わっていない時は空。 */
 export function stageMoveText(fromCode: string, toCode: string): string {
@@ -36,4 +37,9 @@ export function usTodayFoldedItems(savedTriggerCount: number | null): UsTodayFol
       why: 'S&P 500 などの構成銘柄と比率を持っていない',
     },
   ]
+}
+
+/** 米国株の更新の帯：「条件の当てはめ」「ML の確率」は外す（たたむ 1 行が理由を出す。見本 us-01-today.html の statusRow）。 */
+export function usTodayBandItems(items: readonly TodayStatusItem[]): TodayStatusItem[] {
+  return items.filter((item) => item.key !== 'conditions' && item.key !== 'ml')
 }

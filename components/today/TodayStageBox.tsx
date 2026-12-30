@@ -1,12 +1,14 @@
 // components/today/TodayStageBox.tsx
 // 「今日」① ステージが変わった銘柄（見本 01-today.html の stageSide・stageFoot）。サーバーで描く。
 // 改善・悪化それぞれ件数と 5 件（1・4 に入った銘柄が先、足りない分は細い見出しの下）。黒い枠＝変わった桁。
+// wide は米国株の案 B（⑤ U-T1、us-01-today.html の planB）：全幅で改善｜悪化を左右に並べ、行に「日A 2→1」の文を足す（768px 未満は 1 列・文なし）。
 
 import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { StageCode } from '@/components/ui/StageCode'
 import { boxStatusText, changeRateClass, formatChangeRate, formatCount, type TodayLoad } from '@/components/today/today-format'
 import type { TodayStageChangeItem, TodayStageChangePick } from '@/lib/today-stage-changes'
+import { stageMoveText } from '@/lib/today-us-fold'
 import type { TodayStatusItem, TodayStatusMarket } from '@/lib/today-status'
 import type { TurnoverFloor } from '@/lib/turnover-floor'
 import { cn } from '@/lib/util/cn'
@@ -43,14 +45,15 @@ export function todayTransitionsHref(market: TodayStatusMarket, minTurnover: num
   return `${path}?view=scanner&from=any&to=any&period=today&minAvgTurnover=${minTurnover}`
 }
 
-function StageRow({ item, market }: { item: TodayStageChangeItem; market: TodayStatusMarket }) {
+function StageRow({ item, market, wide = false }: { item: TodayStageChangeItem; market: TodayStatusMarket; wide?: boolean }) {
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto_62px] items-center gap-2 border-b border-[var(--color-border-soft)] py-1 text-[12.5px] last:border-b-0 max-md:gap-1.5 max-md:text-xs">
+    <div className={cn('grid items-center gap-2 border-b border-[var(--color-border-soft)] py-1 text-[12.5px] last:border-b-0 max-md:gap-1.5 max-md:text-xs', wide ? 'grid-cols-[minmax(0,1fr)_auto_58px] md:grid-cols-[minmax(0,1fr)_auto_104px_62px]' : 'grid-cols-[minmax(0,1fr)_auto_62px]')}>
       <span className="min-w-0 truncate">
         <span className="font-mono text-[11.5px] text-[var(--color-text-secondary)]">{item.ticker}</span>{' '}
         <Link href={`${market === 'US' ? '/us/stock' : '/stock'}/${encodeURIComponent(item.ticker)}`} prefetch={false}>{item.name}</Link>
       </span>
       <StageCode stages={item.toCode} changed={item.changed} />
+      {wide && <span className="hidden min-w-0 truncate text-[11.5px] text-[var(--color-text-secondary)] md:block">{stageMoveText(item.fromCode, item.toCode)}</span>}
       <span className={cn('text-right tabular-nums', changeRateClass(item.changeRate))} title={item.changeRate == null ? '前の営業日の終値が無い' : undefined}>
         {formatChangeRate(item.changeRate)}
       </span>
@@ -58,7 +61,7 @@ function StageRow({ item, market }: { item: TodayStageChangeItem; market: TodayS
   )
 }
 
-function StageSide({ up, count, entered, pick, href, market }: { up: boolean; count: number; entered: number; pick: TodayStageChangePick; href: string; market: TodayStatusMarket }) {
+function StageSide({ up, count, entered, pick, href, market, wide = false }: { up: boolean; count: number; entered: number; pick: TodayStageChangePick; href: string; market: TodayStatusMarket; wide?: boolean }) {
   return (
     <div>
       <div className={cn('flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 pt-1 text-xs font-bold', up ? 'text-[var(--color-price-up-mid)]' : 'text-[var(--color-price-down-mid)]')}>
@@ -68,13 +71,13 @@ function StageSide({ up, count, entered, pick, href, market }: { up: boolean; co
         <Link href={href} prefetch={false} className="ml-auto whitespace-nowrap text-xs font-normal">すべて →</Link>
       </div>
       <div>
-        {pick.first.map((item) => <StageRow key={item.ticker} item={item} market={market} />)}
+        {pick.first.map((item) => <StageRow key={item.ticker} item={item} market={market} wide={wide} />)}
         {pick.fill.length > 0 && (
           <div className={cn(MUTED, 'mt-px border-t border-dashed border-[var(--color-border-default)] pt-[3px]')}>
             ほかの{up ? '改善' : '悪化'}（{up ? 1 : 4} に入った銘柄が 5 件に足りない分）
           </div>
         )}
-        {pick.fill.map((item) => <StageRow key={item.ticker} item={item} market={market} />)}
+        {pick.fill.map((item) => <StageRow key={item.ticker} item={item} market={market} wide={wide} />)}
         {count === 0 && <div className={cn(MUTED, 'py-1')}>無し（0 件）</div>}
       </div>
     </div>
@@ -85,7 +88,7 @@ function Empty({ children }: { children: ReactNode }) {
   return <div className="rounded-[6px] border border-dashed border-[var(--color-border-default)] px-2.5 py-3.5 text-center text-[12.5px] text-[var(--color-text-secondary)]">{children}</div>
 }
 
-export function TodayStageBox({ market, floor, load, item }: { market: TodayStatusMarket; floor: TurnoverFloor; load: TodayLoad; item: TodayStatusItem }) {
+export function TodayStageBox({ market, floor, load, item, wide = false }: { market: TodayStatusMarket; floor: TurnoverFloor; load: TodayLoad; item: TodayStatusItem; wide?: boolean }) {
   const { changes } = load
   const counts = changes?.summary.counts
   const floorText = `売買代金 ${floor.label}`
@@ -112,10 +115,15 @@ export function TodayStageBox({ market, floor, load, item }: { market: TodayStat
       counts.missingMarketCap > 0 && `時価総額が無い ${formatCount(counts.missingMarketCap)} 銘柄は後ろに並べた。`,
       filterNote,
     ].filter(Boolean).join('')
+    const sides = (
+      <>
+        <StageSide up count={counts.improved} entered={counts.enteredOne} pick={changes.summary.improved} href={href} market={market} wide={wide} />
+        <StageSide up={false} count={counts.worsened} entered={counts.enteredFour} pick={changes.summary.worsened} href={href} market={market} wide={wide} />
+      </>
+    )
     body = (
       <>
-        <StageSide up count={counts.improved} entered={counts.enteredOne} pick={changes.summary.improved} href={href} market={market} />
-        <StageSide up={false} count={counts.worsened} entered={counts.enteredFour} pick={changes.summary.worsened} href={href} market={market} />
+        {wide ? <div className="grid grid-cols-1 gap-x-3 gap-y-1.5 md:grid-cols-2">{sides}</div> : sides}
         <p className={cn(MUTED, 'mt-auto')}>{notes}</p>
         <p className={MUTED}>遷移の画面は改善・悪化を分けずに出す</p>
       </>
