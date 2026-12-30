@@ -16,6 +16,8 @@ export type TodayStatusInput = {
   finishedAt: number | null // 済んだ時刻（unix 秒かミリ秒。daily_snapshots.computed_at は秒）
   noneReason?: string
   usDailyUpdate?: UsDailyUpdateStatus | null // 米国株だけ。無ければ米国株の遅れの知らせは出さない
+  // 値の日と前の日の行の数。渡せば、値の日の数が前の日より大きく少ないとき「済み」と言わない（書いている途中の日）
+  counts?: { latest: number | null; previous: number | null } | null
 }
 
 export const TODAY_STATUS_LABELS: Record<TodayStatusKey, string> = {
@@ -35,6 +37,8 @@ const isRealDate = (date: string) => {
   return Number.isFinite(time) && new Date(time).toISOString().startsWith(date)
 }
 const WEEKDAYS = '日月火水木金土'
+// 値の日の行が前の日の 98% に届かなければ書いている途中とみなす（Claude Code の判断：上場・廃止で日ごとに変わるのは数件）
+export const TODAY_PARTIAL_RATIO = 0.98
 
 export function expectedTodayTradingDate(market: TodayStatusMarket, now: Date): string {
   return market === 'US' ? expectedLatestUsTradingDate(now) : expectedLatestTradingDate(now)
@@ -86,6 +90,16 @@ export function usDailyNotice(update: UsDailyUpdateStatus | null | undefined): {
   return entry && update.notice === entry[1] ? { key: entry[0], day: update.expected, text: entry[1] } : null
 }
 
+// 書いている途中か（数が無い・前の日が 0 のときは決めない）
+function partialCounts(counts: TodayStatusInput['counts']): { latest: number; previous: number } | null {
+  const latest = counts?.latest
+  const previous = counts?.previous
+  if (latest == null || previous == null || !Number.isFinite(latest) || !Number.isFinite(previous) || previous <= 0) return null
+  return latest < previous * TODAY_PARTIAL_RATIO ? { latest, previous } : null
+}
+const countText = (counts: { latest: number; previous: number }) =>
+  `${counts.latest.toLocaleString('ja-JP')}/${counts.previous.toLocaleString('ja-JP')} 件`
+
 export function todayStatusItem(market: TodayStatusMarket, input: TodayStatusInput, now: Date): TodayStatusItem {
   const head = { key: input.key, label: TODAY_STATUS_LABELS[input.key] }
   const value = input.valueDate
@@ -97,19 +111,30 @@ export function todayStatusItem(market: TodayStatusMarket, input: TodayStatusInp
     return { ...head, kind: 'late', text: `${shortDate(notice.day)} 分が${notice.text}・${shortDate(value)} の値`, asOf: value }
   }
   const expected = expectedTodayTradingDate(market, now)
-  if (value >= expected) return { ...head, kind: 'ok', text: doneText(value, input.finishedAt), asOf: value }
+  const at = jst(now.getTime())
+  if (value >= expected) {
+    // 期待する日の値でも、行の数が前の日より大きく少なければ書いている途中（Codex 12/30）。日本株は箱ごとの時刻を過ぎたら遅れ
+    const partial = partialCounts(input.counts)
+    if (!partial) return { ...head, kind: 'ok', text: doneText(value, input.finishedAt), asOf: value }
+    if (market === 'JP' && !(at.date === value && at.minute < JP_LATE_AFTER_MINUTES[input.key])) {
+      return { ...head, kind: 'late', text: `${shortDate(value)} 分が途中・${countText(partial)}`, asOf: value }
+    }
+    return { ...head, kind: 'waiting', text: `更新の途中・${countText(partial)}`, asOf: value }
+  }
   if (market === 'US') return { ...head, ...waitingStatus(value), asOf: value }
   // 日本株: 期待する取引日の 16:30〜箱ごとの時刻に前の営業日の値なら更新待ち。ほかは遅れ（前の日の更新も済んでいない、など）
-  const at = jst(now.getTime())
   if (at.date === expected && at.minute < JP_LATE_AFTER_MINUTES[input.key] && value === getPreviousJpTradingDate(expected)) {
     return { ...head, ...waitingStatus(value), asOf: value }
   }
   return { ...head, kind: 'late', text: `${shortDate(expected)} 分はまだ・${shortDate(value)} の値`, asOf: value }
 }
 
-// 「平常と違う」に数えるのは late だけ（更新待ちと「— 理由」は数えない。見本 01-today.html の statusRow）
+// 「平常と違う」に数えるのは late と、株価・6 ステージが無い・読めない時（Codex 12/30：株価だけ済みで 6 ステージが無いのに
+// 「すべて済み」と出た）。更新待ちと、準備中の箱（条件・ML・日経）の「— 理由」は数えない（見本 01-today.html の statusRow）
+const CORE_KEYS: ReadonlySet<TodayStatusKey> = new Set(['price', 'stage'])
+export const isUnusualTodayStatus = (item: TodayStatusItem) => item.kind === 'late' || (item.kind === 'none' && CORE_KEYS.has(item.key))
 export function todayStatusSummary(items: readonly TodayStatusItem[]): { unusual: number; text: string } {
-  const unusual = items.filter((item) => item.kind === 'late').length
+  const unusual = items.filter(isUnusualTodayStatus).length
   if (unusual > 0) return { unusual, text: `${unusual} 件が平常と違う` }
   if (items.some((item) => item.kind === 'waiting')) return { unusual, text: '平常・更新待ちあり' }
   return { unusual, text: items.some((item) => item.kind === 'ok') ? 'すべて済み' : '— 済んだ値が無い' }

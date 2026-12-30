@@ -418,13 +418,26 @@ export async function getTodayStageChanges(
     throw new StageTransitionInputError('invalid_numeric_filter', '売買代金の下限には0以上の数値を入力してください。')
   }
   const priceDate = await executor.get<{ date: string | null }>('SELECT MAX(date) AS date FROM ohlcv_daily')
+  // 株価の日と、その前の日の行の数（書いている途中の日を「済み」と言わないため。date の索引で数える）
+  const priceCounts = priceDate?.date
+    ? await executor.get<{ latest_count: number | null; previous_count: number | null }>(
+      `SELECT (SELECT COUNT(*) FROM ohlcv_daily WHERE date = ?) AS latest_count,
+              (SELECT COUNT(*) FROM ohlcv_daily WHERE date = prev.date) AS previous_count
+       FROM (SELECT MAX(date) AS date FROM ohlcv_daily WHERE date < ?) AS prev
+       WHERE prev.date IS NOT NULL`,
+      [priceDate.date, priceDate.date],
+    )
+    : undefined
   const result: TodayStageChanges = {
     status: 'no_snapshots',
     date: null,
     previousDate: null,
     priceDate: priceDate?.date ?? null,
+    priceCount: priceCounts ? numberOrNull(priceCounts.latest_count) : null,
+    previousPriceCount: priceCounts ? numberOrNull(priceCounts.previous_count) : null,
     computedAt: null,
     universeCount: null,
+    previousUniverseCount: null,
     minTurnover,
     excludedByFilter: 0,
     summary: summarizeTodayStageChanges([], minTurnover),
@@ -440,20 +453,23 @@ export async function getTodayStageChanges(
   const activeOnly = input.requireActiveTicker !== false
   const universe = universeSqlCondition('snap.ticker', input.universeFilter ?? null)
   const universeSql = `${universe.sql ? `AND ${universe.sql}` : ''} ${input.usInvestableOnly ? `AND ${usInvestableSymbolSql('snap.ticker')}` : ''}`
-  const stats = await executor.get<{ complete_count: number | null; computed_at: number | null }>(
+  const completeStats = (date: string) => executor.get<{ complete_count: number | null; computed_at: number | null }>(
     `SELECT COUNT(CASE WHEN ${stageCodeSql('snap')} IS NOT NULL ${activeOnly ? 'AND uni.active = 1' : ''} ${universeSql} THEN 1 END) AS complete_count,
             MAX(snap.computed_at) AS computed_at
      FROM daily_snapshots AS snap
      LEFT JOIN ticker_universe AS uni ON uni.ticker = snap.ticker
      WHERE snap.date = ?`,
-    [...universe.params, range.endDate],
+    [...universe.params, date],
   )
+  const stats = await completeStats(range.endDate)
   result.status = 'no_previous'
   result.date = range.endDate
   result.previousDate = range.previousMarketDate
   result.computedAt = numberOrNull(stats?.computed_at)
   result.universeCount = Number(stats?.complete_count ?? 0)
   if (!range.previousMarketDate) return result
+  // 前の営業日を同じ数え方で（書いている途中の日を「済み」と言わないため）
+  result.previousUniverseCount = Number((await completeStats(range.previousMarketDate))?.complete_count ?? 0)
 
   const rows = await executor.all<RawTodayStageChangeRow>(
     `WITH latest_codes AS MATERIALIZED (
