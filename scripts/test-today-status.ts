@@ -118,10 +118,30 @@ assert.deepEqual(todayStatusSummary(okBand), { unusual: 0, text: 'すべて済�
 assert.deepEqual(todayStatusSummary([item('JP', '2026-12-29T17:00', { valueDate: '2026-12-28' }), okBand[2]]), { unusual: 0, text: '平常・更新待ちあり' })
 const lateBand = [jpNow('price', '2026-12-28'), jpNow('stage', '2026-12-28'), item('JP', '2026-12-29T17:00', { key: 'conditions', valueDate: '2026-12-28' }), okBand[2]]
 assert.deepEqual(todayStatusSummary(lateBand), { unusual: 2, text: '2 件が平常と違う' })
-// 済んだ値が 1 つも無い日（米国株の DB が読めない、など）に「すべて済み」と出さない
+// 済んだ値が 1 つも無い日（米国株の DB が読めない、など）に「すべて済み」と出さない。株価が読めないのは平常と違う（Codex 12/30）
 const usDown = [item('US', '2026-11-24T08:00', { noneReason: '分析用の DB が読めない' }), item('US', '2026-11-24T08:00', { key: 'ml', noneReason: '' })]
 assert.equal(usDown[1].text, '— まだ無い')
-assert.deepEqual(todayStatusSummary(usDown), { unusual: 0, text: '— 済んだ値が無い' })
+assert.deepEqual(todayStatusSummary(usDown), { unusual: 1, text: '1 件が平常と違う' })
+// 準備中の箱（ML など）の「— 理由」だけなら数えない
+assert.deepEqual(todayStatusSummary([usDown[1]]), { unusual: 0, text: '— 済んだ値が無い' })
+// 株価だけ済みで 6 ステージが無いときに「すべて済み」と出さない（Codex 12/30）
+const stageMissing = [jpNow('price', '2026-12-29'), jpNow('stage', null, '6 ステージがまだ無い'), okBand[2]]
+assert.deepEqual(todayStatusSummary(stageMissing), { unusual: 1, text: '1 件が平常と違う' })
+assert.match(renderToStaticMarkup(createElement(TodayStatusBand, { items: stageMissing })), /6ステージ <span data-status-kind="none" class="inline-block whitespace-nowrap rounded bg-amber-100/, '黄の印')
+assert.match(renderToStaticMarkup(createElement(TodayStatusBand, { items: stageMissing })), /ML の確率 <span data-status-kind="none" class="ml-0\.5 /, '準備中の箱は灰色のまま')
+
+// 書いている途中の日（値の日は期待する日だが、行の数が前の日の 98% に届かない。Codex 12/30）
+const counts = (latest: number | null, previous: number | null) => ({ latest, previous })
+assert.deepEqual(pick('JP', '2026-12-29T17:10', { valueDate: '2026-12-29', counts: counts(1200, 4000) }), ['waiting', '更新の途中・1,200/4,000 件'])
+assert.deepEqual(pick('JP', '2026-12-29T18:30', { valueDate: '2026-12-29', counts: counts(1200, 4000) }), ['late', '12/29 分が途中・1,200/4,000 件'], '箱の時刻を過ぎたら遅れ')
+assert.deepEqual(pick('JP', '2026-12-30T09:00', { valueDate: '2026-12-29', counts: counts(1200, 4000) }), ['late', '12/29 分が途中・1,200/4,000 件'], '次の日の朝も途中なら遅れ')
+assert.equal(item('JP', '2026-12-29T18:30', { valueDate: '2026-12-29', counts: counts(3921, 4000) }).kind, 'ok', '98% ちょうど（3,920）より多ければ済み')
+assert.equal(item('JP', '2026-12-29T18:30', { valueDate: '2026-12-29', counts: counts(3919, 4000) }).kind, 'late')
+assert.equal(item('JP', '2026-12-29T18:30', { valueDate: '2026-12-29', counts: counts(4100, 4000) }).kind, 'ok', '前の日より多いのは済み')
+for (const unknown of [counts(null, 4000), counts(10, null), counts(10, 0), counts(Number.NaN, 4000), null]) {
+  assert.equal(item('JP', '2026-12-29T18:30', { valueDate: '2026-12-29', counts: unknown }).kind, 'ok', `数が分からなければ今までどおり ${JSON.stringify(unknown)}`)
+}
+assert.deepEqual(pick('US', '2026-11-24T08:00', { valueDate: '2026-11-23', counts: counts(10, 5000) }), ['waiting', '更新の途中・10/5,000 件'], '米国株は遅れを ② の知らせで決めるので途中は更新待ち')
 
 // 描画: 見出し・区切り・遅れだけ黄の印・灰色の字・右端のまとめ
 const html = renderToStaticMarkup(createElement(TodayStatusBand, { items: lateBand }))

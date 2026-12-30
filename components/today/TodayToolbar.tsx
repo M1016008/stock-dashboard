@@ -23,11 +23,11 @@ export function todayHref(market: TodayStatusMarket, mins: Record<TodayStatusMar
   return query ? `/today?${query}` : '/today'
 }
 
-export function TodayToolbar({ market, floors, expectedDate, universeCount, status, children }: {
+export function TodayToolbar({ market, floors, valueDate, universeCount, status, children }: {
   market: TodayStatusMarket
   floors: TodayFloors
-  /** 期待する取引日（P5 の expectedTodayTradingDate） */
-  expectedDate: string
+  /** 画面に出している 6 ステージの日（① の読み出しの date）。期待する取引日ではない（Codex 12/30）。無い・読めないときは null で「—」 */
+  valueDate: string | null
   universeCount: number | null
   /** ① の読み出しの状態。読めなかったときは null */
   status: TodayStageChangeStatus | null
@@ -46,7 +46,7 @@ export function TodayToolbar({ market, floors, expectedDate, universeCount, stat
         ]}
       />
       <span className="text-sm text-[var(--color-text-primary)]">
-        取引日 <b className="text-[15px] tabular-nums">{formatTodayDate(expectedDate)}</b> の値
+        取引日 <b className="text-[15px] tabular-nums">{valueDate ? formatTodayDate(valueDate) : '—'}</b> の値
         {market === 'US' && <span className="text-[11px] text-[var(--color-text-tertiary)]">（米国の日付）</span>}
       </span>
       <span className="text-[11px] text-[var(--color-text-tertiary)]">

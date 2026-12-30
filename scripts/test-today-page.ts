@@ -20,7 +20,8 @@ const row = (ticker: string, fromCode: string, toCode: string, extra: Partial<To
   ({ ticker, name: `銘柄${ticker}`, fromCode, toCode, close: 110, previousClose: 100, sharesOutstanding: 1e9, averageTurnover20: 5e8, ...extra })
 const changesOf = (rows: TodayStageChangeInputRow[], extra: Partial<TodayStageChanges> = {}, min = 1e8): TodayStageChanges => ({
   status: 'ok', date: '2026-12-29', previousDate: '2026-12-26', priceDate: '2026-12-29', computedAt: Date.parse('2026-12-29T17:52:00+09:00') / 1000,
-  universeCount: 3804, minTurnover: min, excludedByFilter: 0, summary: summarizeTodayStageChanges(rows, min), ...extra,
+  universeCount: 3804, minTurnover: min, excludedByFilter: 0, summary: summarizeTodayStageChanges(rows, min),
+  priceCount: 4120, previousPriceCount: 4118, previousUniverseCount: 3801, ...extra,
 })
 const ok = (changes: TodayStageChanges): TodayLoad => ({ changes, failed: false })
 const failed: TodayLoad = { changes: null, failed: true }
@@ -88,6 +89,11 @@ assert.deepEqual(labels('US', failed), ['株価 — 分析用の DB が読めな
 assert.deepEqual(labels('JP', ok(changesOf([], { status: 'no_snapshots', date: null, priceDate: null }))).slice(0, 2), ['株価 — 株価がまだ無い', '6ステージ — 6 ステージがまだ無い'])
 assert.match(html(createElement(TodayStatusBand, { items: todayStatusItems('JP', ok(changesOf([])), now) })), />すべて済み<\/span><\/div>$/)
 assert.equal(boxStatusText(todayStatusItems('JP', ok(changesOf([])), now)[0]), '12/29 の値・済み', 'no doubled date')
+// 書いている途中の日（行の数が前の日の 98% に届かない）は「済み」と言わない。日本株だけ数を渡す（Codex 12/30）
+const halfWritten = ok(changesOf([], { priceCount: 1500, universeCount: 900 }))
+assert.deepEqual(labels('JP', halfWritten).slice(0, 2), ['株価 12/29 分が途中・1,500/4,118 件', '6ステージ 12/29 分が途中・900/3,801 件'])
+assert.match(html(createElement(TodayStatusBand, { items: todayStatusItems('JP', halfWritten, now) })), />2 件が平常と違う<\/span><\/div>$/)
+assert.equal(todayStatusItems('US', halfWritten, new Date(Date.parse('2026-12-30T08:00:00+09:00')))[1].text.includes('途中'), false, '米国株には数を渡さない')
 
 // ② ③ と日経平均: 「— 理由」だけ。米国株は米国株の字
 const pending = (market: TodayStatusMarket) => {
@@ -102,8 +108,8 @@ assert.match(html(createElement(TodayNikkeiLine)), /前の日の日経平均の�
 // 上の帯: 下限の初めの段・市場の切り替えで両方の下限を残す・取引日・対象の数
 assert.deepEqual([todayHref('JP', { JP: 1e8, US: 1e6 }), todayHref('US', { JP: 1e8, US: 1e6 })], ['/today', '/today?area=us'])
 assert.equal(todayHref('US', { JP: 5e8, US: 5e7 }), '/today?area=us&jpMinTurnover=500000000&usMinTurnover=50000000')
-const toolbar = (market: TodayStatusMarket, status: TodayStageChanges['status'] | null, count: number | null, jp = floors.JP) =>
-  html(createElement(TodayToolbar, { market, floors: { ...floors, JP: jp }, expectedDate: market === 'US' ? '2026-12-28' : '2026-12-29', universeCount: count, status }))
+const toolbar = (market: TodayStatusMarket, status: TodayStageChanges['status'] | null, count: number | null, jp = floors.JP, valueDate: string | null = market === 'US' ? '2026-12-28' : '2026-12-29') =>
+  html(createElement(TodayToolbar, { market, floors: { ...floors, JP: jp }, valueDate, universeCount: count, status }))
 const jpBar = toolbar('JP', 'ok', 3804, parseTurnoverFloor('JP', '500000000'))
 assert.match(jpBar, /aria-current="page" class="view-tab" href="\/today\?jpMinTurnover=500000000">日本株<\/a><a class="view-tab" href="\/today\?area=us&amp;jpMinTurnover=500000000">米国株/)
 assert.match(jpBar, /取引日 <b[^>]*>12\/29（火）<\/b> の値<\/span>/)
@@ -113,6 +119,9 @@ assert.match(jpBar, /href="\/today"[^>]*>1億</, 'the first step drops the name'
 assert.match(toolbar('JP', 'ok', 3804), /aria-current="true"[^>]*>1億<\/a>/, 'default floor is 1億円以上')
 assert.match(toolbar('US', 'ok', 4912), /（米国の日付）[^]*aria-current="true"[^>]*>\$1M<\/a>/)
 assert.match(toolbar('JP', 'no_snapshots', null), /対象 <span class="tabular-nums">—<\/span> 銘柄（6 ステージがまだ無い）/)
+// 取引日は出している 6 ステージの日（期待する日でない。更新待ちの日は前の日、読めない・無いときは「—」。Codex 12/30）
+assert.match(toolbar('JP', 'ok', 3804, floors.JP, '2026-12-28'), /取引日 <b[^>]*>12\/28（月）<\/b> の値<\/span>/)
+assert.match(toolbar('JP', null, null, floors.JP, null), /取引日 <b[^>]*>—<\/b> の値<\/span>/)
 
 // 携帯の 3 枚
 assert.match(html(createElement(TodayTiles, { load: ok(changesOf(jpRows)) })), /^<div class="grid grid-cols-3 gap-1.5 md:hidden">[^]*>4<\/span><span[^>]*>対<\/span><span[^>]*>2</)
@@ -129,6 +138,7 @@ for (const file of files) {
 }
 for (const rendered of [normal, usBox, pending('JP'), pending('US')]) assert.doesNotMatch(rendered, /的中率|基準率|Lift/)
 const page = readFileSync('app/today/page.tsx', 'utf8')
+assert.match(page, /valueDate=\{load\.changes\?\.date \?\? null\}/, '画面は ① の読み出しの日を渡す')
 assert.match(page, /export const dynamic = 'force-dynamic'/)
 assert.match(page, /title: '今日 — StockBoard'/)
 assert.match(page, /searchParams: Promise<SearchParams>/)

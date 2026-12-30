@@ -16,7 +16,7 @@ import { TurnoverFloorInput } from '@/components/ui/TurnoverFloorInput'
 import { getTodayStageChanges, type TodayStageChangesInput } from '@/lib/queries/stage-transition-scanner'
 import { usStageTransitionExecutor } from '@/lib/server/us-stage-transition-scanner'
 import { countUsSavedTriggers, loadUsTodayStockFilter } from '@/lib/server/us-today-stock-only'
-import { expectedTodayTradingDate, type TodayStatusKey, type TodayStatusMarket } from '@/lib/today-status'
+import type { TodayStatusKey, TodayStatusMarket } from '@/lib/today-status'
 import { usTodayBandItems } from '@/lib/today-us-fold'
 import { parseTurnoverFloor, TURNOVER_FLOOR_PARAM } from '@/lib/turnover-floor'
 
@@ -75,7 +75,7 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
       <TodayToolbar
         market={market}
         floors={floors}
-        expectedDate={expectedTodayTradingDate(market, now)}
+        valueDate={load.changes?.date ?? null}
         universeCount={load.changes?.universeCount ?? null}
         status={load.changes?.status ?? null}
       >

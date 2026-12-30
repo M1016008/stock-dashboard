@@ -70,10 +70,15 @@ export interface TodayStageChanges {
   previousDate: string | null
   /** MAX(ohlcv_daily.date). */
   priceDate: string | null
+  /** ohlcv_daily rows on priceDate and on the date before it (null when there is no earlier date), to tell a half-written price date. */
+  priceCount: number | null
+  previousPriceCount: number | null
   /** MAX(daily_snapshots.computed_at) of the latest date, unix seconds. */
   computedAt: number | null
   /** Stocks with all six digits on the latest date (JP: active tickers only). */
   universeCount: number | null
+  /** The same count on the previous market date, to tell a half-written latest date. */
+  previousUniverseCount: number | null
   minTurnover: number
   /** Changed stocks dropped by input.onlyTickers before the floor (0 without a filter). */
   excludedByFilter: number
