@@ -28,27 +28,32 @@ import type { StockTabRead } from '@/components/stock/tabs/useStockTabData'
 
 const TIMEFRAME_NAMES = { D: '日足', '2D': '2日足', W: '週足', M: '月足' } as const
 
-/** 時間軸の整合のまとめ（前の Physical Momentum の見出しの計算）。値の無い足は数えず、足りない足として返す */
+/** 時間軸の整合のまとめ（前の Physical Momentum の見出しの計算）。向き（PFS）と強さ（PMS）は、それぞれ値のある足だけを数える。
+ *  向きの値が 4 つの足にそろわない時は「すべての時間軸」と言わない（別の agent の見直し・Codex 12/30） */
 function summarizeTimeframeAlignment(views: PhysicalMomentumTimeframeView[]) {
-  const scored = views.filter((view) => view.physicalForceScore != null || view.physicalMomentumScore != null)
-  if (scored.length === 0) return null
-  const forceUp = scored.filter((view) => (view.physicalForceScore ?? 0) >= PHYSICAL_FORCE_THRESHOLD).length
-  const forceDown = scored.filter((view) => (view.physicalForceScore ?? 0) <= -PHYSICAL_FORCE_THRESHOLD).length
-  const strong = scored.filter((view) => (view.physicalMomentumScore ?? 0) >= PHYSICAL_STRONG_PMS).length
-  const weak = scored.filter((view) => (view.physicalMomentumScore ?? 0) <= -PHYSICAL_STRONG_PMS).length
-  const alignment = forceUp === scored.length
-    ? 'すべての時間軸で上向き'
-    : forceDown === scored.length
-      ? 'すべての時間軸で下向き'
-      : forceUp > 0 && forceDown > 0
-        ? '時間軸で向きが分かれる'
-        : forceUp > 0 || forceDown > 0
-          ? '一部の時間軸だけに向き'
-          : 'どの時間軸も向きは中立'
+  const forced = views.filter((view) => view.physicalForceScore != null)
+  const powered = views.filter((view) => view.physicalMomentumScore != null)
+  if (forced.length === 0 && powered.length === 0) return null
+  const forceUp = forced.filter((view) => view.physicalForceScore! >= PHYSICAL_FORCE_THRESHOLD).length
+  const forceDown = forced.filter((view) => view.physicalForceScore! <= -PHYSICAL_FORCE_THRESHOLD).length
+  const strong = powered.filter((view) => view.physicalMomentumScore! >= PHYSICAL_STRONG_PMS).length
+  const weak = powered.filter((view) => view.physicalMomentumScore! <= -PHYSICAL_STRONG_PMS).length
+  const all = forced.length === Object.keys(TIMEFRAME_NAMES).length ? 'すべての時間軸' : `値のある ${forced.length} つの足${forced.length > 1 ? 'すべて' : ''}`
+  const alignment = forced.length === 0
+    ? '向き（PFS）の値が無い'
+    : forceUp === forced.length
+      ? `${all}で上向き`
+      : forceDown === forced.length
+        ? `${all}で下向き`
+        : forceUp > 0 && forceDown > 0
+          ? '時間軸で向きが分かれる'
+          : forceUp > 0 || forceDown > 0
+            ? '一部の時間軸だけに向き'
+            : forced.length === Object.keys(TIMEFRAME_NAMES).length ? 'どの時間軸も向きは中立' : `値のある ${forced.length} つの足の向きは中立`
   const missing = (Object.keys(TIMEFRAME_NAMES) as Array<keyof typeof TIMEFRAME_NAMES>)
-    .filter((interval) => !scored.some((view) => view.interval === interval))
+    .filter((interval) => !forced.some((view) => view.interval === interval) || !powered.some((view) => view.interval === interval))
     .map((interval) => TIMEFRAME_NAMES[interval])
-  return { alignment, forceUp, forceDown, strong, weak, total: scored.length, missing }
+  return { alignment, forceUp, forceDown, strong, weak, forced: forced.length, powered: powered.length, missing }
 }
 
 /** 運動状態（日足・20 営業日）。前の Physical Momentum の運動状態の欄の計算 */
@@ -56,7 +61,9 @@ function physicalStateFacts(data: PhysicalMomentumResponse) {
   const latest = data.latest
   if (!latest) return null
   const history = data.history ?? []
-  const { scoreRow } = selectPhysicalMomentumScoreRow({ latest, history, latestScoredDate: data.latestScoredDate, isScoreFresh: data.isScoreFresh })
+  const { scoreDate, scoreRow } = selectPhysicalMomentumScoreRow({ latest, history, latestScoredDate: data.latestScoredDate, isScoreFresh: data.isScoreFresh })
+  // スコアの行が無い日は結論を作らない。前の日の行を使う時は、その日を要点に書く（Codex 12/30）
+  if (!scoreRow) return null
   const view = buildPhysicalMomentumView({
     pms: scoreRow?.physicalMomentumScore,
     pfs: scoreRow?.physicalForceScore,
@@ -73,7 +80,7 @@ function physicalStateFacts(data: PhysicalMomentumResponse) {
   const delta20 = last != null && before20 != null ? last - before20 : null
   // 算出窓が違う2つの向き(APIの「直近の向き」と、スコアの20本前との差)が食い違うときは、どちらかを選ばず相反として並べる
   const trendDisagrees = delta20 != null && ((data.trend === 'rising' && delta20 < 0) || (data.trend === 'falling' && delta20 > 0))
-  return { view, delta20, trendDisagrees }
+  return { view, delta20, trendDisagrees, olderScoreDate: scoreDate !== latest.date ? scoreDate : null }
 }
 
 const POSITION_WORDS = { above: 'の上', below: 'の下', equal: 'と同値' } as const
@@ -90,7 +97,7 @@ function SmaKeyPoints({
   physicalRead: StockTabRead<PhysicalMomentumResponse>
   latestStage: StageEntry | null
   stageLoading: boolean
-  /** 上場から N 営業日の理由に使う（最初の画面の 2 年の値動き） */
+  /** 値動きが N 営業日分しか無い時の理由に使う（最初の画面の 2 年の値動き） */
   history: SummaryHistory | null
 }) {
   const data = physicalRead.data
@@ -128,7 +135,7 @@ function SmaKeyPoints({
           ))}
         </span>
       ),
-      sub: `${angles?.ma200 == null ? `200日線はまだ無い${listing ? `（上場から ${listing.sessions} 営業日）` : ''}。` : ''}${priceText}`,
+      sub: `${angles?.ma200 == null ? `200日線はまだ無い${listing ? `（値動きは ${listing.sessions} 営業日分）` : ''}。` : ''}${priceText}`,
       reason: waiting,
     },
     {
@@ -137,6 +144,7 @@ function SmaKeyPoints({
       sub: state && data && (
         <>
           {data.rank && data.totalRanked ? `PMS 市場内 ${data.rank.toLocaleString('ja-JP')}／${data.totalRanked.toLocaleString('ja-JP')} 位・` : ''}
+          {state.olderScoreDate && `スコアは ${state.olderScoreDate} の値（その後の標準化が済んでいない）・`}
           {`直近の向き ${trendArrow(data.trend)} ${trendText(data.trend)}`}
           {state.delta20 != null && <>{'・20日変化 '}<span className="num" style={{ color: scoreTone(state.delta20) }}>{formatDelta(state.delta20).replace('-', '−')}</span></>}
           {state.trendDisagrees && (
@@ -144,13 +152,13 @@ function SmaKeyPoints({
           )}
         </>
       ),
-      reason: latest && historyCount < 20 ? `結論は保留中（PMS の履歴が ${historyCount} 営業日分だけ）` : waiting,
+      reason: latest && historyCount < 20 ? `結論は保留中（PMS の履歴が ${historyCount} 営業日分だけ）` : latest ? 'その日のスコアの行が無い' : waiting,
     },
     {
       label: '時間軸の整合',
       value: alignment?.alignment ?? null,
-      sub: alignment && `方向 PFS ▲${alignment.forceUp} ▼${alignment.forceDown}・強さ PMS 強 ${alignment.strong} 弱 ${alignment.weak}／${alignment.total} つの足${
-        alignment.missing.length > 0 ? `（${alignment.missing.join('・')}は足りない）` : ''}・週足・月足は暫定（形成途中の足を含む）`,
+      sub: alignment && `方向 PFS ▲${alignment.forceUp} ▼${alignment.forceDown}／${alignment.forced}・強さ PMS 強 ${alignment.strong} 弱 ${alignment.weak}／${alignment.powered} つの足${
+        alignment.missing.length > 0 ? `（${alignment.missing.join('・')}は値が足りない）` : ''}・週足・月足は暫定（形成途中の足を含む）`,
       reason: data ? '時間軸ごとの値がまだ無い' : waiting,
     },
   ]

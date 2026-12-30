@@ -133,13 +133,19 @@ assert.match(sma, /md:grid-cols-4/)
 assert.equal(keyPoint(sma, '現在の状態（MA 力場）'), '上方向へ力が拡散 | 4 本のうち上向き 3・下向き 0（±0.2° で判定）・角度幅は前回比 +0.0°（変わらず）')
 assert.equal(keyPoint(sma, 'MA の傾き 5・25・75・200日'), '+1.8°・+0.9°・+0.7°・−0.1° | 終値は 5・25・75日線の上、300日線の下')
 assert.match(keyPoint(sma, '運動状態（日足・20 営業日）'), /^.+ \| PMS 市場内 412／3,804 位・直近の向き ↗ 上昇中・20日変化 \+0\.88$/)
-assert.equal(keyPoint(sma, '時間軸の整合'), '時間軸で向きが分かれる | 方向 PFS ▲2 ▼1・強さ PMS 強 2 弱 0／4 つの足・週足・月足は暫定（形成途中の足を含む）')
+assert.equal(keyPoint(sma, '時間軸の整合'), '時間軸で向きが分かれる | 方向 PFS ▲2 ▼1／4・強さ PMS 強 2 弱 0／4 つの足・週足・月足は暫定（形成途中の足を含む）')
 
 // 20日変化が直近の向きと食い違うときは、どちらかを選ばず相反の印を並べる（前の運動状態の欄と同じ）
 const falling = physical(30, [1.8, 0.9, 0.7, -0.1], fourViews)
 falling.history[29] = { ...falling.history[29], physicalMomentumScore: -0.34 }
 falling.latest = falling.history[29]
 assert.match(keyPoint(render(createElement(SmaKeyPoints, { physicalRead: read2(falling), latestStage: stage, stageLoading: false, history: twoYears })), '運動状態（日足・20 営業日）'), /直近の向き ↗ 上昇中・20日変化 −0\.70相反（窓が異なる）$/)
+
+// スコアが古い日は、使った行の日を要点に書く。スコアの行が無い日は結論を作らない（Codex 12/30）
+const older = { ...physical(30, [1.8, 0.9, 0.7, -0.1], fourViews), latestScoredDate: day(28), isScoreFresh: false }
+assert.match(keyPoint(render(createElement(SmaKeyPoints, { physicalRead: read2(older), latestStage: stage, stageLoading: false, history: twoYears })), '運動状態（日足・20 営業日）'), new RegExp(`^.+ \\| PMS 市場内 412／3,804 位・スコアは ${day(28)} の値（その後の標準化が済んでいない）・直近の向き`))
+const unscored = { ...physical(30, [1.8, 0.9, 0.7, -0.1], fourViews), latestScoredDate: '2020-01-01', isScoreFresh: false }
+assert.equal(keyPoint(render(createElement(SmaKeyPoints, { physicalRead: read2(unscored), latestStage: stage, stageLoading: false, history: twoYears })), '運動状態（日足・20 営業日）'), '— | その日のスコアの行が無い')
 
 // ±0.2° の境い目：0.19° は上向きに数えず、0.21° は数える（MA 力場の判定と同じ）
 const below = keyPoint(render(createElement(SmaKeyPoints, { physicalRead: read2(physical(30, [1.8, 0.9, 0.19, 0.19], fourViews)), latestStage: stage, stageLoading: false, history: twoYears })), '現在の状態（MA 力場）')
@@ -151,12 +157,12 @@ assert.match(above, /^上方向へ力が拡散 \| 4 本のうち上向き 4・�
 // 上場して間もない銘柄：200日線が無い・PMS の履歴が 20 本未満・月足の値が無い
 const listed: SummaryHistory = { rows: Array.from({ length: 100 }, (_, index) => ({ date: day(index), open: 1, high: 1, low: 1, close: 1, volume: 1 })), marketSessions: [], marketAsOfDate: null }
 assert.deepEqual(listingOf(listed), { date: day(0), sessions: 100 })
-assert.equal(listingOf(twoYears), null, '2 年より前に上場した銘柄は上場からの数を書かない')
+assert.equal(listingOf(twoYears), null, '2 年分そろっていれば最初の日からの数を書かない')
 const thinViews = [view('D', 1.24, 0.62), view('2D', 1.05, 0.48), view('W', 0.31, 0.12), view('M', null, null)]
 const thin = render(createElement(SmaKeyPoints, { physicalRead: read2(physical(15, [1.8, 0.9, 0.7, null], thinViews)), latestStage: { ...stage, ma_300: null }, stageLoading: false, history: listed }))
-assert.equal(keyPoint(thin, 'MA の傾き 5・25・75・200日'), '+1.8°・+0.9°・+0.7°・— | 200日線はまだ無い（上場から 100 営業日）。終値は 5・25・75日線の上')
+assert.equal(keyPoint(thin, 'MA の傾き 5・25・75・200日'), '+1.8°・+0.9°・+0.7°・— | 200日線はまだ無い（値動きは 100 営業日分）。終値は 5・25・75日線の上')
 assert.equal(keyPoint(thin, '運動状態（日足・20 営業日）'), '— | 結論は保留中（PMS の履歴が 15 営業日分だけ）')
-assert.equal(keyPoint(thin, '時間軸の整合'), '一部の時間軸だけに向き | 方向 PFS ▲2 ▼0・強さ PMS 強 2 弱 0／3 つの足（月足は足りない）・週足・月足は暫定（形成途中の足を含む）')
+assert.equal(keyPoint(thin, '時間軸の整合'), '一部の時間軸だけに向き | 方向 PFS ▲2 ▼0／3・強さ PMS 強 2 弱 0／3 つの足（月足は値が足りない）・週足・月足は暫定（形成途中の足を含む）')
 // 読み込み中・失敗は「—」と理由
 const loading = render(createElement(SmaKeyPoints, { physicalRead: read2(null, true), latestStage: null, stageLoading: true, history: null }))
 for (const label of ['現在の状態（MA 力場）', 'MA の傾き 5・25・75・200日', '運動状態（日足・20 営業日）', '時間軸の整合']) {
@@ -169,9 +175,14 @@ assert.equal(keyPoint(noRows, '時間軸の整合'), '— | 時間軸ごとの�
 
 // 整合の数：PFS ±0.35・PMS ±1 で数える（前の見出しと同じ線）。値の無い足は数えない
 const edge = summarizeTimeframeAlignment([view('D', 1, 0.35), view('2D', 0.99, 0.34), view('W', -1, -0.35), view('M', null, null)])
-assert.deepEqual(edge, { alignment: '時間軸で向きが分かれる', forceUp: 1, forceDown: 1, strong: 1, weak: 1, total: 3, missing: ['月足'] })
-assert.equal(summarizeTimeframeAlignment([view('D', 0, 0.5), view('W', 0, 0.4)])?.alignment, 'すべての時間軸で上向き')
-assert.equal(summarizeTimeframeAlignment([view('D', 0, 0.1)])?.alignment, 'どの時間軸も向きは中立')
+assert.deepEqual(edge, { alignment: '時間軸で向きが分かれる', forceUp: 1, forceDown: 1, strong: 1, weak: 1, forced: 3, powered: 3, missing: ['月足'] })
+// 足が 4 つそろわない時は「すべての時間軸」と言わない。PFS と PMS は別々に数え、片方だけ無い足も「足りない」に入れる（見直し・Codex 12/30）
+assert.equal(summarizeTimeframeAlignment([view('D', 0, 0.5), view('W', 0, 0.4)])?.alignment, '値のある 2 つの足すべてで上向き')
+assert.equal(summarizeTimeframeAlignment(fourViews.map((item) => ({ ...item, physicalForceScore: 0.5 })))?.alignment, 'すべての時間軸で上向き')
+assert.equal(summarizeTimeframeAlignment([view('D', 0, 0.1)])?.alignment, '値のある 1 つの足の向きは中立')
+assert.deepEqual(summarizeTimeframeAlignment([view('D', 1.2, null), view('2D', 0, 0.5), view('W', null, -0.5), view('M', 0, 0)]),
+  { alignment: '時間軸で向きが分かれる', forceUp: 1, forceDown: 1, strong: 1, weak: 0, forced: 3, powered: 3, missing: ['日足', '週足'] })
+assert.equal(summarizeTimeframeAlignment([view('D', 1.2, null)])?.alignment, '向き（PFS）の値が無い')
 assert.equal(summarizeTimeframeAlignment([]), null)
 
 // ---------------------------------------------------------------------------
@@ -255,17 +266,24 @@ assert.equal(
   '直近の変化率の欄と同じ計算（PerformanceCard の関数）',
 )
 assert.equal(keyPoint(chart, '月足 MA の集中帯'), '2,779〜2,830 円 | 15M・20M・25M が集まる（強）・3M・5M 2,650〜2,712 円・暫定（形成中の月を含む）')
+// 2 つ目から先の帯も「強」を出す（前の月足 MA の行と同じ。見直し 12/30）
+assert.match(keyPoint(render(createElement(ChartKeyPoints, { ...chartProps, clusters: { status: 'ready', clusters: [ready.clusters[0], { ...ready.clusters[1], isStrong: 1 }] } })), '月足 MA の集中帯'), /・3M・5M 2,650〜2,712 円（強）・暫定/)
 assert.equal(keyPoint(chart, 'MACD（12・26・9）'), 'ゴールデンクロス側 | 直近 GC 2026-10-28・30日平均出来高 98.0万株')
 
-// 上場して間もない銘柄：52週は上場からの値、6ヶ月は足りない、年初来は上場日から
+// 値動きが途中から始まる銘柄（上場して間もない・取り込みの抜け）：52週は最初の日からの値、6ヶ月は足りない、年初来は最初の日から。「上場」とは言わない（Codex 12/30）
 const recent = { rows: rows.slice(-100), marketSessions: [], marketAsOfDate: null }
 const thinChart = render(createElement(ChartKeyPoints, { ...chartProps, history: recent, clusters: { status: 'missing' } }))
-assert.equal(keyPoint(thinChart, '52週の位置'), `68% | 上場（${recent.rows[0].date}）からの安値 2,140〜高値 3,180 円で計算（52 週に足りない）・安値比 +32.94%・高値比 −10.53%`)
-assert.match(keyPoint(thinChart, '騰落 6ヶ月・年初来'), /^—・\+[\d.]+% \| 6ヶ月は上場から 100 営業日で、126 営業日に足りない。年初来は上場日の終値から。年初来高値 .+。1日〜3ヶ月は/)
+assert.equal(keyPoint(thinChart, '52週の位置'), `68% | 値動きの最初の日（${recent.rows[0].date}）からの安値 2,140〜高値 3,180 円で計算（52 週に足りない）・安値比 +32.94%・高値比 −10.53%`)
+assert.match(keyPoint(thinChart, '騰落 6ヶ月・年初来'), /^—・\+[\d.]+% \| 6ヶ月（126 営業日前）の値が無い（値動きは 100 営業日分）。年初来は値動きの最初の日の終値から。年初来高値 .+。1日〜3ヶ月は/)
 assert.equal(keyPoint(thinChart, '月足 MA の集中帯'), '— | 月足 MA の算出履歴が足りない')
 // 過去の日：technicals は無い → MACD は「—」と理由。読み込み中・失敗も理由を出す
 const past = render(createElement(ChartKeyPoints, { ...chartProps, quote: quote({ technicals: undefined }), analysisDate: '2026-06-30', history: null, historyFailed: true, clusters: { status: 'failed' } }))
 assert.equal(keyPoint(past, 'MACD（12・26・9）'), '— | 過去の日は計算していない')
+// MACD が無い日も平均出来高は出す（前の「市場データ」の欄。見直し・Codex 12/30）
+assert.equal(keyPoint(render(createElement(ChartKeyPoints, { ...chartProps, quote: quote({ technicals: { asOfDate: '2026-11-10', averageVolume30: 120_000, averageVolumeObservationCount: 20, macd: null } }) })), 'MACD（12・26・9）'), '— | 日足の値が足りない・20日平均出来高 12.0万株')
+// ちょうど 126 本：6ヶ月（126 営業日前）の値はまだ無い。株価だけ無い時に「高値と安値が同じ」と出さない
+assert.match(keyPoint(render(createElement(ChartKeyPoints, { ...chartProps, history: { rows: rows.slice(-126), marketSessions: [], marketAsOfDate: null } })), '騰落 6ヶ月・年初来'), /^—・\+[\d.]+% \| 6ヶ月（126 営業日前）の値が無い（値動きは 126 営業日分）。/)
+assert.equal(keyPoint(render(createElement(ChartKeyPoints, { ...chartProps, quote: quote({ price: undefined as unknown as number }) })), '52週の位置'), '— | 株価が無い')
 assert.equal(keyPoint(past, '騰落 6ヶ月・年初来'), '— | 値動きを読めなかった')
 assert.equal(keyPoint(past, '月足 MA の集中帯'), '— | 月足 MA を取得できなかった（下の欄で再読込）')
 assert.equal(keyPoint(render(createElement(ChartKeyPoints, { ...chartProps, quote: quote({ fiftyTwoWeekHigh: undefined }) })), '52週の位置'), '— | 52週の高値・安値が無い')
