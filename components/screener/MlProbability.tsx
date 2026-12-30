@@ -33,13 +33,19 @@ export function probabilityColumn<Row extends Partial<ScreenerProbability>>(
   }
 }
 
-// 確率の欄（見本の案D）: 52px の薄い溝に棒（50% で満ちる）と、整数の %。値が無ければ「—」
+// 確率の欄（見本の案D）: 52px の薄い溝に棒と、整数の %。値が無ければ「—」
+// 棒は 0〜100% の目盛り（12/30 オーナー：50% で満ちると 51% と 57% が同じ長さになる）。0 より大きい値は 2px 以上
+function probabilityBarWidth(value: number): number {
+  if (!(value > 0)) return 0
+  return Math.max(2, Math.round(Math.min(100, value) / 100 * 52))
+}
+
 function ProbabilityCell({ value, color }: { value: number | null; color: string }) {
   if (value == null || !Number.isFinite(value)) return <span className="block text-right">{NO_VALUE}</span>
   return (
     <span className="flex items-center justify-end gap-[6px]">
       <span className="block h-[6px] w-[52px] overflow-hidden rounded-[3px] bg-[#edf0f4]" aria-hidden="true">
-        <span className="block h-[6px] rounded-[3px]" style={{ width: `${Math.min(52, Math.round(value / 50 * 52))}px`, background: color }} />
+        <span className="block h-[6px] rounded-[3px]" style={{ width: `${probabilityBarWidth(value)}px`, background: color }} />
       </span>
       <span className="inline-block w-[32px] text-right font-mono">{Math.round(value)}%</span>
     </span>
