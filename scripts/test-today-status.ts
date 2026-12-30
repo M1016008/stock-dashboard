@@ -46,10 +46,11 @@ assert.deepEqual(pick('JP', '2026-12-29T18:00', { valueDate: '2026-12-28' }), ['
 // 期待する取引日の 16:29 は前の日が期待する日（済み）、16:30 から更新待ち
 assert.deepEqual(pick('JP', '2026-12-29T16:29', { valueDate: '2026-12-28' }), ['ok', '12/28 の値・済み'])
 assert.equal(item('JP', '2026-12-29T16:30', { valueDate: '2026-12-28' }).kind, 'waiting')
-// 箱ごとの時刻: ML の速い回は 19:30 まで、21:10 の回で入る条件の当てはめ・日経平均の内訳は 23:30 まで更新待ち
+// 箱ごとの時刻: ML の速い回は 19:30 まで、21:10 の回で入る条件の当てはめ・日経平均の内訳・決算の予定は 23:30 まで更新待ち
 assert.equal(item('JP', '2026-12-29T19:29', { key: 'ml', valueDate: '2026-12-28' }).kind, 'waiting')
 assert.equal(item('JP', '2026-12-29T19:30', { key: 'ml', valueDate: '2026-12-28' }).kind, 'late')
-for (const key of ['conditions', 'nikkei'] as const) {
+assert.equal(item('JP', '2026-12-29T22:00', { key: 'earnings', valueDate: '2026-12-28' }).label, '決算の予定')
+for (const key of ['conditions', 'nikkei', 'earnings'] as const) {
   assert.equal(item('JP', '2026-12-29T22:00', { key, valueDate: '2026-12-28' }).kind, 'waiting', key)
   assert.equal(item('JP', '2026-12-29T23:30', { key, valueDate: '2026-12-28' }).kind, 'late', key)
 }
