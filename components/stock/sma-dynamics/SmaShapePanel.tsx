@@ -202,10 +202,10 @@ function PositionStrip({
   const cell = (point: GapPoint | undefined) => {
     if (!point || point.side == null) return { glyph: '·', cls: 'text-[var(--color-text-tertiary)]', text: '計算不可' }
     if (point.side === 0) return { glyph: '＝', cls: 'text-amber-700', text: '接触' }
-    return point.side > 0 ? { glyph: '▲', cls: 'text-emerald-700', text: '終値がSMAより上' } : { glyph: '▼', cls: 'text-rose-700', text: '終値がSMAより下' }
+    return point.side > 0 ? { glyph: '▲', cls: 'text-[var(--color-price-up)]', text: '終値がSMAより上' } : { glyph: '▼', cls: 'text-[var(--color-price-down)]', text: '終値がSMAより下' }
   }
   const indexes = Array.from({ length: to - from + 1 }, (_, i) => from + i)
-  const orderGlyph = { bullish: { glyph: '↗', cls: 'text-emerald-700' }, bearish: { glyph: '↘', cls: 'text-rose-700' }, mixed: { glyph: '～', cls: 'text-[var(--color-text-tertiary)]' } } as const
+  const orderGlyph = { bullish: { glyph: '↗', cls: 'text-[var(--color-price-up)]' }, bearish: { glyph: '↘', cls: 'text-[var(--color-price-down)]' }, mixed: { glyph: '～', cls: 'text-[var(--color-text-tertiary)]' } } as const
   return (
     <div className="min-w-0 overflow-x-auto" data-sma-position-strip>
       <table className="border-collapse text-[10px] leading-4" aria-label="終値とSMAの位置関係 (▲上 ▼下 ＝接触) と並び順">

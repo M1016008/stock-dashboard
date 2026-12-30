@@ -404,7 +404,7 @@ export function HistoricalPatternSearchPanel({ latestFeatureDate }: { latestFeat
                       </td>
                       <td className="px-3 py-2 font-bold">{event.sourceDate}</td>
                       <td className="px-3 py-2">
-                        <div className={event.direction === 'up' ? 'font-black text-[var(--color-market-red)]' : 'font-black text-[var(--color-market-blue)]'}>
+                        <div className={event.direction === 'up' ? 'font-black text-[var(--color-price-up)]' : 'font-black text-[var(--color-price-down)]'}>
                           {fmtPct(event.reachedPct)}
                         </div>
                         <div className="text-[11px] font-bold text-[var(--color-text-tertiary)]">

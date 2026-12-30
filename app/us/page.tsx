@@ -479,7 +479,7 @@ async function UsMarketState({ date, linkDate, historical }: { date: string; lin
             {Array.from({ length: 6 }, (_, index) => index + 1).map((stage) => {
               const count = structure.stageCounts.get(stage) ?? 0
               if (count === 0) return null
-              return <span key={stage} style={{ width: `${(count / structure.stageTotal) * 100}%`, background: `var(--color-stage-${stage}-text)` }} />
+              return <span key={stage} style={{ width: `${(count / structure.stageTotal) * 100}%`, background: `var(--color-stage-${stage}-bg)` }} />
             })}
           </div>
         )}
@@ -502,7 +502,7 @@ async function UsMarketState({ date, linkDate, historical }: { date: string; lin
                   <span aria-hidden="true" className="relative block h-[6px] overflow-hidden rounded-[2px] bg-[var(--color-surface-muted)]">
                     <span
                       className="absolute inset-y-0 left-0 rounded-[2px]"
-                      style={{ width: `${Math.max(0, Math.min(100, share ?? 0))}%`, background: `var(--color-stage-${stage}-text)`, opacity: 0.85 }}
+                      style={{ width: `${Math.max(0, Math.min(100, share ?? 0))}%`, background: `var(--color-stage-${stage}-bg)` }}
                     />
                   </span>
                   <span className="text-right font-mono text-[12px] font-bold tabular-nums text-[var(--color-text-primary)]">{fmtRatio(share)}</span>
