@@ -31,10 +31,17 @@ import {
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { takeSavedConditionParam } from '@/components/explore/explore-links'
 import { StageCode } from '@/components/ui/StageCode'
+import { DataTable, type DataColumn } from '@/components/ui/DataTable'
+import { formatLargeJp, formatPrice } from '@/lib/table-format'
+import { parsePendingTableScroll, tableScrollAfterResponse, tableSearchKey, type PendingTableScroll } from '@/components/screener/table-scroll'
 
 const STATE_KEY = 'stockboard_integrated_screener_state_v1'
 const SAVED_KEY = 'stockboard_integrated_screener_saved_v1'
 const SCROLL_KEY = 'stockboard_integrated_screener_scroll_v1'
+// 結果の表は 72vh の箱の中で縦に動く（T3a）。詳細から戻ったとき、窓の位置（SCROLL_KEY）と一緒に箱の中の位置も戻す。1 回使ったら消す
+const TABLE_SCROLL_KEY = 'stockboard_integrated_screener_table_scroll_v1'
+// 見本の案D の列として先に出す指標（T3a）。「選んだ指標」の列と列の選び方には重ねて出さない（保存した列の値はそのまま持つ）
+const FIXED_COLUMN_METRICS: ReadonlySet<ScreeningMetricKey> = new Set(['marketSegment', 'sector17', 'sector33', 'majorCategory', 'stageCode', 'marketCap'])
 
 interface ScreenState {
   asOf: string
@@ -86,18 +93,25 @@ function parseState(value: string | null): ScreenState | null {
   }
 }
 
+// マイナスは「−」、0 に丸まる値は符号なし（決まり 2.4、⑤の読み 12/30）
 function fmtNumber(value: number | null, digits = 1): string {
   if (value == null || !Number.isFinite(value)) return '—'
-  return value.toLocaleString('ja-JP', { maximumFractionDigits: digits })
+  const text = Math.abs(value).toLocaleString('ja-JP', { maximumFractionDigits: digits })
+  return value < 0 && text !== '0' ? `−${text}` : text
 }
 
-function fmtCurrency(value: number | null): string {
+// 大きな数は表の部品の書き方（万・億・兆、有効数字 3〜4 桁、1,820億・1.15兆）。日本株の表（T1）と同じ
+const fmtCurrency = (value: number | null): string => formatLargeJp(value)
+
+// 条件の要約は前の書き方のまま（表の 3〜4 桁に丸めると、検索に使う値と違って見える。Codex 12/30）。マイナスだけ「−」
+function fmtConditionCurrency(value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—'
   const abs = Math.abs(value)
-  if (abs >= 1e12) return `${(value / 1e12).toFixed(2)}兆円`
-  if (abs >= 1e8) return `${(value / 1e8).toFixed(1)}億円`
-  if (abs >= 1e4) return `${(value / 1e4).toFixed(1)}万円`
-  return `${value.toLocaleString('ja-JP')}円`
+  const sign = value < 0 ? '−' : ''
+  if (abs >= 1e12) return `${sign}${(abs / 1e12).toFixed(2)}兆円`
+  if (abs >= 1e8) return `${sign}${(abs / 1e8).toFixed(1)}億円`
+  if (abs >= 1e4) return `${sign}${(abs / 1e4).toFixed(1)}万円`
+  return `${sign}${abs.toLocaleString('ja-JP')}円`
 }
 
 function formatValue(row: IntegratedScreeningRow, key: ScreeningMetricKey): string {
@@ -120,7 +134,7 @@ function conditionSummary(condition: ScreeningCondition): string {
     if (value == null) return ''
     const option = metric.options?.find((item) => String(item.value) === String(value))
     if (option) return option.label
-    if (metric.valueType === 'currency') return fmtCurrency(Number(value))
+    if (metric.valueType === 'currency') return fmtConditionCurrency(Number(value))
     if (metric.valueType === 'percent') return `${fmtNumber(Number(value))}%`
     if (metric.valueType === 'stage') return `Stage ${value}`
     if (metric.valueType === 'boolean') return value ? 'あり' : 'なし'
@@ -294,6 +308,11 @@ export function IntegratedScreener() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const initialised = useRef(false)
+  const tableRef = useRef<HTMLDivElement>(null)
+  // 詳細から戻った時に戻す箱の中の位置（同じ検索の結果にだけ）。responseKey は届いた結果の検索、shownKey は描いた結果の検索
+  const pendingTableScroll = useRef<PendingTableScroll | null>(null)
+  const responseKey = useRef<string | null>(null)
+  const shownKey = useRef<string | null>(null)
   // 「保存した条件」の一覧から開いた保存条件の id（保存条件の一覧を読んだ後に開く）
   const requestedSavedId = useRef<string | null>(null)
   const [state, setState] = useState<ScreenState>(defaultState)
@@ -339,7 +358,20 @@ export function IntegratedScreener() {
     setReady(true)
     const restore = Number(window.sessionStorage.getItem(SCROLL_KEY) ?? 0)
     if (restore > 0) requestAnimationFrame(() => window.scrollTo(0, restore))
+    pendingTableScroll.current = parsePendingTableScroll(window.sessionStorage.getItem(TABLE_SCROLL_KEY))
+    window.sessionStorage.removeItem(TABLE_SCROLL_KEY)
   }, [searchParams])
+
+  // 新しい結果を描いたら、箱の中の位置を決める（components/screener/table-scroll.ts）。見出しが止まるので、検索が変わったら
+  // 下の方で並べ替えても上位の行から見せる。表示列だけを変えた時は動かさない。詳細から戻った時は同じ検索の結果にだけ戻す
+  useEffect(() => {
+    const box = tableRef.current?.firstElementChild
+    if (!response || !(box instanceof HTMLElement) || responseKey.current == null) return
+    const top = tableScrollAfterResponse(pendingTableScroll.current, responseKey.current, shownKey.current)
+    if (top != null) box.scrollTop = top
+    pendingTableScroll.current = null
+    shownKey.current = responseKey.current
+  }, [response])
 
   useEffect(() => {
     if (!ready) return
@@ -401,6 +433,7 @@ export function IntegratedScreener() {
       return
     }
     const controller = new AbortController()
+    const key = tableSearchKey(state)
     const timer = window.setTimeout(() => {
       setLoading(true)
       setError(null)
@@ -411,12 +444,15 @@ export function IntegratedScreener() {
       }).then(async (result) => {
         const payload = await result.json() as IntegratedScreeningResponse & { message?: string }
         if (!result.ok) throw new Error(payload.message ?? '統合スクリーナーの取得に失敗しました。')
+        responseKey.current = key
         setResponse(payload)
       }).catch((cause) => {
         if ((cause as Error).name === 'AbortError') return
         // 前の検索の行を、選んだ条件・基準日の結果に見せない（通信の失敗も同じ）
         setResponse(null)
         setError(cause instanceof Error ? cause.message : String(cause))
+        // 戻す位置は、失敗した後の別の検索に使わない
+        pendingTableScroll.current = null
       }).finally(() => setLoading(false))
     }, 180)
     return () => { window.clearTimeout(timer); controller.abort() }
@@ -628,7 +664,76 @@ export function IntegratedScreener() {
     }
   }
 
-  const visibleColumns = state.columns.filter((column) => SCREENING_METRIC_MAP.has(column))
+  const visibleColumns = state.columns.filter((column) => SCREENING_METRIC_MAP.has(column) && !FIXED_COLUMN_METRICS.has(column))
+  const sortBy = (key: string) => {
+    if (!SCREENING_METRIC_MAP.has(key as ScreeningMetricKey)) return
+    const metric = key as ScreeningMetricKey
+    setState((current) => ({ ...current, page: 0, sort: metric, direction: current.sort === metric && current.direction === 'desc' ? 'asc' : 'desc' }))
+  }
+  // 結果の表の列（見本の案D）。先に案D の列（今の API で出せるもの）、その後ろにユーザーが選んだ指標。並べ替えはサーバー（指標の key）
+  // 字の列の見た目は日本株 従来テクニカルの表（JpScreenerClient の案D の列）と同じ
+  const text = (key: 'sector17' | 'majorCategory', label: string, width: string, className = ''): DataColumn<IntegratedScreeningRow> => ({
+    key, label, group: '市場・業種', sortKey: key, width, className: `truncate ${className}`.trim(),
+    title: (row) => row[key] || undefined,
+    cell: (row) => row[key] || '—',
+  })
+  const resultColumns: DataColumn<IntegratedScreeningRow>[] = [
+    {
+      // スマホ（640 未満）は 160px（248px だと止めた列が箱の 7 割を覆った。オーナー 12/30）。欄の中は 160−8×2−罫線 1＝143px、
+      // のぞき見の四角 2 つ（24px×2＋間 2px）と理由の四角 24px、間 4px×2 を引いて、コードと名前に 61px（コード 4 字と名前 1〜2 字。名前はのぞき見と欄の title で読める。Codex 12/30）
+      key: 'stock', label: 'コード・銘柄名', group: '銘柄', width: 'w-[248px] max-[640px]:w-[160px] min-[1600px]:w-[360px]',
+      title: (row) => `${row.ticker} ${row.name}`,
+      cell: (row) => {
+        const reasonOpen = openReasonKey === reasonKeyFor(row.ticker)
+        return <span className="flex min-w-0 items-center gap-1">
+          <Link href={`/stock/${row.ticker}#overview`} onClick={(event) => {
+            // 別のタブで開く時（⌘・Ctrl・Shift・Alt・中ボタン）はこの画面を離れないので、位置を残さない（Codex 12/30）
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+            window.sessionStorage.setItem(SCROLL_KEY, String(window.scrollY))
+            const box = tableRef.current?.firstElementChild
+            if (box instanceof HTMLElement && shownKey.current) window.sessionStorage.setItem(TABLE_SCROLL_KEY, JSON.stringify({ key: shownKey.current, top: box.scrollTop }))
+          }} className="min-w-0 truncate font-bold text-[var(--color-brand-700)] hover:underline"><span className="font-mono">{row.ticker}</span> <span className="text-[var(--color-text-primary)]">{row.name}</span></Link>
+          {/* 携帯の幅（640 未満）では、のぞき見の目とチャートを隠してコード・名前・理由だけにする（名前が 1 字しか見えなかった。オーナー 12/30）。銘柄の画面で使える */}
+          <StockPreviewTrigger ticker={row.ticker} analysisDate={response?.asOf} context="screener" className="max-[640px]:hidden" />
+          {/* 「理由を見る」は四角のアイコンだけ（1280 で銘柄名が切れた。オーナー 12/30）。乗せると title、読み上げは銘柄つきの名前 */}
+          <button type="button" onClick={() => void toggleReason(row)} title="理由を見る" aria-label={`${row.ticker} ${row.name} の理由を見る`} className={`ml-auto inline-flex h-6 w-6 shrink-0 items-center justify-center border ${reasonOpen ? 'border-[var(--color-brand-700)] bg-[var(--color-brand-700)] text-white' : 'border-[var(--color-border-default)] bg-white text-[var(--color-brand-800)]'}`} aria-expanded={reasonOpen}><CircleHelp size={13} /></button>
+        </span>
+      },
+    },
+    {
+      key: 'marketSegment', label: '市場', group: '市場・業種', sortKey: 'marketSegment', width: 'w-[112px]', className: 'truncate',
+      title: (row) => row.marketSegment || undefined,
+      cell: (row) => row.marketSegment
+        ? <span className="rounded-[3px] border border-[var(--color-border-default)] px-[5px] text-[11px] leading-[17px] text-[var(--color-text-secondary)]">{row.marketSegment}</span>
+        : '—',
+    },
+    text('sector17', '17業種', 'w-[128px]', 'text-[var(--color-text-secondary)]'),
+    {
+      key: 'sector33', label: '33業種', group: '市場・業種', sortKey: 'sector33', width: 'w-[112px]', className: 'truncate',
+      title: (row) => row.sector33 || undefined,
+      cell: (row) => row.sector33
+        ? <Link href={`/sectors?view=structure&structureTaxonomy=33&structureGroup=${encodeURIComponent(row.sector33)}`} className="hover:underline">{row.sector33}</Link>
+        : '—',
+    },
+    text('majorCategory', '60分類', 'w-[128px]', 'font-medium'),
+    // 幅は StageCode size="sm" から決める（150px では 6 桁目が次の列に重なった。オーナー 12/30）: 四角 22px×6＋組の中 2px×3＋区切り 1px×2＋間 4px×4＝156px、
+    // 欄の左右 8px×2 と右の罫線 1px で 173px。少し余して 180px
+    { key: 'stage', label: 'ステージ 日｜週｜月', group: '状態', sortKey: 'stageCode', width: 'w-[180px]', cell: (row) => <StageCode stages={[row.dailyAStage, row.dailyBStage, row.weeklyAStage, row.weeklyBStage, row.monthlyAStage, row.monthlyBStage]} size="sm" className="align-middle" /> },
+    // 株価は今の保存の表の値（s.price）。並べ替え・絞り込みは無い（今と同じ）。ohlcv_daily の終値に替えるのは T3b。
+    // 書き方は表の部品の formatPrice（2,845・645.5。日本株の表と同じ。⑤の読み 12/30）
+    { key: 'price', label: '株価', group: '値動き', align: 'right', width: 'w-[84px]', className: 'font-mono', cell: (row) => formatPrice(row.price) },
+    { key: 'marketCap', label: '時価総額', group: '売買・規模', sortKey: 'marketCap', align: 'right', width: 'w-[88px]', className: 'font-mono', cell: (row) => formatValue(row, 'marketCap') },
+    ...visibleColumns.map((key): DataColumn<IntegratedScreeningRow> => {
+      const definition = SCREENING_METRIC_MAP.get(key)!
+      const numeric = definition.valueType !== 'text'
+      return {
+        // 見出しは折り返さないので、長い名前（9 字以上）の列は広げる（前の表は中身の幅で広がった）
+        key, label: definition.label, group: '選んだ指標', sortKey: key, align: numeric ? 'right' : 'left', width: definition.label.length > 8 ? 'w-[152px]' : 'w-[112px]',
+        className: numeric ? 'font-mono' : 'truncate', title: numeric ? undefined : (row) => formatValue(row, key),
+        cell: (row) => formatValue(row, key),
+      }
+    }),
+  ]
   const pageCount = response ? Math.max(1, Math.ceil(response.total / response.limit)) : 1
 
   return <div className="flex min-w-0 flex-col">
@@ -851,7 +956,7 @@ export function IntegratedScreener() {
           </div>
         </div>
         {columnsOpen && <div className="flex flex-wrap gap-1.5 border-b border-[var(--color-border-soft)] bg-white p-3">
-          {SCREENING_METRICS.filter((metric) => ['company', 'growth', 'quality', 'valuation', 'shareholder', 'structure'].includes(metric.category)).map((metric) => {
+          {SCREENING_METRICS.filter((metric) => ['company', 'growth', 'quality', 'valuation', 'shareholder', 'structure'].includes(metric.category) && !FIXED_COLUMN_METRICS.has(metric.key)).map((metric) => {
             const selected = state.columns.includes(metric.key)
             return <label key={metric.key} className={`inline-flex h-7 cursor-pointer items-center gap-1 rounded-[4px] border px-2 text-[11px] ${selected ? 'border-[var(--color-brand-300)] bg-[var(--color-brand-50)] font-bold text-[var(--color-brand-800)]' : 'border-[var(--color-border-default)] bg-white text-[var(--color-text-muted)]'}`}>
               <input type="checkbox" checked={selected} onChange={() => setState((current) => ({ ...current, columns: selected ? current.columns.filter((key) => key !== metric.key) : [...current.columns, metric.key] }))} />{metric.label}
@@ -860,47 +965,29 @@ export function IntegratedScreener() {
         </div>}
         {error && <div role="alert" className="m-3 rounded-[6px] border border-[#f0b8b8] bg-[var(--color-price-up-bg)] p-3 text-[12px] text-[var(--color-price-up-strong)]">{error}</div>}
         {latestDataPendingNotice(response) && <div role="status" data-latest-pending className="m-3 flex items-center gap-1.5 rounded-[6px] border border-amber-300 bg-amber-50 p-3 text-[12px] font-bold text-amber-800"><TriangleAlert size={14} />{latestDataPendingNotice(response)}</div>}
-        <div className="overflow-x-auto" data-integrated-screener-table>
-          <table className="w-full min-w-[980px] border-collapse text-[11px]">
-            <thead className="sticky top-0 z-10 text-[11px] text-[var(--color-text-secondary)]">
-              <tr>
-                <th className="sticky left-0 z-20 min-w-[180px] border-b border-r border-[var(--color-border-default)] p-2 text-left">銘柄</th>
-                <th className="border-b border-[var(--color-border-default)] p-2 text-right">株価</th>
-                {visibleColumns.map((key) => <th key={key} className="whitespace-nowrap border-b border-[var(--color-border-default)] p-2 text-right">
-                  <button type="button" onClick={() => setState((current) => ({ ...current, page: 0, sort: key, direction: current.sort === key && current.direction === 'desc' ? 'asc' : 'desc' }))} className="font-bold hover:text-[var(--color-brand-700)]">
-                    {SCREENING_METRIC_MAP.get(key)?.label}{state.sort === key ? (state.direction === 'desc' ? ' ↓' : ' ↑') : ''}
-                  </button>
-                </th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {loading && !response && <tr><td colSpan={visibleColumns.length + 2} className="h-28 text-center text-[var(--color-text-muted)]"><span className="inline-flex items-center gap-1.5"><LoaderCircle size={14} className="animate-spin" />検索しています…</span></td></tr>}
-              {response?.rows.map((row) => {
-                const reasonKey = reasonKeyFor(row.ticker)
-                const reasonOpen = openReasonKey === reasonKey
-                return <Fragment key={row.ticker}>
-                  <tr className={`border-b border-[var(--color-border-subtle)] hover:bg-[#fff8e6] ${reasonOpen ? 'bg-[var(--color-brand-50)]' : ''}`}>
-                    <td className="sticky left-0 z-[2] border-r border-[var(--color-border-default)] bg-white p-2">
-                      <div className="flex min-w-0 items-center gap-1">
-                        <Link href={`/stock/${row.ticker}#overview`} onClick={() => window.sessionStorage.setItem(SCROLL_KEY, String(window.scrollY))} className="min-w-0 truncate font-bold text-[var(--color-brand-700)] hover:underline"><span className="font-mono">{row.ticker}</span> <span className="text-[var(--color-text-primary)]">{row.name}</span></Link>
-                        <StockPreviewTrigger ticker={row.ticker} analysisDate={response.asOf} context="screener" />
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-1 text-[9px] text-[var(--color-text-muted)]">
-                        {row.marketSegment && <span>{row.marketSegment}</span>}
-                        {row.sector33 && <Link href={`/sectors?view=structure&structureTaxonomy=33&structureGroup=${encodeURIComponent(row.sector33)}`} className="hover:underline">{row.sector33}</Link>}
-                        <button type="button" onClick={() => void toggleReason(row)} className={`ml-auto inline-flex h-6 items-center gap-1 border px-1.5 text-[9px] font-bold ${reasonOpen ? 'border-[var(--color-brand-700)] bg-[var(--color-brand-700)] text-white' : 'border-[var(--color-border-default)] bg-white text-[var(--color-brand-800)]'}`} aria-expanded={reasonOpen}><CircleHelp size={10} />理由を見る</button>
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap p-2 text-right font-mono font-bold">{row.price == null ? '—' : `¥${fmtNumber(row.price, 0)}`}</td>
-                    {visibleColumns.map((key) => <td key={key} className="whitespace-nowrap p-2 text-right font-mono">{key === 'stageCode' ? <StageCode stages={row.stageCode} size="sm" className="align-middle" /> : formatValue(row, key)}</td>)}
-                  </tr>
-                  {reasonOpen && <tr className="max-[640px]:hidden"><td colSpan={visibleColumns.length + 2} className="border-b border-[var(--color-brand-200)] p-0"><ReasonPanel reason={reasonByKey[reasonKey] ?? null} loading={reasonLoadingKey === reasonKey} error={reasonErrorByKey[reasonKey] || null} /></td></tr>}
-                </Fragment>
-              })}
-              {!loading && response?.rows.length === 0 && <tr><td colSpan={visibleColumns.length + 2} className="h-28 text-center text-[var(--color-text-muted)]">条件に一致する銘柄はありません。</td></tr>}
-            </tbody>
-          </table>
-        </div>
+        {loading && !response && <div className="flex h-28 items-center justify-center gap-1.5 text-[11px] text-[var(--color-text-muted)]"><LoaderCircle size={14} className="animate-spin" />検索しています…</div>}
+        {/* 0 件のときも見出しは出す（前の表と同じ）。最初の読み込みの間だけ表の代わりに「検索しています」 */}
+        {response && <div ref={tableRef} data-integrated-screener-table>
+          <DataTable
+            caption="統合スクリーナーの結果"
+            rows={response.rows}
+            rowKey={(row) => row.ticker}
+            columns={resultColumns}
+            onSort={sortBy}
+            sort={{ key: state.sort, dir: state.direction }}
+            maxHeight="max-h-[72vh]"
+            stickyFirst
+            density="compact"
+            expandedRow={(row) => {
+              const reasonKey = reasonKeyFor(row.ticker)
+              return openReasonKey === reasonKey
+                ? <ReasonPanel reason={reasonByKey[reasonKey] ?? null} loading={reasonLoadingKey === reasonKey} error={reasonErrorByKey[reasonKey] || null} />
+                : null
+            }}
+            expandedRowClassName="max-[640px]:hidden"
+          />
+        </div>}
+        {!loading && response?.rows.length === 0 && <div className="flex h-28 items-center justify-center text-[11px] text-[var(--color-text-muted)]">条件に一致する銘柄はありません。</div>}
         {response && response.total > response.limit && <nav aria-label="ページ送り" className="flex items-center justify-between border-t border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-2 text-[12px]">
           <span className="tabular-nums text-[var(--color-text-muted)]">{response.offset + 1}〜{Math.min(response.offset + response.rows.length, response.total)}件 / {response.total.toLocaleString('ja-JP')}件</span>
           <div className="flex items-center gap-1.5">
