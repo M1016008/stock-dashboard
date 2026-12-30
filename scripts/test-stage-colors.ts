@@ -122,5 +122,18 @@ for (const reason of reasons) assert.match(reason, /bg-\[var\(--color-surface-su
 assert.match(scenario, /import \{ HistoricalPriceNote \} from '@\/components\/ui\/HistoricalPriceNote'/)
 assert.equal(scenario.match(/<HistoricalPriceNote market=\{market\} \/>/g)?.length, 1)
 assert.match(scenario, /<div style=\{loadedStackStyle\}>\n\s+<HistoricalPriceNote market=\{market\} \/>\n\s+<DirectionSummaryPanel data=\{data\} \/>/)
+// A2 横ばいは決まりの灰色系（帯と凡例 #64748b、箱の見出し #334155）。「見直し」の線と「再計算」の注の橙は横ばいでないので見ない
+const part = (start: string, end: string) => {
+  const from = scenario.indexOf(start)
+  assert.ok(from >= 0, start)
+  return scenario.slice(from, scenario.indexOf(end, from))
+}
+for (const [start, end] of [['function scenarioTone(', '\n}\n'], ['function summaryTone(', '\n}\n'], ['<div style={legendStyle}>', '</div>'], ['function DirectionSummaryPanel(', '\n}\n']]) {
+  assert.doesNotMatch(part(start, end), /#b45309|#f59e0b|245, 158, 11/i, `${start} の横ばいに橙`)
+}
+assert.match(scenario, /return \{ color: `rgba\(107, 114, 128, \$\{opacity\}\)`, bg: 'rgba\(100, 116, 139, 0\.06\)', border: 'rgba\(100, 116, 139, 0\.24\)' \}/)
+assert.match(scenario, /if \(direction === 'range'\) return \{ color: '#334155', bg: 'var\(--surface-muted\)', border: 'var\(--border-subtle\)' \}/)
+assert.match(scenario, /\{ key: 'range', label: '横ばい', value: summary\.totals\.range, color: '#64748b' \}/)
+assert.match(scenario, /background: '#64748b' \}\} \/>横ばい</)
 
 console.log('stage-colors tests passed')
