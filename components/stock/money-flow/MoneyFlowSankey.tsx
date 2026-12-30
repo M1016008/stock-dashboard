@@ -119,10 +119,18 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
       </svg>
       {diagram.aside.length > 0 && (
         <p className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.note }}>
-          図に帯で描かない項目：
+          図に帯で描かない項目（押すと説明）：
           {diagram.aside.map((node, index) => {
             const [name, amount] = labelLines(node, base, format)
-            return <span key={node.id} className="whitespace-nowrap">{index > 0 ? '、' : ''}<span style={{ color: INK.text }}>{name}</span> <span className="tabular-nums" style={{ color: INK.amount }}>{amount}</span></span>
+            return (
+              <span key={node.id} className="whitespace-nowrap">{index > 0 ? '、' : ''}
+                <button type="button" aria-pressed={selected === node.id} onClick={() => choose(node.id)}
+                  className="underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2"
+                  style={selected === node.id ? { color: CHOSEN_COLOR } : undefined}>
+                  <span style={{ color: selected === node.id ? CHOSEN_COLOR : INK.text }}>{name}</span> <span className="tabular-nums" style={{ color: INK.amount }}>{amount}</span>
+                </button>
+              </span>
+            )
           })}
         </p>
       )}

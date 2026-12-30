@@ -217,7 +217,7 @@ export function FinancialDetail({ ticker, analysisDate }: FinancialDetailProps) 
       {subtab === 'pl' && <ProfitAndLoss model={model} />}
       {subtab === 'bs' && <BalanceSheet model={model} />}
       {subtab === 'cf' && <CashFlow model={model} />}
-      {subtab === 'flow' && <MoneyFlowView ticker={ticker} analysisDate={analysisDate} />}
+      {subtab === 'flow' && <MoneyFlowView key={ticker} ticker={ticker} analysisDate={analysisDate} />}
     </section>
   )
 }

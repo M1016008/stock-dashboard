@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowRightLeft } from 'lucide-react'
 import { ErrorBlock, LoadingBlock, PanelSection, Segmented, UnavailableNote } from '@/components/stock/fundamentals/primitives'
 import { useFundamentalReadModel } from '@/components/stock/fundamentals/useFundamentalReadModel'
@@ -21,6 +21,14 @@ export function MoneyFlowView({ ticker, analysisDate }: { ticker: string; analys
   const { model, loading, error, retry } = useFundamentalReadModel<MoneyFlowReadModel>('/api/money-flow/', ticker, analysisDate)
   const [chosenEnd, setChosenEnd] = useState<string | null>(null)
   const [selected, setSelected] = useState<{ statement: ScreenStatement; id: string } | null>(null)
+
+  // Esc lets the chosen item go wherever the focus is (the period buttons, the explanation), as the lead says.
+  useEffect(() => {
+    if (!selected) return
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') setSelected(null) }
+    window.addEventListener('keydown', escape)
+    return () => window.removeEventListener('keydown', escape)
+  }, [selected])
 
   const screen = moneyFlowScreen(model, loading, error)
   if (screen.kind === 'loading') return <LoadingBlock label="お金の流れを読み込んでいます..." />
@@ -50,7 +58,7 @@ export function MoneyFlowView({ ticker, analysisDate }: { ticker: string; analys
         const diagram: FlowDiagram | null = period.diagrams?.[id] ?? null
         const problem = diagramProblem(diagram, period.check)
         const base = diagramBase(flow, id)
-        const chosen = selected?.statement === id && diagram?.ok ? diagram.nodes.find((node) => node.id === selected.id) ?? null : null
+        const chosen = selected?.statement === id && diagram?.ok ? [...diagram.nodes, ...diagram.aside].find((node) => node.id === selected.id) ?? null : null
         const rest = chosen && diagram?.ok ? diagram.rests.find((candidate) => candidate.id === chosen.id) : undefined
         return (
           <PanelSection key={id} id={`money-flow-${id}`} icon={ArrowRightLeft} title={title}
