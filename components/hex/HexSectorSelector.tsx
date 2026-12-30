@@ -257,7 +257,7 @@ function CandidateRows({
                 <td className="px-3 py-2.5"><StageCode stages={stageValues(candidate)} /></td>
                 <td className="max-w-[300px] px-3 py-2.5">
                   <div className="flex flex-wrap gap-1">
-                    {candidate.reasons.slice(0, 3).map((reason) => <span key={reason} className="rounded-[3px] bg-[rgba(22,163,74,0.08)] px-1.5 py-1 text-[9px] font-bold text-[var(--color-price-up)]">{reason}</span>)}
+                    {candidate.reasons.slice(0, 3).map((reason) => <span key={reason} className="rounded-[3px] bg-[var(--color-surface-subtle)] px-1.5 py-1 text-[9px] font-bold text-[var(--color-brand-900)]">{reason}</span>)}
                   </div>
                   <div className="mt-1 text-[9px] font-bold text-[var(--color-text-secondary)]">{candidate.matchCount}/5条件一致</div>
                 </td>
@@ -296,7 +296,7 @@ function CandidateRows({
             </div>
             <div className="mt-2"><StageCode stages={stageValues(candidate)} size="sm" /></div>
             <div className="mt-2 flex flex-wrap gap-1">
-              {candidate.reasons.slice(0, 3).map((reason) => <span key={reason} className="rounded-[3px] bg-[rgba(22,163,74,0.08)] px-1.5 py-1 text-[9px] font-bold text-[var(--color-price-up)]">{reason}</span>)}
+              {candidate.reasons.slice(0, 3).map((reason) => <span key={reason} className="rounded-[3px] bg-[var(--color-surface-subtle)] px-1.5 py-1 text-[9px] font-bold text-[var(--color-brand-900)]">{reason}</span>)}
             </div>
             <div className="mt-2 flex justify-between text-[10px] font-bold tabular-nums text-[var(--color-text-secondary)]">
               <span>{candidate.matchCount}/5条件一致</span>

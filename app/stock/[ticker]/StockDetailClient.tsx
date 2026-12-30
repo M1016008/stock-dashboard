@@ -3620,7 +3620,7 @@ function buildShortTermEvidence(
 
 function shortTermToneStyle(tone: ShortTermCheckTone) {
   if (tone === 'bullish') {
-    return { color: 'var(--price-up)', border: 'rgba(22, 163, 74, 0.32)', background: 'rgba(22, 163, 74, 0.07)' }
+    return { color: 'var(--price-up)', border: 'rgba(220, 38, 38, 0.28)', background: 'rgba(220, 38, 38, 0.07)' }
   }
   if (tone === 'positive') {
     return { color: '#0f766e', border: 'rgba(20, 184, 166, 0.3)', background: 'rgba(20, 184, 166, 0.07)' }
