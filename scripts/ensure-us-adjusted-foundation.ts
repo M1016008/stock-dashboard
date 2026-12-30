@@ -11,30 +11,17 @@ import {
   type UpdateLockHandle,
 } from '@/lib/server/update-lock'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
-import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { assertWritableTargetPath } from '@/lib/storage/external-storage-guard'
 import { MA_SEQUENCE_VERSION } from '@/lib/ml/ma-sequence'
 import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { fullGenerationMetadata, incrementalProblems, readGenerationMeta, usDerivedRules } from '@/lib/us-derived-generation'
+import { usFoundationPaths } from '@/lib/us-weekly-paths'
 import { and, eq } from 'drizzle-orm'
 
-const usAnalyticsDbPath = resolveConfiguredStoragePath(path.resolve(
-  process.env.US_ANALYTICS_DB_PATH?.trim()
-  || '/Volumes/OWC Express 1M2 80G/stockboard-data/us/stockboard-us.db',
-))
-const adjustedShadowDbPath = path.resolve(
-  process.env.US_ADJUSTED_FOUNDATION_SHADOW_PATH?.trim()
-  || `${usAnalyticsDbPath}.${US_ADJUSTED_PRICE_BASIS}.building`,
-)
-const usAnalogDbPath = path.resolve(
-  process.env.ANALOG_US_DB_PATH?.trim()
-  || path.join(path.dirname(usAnalyticsDbPath), `analog-sequence-us-v${MA_SEQUENCE_VERSION}.db`),
-)
-const adjustedAnalogShadowDbPath = path.resolve(
-  process.env.US_ADJUSTED_FOUNDATION_ANALOG_SHADOW_PATH?.trim()
-  || `${usAnalogDbPath}.${US_ADJUSTED_PRICE_BASIS}.building`,
-)
+const {
+  analytics: usAnalyticsDbPath, building: adjustedShadowDbPath, analog: usAnalogDbPath, analogBuilding: adjustedAnalogShadowDbPath,
+} = usFoundationPaths()
 const foundationProcessLockPath = `${adjustedShadowDbPath}.process-lock`
 const SOURCE_SNAPSHOT_LOCK_JOB = 'us_adjusted_source_snapshots'
 const SOURCE_SNAPSHOT_CONFLICTS = EXCLUSIVE_UPDATE_JOB_TYPES.filter(

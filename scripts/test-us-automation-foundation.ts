@@ -353,7 +353,9 @@ assert.equal(
 
 const analyticsValidation = read('scripts/validate-us-analytics-db.ts')
 assert.match(analyticsValidation, /US_ANALYTICS_MIN_LATEST_COVERAGE_PCT/)
-assert.match(analyticsValidation, /expectedLatestUsTradingDate/)
+// The expected date: the wall clock unless the practice gives one with its source (report-15 13-3, lib/us-weekly-practice.ts).
+assert.match(analyticsValidation, /usExpectedDate\(TARGET_PATH\)/)
+assert.match(read('lib/us-weekly-practice.ts'), /expectedLatestUsTradingDate\(now\)/)
 assert.match(analyticsValidation, /latestSnapshotCoveragePct/)
 assert.match(analyticsValidation, /snapshotEligibleUniverse/)
 assert.match(analyticsValidation, /latestSnapshotEligibleTickers/)

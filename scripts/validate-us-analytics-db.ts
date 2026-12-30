@@ -3,9 +3,9 @@
 import path from 'node:path'
 import { type Client } from '@libsql/client'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
-import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
+import { usExpectedDate } from '@/lib/us-weekly-practice'
 
 const configuredTargetPath = process.env.US_ANALYTICS_DB_PATH?.trim()
 const TARGET_PATH = configuredTargetPath
@@ -17,7 +17,6 @@ const MIN_SNAPSHOT_TICKERS = Number(process.env.US_ANALYTICS_MIN_SNAPSHOT_TICKER
 const MIN_OHLCV_ROWS = Number(process.env.US_ANALYTICS_MIN_OHLCV_ROWS ?? 40000000)
 const MIN_SNAPSHOT_ROWS = Number(process.env.US_ANALYTICS_MIN_SNAPSHOT_ROWS ?? 40000000)
 const MIN_LATEST_COVERAGE_PCT = Number(process.env.US_ANALYTICS_MIN_LATEST_COVERAGE_PCT ?? 95)
-const EXPECTED_DATE = process.env.US_ANALYTICS_EXPECTED_DATE?.trim() || expectedLatestUsTradingDate()
 const REQUIRE_DERIVED_BASIS = process.env.US_ANALYTICS_REQUIRE_DERIVED_BASIS === '1'
 const DEEP_COUNTS = process.env.US_ANALYTICS_DEEP_COUNTS === '1'
 
@@ -53,6 +52,9 @@ function assertThreshold(name: string, actual: number, expected: number): string
 }
 
 async function main() {
+  // report-15 13-3: a given expected date needs its source and is checked before the database is opened.
+  const { date: EXPECTED_DATE, line } = usExpectedDate(TARGET_PATH)
+  console.log(`us analytics validate: ${line}`)
   const target = openExistingGuardedClient(TARGET_PATH, 'us-analytics-validation')
 
   // The copy ledger is updated in the same transaction as each ticker copy. Use it for

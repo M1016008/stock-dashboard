@@ -72,7 +72,27 @@ type RawMetaRow = {
 const globalForAnalogIndex = global as unknown as {
   analogSequenceClients?: Partial<Record<AnalogSequenceMarket, Client>>
   analogSequencePaths?: Partial<Record<AnalogSequenceMarket, string>>
-  analogSequenceReady?: Partial<Record<AnalogSequenceMarket, Promise<void>>>
+  analogSequenceIdentities?: Partial<Record<AnalogSequenceMarket, string | null>>
+  analogSequenceReady?: Partial<Record<AnalogSequenceMarket, { client: Client; ready: Promise<void> }>>
+}
+
+// The weekly swaps a new index in under the same name (fs.renameSync in ensure-us-adjusted-foundation.ts), so the path alone
+// does not show a new file: compare dev:ino too, as lib/db/us-analytics.ts does (report-15 10-1-1).
+function fileIdentity(dbPath: string): string | null {
+  try {
+    const stat = fs.statSync(dbPath)
+    return `${stat.dev}:${stat.ino}`
+  } catch {
+    return null
+  }
+}
+
+// The replaced client may still serve a request that started before the swap; close it later.
+function retireClient(client: Client): void {
+  const timer = setTimeout(() => {
+    try { client.close() } catch { /* already detached from new requests */ }
+  }, 120_000)
+  timer.unref()
 }
 
 function positiveInteger(value: string | undefined, fallback: number): number {
@@ -112,25 +132,35 @@ function getClient(market: AnalogSequenceMarket): Client | null {
   const dbPath = resolveAnalogSequenceIndexPath(market)
   globalForAnalogIndex.analogSequenceClients ??= {}
   globalForAnalogIndex.analogSequencePaths ??= {}
+  globalForAnalogIndex.analogSequenceIdentities ??= {}
+  const identity = fileIdentity(dbPath)
+  const current = globalForAnalogIndex.analogSequenceClients[market]
   if (
-    !globalForAnalogIndex.analogSequenceClients[market]
+    !current
     || globalForAnalogIndex.analogSequencePaths[market] !== dbPath
+    || globalForAnalogIndex.analogSequenceIdentities[market] !== identity
   ) {
     const client = openOptionalGuardedReadOnlyClient(dbPath, 'analog-sequence-read')
     if (!client) return null
+    if (current) retireClient(current)
     globalForAnalogIndex.analogSequenceClients[market] = client
     globalForAnalogIndex.analogSequencePaths[market] = dbPath
-    if (globalForAnalogIndex.analogSequenceReady) delete globalForAnalogIndex.analogSequenceReady[market]
+    globalForAnalogIndex.analogSequenceIdentities[market] = identity
   }
   return globalForAnalogIndex.analogSequenceClients[market]!
 }
 
-async function ensureReady(market: AnalogSequenceMarket): Promise<void> {
+// Codex 12/30 (#219): the settings are made on the client that runs the query, and kept with it. A swap between the wait and
+// the query would otherwise run the first query on the new client without them, and an old client's failed setup would drop
+// the new one's.
+async function readyClient(market: AnalogSequenceMarket): Promise<Client> {
+  const client = getClient(market)
+  if (!client) throw new Error('analog_sequence_index_unavailable')
   globalForAnalogIndex.analogSequenceReady ??= {}
-  if (!globalForAnalogIndex.analogSequenceReady[market]) {
-    const client = getClient(market)
-    if (!client) throw new Error('analog_sequence_index_unavailable')
-    globalForAnalogIndex.analogSequenceReady[market] = Promise.resolve()
+  let entry = globalForAnalogIndex.analogSequenceReady[market]
+  if (entry?.client !== client) {
+    const created: { client: Client; ready: Promise<void> } = { client, ready: Promise.resolve() }
+    created.ready = Promise.resolve()
       .then(async () => {
         await client.execute(`PRAGMA busy_timeout=${positiveInteger(process.env.SQLITE_BUSY_TIMEOUT_MS, 60_000)}`)
         const mmapMb = Math.min(
@@ -146,13 +176,16 @@ async function ensureReady(market: AnalogSequenceMarket): Promise<void> {
         await client.execute('PRAGMA query_only=ON')
       })
       .catch((error) => {
-        if (globalForAnalogIndex.analogSequenceReady) {
+        if (globalForAnalogIndex.analogSequenceReady?.[market] === created) {
           delete globalForAnalogIndex.analogSequenceReady[market]
         }
         throw error
       })
+    entry = created
+    globalForAnalogIndex.analogSequenceReady[market] = created
   }
-  await globalForAnalogIndex.analogSequenceReady[market]
+  await entry.ready
+  return client
 }
 
 async function execute<T>(
@@ -161,9 +194,7 @@ async function execute<T>(
   args: readonly InValue[] = [],
 ): Promise<T[]> {
   try {
-    await ensureReady(market)
-    const client = getClient(market)
-    if (!client) throw new Error('analog_sequence_index_unavailable')
+    const client = await readyClient(market)
     const result = await client.execute({ sql, args: [...args] })
     return result.rows.map((row) => ({ ...row })) as unknown as T[]
   } catch (error) {
