@@ -160,7 +160,7 @@ assert.match(page, /<div className="grid grid-cols-1 gap-3 lg:grid-cols-3">\n\s+
 assert.match(page, /title: '今日 — StockBoard'/)
 assert.match(page, /searchParams: Promise<SearchParams>/)
 assert.equal(page.match(/getTodayStageChanges\(/g)?.length, 2)
-assert.match(page, /function loadUsStageChanges\(minTurnover: number, onlyTickers\?[^)]*\) \{\n {2}return getTodayStageChanges\(\{ minTurnover, requireActiveTicker: true, usInvestableOnly: true, onlyTickers \}, usStageTransitionExecutor\)/)
+assert.match(page, /function loadUsStageChanges\(minTurnover: number, onlyTickers: NonNullable<[^)]*\) \{\n {2}return getTodayStageChanges\(\{ minTurnover, requireActiveTicker: true, usInvestableOnly: true, onlyTickers \}, usStageTransitionExecutor\)/)
 for (const file of ['app/page.tsx', 'components/layout/navigation.ts', 'components/layout/market-switch.ts']) assert.doesNotMatch(readFileSync(file, 'utf8'), /\/today/, file)
 
 console.log('today page tests passed')
