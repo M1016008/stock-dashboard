@@ -41,6 +41,7 @@
     "test:large-holder-operations": "tsx scripts/test-large-holder-operations.ts",
     "test:large-holder-daily-plan": "tsx scripts/test-large-holder-daily-plan.ts",
     "test:large-holder-source-quarantine": "tsx scripts/test-large-holder-source-quarantine.ts",
+    "test:update-lock-heartbeat": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-update-lock-heartbeat.ts",
     "test:large-holder-production-smoke": "tsx scripts/test-large-holder-production-smoke.ts",
     "test:large-holder-release-preflight": "tsx scripts/test-large-holder-release-preflight.ts",
     "test:stock-overview-large-holder-freshness": "tsx scripts/test-stock-overview-large-holder-freshness.ts",
