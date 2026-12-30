@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { NextRequest } from 'next/server'
 import { execGet, execRun } from '@/lib/db/client'

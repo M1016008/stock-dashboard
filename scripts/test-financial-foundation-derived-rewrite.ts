@@ -1,5 +1,6 @@
 // Runs in the isolated test runtime (never the production DB):
 //   tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-financial-foundation-derived-rewrite.ts
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { execAll, execRun } from '@/lib/db/client'
 import type { JFinsSummaryRow } from '@/lib/jquants'

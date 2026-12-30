@@ -17,6 +17,7 @@ import { movingAverageColor } from '@/lib/chart-colors'
 import type { MarketCode } from '@/lib/markets'
 import type { ChartIntervalCode } from '@/lib/timeframes'
 import { ScoreRuler, StackedShareBar } from '@/components/stock/StockAnalysisVisuals'
+import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
 
 type ScenarioInterval = ChartIntervalCode
 type ProjectionDirection = 'up' | 'down' | 'range'
@@ -170,7 +171,7 @@ function scenarioTone(direction: ProjectionDirection, rank: number) {
   const opacity = rank <= 3 ? 1 : rank <= 5 ? 0.74 : 0.55
   if (direction === 'up') return { color: `rgba(198, 40, 40, ${opacity})`, bg: 'rgba(220, 38, 38, 0.06)', border: 'rgba(220, 38, 38, 0.24)' }
   if (direction === 'down') return { color: `rgba(21, 101, 192, ${opacity})`, bg: 'rgba(37, 99, 235, 0.06)', border: 'rgba(37, 99, 235, 0.24)' }
-  return { color: `rgba(107, 114, 128, ${opacity})`, bg: 'rgba(245, 158, 11, 0.08)', border: 'rgba(245, 158, 11, 0.26)' }
+  return { color: `rgba(107, 114, 128, ${opacity})`, bg: 'rgba(100, 116, 139, 0.06)', border: 'rgba(100, 116, 139, 0.24)' }
 }
 
 function scenarioLineStyle(scenario: ProjectionScenario) {
@@ -196,7 +197,7 @@ function toTradeDirection(direction: ProjectionDirection): 'bullish' | 'bearish'
 function summaryTone(direction: SummaryDirection) {
   if (direction === 'up') return { color: '#c62828', bg: 'rgba(220, 38, 38, 0.07)', border: 'rgba(220, 38, 38, 0.24)' }
   if (direction === 'down') return { color: '#1565c0', bg: 'rgba(37, 99, 235, 0.07)', border: 'rgba(37, 99, 235, 0.24)' }
-  if (direction === 'range') return { color: '#b45309', bg: 'rgba(245, 158, 11, 0.10)', border: 'rgba(245, 158, 11, 0.28)' }
+  if (direction === 'range') return { color: '#334155', bg: 'var(--surface-muted)', border: 'var(--border-subtle)' }
   return { color: 'var(--text-secondary)', bg: 'var(--surface-muted)', border: 'var(--border-subtle)' }
 }
 
@@ -581,6 +582,7 @@ export function ScenarioProjectionChart({
         <div style={emptyStyle}>{data?.message ?? '価格データが不足しているため、シナリオを表示できません。'}</div>
       ) : (
         <div style={loadedStackStyle}>
+          <HistoricalPriceNote market={market} />
           <DirectionSummaryPanel data={data} />
           <div style={chartPanelStyle}>
               <div style={summaryBarStyle}>
@@ -615,10 +617,10 @@ export function ScenarioProjectionChart({
               )}
               <ScenarioCanvas data={data} market={market} />
               <div style={legendStyle}>
-                <span><i style={{ background: '#c62828' }} />上昇</span>
-                <span><i style={{ background: '#f59e0b' }} />横ばい</span>
-                <span><i style={{ background: '#1565c0' }} />下落</span>
-                {data.realized?.points.length ? <span><i style={{ background: '#047857' }} />事後実績</span> : null}
+                <span><i style={{ ...legendMarkStyle, background: '#c62828' }} />上昇</span>
+                <span><i style={{ ...legendMarkStyle, background: '#64748b' }} />横ばい</span>
+                <span><i style={{ ...legendMarkStyle, background: '#1565c0' }} />下落</span>
+                {data.realized?.points.length ? <span><i style={{ ...legendMarkStyle, background: '#047857' }} />事後実績</span> : null}
                 <span>#n = 下のシナリオ順位</span>
               </div>
               <p style={noteStyle}>{data.note}</p>
@@ -689,7 +691,7 @@ function DirectionSummaryPanel({ data }: { data: ProjectionResponse }) {
       <StackedShareBar
         segments={[
           { key: 'up', label: '上昇', value: summary.totals.up, color: '#c62828' },
-          { key: 'range', label: '横ばい', value: summary.totals.range, color: '#b45309' },
+          { key: 'range', label: '横ばい', value: summary.totals.range, color: '#64748b' },
           { key: 'down', label: '下落', value: summary.totals.down, color: '#1565c0' },
         ]}
       />
@@ -1114,6 +1116,14 @@ const legendStyle: CSSProperties = {
   color: 'var(--text-muted)',
   fontSize: 11,
   marginTop: 10,
+}
+
+const legendMarkStyle: CSSProperties = {
+  display: 'inline-block',
+  width: 10,
+  height: 10,
+  borderRadius: 2,
+  marginRight: 4,
 }
 
 const noteStyle: CSSProperties = {

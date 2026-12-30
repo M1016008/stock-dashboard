@@ -33,7 +33,8 @@ interface StockDecisionSummaryProps {
   ticker: string
   analysisDate: string | null
   quote: StockQuote | null
-  variant?: 'overview' | 'fundamental'
+  /** sector は「業種内の位置」の段だけ（財務は読まない。S3 が最初の画面へ移すまでの置き場、オーナー B3 12/30） */
+  variant?: 'overview' | 'fundamental' | 'sector'
   physicalMomentum?: StockDecisionPhysicalMomentum | null
   /** variant="fundamental" のときだけ使う。5軸サマリーから各サブタブへ移動する。 */
   onSelectFundamentalTab?: (tab: FundamentalTabId) => void
@@ -172,7 +173,7 @@ export function StockDecisionSummary({
     financial: null,
     physical: null,
     sector: null,
-    sectorAvailability: variant === 'overview' ? 'loading' : 'idle',
+    sectorAvailability: variant !== 'fundamental' ? 'loading' : 'idle',
     sectorReason: null,
   })
   const [loading, setLoading] = useState(true)
@@ -188,24 +189,27 @@ export function StockDecisionSummary({
       financial: null,
       physical: null,
       sector: null,
-      sectorAvailability: variant === 'overview' ? 'loading' : 'idle',
+      sectorAvailability: variant !== 'fundamental' ? 'loading' : 'idle',
       sectorReason: null,
     })
     const hasSharedPhysicalMomentum = physicalMomentum !== undefined
-    let pending = 1 + (variant === 'overview' ? 1 : 0) + (variant === 'overview' && !hasSharedPhysicalMomentum ? 1 : 0)
+    const readsSector = variant !== 'fundamental'
+    let pending = (variant === 'sector' ? 0 : 1) + (readsSector ? 1 : 0) + (readsSector && !hasSharedPhysicalMomentum ? 1 : 0)
     const done = () => {
       pending -= 1
       if (!controller.signal.aborted && pending === 0) setLoading(false)
     }
-    getJson<FinancialOverviewReadModel>(urls.financial, controller.signal)
-      .then((financial) => {
-        if (!controller.signal.aborted) setData((current) => ({ ...current, financial }))
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setFinancialError(true)
-      })
-      .finally(done)
-    if (variant === 'overview' && !hasSharedPhysicalMomentum) {
+    if (variant !== 'sector') {
+      getJson<FinancialOverviewReadModel>(urls.financial, controller.signal)
+        .then((financial) => {
+          if (!controller.signal.aborted) setData((current) => ({ ...current, financial }))
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setFinancialError(true)
+        })
+        .finally(done)
+    }
+    if (readsSector && !hasSharedPhysicalMomentum) {
       getJson<StockDecisionPhysicalMomentum>(urls.physical, controller.signal)
         .then((physical) => {
           if (!controller.signal.aborted) setData((current) => ({ ...current, physical }))
@@ -213,7 +217,7 @@ export function StockDecisionSummary({
         .catch(() => undefined)
         .finally(done)
     }
-    if (variant === 'overview') {
+    if (readsSector) {
       getJson<StockSectorContextResult>(urls.sector, controller.signal)
         .then((response) => {
           if (!controller.signal.aborted) {
@@ -396,7 +400,7 @@ export function StockDecisionSummary({
 
   return (
     <div className="space-y-4 md:space-y-6">
-      {variant === 'overview' && (
+      {(variant === 'overview' || variant === 'sector') && (
         <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white" aria-labelledby="market-structure-title" data-section="Market Structure">
           <header className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--color-border-soft)] px-3 py-3 sm:px-4 sm:py-3.5">
             <div>
@@ -449,71 +453,73 @@ export function StockDecisionSummary({
         </section>
       )}
 
-      <section
-        className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white"
-        aria-labelledby={`fundamental-summary-title-${variant}`}
-        data-section="Fundamental Summary"
-      >
-        <header className="flex flex-wrap items-end justify-between gap-2 border-b border-[var(--color-border-soft)] px-4 py-3.5 sm:px-5">
-          <div>
-            <h2 id={`fundamental-summary-title-${variant}`} className="text-[15px] font-bold text-[var(--color-text-primary)]">財務サマリー</h2>
-            <p className="mt-1 text-[11px] font-medium text-[var(--color-text-tertiary)]">伸びの向き・利益の水準・株価の評価・還元の推移</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-[11px] font-medium text-[var(--color-text-tertiary)]">財務 {financialAsOf}</span>
-            {variant === 'overview' && <a href="#fundamental" className="text-[11px] font-bold text-[var(--color-brand-700)] hover:underline">ファンダメンタルで詳しく見る</a>}
-          </div>
-        </header>
-        {financialError && !loading && (
-          <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">財務サマリーを取得できませんでした。</div>
-        )}
-        <div className="grid gap-x-6 gap-y-5 px-4 py-4 sm:grid-cols-2 sm:px-5 xl:grid-cols-4">
-          {ladderGroups.map((group) => (
-            <section key={group.id} className="min-w-0" aria-labelledby={`fundamental-${variant}-${group.id}`}>
-              <h3 id={`fundamental-${variant}-${group.id}`} className="flex items-center gap-1.5 text-[12px] font-black text-[var(--color-text-primary)]">
-                <group.Icon size={14} className="text-[var(--color-brand-700)]" aria-hidden="true" />{group.title}
-              </h3>
-              <p className="mb-2 mt-0.5 text-[10px] font-semibold text-[var(--color-text-tertiary)]">{group.role}</p>
-              <ul className="mb-2.5 min-h-[34px] space-y-0.5" aria-label={`${group.title}の比較`}>
-                {group.reads.length === 0 ? (
-                  <li className="text-[10px] font-semibold text-[var(--color-text-tertiary)]">{loading ? '読み込み中' : '比較できる値がありません'}</li>
-                ) : group.reads.map((read) => (
-                  <li key={read.key} className="grid grid-cols-[12px_minmax(0,1fr)] items-baseline gap-1 text-[11px] font-bold leading-4 text-[var(--color-text-primary)]">
-                    <span
-                      aria-hidden="true"
-                      className="font-mono text-[10px] font-black"
-                      style={{ color: read.direction === 'above' ? 'var(--price-up)' : read.direction === 'below' ? 'var(--price-down)' : 'var(--color-text-tertiary)' }}
-                    >{read.direction === 'above' ? '▲' : read.direction === 'below' ? '▼' : '='}</span>
-                    <span>{read.text}</span>
-                  </li>
-                ))}
-              </ul>
-              <MetricLadder title={group.ladderTitle} rows={group.rows} mode={group.mode} />
-              {group.secondary && (
-                <div className="mt-2.5">
-                  <MetricLadder title={group.secondary.title} rows={group.secondary.rows} mode={group.secondary.mode} />
-                </div>
-              )}
-              {group.payout && (
-                <div className="mt-2.5" title={group.payout.note ?? undefined}>
-                  <div className="mb-1.5 text-[11px] font-black text-[var(--color-text-secondary)]">配当性向(実績) 利益に対する配当の割合</div>
-                  <div className="border-y border-[var(--color-border-soft)]">
-                    <BoundedMeter label="配当性向" value={group.payout.value} text={group.payout.text} />
+      {variant === 'overview' && (
+        <section
+          className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white"
+          aria-labelledby={`fundamental-summary-title-${variant}`}
+          data-section="Fundamental Summary"
+        >
+          <header className="flex flex-wrap items-end justify-between gap-2 border-b border-[var(--color-border-soft)] px-4 py-3.5 sm:px-5">
+            <div>
+              <h2 id={`fundamental-summary-title-${variant}`} className="text-[15px] font-bold text-[var(--color-text-primary)]">財務サマリー</h2>
+              <p className="mt-1 text-[11px] font-medium text-[var(--color-text-tertiary)]">伸びの向き・利益の水準・株価の評価・還元の推移</p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="font-mono text-[11px] font-medium text-[var(--color-text-tertiary)]">財務 {financialAsOf}</span>
+              {variant === 'overview' && <a href="#fundamental" className="text-[11px] font-bold text-[var(--color-brand-700)] hover:underline">ファンダメンタルで詳しく見る</a>}
+            </div>
+          </header>
+          {financialError && !loading && (
+            <div className="border-b border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-bold text-amber-800">財務サマリーを取得できませんでした。</div>
+          )}
+          <div className="grid gap-x-6 gap-y-5 px-4 py-4 sm:grid-cols-2 sm:px-5 xl:grid-cols-4">
+            {ladderGroups.map((group) => (
+              <section key={group.id} className="min-w-0" aria-labelledby={`fundamental-${variant}-${group.id}`}>
+                <h3 id={`fundamental-${variant}-${group.id}`} className="flex items-center gap-1.5 text-[12px] font-black text-[var(--color-text-primary)]">
+                  <group.Icon size={14} className="text-[var(--color-brand-700)]" aria-hidden="true" />{group.title}
+                </h3>
+                <p className="mb-2 mt-0.5 text-[10px] font-semibold text-[var(--color-text-tertiary)]">{group.role}</p>
+                <ul className="mb-2.5 min-h-[34px] space-y-0.5" aria-label={`${group.title}の比較`}>
+                  {group.reads.length === 0 ? (
+                    <li className="text-[10px] font-semibold text-[var(--color-text-tertiary)]">{loading ? '読み込み中' : '比較できる値がありません'}</li>
+                  ) : group.reads.map((read) => (
+                    <li key={read.key} className="grid grid-cols-[12px_minmax(0,1fr)] items-baseline gap-1 text-[11px] font-bold leading-4 text-[var(--color-text-primary)]">
+                      <span
+                        aria-hidden="true"
+                        className="font-mono text-[10px] font-black"
+                        style={{ color: read.direction === 'above' ? 'var(--price-up)' : read.direction === 'below' ? 'var(--price-down)' : 'var(--color-text-tertiary)' }}
+                      >{read.direction === 'above' ? '▲' : read.direction === 'below' ? '▼' : '='}</span>
+                      <span>{read.text}</span>
+                    </li>
+                  ))}
+                </ul>
+                <MetricLadder title={group.ladderTitle} rows={group.rows} mode={group.mode} />
+                {group.secondary && (
+                  <div className="mt-2.5">
+                    <MetricLadder title={group.secondary.title} rows={group.secondary.rows} mode={group.secondary.mode} />
                   </div>
+                )}
+                {group.payout && (
+                  <div className="mt-2.5" title={group.payout.note ?? undefined}>
+                    <div className="mb-1.5 text-[11px] font-black text-[var(--color-text-secondary)]">配当性向(実績) 利益に対する配当の割合</div>
+                    <div className="border-y border-[var(--color-border-soft)]">
+                      <BoundedMeter label="配当性向" value={group.payout.value} text={group.payout.text} />
+                    </div>
+                  </div>
+                )}
+                <div className="mt-1.5 flex min-h-4 flex-wrap gap-x-3 gap-y-0.5">
+                  {group.context.map((item) => (
+                    <span key={item.label} className="text-[9px] font-medium text-[var(--color-text-tertiary)]" title={item.value.reason ?? undefined}>
+                      {item.label} <b className="font-mono text-[10px] font-semibold text-[var(--color-text-secondary)]">{item.value.text}</b>
+                    </span>
+                  ))}
                 </div>
-              )}
-              <div className="mt-1.5 flex min-h-4 flex-wrap gap-x-3 gap-y-0.5">
-                {group.context.map((item) => (
-                  <span key={item.label} className="text-[9px] font-medium text-[var(--color-text-tertiary)]" title={item.value.reason ?? undefined}>
-                    {item.label} <b className="font-mono text-[10px] font-semibold text-[var(--color-text-secondary)]">{item.value.text}</b>
-                  </span>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-        <footer className="border-t border-[var(--color-border-soft)] px-4 py-1.5 text-[11px] font-medium text-[var(--color-text-tertiary)]">出典:J-Quants財務　LTM=直近12か月　斜線=会社予想　▲▼=文中の前者が後者を上回る/下回る(同じ単位どうしのみ比較)　「—」はデータなし・対象外</footer>
-      </section>
+              </section>
+            ))}
+          </div>
+          <footer className="border-t border-[var(--color-border-soft)] px-4 py-1.5 text-[11px] font-medium text-[var(--color-text-tertiary)]">出典:J-Quants財務　LTM=直近12か月　斜線=会社予想　▲▼=文中の前者が後者を上回る/下回る(同じ単位どうしのみ比較)　「—」はデータなし・対象外</footer>
+        </section>
+      )}
     </div>
   )
 }

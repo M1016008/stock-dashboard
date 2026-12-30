@@ -127,3 +127,33 @@ jobs:
 
       - name: Diff whitespace check
         run: git diff --check
+
+  # The same light steps on Linux, so a PR still gets a result when no macOS runner is free.
+  # Left out: build:isolated (heavy) and test-guarded-libsql-client.ts (expects VOLUME_NOT_MOUNTED from /sbin/mount).
+  linux-light:
+    name: Storage Guard / Linux light
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      TZ: Asia/Tokyo
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.1'
+          cache: npm
+      - run: npm ci
+      - name: Storage Guard regression (storage:guard-test without test-guarded-libsql-client)
+        run: npm run storage:guard-test:portable
+      - run: npm run test:runtime-isolation
+      - run: npm run test:sma-dynamics:all
+      - run: npm run test:weekly-backup-policy && npm run test:weekly-writer-hold && npm run test:weekly-backup-runner
+      - run: npm run test:large-holder-release-preflight
+      - run: npm run test:us-analytics-generation
+      - run: npx tsx scripts/test-us-automation-foundation.ts
+      - run: npm run test:ml-classic-candidates
+      - run: npm run test:us-parity:targeted
+      - run: npx tsc --noEmit
+      - run: git diff --check

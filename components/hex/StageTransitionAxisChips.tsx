@@ -2,8 +2,8 @@ import { getStageTransitionDirection } from '@/lib/hex-stage'
 import { changedStageCodeAxes } from '@/lib/stage-transition-scanner'
 
 const TONES = {
-  improving: { background: '#f0fdf4', border: 'rgba(22, 163, 74, 0.35)', color: '#166534', mark: '↑', name: '改善' },
-  deteriorating: { background: '#eff6ff', border: 'rgba(37, 99, 235, 0.35)', color: '#1d4ed8', mark: '↓', name: '悪化' },
+  improving: { background: 'var(--color-price-up-bg)', border: 'rgba(198, 40, 40, 0.35)', color: 'var(--color-price-up-mid)', mark: '↑', name: '改善' },
+  deteriorating: { background: 'var(--color-price-down-bg)', border: 'rgba(21, 101, 192, 0.35)', color: 'var(--color-price-down-mid)', mark: '↓', name: '悪化' },
   mixed: { background: '#f5f5f4', border: 'rgba(120, 113, 108, 0.35)', color: '#57534e', mark: '', name: '' },
 } as const
 
