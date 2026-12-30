@@ -69,3 +69,4 @@
 | 2026-12-30 | `scripts/test-analog-index-reopen.ts`（PR #219） | 同じ読み手への同時の要求で設定が 1 回だけになること、古い読み手の設定の失敗が新しい読み手の状態を消さないことを試験していない | コード（readyClient の共有と、同じ物のときだけ消す形）は意図どおり。順番を制御する試験は大きい | Codex 12/30 2 周目 |
 | 2026-12-30 | `scripts/practice-us-weekly-tail.ts:188`（#219、練習の印の token） | 記録の書き込みや close に失敗したとき、または強制終了したとき、token の付いた印が残る。 | 残った token は、死んだ処理の env が無ければ使えず、次の回の練習が消す（Codex P1-r2fix、中）。 |
 | 2026-12-30 | `lib/runtime/isolation.ts:240`（#219、hasPracticeRootMark） | 印を置き換える rename と同時に確かめると、inode が変わって、正しい印でも拒む。 | 拒む向きなので安全。練習は 1 本ずつ（Codex P1-r2fix、低）。 |
+| 2026-12-30 | `scripts/test-us-weekly-practice.ts:622-626`（#219、cloneDb の一時のファイル） | 写しや rename に失敗したときに、一時のファイルが消えることを試していない。 | 成功の道では残らないことを確かめた。失敗の道は 4 行の try/finally（Codex P1-r2fix2、低）。 |
