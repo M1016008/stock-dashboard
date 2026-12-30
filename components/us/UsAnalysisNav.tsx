@@ -15,7 +15,7 @@ const ITEMS = [
   { href: '/us/sectors', label: 'セクター', icon: Layers, coverageScope: 'sectors' },
   { href: '/explore?area=us', label: 'スクリーナー', icon: ListFilter, coverageScope: 'screener' },
   { href: '/explore?area=us&view=matrix', label: 'ステージスクリーナー', icon: Hexagon, coverageScope: 'stage-screener' },
-  { href: '/us/trigger-discovery', label: '条件トリガー', icon: Crosshair, coverageScope: 'trigger-discovery' },
+  { href: '/explore/ma?area=us&view=trigger', label: '条件トリガー', icon: Crosshair, coverageScope: 'trigger-discovery' },
   { href: '/us/analysis/ml-lens', label: 'US AI Lens', icon: Activity, coverageScope: 'ml-lens' },
   { href: '/us/analysis/transitions', label: 'ステージ遷移', icon: GitCompareArrows, coverageScope: 'transitions' },
   { href: '/us/analysis/backtest', label: '過去検証', icon: FlaskConical, coverageScope: 'backtest' },
