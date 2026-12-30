@@ -6,9 +6,8 @@ export const FRIEND_READ_ONLY_JSON_POST_PATHS = new Set([
   '/api/trigger-discovery/historical-scan',
   '/api/trigger-discovery/mini-charts',
   '/api/trigger-discovery/outcome-segment-comparisons',
+  // 米国株は ?area=us（道は同じ。決まりは道だけで見る）
   '/api/trigger-discovery/search',
-  '/api/us/trigger-discovery/mini-charts',
-  '/api/us/trigger-discovery/search',
 ])
 
 export const FRIEND_PRIVATE_PATH_PREFIXES = [

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowDownAZ, ArrowUpAZ, CalendarDays, CircleHelp, Columns3, Filter, RotateCcw } from 'lucide-react'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { StageCode } from '@/components/ui/StageCode'
-import { SavedViewManager } from '@/components/ui/SavedViewManager'
+import { SCREENER_VIEW_STORAGE_KEYS, SavedViewManager } from '@/components/ui/SavedViewManager'
 import { TwoYearLineFilterControl, TwoYearLineResultBadge } from '@/components/screener/TwoYearLineFilter'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { UsDataCoverageStrip } from '@/components/us/UsDataCoverageStrip'
@@ -980,7 +980,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
             </button>
           </div>
           <SavedViewManager
-            storageKey="stockboard_us_screener_views"
+            storageKey={SCREENER_VIEW_STORAGE_KEYS.us}
             value={view}
             onApply={applyView}
           />
