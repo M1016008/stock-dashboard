@@ -7,7 +7,8 @@ function source(path: string): string {
   return readFileSync(new URL(path, root), 'utf8')
 }
 
-const stockDetail = source('app/stock/[ticker]/StockDetailClient.tsx')
+// S4a から財務のタブは components/stock/tabs/FundamentalTab.tsx（S4 計画 2-5）
+const fundamentalTab = source('components/stock/tabs/FundamentalTab.tsx')
 const summary = source('components/stock/StockDecisionSummary.tsx')
 const fundamentalSummary = source('components/stock/fundamentals/FundamentalSummaryBoard.tsx')
 const fundamentalPrimitives = source('components/stock/fundamentals/primitives.tsx')
@@ -20,9 +21,9 @@ const measuredChart = source('components/charts/MeasuredChartFrame.tsx')
 const overviewReadModel = source('lib/server/financial-overview-read-model.ts')
 const metricRegistry = source('lib/financial-metrics.ts')
 
-const workspace = stockDetail.slice(
-  stockDetail.indexOf('function FundamentalWorkspace'),
-  stockDetail.indexOf('function OverviewWorkspace'),
+const workspace = fundamentalTab.slice(
+  fundamentalTab.indexOf('function FundamentalWorkspace'),
+  fundamentalTab.indexOf('function OverviewCompanyDetails'),
 )
 const tabs = ['サマリー', '業績', '財務', 'バリュエーション', '株主還元']
 let cursor = -1
