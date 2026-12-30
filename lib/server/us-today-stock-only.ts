@@ -18,8 +18,16 @@ const defaultExecutor: UsTodayQueryExecutor = {
 /** P2 の `onlyTickers` にそのまま渡す形。 */
 export interface UsTodayStockFilter {
   allows(ticker: string): boolean
-  /** 株として残る銘柄の数。0 なら銘柄一覧が空（全部を除いてしまうので、画面は「準備中」にする）。 */
+  /** 株として残る銘柄の数（1 以上。空の時は loadUsTodayStockFilter が投げる）。 */
   stockCount: number
+}
+
+/** 株の一覧が空。絞らずに出すと ETF が上に並ぶので、呼ぶ側は「読めなかった」にする（オーナー 12/30：U-T2 は P4 と必ず同じ配置）。 */
+export class UsTodayStockListEmptyError extends Error {
+  constructor() {
+    super('market_universe に米国株の株の行が無い')
+    this.name = 'UsTodayStockListEmptyError'
+  }
 }
 
 /** 株だけの決まり（app/us/page.tsx:185-190 と同じ）。ETF・Mutual Fund と、5 文字以上で末尾 W・U・R（ワラント・ユニット・権利）を除く。 */
@@ -34,6 +42,7 @@ export async function loadUsTodayStockFilter(executor: UsTodayQueryExecutor = de
     `SELECT ticker FROM market_universe WHERE market = 'US' AND ${usStockOnlySql('ticker')}`,
   )
   const stocks = new Set(rows.map((row) => row.ticker.toUpperCase()))
+  if (stocks.size === 0) throw new UsTodayStockListEmptyError()
   return {
     allows: (ticker) => stocks.has(ticker.trim().toUpperCase()),
     stockCount: stocks.size,
