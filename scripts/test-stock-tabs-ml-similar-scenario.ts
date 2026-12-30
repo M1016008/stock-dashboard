@@ -271,14 +271,9 @@ assert.match(projection, /const evidence = \(hideValidation \? withoutValidation
 // オーナー 12/30：新しく作るメモの本文に的中率・lift を入れない（日本株の新しい画面）。前のメモ・context は変えない
 assert.match(slice(projection, 'thesis: [', '].join'), /`根拠: \$\{\(showSummaryPanels \? scenario\.evidence : withoutValidation\(scenario\.evidence\)\)\.join\(' \/ '\)\}`/)
 assert.match(slice(projection, 'context: {', 'const res'), /scoreBreakdown: scenario\.scoreBreakdown,/)
-// 説明文（ルール・AI）が過去検証の値に触れていれば定型文に替える。米国株・商品は今のまま
-assert.match(slice(projection, 'thesis: [', '].join'), /showSummaryPanels \? scenario\.narrative : narrativeWithoutValidation\(scenario\),/)
-{
-  const words = new RegExp(projection.match(/^const VALIDATION_WORDS = \/(.+)\/i$/m)?.[1] ?? '(?!)', 'i')
-  // ルールの文の形（lib/stock-scenarios/projections.ts の localNarrative、根拠に「過去検証 的中62% / lift 1.20」が入った時）と、AI が書きそうな言い換え
-  for (const text of ['上方向のシナリオです。目処は1,200円付近。根拠は物理状態: 上昇、過去検証 的中62% / lift 1.20です。', '過去の当てはまりは的中率 62%', 'Lift は 1.2 倍', '基準率を上回る']) assert.ok(words.test(text), text)
-  assert.ok(!words.test('上方向のシナリオです。目処は1,200円付近。根拠は物理状態: 上昇、PMS 0.42、PFS 0.31です。'), '検証に触れない文はそのまま')
-}
+// 説明文（ルール・AI）は過去検証の値を入力にするので、日本株の新しいメモは決まった一文（scenario.thesis）。米国株・商品は今のまま
+assert.match(slice(projection, 'thesis: [', '].join'), /showSummaryPanels \? scenario\.narrative : scenario\.thesis,/)
+assert.doesNotMatch(read('lib/stock-scenarios/projections.ts').slice(read('lib/stock-scenarios/projections.ts').indexOf("type: 'continuation'")), /thesis: '[^']*(過去検証|的中|lift)/i, '決まった一文に検証値の字は無い')
 // オーナー 12/30：スコア寄与の「過去検証」は棒と点を残し、「過去検証を含む」と小さく書く
 assert.match(projection, /値\/上限\{scenario\.scoreBreakdown\.some\(hideValidationPart\) && '・過去検証を含む'\}/, '検証値がある時だけ')
 assert.match(projection, /const hideValidationPart = \(part: ScenarioScoreBreakdown\) => hideValidation && part\.key === 'historical_validation' && part\.availability === 'available'/, '判定不能の行は元の説明')
