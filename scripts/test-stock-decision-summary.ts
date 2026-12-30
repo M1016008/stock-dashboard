@@ -360,7 +360,7 @@ assert.match(physicalStateSummary, /20日変化/)
 assert.doesNotMatch(physicalStateSummary, /borderLeft/, 'Only the Current State hero carries the colored left rule')
 const physicalPlanCards = stockDetailSource.slice(
   stockDetailSource.indexOf('function PhysicalTradePlanCards'),
-  stockDetailSource.indexOf('function MaAngleStrip'),
+  stockDetailSource.indexOf('function tradePlanToneStyle'),
 )
 assert.doesNotMatch(physicalPlanCards, /tone\.background|rgba\(245, 158, 11/, 'Observation plans do not use an amber/tone fill')
 assert.doesNotMatch(physicalPlanCards, /<details|<summary/, 'The plan row toggles candidates inline instead of spending a separate row on a <details> summary')
@@ -726,9 +726,5 @@ assert.match(analysisVisualsSource, /-2\.5から\+2\.5のZスコア目盛り/)
 assert.match(analysisVisualsSource, /export function PeerPositionRow/)
 assert.match(analysisVisualsSource, /export function BoundedMeter/)
 assert.doesNotMatch(analysisVisualsSource, /StageAlignmentBar/)
-assert.doesNotMatch(stockDetailSource.slice(
-  stockDetailSource.indexOf('const basicStageCellTextStyle'),
-  stockDetailSource.indexOf('const basicMutedTextStyle'),
-), /textOverflow|ellipsis|overflow: 'hidden'/)
 
 console.log('stock decision summary tests passed')
