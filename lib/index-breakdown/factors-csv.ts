@@ -1,14 +1,13 @@
 // 日経平均の株価換算係数の CSV（手で置いたもの）を読む。設計書 3-6: 銘柄の数が 200 未満・240 超なら止まる。
-// 【未確認】列の名前・文字コード・キャップ調整比率の列があるかは、まだ見ていない（②-5 の D1）。
-// 本物の CSV の列が分かったら、FACTOR_CSV_COLUMNS の 1 か所と、試験の偽物だけを直す。
-// 係数は「計算に使う係数（キャップ調整済み）」の列とみなす。キャップ調整比率が別の列なら、ここで掛ける形に直す。
+// 列は 12/30 に本物で確かめた（D1、d1-findings-20261230.md）: 対象日付,コード,銘柄名,株価換算係数,業種,セクター（cp932）。
+// 係数の列は、キャップ調整比率のある銘柄では「キャップ調整済み株価換算係数」（CSV の最後の注意書き）なので、そのまま使う。
+// 対象日付は全行で 1 つの日（その日の計算に使う係数）。日付が違う行があれば止まる。
 import { readFileSync } from 'node:fs'
 import { fromJQuantsCode } from '@/lib/jquants'
-import { countNumericCells, csvDataLines, decodeCsvBytes, parseCsvNumber } from '@/lib/index-breakdown/official-csv'
+import { countNumericCells, csvDataLines, decodeCsvBytes, normalizeCsvDate, parseCsvNumber } from '@/lib/index-breakdown/official-csv'
 
-/** 【未確認・仮の名前】D1 で本物の列名に直す。 */
-export const FACTOR_CSV_COLUMNS = { code: 'コード', factor: '株価換算係数' } as const
-export const FACTOR_CSV_COLUMNS_CONFIRMED = false
+export const FACTOR_CSV_COLUMNS = { date: '対象日付', code: 'コード', factor: '株価換算係数' } as const
+export const FACTOR_CSV_COLUMNS_CONFIRMED = true // 12/30 の本物の CSV で確かめた
 export const FACTOR_COUNT_MIN = 200
 export const FACTOR_COUNT_MAX = 240
 
@@ -20,6 +19,7 @@ export function normalizeConstituentCode(value: string): string | null {
 
 export interface FactorTable {
   factors: Map<string, number> // 銘柄コード → 係数
+  asOf: string // 対象日付（YYYY-MM-DD）
   noticeSkipped: boolean
 }
 
@@ -29,11 +29,13 @@ export function parseFactorsCsv(text: string): FactorTable {
     /^[0-9A-Z]{4,5}$/i.test(cells[names.indexOf(FACTOR_CSV_COLUMNS.code)] ?? '') || countNumericCells(cells) >= 2)
   const codeIndex = header.indexOf(FACTOR_CSV_COLUMNS.code)
   const factorIndex = header.indexOf(FACTOR_CSV_COLUMNS.factor)
-  if (codeIndex < 0 || factorIndex < 0) {
-    throw new Error(`係数の CSV に列「${FACTOR_CSV_COLUMNS.code}」「${FACTOR_CSV_COLUMNS.factor}」がありません`
-      + `（見出し: ${header.join(',').slice(0, 200)}）。列の名前は未確認です（lib/index-breakdown/factors-csv.ts）`)
+  const dateIndex = header.indexOf(FACTOR_CSV_COLUMNS.date)
+  if (codeIndex < 0 || factorIndex < 0 || dateIndex < 0) {
+    throw new Error(`係数の CSV に列「${FACTOR_CSV_COLUMNS.date}」「${FACTOR_CSV_COLUMNS.code}」「${FACTOR_CSV_COLUMNS.factor}」がありません`
+      + `（見出し: ${header.join(',').slice(0, 200)}）。日経が列を変えた見込み（lib/index-breakdown/factors-csv.ts）`)
   }
   const factors = new Map<string, number>()
+  const dates = new Set<string>()
   rows.forEach((cells, index) => {
     const line = index + 1
     const code = normalizeConstituentCode(cells[codeIndex] ?? '')
@@ -41,12 +43,16 @@ export function parseFactorsCsv(text: string): FactorTable {
     const factor = parseCsvNumber(cells[factorIndex] ?? '')
     if (factor === null || factor <= 0) throw new Error(`係数の CSV のデータの ${line} 行目の係数が正の数ではありません`)
     if (factors.has(code)) throw new Error(`係数の CSV に同じ銘柄が 2 回あります: ${code}`)
+    const date = normalizeCsvDate(cells[dateIndex] ?? '')
+    if (!date) throw new Error(`係数の CSV のデータの ${line} 行目の対象日付が読めません`)
+    dates.add(date)
     factors.set(code, factor)
   })
   if (factors.size < FACTOR_COUNT_MIN || factors.size > FACTOR_COUNT_MAX) {
     throw new Error(`係数の CSV の銘柄の数が ${factors.size} です（${FACTOR_COUNT_MIN}〜${FACTOR_COUNT_MAX} のときだけ使います）`)
   }
-  return { factors, noticeSkipped }
+  if (dates.size !== 1) throw new Error(`係数の CSV の対象日付が 1 つではありません: ${[...dates].sort().join(', ')}`)
+  return { factors, asOf: [...dates][0], noticeSkipped }
 }
 
 export function readFactorsCsvFile(filePath: string): FactorTable {

@@ -5,7 +5,7 @@
 // - 分割: 同じ FAQ の 2-4 の例（1 株 → 10 株、係数 1 → 10）。AdjFactor 0.1 は「1:2 の分割で 0.5」の決まり（設計書 4-4、推測）から。
 // - 終値の CSV: 見出しは設計書 2-3 の「データ日付, 終値, 始値, 高値, 安値」。Shift_JIS のバイトは iconv（UTF-8 → SHIFT_JIS）で
 //   作って写した。日付の形「2023/01/04」も設計書 2-3。本物の CSV は残っていないので、最後の注意書きの行の文は作りもの（未確認）。
-// - 係数の CSV: 列の名前は仮（FACTOR_CSV_COLUMNS、D1 で直す）。銘柄コード・株価・公式の終値は作りもの。
+// - 係数の CSV: 列の名前は 12/30 の本物と同じ（対象日付・コード・株価換算係数）。銘柄コード・株価・公式の終値は作りもの。
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import os from 'node:os'
@@ -24,8 +24,8 @@ const TODAY = '2026-12-30' // main の「今日」。本当の日付で試験の
 const bar = (close: number | null, adjFactor = 1): ConstituentBar => ({ close, adjFactor })
 const barsOf = (days: Record<string, Record<string, ConstituentBar>>) =>
   new Map(Object.entries(days).map(([date, rows]) => [date, new Map(Object.entries(rows))]))
-const factorCsv = (count: number, notice = '') => [`${FACTOR_CSV_COLUMNS.code},${FACTOR_CSV_COLUMNS.factor}`,
-  ...Array.from({ length: count }, (_, index) => `${2000 + index}0,${(index % 7) + 0.5}`), notice].join('\n')
+const factorCsv = (count: number, notice = '', date = '2026/12/25') => [`${FACTOR_CSV_COLUMNS.date},${FACTOR_CSV_COLUMNS.code},${FACTOR_CSV_COLUMNS.factor}`,
+  ...Array.from({ length: count }, (_, index) => `"${date}",${2000 + index}0,${(index % 7) + 0.5}`), notice].join('\n')
 
 function csvChecks(): void {
   // 終値: Shift_JIS の見出し、"..." で囲んだ 3 けた区切り、最後の注意書きの行を飛ばす。
@@ -49,9 +49,12 @@ function csvChecks(): void {
   assert.equal(parseFactorsCsv(factorCsv(240)).factors.size, 240)
   assert.throws(() => parseFactorsCsv(factorCsv(199)), /銘柄の数が 199/)
   assert.throws(() => parseFactorsCsv(factorCsv(241)), /銘柄の数が 241/)
-  assert.throws(() => parseFactorsCsv(factorCsv(200).replace(FACTOR_CSV_COLUMNS.factor, 'x')), /列.*未確認/)
-  assert.throws(() => parseFactorsCsv(`${factorCsv(200)}\n20000,1\n`), /同じ銘柄/)
-  for (const last of ['ABCD0,1.5', 'x,1.5,2']) assert.throws(() => parseFactorsCsv(factorCsv(200, last)), /銘柄コードが読めません/)
+  assert.throws(() => parseFactorsCsv(factorCsv(200).replace(FACTOR_CSV_COLUMNS.factor, 'x')), /列.*日経が列を変えた/)
+  assert.throws(() => parseFactorsCsv(`${factorCsv(200)}\n2026/12/25,20000,1\n`), /同じ銘柄/)
+  assert.equal(parseFactorsCsv(factorCsv(200)).asOf, '2026-12-25')
+  assert.throws(() => parseFactorsCsv(`${factorCsv(200)}\n2026/12/24,29990,1\n`), /対象日付が 1 つではありません: 2026-12-24, 2026-12-25/)
+  assert.throws(() => parseFactorsCsv(factorCsv(200, '', '2026/13/01')), /対象日付が読めません/)
+  for (const last of ['2026/12/25,ABCD0,1.5', 'x,1.5,2']) assert.throws(() => parseFactorsCsv(factorCsv(200, last)), /銘柄コードが読めません/)
 }
 
 function computeChecks(): void {
@@ -130,8 +133,8 @@ async function cliChecks(): Promise<void> {
   for (const day of report.days.filter((item: { computed: number | null }) => item.computed !== null)) {
     assert.ok(Math.abs(day.contributionSum - (day.computed - day.previousOfficialClose)) <= 0.011)
   }
-  assert.equal(report.inputs.factors.columnsConfirmed, false)
-  assert.deepEqual([report.constituentsAssumedConstant, report.factorsAssumedAsOf], [true, '2026-12-25'])
+  assert.equal(report.inputs.factors.columnsConfirmed, true)
+  assert.deepEqual([report.constituentsAssumedConstant, report.factorsAsOf], [true, '2026-12-25'])
   assert.equal(report.inputs.official.noticeSkipped, true)
   for (const output of [text, logs.join('\n')]) {
     assert.ok(!output.includes(SENTINEL) && !output.includes(fakeKey) && !output.includes('20010,1.5'), 'CSV の中身やキーが出力にある')
@@ -145,6 +148,12 @@ async function cliChecks(): Promise<void> {
   assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', path.join(directory, 'b.json')],
     failing, () => {}, (line) => logs.push(line), TODAY), 1)
   assert.deepEqual([logs.at(-1), existsSync(path.join(directory, 'b.json'))], ['J-Quants 失敗 key=[redacted]', false])
+  // 係数の CSV の対象日付が、窓の最後の取引日（12/28 は行が無いので 12/25）と違えば、計算せず書かない（D1、12/30）。
+  const staleFactors = path.join(directory, 'factors-1224.csv')
+  writeFileSync(staleFactors, factorCsv(200, '', '2026/12/24'))
+  assert.equal(await main(['--factors', staleFactors, '--official', officialPath, '--out', path.join(directory, 'e.json'), '--days', '4',
+    '--to', '2026-12-28'], fetchRows, () => {}, (line) => logs.push(line), TODAY), 1)
+  assert.deepEqual([/対象日付 2026-12-24 が、窓の最後の取引日 2026-12-25 と違います/.test(logs.at(-1) ?? ''), existsSync(path.join(directory, 'e.json'))], [true, false])
   // 窓が定期見直しの日（10 月の最初の取引日 2026-10-01）をまたぐなら、J-Quants を呼ぶ前に断る。見直しの日から始まる窓は使える。
   asked.length = 0
   assert.equal(await main(['--factors', factorsPath, '--official', officialPath, '--out', path.join(directory, 'c.json'),

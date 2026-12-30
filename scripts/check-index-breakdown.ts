@@ -6,8 +6,8 @@
 // - 書くのは --out の JSON だけ。すでにあるファイルは上書きしない。CSV の中身そのもの・係数の値は出力に入れない。
 // - 隔離した実行環境（run-isolated-runtime.ts）はキーを消すので、本物の 1 回は運用の会話が塊で、隔離の外で流す（②-4b = A）。
 //   日次の時間帯（平日 16:30〜17:40・21:00〜21:55）と、配置・週次・塊の時間は外す。
-// - 【未確認】係数の CSV の列（lib/index-breakdown/factors-csv.ts）と、終値の CSV の最後の注意書きの行の文。
-// - 係数の CSV は、窓の最後の取引日の係数とみなす（それより前の分割は「後の係数 × AdjFactor」で仮に直す）。
+// - 【未確認】終値の CSV の最後の注意書きの行の文。係数の CSV の列は 12/30 に確かめた（factors-csv.ts）。
+// - 係数の CSV の対象日付が、窓の最後の取引日と同じときだけ計算する（それより前の分割は「後の係数 × AdjFactor」で仮に直す）。
 //   構成銘柄は窓の中で変わらないとみなす。定期見直しの日（4 月・10 月の最初の取引日、設計書 4-2）をまたぐ窓は断る。
 //   臨時の入れ替えは見つけられず、公式との差が大きく出ることでしか分からない。
 import { createHash } from 'node:crypto'
@@ -101,6 +101,9 @@ export async function runCheck(options: CheckOptions, fetchRows: FetchRows, log:
     bars.set(date, dayBars)
   }
   if (dates.length < 2) throw new Error('J-Quants に行がある日が 2 日に足りません')
+  if (factorTable.asOf !== dates[dates.length - 1]) {
+    throw new Error(`係数の CSV の対象日付 ${factorTable.asOf} が、窓の最後の取引日 ${dates[dates.length - 1]} と違います。--to を対象日付にするか、その日の CSV を置いてください`)
+  }
   refuseReviewCrossing(dates[1], dates[dates.length - 1], options.today)
   for (let index = 1; index < dates.length; index += 1) { // 終値の CSV にあるのに、カレンダーが休みとして聞かなかった日も抜け
     const gaps = [...official.closes.keys()].filter((date) => date > dates[index - 1] && date < dates[index])
@@ -125,7 +128,7 @@ export async function runCheck(options: CheckOptions, fetchRows: FetchRows, log:
       },
     },
     constituentsAssumedConstant: true,
-    factorsAssumedAsOf: dates[dates.length - 1],
+    factorsAsOf: factorTable.asOf,
     constituentsNote: 'The factor CSV membership is used for every day. Windows crossing a regular review (first trading day'
       + ' of April or October) are refused; irregular changes show up only as a large diff.',
     requestedDays: options.days,
