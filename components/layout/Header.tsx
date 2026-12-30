@@ -191,10 +191,8 @@ function MarketSwitch({ links }: { links: readonly MarketSwitchLink[] }) {
 function NavIcon({ icon: Icon, active }: { icon: LucideIcon; active: boolean }) {
   return (
     <span
-      className={`inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[2px] border bg-white ${
-        active
-          ? 'border-white text-[var(--color-brand-900)]'
-          : 'border-[#b4c9e6] text-[var(--color-brand-700)]'
+      className={`inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center ${
+        active ? 'text-[var(--color-brand-700)]' : 'text-[var(--color-text-tertiary)]'
       }`}
     >
       <Icon size={14} strokeWidth={2.25} />
@@ -743,10 +741,11 @@ export function Header() {
 
   const renderNavEntry = (entry: NavigationEntry) => {
     const active = isEntryActive(entry)
-    const baseClasses = `header-nav-entry inline-flex h-10 min-w-0 items-center justify-center gap-1 rounded-[2px] border px-1 text-[11px] font-bold leading-none transition-colors sm:h-9 sm:flex-none sm:gap-2.5 sm:px-4 sm:text-[13px] ${
+    // 白い地に字だけ。選んでいる所は紺の字と 2px の下線（見本 06）
+    const baseClasses = `header-nav-entry inline-flex h-10 min-w-0 items-center justify-center gap-1 border-b-2 px-1 text-[11px] leading-none transition-colors sm:flex-none sm:gap-2 sm:px-3.5 sm:text-[13px] ${
       active
-        ? 'border-white bg-white text-[var(--color-brand-900)] shadow-[inset_0_-2px_0_rgba(0,0,0,0.16)]'
-        : 'border-[#2a71b8] bg-[#075aa7] text-white hover:border-[#9fc0e5] hover:bg-[#0c67bd]'
+        ? 'border-[var(--color-brand-700)] text-[var(--color-brand-700)]'
+        : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
     }`
 
     if (entry.kind === 'link') {
@@ -828,7 +827,7 @@ export function Header() {
 
   return (
     <header className="relative z-30 border-b border-[var(--color-border-strong)] bg-white shadow-[0_1px_3px_rgba(16,32,52,0.12)]">
-      <div className="border-b border-[var(--color-border-default)] bg-[var(--color-surface-subtle)]">
+      <div className="border-b border-[var(--color-border-soft)] bg-white">
         <div className="header-top-row page-wide flex min-h-10 flex-wrap items-center justify-between gap-1.5 py-0.5 sm:gap-2 sm:py-1.5">
           <Link
             href={isCommodityArea ? '/commodities' : isUsArea ? '/us' : scopedHref('/')}
@@ -912,10 +911,10 @@ export function Header() {
         </div>
       </div>
 
-      <div className="bg-[var(--color-brand-800)]">
+      <div className="bg-white">
         <div
           ref={navRef}
-          className="page-wide relative flex min-h-12 items-center justify-between gap-4 py-1 sm:py-1.5"
+          className="page-wide relative flex min-h-10 items-end justify-between gap-4"
         >
           <nav aria-label="主要ナビゲーション" className="header-primary-nav min-w-0 flex-1 items-center gap-1 overflow-visible sm:gap-2">
             {navItems.map((item) => renderNavEntry(item))}
