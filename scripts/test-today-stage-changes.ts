@@ -116,6 +116,15 @@ async function run() {
   const listed = [...jp.summary.improved.first, ...jp.summary.improved.fill, ...jp.summary.worsened.first]
   assert.equal(listed.some((item) => ['A008', 'A009', 'A010', 'A011', 'A012'].includes(item.ticker)), false)
 
+  // onlyTickers（米国株の「株だけ」の口）は下限より前に絞る。落とした数は excludedByFilter で、belowFloor に入れない
+  assert.equal(jp.excludedByFilter, 0, 'no filter, nothing excluded')
+  assert.deepEqual(await getTodayStageChanges({ minTurnover: 1e8, onlyTickers: { allows: () => true } }, executor), jp, 'allowing every stock is the same answer')
+  const dropped = new Set(['7203', 'A006', 'W001'])
+  const filtered = await getTodayStageChanges({ minTurnover: 1e8, onlyTickers: { allows: (ticker) => !dropped.has(ticker) } }, executor)
+  assert.equal(filtered.excludedByFilter, 3)
+  assert.deepEqual([filtered.summary.counts.improved, filtered.summary.counts.worsened, filtered.summary.counts.belowFloor], [6, 6, 1], 'A006 is filtered before the floor')
+  assert.deepEqual(tickers(filtered.summary.improved.first), ['9984', '8306'])
+
   const us = await getTodayStageChanges({ minTurnover: 1e8, requireActiveTicker: false }, executor)
   assert.equal(us.universeCount, 21, 'US also counts tickers missing from ticker_universe')
   assert.deepEqual(tickers(us.summary.improved.first), ['A009', '7203', '9984', '8306'], 'US keeps inactive tickers')
@@ -137,7 +146,7 @@ async function run() {
 
   const empty = createDb()
   const none = await getTodayStageChanges({ minTurnover: 1e8 }, empty.executor)
-  assert.deepEqual([none.status, none.date, none.priceDate, none.universeCount], ['no_snapshots', null, null, null])
+  assert.deepEqual([none.status, none.date, none.priceDate, none.universeCount, none.excludedByFilter], ['no_snapshots', null, null, null, 0])
   assert.deepEqual([none.priceCount, none.previousPriceCount, none.previousUniverseCount], [null, null, null])
   assert.equal(none.summary.counts.improved, 0)
   empty.seed('7203', '111111')

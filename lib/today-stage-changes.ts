@@ -80,6 +80,8 @@ export interface TodayStageChanges {
   /** The same count on the previous market date, to tell a half-written latest date. */
   previousUniverseCount: number | null
   minTurnover: number
+  /** Changed stocks dropped by input.onlyTickers before the floor (0 without a filter). */
+  excludedByFilter: number
   summary: TodayStageChangeSummary
 }
 
