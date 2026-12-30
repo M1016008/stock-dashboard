@@ -15,6 +15,7 @@ import type {
 } from '@/lib/daily-close-report'
 import styles from './daily-close-report.module.css'
 import { StageCode } from '@/components/ui/StageCode'
+import { Sparkline } from '@/components/ui/Sparkline'
 
 const integer = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 0 })
 const money = new Intl.NumberFormat('ja-JP', { notation: 'compact', style: 'currency', currency: 'JPY', maximumFractionDigits: 1 })
@@ -79,14 +80,6 @@ function BreadthBar({ advances, declines, unchanged }: { advances: number; decli
 
 function StageStrip({ stages }: { stages: StageSet }) {
   return <StageCode stages={[stages.dayA, stages.dayB, stages.weekA, stages.weekB, stages.monthA, stages.monthB]} layout="stacked" />
-}
-
-function Sparkline({ values }: { values: number[] }) {
-  if (values.length < 2) return <span className={styles.na}>N/A</span>
-  const min = Math.min(...values), max = Math.max(...values), span = max - min || 1
-  const points = values.map((value, index) => `${(index / (values.length - 1)) * 100},${32 - ((value - min) / span) * 28}`).join(' ')
-  const up = values.at(-1)! >= values[0]
-  return <svg className={styles.sparkline} viewBox="0 0 100 36" role="img" aria-label="24営業日価格推移"><polyline points={points} fill="none" stroke={up ? '#c62828' : '#1565c0'} strokeWidth="2" vectorEffect="non-scaling-stroke" /></svg>
 }
 
 function HeatCell({ value, maxAbs }: { value: number | null; maxAbs: number }) {
@@ -178,7 +171,7 @@ export function DailyCloseReportView({ report }: { report: DailyCloseReport }) {
     </Page>
 
     <Page report={report} number={7} title="WATCHLIST 100" kicker="MY UNIVERSE">
-      {report.watchlist.changed.length ? <ReportTable><thead><tr><th>銘柄</th><th>Price</th><th>Daily</th><th>変化</th><th>Trigger</th><th>Score</th><th>6 Stage</th><th>24D</th></tr></thead><tbody>{report.watchlist.changed.map((row) => <tr key={row.ticker}><td><b>{row.ticker}</b><small>{row.name}</small></td><td>{row.price?.toLocaleString() ?? 'N/A'}</td><td className={tone(row.dailyReturn)}>{pct(row.dailyReturn)}</td><td>{row.changeReasons.join(' / ')}</td><td>{Number.isFinite(row.zoneDistancePct) ? `${row.status} ${pct(row.zoneDistancePct)}` : 'N/A'}</td><td>{Number.isFinite(row.score) ? row.score.toFixed(0) : 'N/A'}</td><td><StageStrip stages={row.stages} /></td><td><Sparkline values={row.sparkline} /></td></tr>)}</tbody></ReportTable> : <div className={styles.largeEmpty}><h3>MY UNIVERSE</h3><p>{report.watchlist.total ? '本日のmeaningful changeはありません。' : 'このBrowserのWatchlistに日本株が登録されていません。'}</p><small>WatchlistはBrowser localStorageをSingle Sourceとしてread-only参照します。</small></div>}
+      {report.watchlist.changed.length ? <ReportTable><thead><tr><th>銘柄</th><th>Price</th><th>Daily</th><th>変化</th><th>Trigger</th><th>Score</th><th>6 Stage</th><th>24D</th></tr></thead><tbody>{report.watchlist.changed.map((row) => <tr key={row.ticker}><td><b>{row.ticker}</b><small>{row.name}</small></td><td>{row.price?.toLocaleString() ?? 'N/A'}</td><td className={tone(row.dailyReturn)}>{pct(row.dailyReturn)}</td><td>{row.changeReasons.join(' / ')}</td><td>{Number.isFinite(row.zoneDistancePct) ? `${row.status} ${pct(row.zoneDistancePct)}` : 'N/A'}</td><td>{Number.isFinite(row.score) ? row.score.toFixed(0) : 'N/A'}</td><td><StageStrip stages={row.stages} /></td><td><Sparkline values={row.sparkline} label="24営業日価格推移" className={styles.sparkline} emptyText="N/A" emptyClassName={styles.na} /></td></tr>)}</tbody></ReportTable> : <div className={styles.largeEmpty}><h3>MY UNIVERSE</h3><p>{report.watchlist.total ? '本日のmeaningful changeはありません。' : 'このBrowserのWatchlistに日本株が登録されていません。'}</p><small>WatchlistはBrowser localStorageをSingle Sourceとしてread-only参照します。</small></div>}
     </Page>
 
     <Page report={report} number={8} title="TRIGGER DISCOVERY" kicker="CONDITION FIT & PRIORITY">

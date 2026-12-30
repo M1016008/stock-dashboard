@@ -1,5 +1,6 @@
 import type {
   IntegratedScreeningRow,
+  IntegratedScreeningSortKey,
   ScreeningCondition,
   ScreeningMetricKey,
 } from '@/lib/integrated-screener'
@@ -10,7 +11,7 @@ export type SavedScreenEvaluationStatus = 'NEW' | 'STAY' | 'OUT'
 export interface SavedScreenStateContract {
   asOf?: string
   conditions: ScreeningCondition[]
-  sort: ScreeningMetricKey
+  sort: IntegratedScreeningSortKey
   direction: 'asc' | 'desc'
   columns: ScreeningMetricKey[]
   page?: number

@@ -7,6 +7,7 @@
 import { STAGE_OUTLOOK_DDL } from '../stage-outlook'
 import type { Client } from '@libsql/client'
 import { STAGE_DISTRIBUTION_DDL } from '../stage-distribution'
+import { ML_PROBABILITY_DDL } from '../ml/probability-record'
 
 const STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS ohlcv (
@@ -2515,6 +2516,8 @@ const STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS ml_predictions_rank_idx ON ml_predictions(as_of_date, horizon_days, direction, rank)`,
   `CREATE INDEX IF NOT EXISTS ml_predictions_ticker_idx ON ml_predictions(ticker, as_of_date)`,
+  // 全銘柄の上昇・下落確率（③ T5a）
+  ...ML_PROBABILITY_DDL,
   `CREATE TABLE IF NOT EXISTS ml_prediction_outcomes (
     as_of_date TEXT NOT NULL,
     horizon_days INTEGER NOT NULL,

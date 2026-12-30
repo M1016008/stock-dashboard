@@ -1,6 +1,7 @@
 // 6 ステージの分布を読む部分（lib/server/stage-distribution.ts・/api/stage-distribution・ホームの区切り）を、
 // 隔離した試験環境の DB（run-isolated-runtime.ts test が作る一時フォルダ）の合成データで確かめる。本番の DB は開かない。
 // 行の形は PR-1 の表（lib/stage-distribution.ts の DDL）、batch_runs の job_type と status は batch-stage-distribution.ts と同じ。
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'

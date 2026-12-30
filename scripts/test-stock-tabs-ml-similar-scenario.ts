@@ -241,7 +241,7 @@ inOrder(scenario, [
   'onCount={setMemos}',
 ], 'scenario tab order')
 assert.match(scenario, /onUseLatest=\{\(\) => ctx\.updateAnalysisDate\(null\)\}/)
-assert.match(scenario, /context=\{\{\n\s+marketSegment: classifications\.marketSegment,\n\s+marginType: ctx\.marginType,\n\s+sector17: classifications\.sector17,\n\s+sector33: classifications\.sector33,\n\s+\}\}/)
+assert.match(scenario, /context=\{\{\n\s+marketSegment: classifications\.marketSegment \?\? undefined,\n\s+marginType: ctx\.marginType \?\? undefined,\n\s+sector17: classifications\.sector17 \?\? undefined,\n\s+sector33: classifications\.sector33 \?\? undefined,\n\s+\}\}/)
 assert.match(scenario, /selectedRange=\{null\}/)
 assert.match(client, /^import \{ ScenarioKeyPoints, type ScenarioKeyPointsProps \} from '@\/components\/stock\/tabs\/scenario\/ScenarioKeyPoints'$/m)
 assert.doesNotMatch(scenarioKeyPointsSource, /fetch\(|ScenarioProjection|TradeScenario/, '要点は表示だけ（読み込み・書き込みの部品を読まない）')
