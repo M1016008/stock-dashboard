@@ -196,7 +196,7 @@ export type WatchlistSourceStatus = 'ok' | 'running' | 'failed' | 'not_run' | 'u
 /** 更新の帯（P5）が読む形：いつの値か・いつ済んだか・状態。 */
 export interface WatchlistSource {
   status: WatchlistSourceStatus
-  /** その値の日（取引日と比べる）。 */
+  /** その値の日（取引日と比べる）。決算の予定は、最後に済んだ取り込みの日（日本株は日本の日付、米国株は米国の日付）。 */
   valueDate: string | null
   /** 済んだ時刻（unix 秒）。 */
   finishedAt: number | null
