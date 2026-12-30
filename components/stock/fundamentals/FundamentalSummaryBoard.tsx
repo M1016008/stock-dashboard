@@ -227,10 +227,7 @@ function buildFundamentalGlance({ financial, pending, detail, valuation }: {
 }
 
 /** 財務のタブで 1 回読んだ財務詳細・バリュエーション */
-interface FundamentalSharedReads {
-  detail: Remote<FinancialDetailReadModel>
-  valuation: Remote<ValuationDetailReadModel>
-}
+type FundamentalSharedReads = { detail: Remote<FinancialDetailReadModel>; valuation: Remote<ValuationDetailReadModel> }
 
 /** 財務のタブの要点（5軸の現在地）。財務の概要・財務詳細・バリュエーションをタブで 1 回読む（サマリーの小タブにも渡す） */
 export function useFundamentalGlance(ticker: string, analysisDate: string | null) {
