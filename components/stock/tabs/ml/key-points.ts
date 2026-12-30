@@ -26,8 +26,8 @@ function mlKeyPoints(shortTerm: ShortTermView, ml: StockMlSummary | null): KeyPo
   }
   return [
     { label: '次の 6 ステージ', value: null, reason: '次の 6 ステージの見込みは準備中' },
-    shortTerm.combinedLoading
-      ? { label: '短期チェック', value: null, reason: '読み込み中' }
+    shortTerm.combinedLoading || shortTerm.noInputs
+      ? { label: '短期チェック', value: null, reason: shortTerm.combinedLoading ? '読み込み中' : '6ステージ・Physical Momentum・近い銘柄の値をどれも読めなかった' }
       : {
         label: '短期チェック',
         value: shortTerm.decision.label,
@@ -42,9 +42,11 @@ const NO_SECTOR_VALUES = '比べる業種の値が無い'
 
 /** 類似局面の要点 4 つ（S4 計画 5-4）。数は下の 2 つの部品が読んだ値で、部品からは外した */
 function similarKeyPoints(peer: SimilarityComparisonSummary | null, analog: HistoricalAnalogSummary | null): KeyPoint[] {
-  const peerReason = !peer || (peer.loading && !peer.position) ? '読み込み中' : peer.error && !peer.position ? peer.error : NO_SECTOR_VALUES
-  const position = peer?.position && peer.position.total > 0 ? peer.position : null
-  const coverage = peer?.coverage && peer.coverage.sectorPeers > 0 ? peer.coverage : null
+  // 読み直し中・失敗の間は、部品に残った前の日の数を出さない（Codex・見直し 12/30）
+  const peerReason = !peer || peer.loading ? '読み込み中' : peer.error ? peer.error : NO_SECTOR_VALUES
+  const fresh = peer && !peer.loading && !peer.error ? peer : null
+  const position = fresh?.position && fresh.position.total > 0 ? fresh.position : null
+  const coverage = fresh?.coverage && fresh.coverage.sectorPeers > 0 ? fresh.coverage : null
   const result = analog?.summary && !analog.loading ? analog.summary : null
   const analogReason = !analog?.started
     ? '検索すると出る（下の「過去の近い局面を検索」）'

@@ -118,7 +118,10 @@ assert.match(signalDisclosure, /<ConditionList conditions=\{shortTerm\.condition
   const part = renderToStaticMarkup(createElement(ShortTermEvidencePart, { view }))
   assert.match(part, /^<details/, 'たたんで置く')
   for (const text of ['短期チェック：根拠と条件', '変わる条件', '見方が変わる条件', '短期と中期']) assert.ok(part.includes(text), text)
-  const points = html(mlKeyPoints(view, null))
+  // 3 つの値がどれも無い時は「中立」と言わず「—」と理由（Codex・見直し 12/30）
+  assert.equal(view.noInputs, true)
+  assert.equal(mlKeyPoints(view, null)[1].reason, '6ステージ・Physical Momentum・近い銘柄の値をどれも読めなかった')
+  const points = html(mlKeyPoints({ ...view, noInputs: false }, null))
   assert.ok(points.includes(`<dd class="m-0 text-[15px] font-bold text-[var(--color-text-primary)]">${view.decision.label}</dd>`), '短期チェックの判定は要点')
   assert.ok(points.includes('決まりの点（学習したモデルではない）'))
   const loadingView = buildShortTermView({ quote: null, physicalRead: { ...idle, loading: true }, similarsRead: idle, latestStage: null, stageLoading: false })
@@ -225,6 +228,9 @@ assert.match(usClient, /<HistoricalAnalogExplorer ticker=\{quote\.ticker\} marke
   )
   assert.deepEqual(empty.map((item) => item.value ?? item.reason), ['比べる業種の値が無い', '比べる業種の値が無い', '0 件', '該当が無い'])
   assert.equal(empty[2].sub, '指定条件に合う過去の近い局面は見つかりませんでした')
+  // 読み直し中・失敗の間は、部品に残った前の数を出さない（Codex・見直し 12/30）
+  assert.deepEqual(similarKeyPoints({ ...peer, loading: true }, null).slice(0, 2).map((item) => [item.value, item.reason]), [[null, '読み込み中'], [null, '読み込み中']])
+  assert.deepEqual(similarKeyPoints({ ...peer, error: 'HTTP 500' }, null).slice(0, 2).map((item) => [item.value, item.reason]), [[null, 'HTTP 500'], [null, 'HTTP 500']])
   const failed = similarKeyPoints({ ...peer, position: null, coverage: null, error: 'HTTP 500' }, { started: true, loading: false, error: '過去の近い局面を検索できませんでした。', summary: null })
   assert.deepEqual(failed.map((item) => item.reason), ['HTTP 500', 'HTTP 500', '過去の近い局面を検索できませんでした。', '過去の近い局面を検索できませんでした。'])
   assert.ok(html(ready).includes('P75 超 4・P25 未満 2'))
@@ -278,7 +284,7 @@ for (const [source, count, label] of [[notebook, 3, 'TradeScenarioNotebook'], [m
     memos: { loading: false, count: 2, error: '' },
   })
   for (const text of [
-    '方向（下で選んだ期間：週足 20営業日）', '上昇 46%', '横ばい 31%・下落 23%・測り直す前の値も使った計算',
+    '方向（下で選んだ期間：週足 20営業日）', '上昇 46%', '横ばい 31%・下落 23%・方向ごとの相対ウェイト（起きる確率ではない）・測り直す前の値も使った計算',
     `${HIDDEN}（的中率・基準率・Lift・平均最大上昇・平均最大下落。検証 2026-11-01）`,
     '一覧 4 件', '上昇 2・下落 2（大きい順に最大 8 件）・この銘柄の過去の事実', '2 件', '自分のメモ（DB に保存、端末をまたいで残る）',
   ]) assert.ok(ready.includes(text), text)
@@ -287,7 +293,7 @@ for (const [source, count, label] of [[notebook, 3, 'TradeScenarioNotebook'], [m
     moves: { up: 0, down: 0 },
     memos: { loading: false, count: 0, error: '' },
   })
-  for (const text of ['方向は拮抗', '上昇 36%・横ばい 34%・下落 30%・測り直す前の値も使った計算', '0 件']) assert.ok(mixed.includes(text), text)
+  for (const text of ['方向は拮抗', '上昇 36%・横ばい 34%・下落 30%・方向ごとの相対ウェイト（起きる確率ではない）・測り直す前の値も使った計算', '0 件']) assert.ok(mixed.includes(text), text)
   const failed = render({
     direction: { periodLabel: '日足 5営業日', status: 'empty', message: '価格データが不足しているため、シナリオを表示できません。', primary: null, totals: null, calibrationDate: null },
     moves: null,

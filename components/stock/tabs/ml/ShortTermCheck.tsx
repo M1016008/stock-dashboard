@@ -248,7 +248,8 @@ function buildShortTermView({
   const physics = buildBasicPhysicsSummary(ml, summaryLoading)
   // MA 力場の「見方が変わる条件」は SMA Dynamics の「MA の表」へ移した（S4 計画 5-1。二重に出さない）
   const shortTerm = buildShortTermEvidence(latestStage, physical, ml, quote, decision)
-  return { combinedLoading, decision, physics, shortTerm }
+  // 6ステージ・Physical Momentum・近い銘柄のどれも無い時は、要点で「中立」と言わず「—」と理由（Codex・見直し 12/30）
+  return { combinedLoading, noInputs: !latestStage && !physical && !ml, decision, physics, shortTerm }
 }
 
 type ShortTermView = ReturnType<typeof buildShortTermView>

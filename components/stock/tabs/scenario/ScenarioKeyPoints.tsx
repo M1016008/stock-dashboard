@@ -39,7 +39,8 @@ function scenarioKeyPoints({ direction, moves, memos }: ScenarioKeyPointsProps):
       ? {
         label: directionLabel,
         value: leader ? share(leader) : '方向は拮抗',
-        sub: [...(['up', 'range', 'down'] as const).filter((key) => key !== leader).map(share), '測り直す前の値も使った計算'].join('・'),
+        // 数はシナリオの相対ウェイトの合計で、起きる確率ではない（前の方向の欄の説明。Codex 12/30）
+        sub: [...(['up', 'range', 'down'] as const).filter((key) => key !== leader).map(share), '方向ごとの相対ウェイト（起きる確率ではない）', '測り直す前の値も使った計算'].join('・'),
       }
       : { label: directionLabel, value: null, reason: !direction || direction.status === 'loading' ? '読み込み中' : direction.message ?? '' },
     {
