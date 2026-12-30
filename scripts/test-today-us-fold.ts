@@ -8,6 +8,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { todayStatusItems, type TodayLoad } from '@/components/today/today-format'
 import { TodayUsFoldedLine, TodayUsLayout } from '@/components/today/TodayUsFoldedLine'
+import { todayStageNotes } from '@/components/today/TodayStageBox'
 import { summarizeTodayStageChanges, type TodayStageChangeInputRow, type TodayStageChanges } from '@/lib/today-stage-changes'
 import { stageMoveText, usTodayBandItems, usTodayFoldedItems } from '@/lib/today-us-fold'
 import { parseTurnoverFloor } from '@/lib/turnover-floor'
@@ -71,13 +72,16 @@ const layout = renderToStaticMarkup(createElement(TodayUsLayout, { floor, load, 
 assert.ok(layout.indexOf('米国株に無いもの') < layout.indexOf('id="today-stage"'), 'たたむ 1 行が ① より上')
 assert.match(layout, /保存した条件トリガー 4 個は/)
 for (const absent of ['id="today-conditions"', 'id="today-ml"', 'href="#today-', '前の日の日経平均の内訳']) assert.ok(!layout.includes(absent), absent)
-assert.match(layout, /<div class="grid grid-cols-1 gap-x-3 gap-y-1\.5 md:grid-cols-2">/, '改善｜悪化を左右（768px 未満は 1 列）')
+assert.match(layout, /<div class="grid grid-cols-1 gap-x-4 gap-y-1\.5 md:grid-cols-2">/, '改善｜悪化を左右（768px 未満は 1 列、P4 の日本株と同じ）')
 assert.match(layout, /md:grid-cols-\[minmax\(0,1fr\)_auto_104px_62px\]/)
 assert.match(layout, />日A 3→1</, '飛び越し（3→1）の文')
 assert.match(layout, />日A 2→1・月A 3→1</)
 assert.match(layout, /hidden min-w-0 truncate[^"]*md:block">日A 1→4</, '文は 768px 未満では出さない')
-assert.match(layout, /改善と悪化が混ざった 1 銘柄は「すべて」に出る。/, '混在の数（DDD）')
-assert.match(layout, /株でない銘柄など 7 件を除いた。/)
+assert.match(layout, />改善と悪化が混ざった 1 銘柄は「すべて」に出る</, '混在の数（DDD）は箱の中')
+assert.match(layout, /<p class="[^"]*md:col-span-2">株でない銘柄など 7 件を除いた。<\/p>/, '除いた数は「？」にたたまず箱の中に小さく（オーナー 14:1x）')
+assert.match(layout, /aria-label="ステージが変わった銘柄の見方"/, '長い説明は見出しの「？」（P4 と同じ）')
+assert.ok(!layout.includes('前の営業日から 6桁のどれかが変わった銘柄'), '長い説明は箱に出さない')
+assert.match(todayStageNotes(load.changes!.summary.counts, '売買代金 $5M 以上', '株でない銘柄など 7 件を除いた。'), /株でない銘柄など 7 件を除いた。$/, '「？」の中にも除いた数')
 assert.match(layout, /href="\/us\/stock\/AAA"/)
 assert.doesNotMatch(layout.replace(/<[^>]*>/g, ''), /的中率|基準率|Lift/, '見える字に的中率・基準率・Lift を出さない（理由は title だけ）')
 const failedLayout = renderToStaticMarkup(createElement(TodayUsLayout, { floor, load: { changes: null, failed: true }, item: todayStatusItems('US', { changes: null, failed: true }, now)[1], savedTriggerCount: null, jpHref: '/today' }))

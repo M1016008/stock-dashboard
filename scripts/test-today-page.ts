@@ -6,7 +6,7 @@ import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { TodayStatusBand } from '@/components/today/TodayStatusBand'
 import { TodayNikkeiLine, TodayPendingBoxes } from '@/components/today/TodayPendingBoxes'
-import { TodayStageBox } from '@/components/today/TodayStageBox'
+import { TodayStageBox, todayStageNotes } from '@/components/today/TodayStageBox'
 import { TodayTiles } from '@/components/today/TodayTiles'
 import { todayHref, TodayToolbar } from '@/components/today/TodayToolbar'
 import { boxStatusText, changeRateClass, formatChangeRate, todayStatusItems, type TodayLoad } from '@/components/today/today-format'
@@ -60,11 +60,21 @@ assert.equal(normal.match(/outline-2/g)?.length, 6, 'one black frame per changed
 const allHref = '/hex-stage?view=scanner&amp;from=any&amp;to=any&amp;period=today&amp;minAvgTurnover=100000000'
 assert.equal(normal.split(`href="${allHref}">すべて →</a>`).length - 1, 2, 'O3: no count in the link')
 assert.doesNotMatch(normal, /すべて（/)
-assert.match(normal, /（売買代金 1億円以上）/)
-assert.match(normal, /改善と悪化が混ざった 1 銘柄は「すべて」に出る。下限より少ない・売買代金が無い 1 銘柄は除いた。時価総額が無い 1 銘柄は後ろに並べた。</)
-assert.match(normal, /<p class="[^"]*">遷移の画面は改善・悪化を分けずに出す<\/p><\/section>$/)
+// 長い説明は見出しの「？」にたたむ（オーナー 12/30）。箱の中には出さず、「？」の名前は読み上げにも付ける
+const jpCounts = changesOf(jpRows).summary.counts
+assert.match(todayStageNotes(jpCounts, '売買代金 1億円以上', ''), /（売買代金 1億円以上）/)
+assert.match(todayStageNotes(jpCounts, '売買代金 1億円以上', ''), /改善と悪化が混ざった 1 銘柄は「すべて」に出る。下限より少ない・売買代金が無い 1 銘柄は除いた。時価総額が無い 1 銘柄は後ろに並べた。$/)
+assert.match(normal, /<button type="button" aria-label="ステージが変わった銘柄の見方" title="ステージが変わった銘柄の見方"/)
+assert.doesNotMatch(normal, /6桁のどれかが変わった|遷移の画面は改善・悪化を分けずに出す|黒い枠＝/, 'the notes are folded')
+assert.doesNotMatch(readFileSync('components/today/TodayStageBox.tsx', 'utf8'), /openOnHover/, '「？」は押すと出る（乗せて開くと、焦点が戻った時に開き直して抜けられない）')
+assert.match(normal, /<div class="grid grid-cols-1 gap-x-4 gap-y-1\.5 md:grid-cols-2">/, 'the box is full width: improved | worsened side by side')
+assert.doesNotMatch(box(ok(changesOf([]))), /の見方/, 'no help when nothing is listed')
+assert.match(normal, /<p class="[^"]*md:col-span-2">改善と悪化が混ざった 1 銘柄は「すべて」に出る<\/p>/, 'the mixed count stays visible')
+assert.match(box(ok(changesOf([jpRows[6]]))), /無し（0 件）[^]*無し（0 件）[^]*改善と悪化が混ざった 1 銘柄は「すべて」に出る/, 'a mixed-only day is not read as no change')
+assert.doesNotMatch(box(ok(changesOf(jpRows.slice(0, 3)))), /混ざった/)
 assert.doesNotMatch(normal, /株でない銘柄など/, 'the stock-only note is US only')
 assert.doesNotMatch(box(ok(changesOf(jpRows.slice(0, 3)))), /ほかの改善|混ざった|除いた/, 'no fill heading or zero notes')
+assert.doesNotMatch(todayStageNotes(changesOf(jpRows.slice(0, 3)).summary.counts, '売買代金 1億円以上', ''), /混ざった|除いた/, 'no zero notes')
 
 // ① の状態: 0 件・下限で全部除いた・6 ステージが無い・前の日が無い・読めなかった
 assert.match(box(ok(changesOf([]))), />変わった銘柄は無し（0 件）</)
@@ -78,12 +88,13 @@ assert.match(box(failed), /data-status-kind="none"[^>]*>— 読めなかった<[
 const usBox = box(ok(changesOf([row('AAPL', '211111', '111111')], { excludedByFilter: 3 }, 1e6)), 'US')
 assert.match(usBox, /<a href="\/us\/stock\/AAPL">/)
 assert.match(usBox, /href="\/us\/analysis\/transitions\?view=scanner&amp;from=any&amp;to=any&amp;period=today&amp;minAvgTurnover=1000000">すべて →/)
-assert.match(usBox, /（売買代金 \$1M以上）[^<]*株でない銘柄など 3 件を除いた。/)
+assert.match(usBox, /aria-label="ステージが変わった銘柄の見方"/)
+assert.match(todayStageNotes(changesOf([row('AAPL', '211111', '111111')], {}, 1e6).summary.counts, '売買代金 $1M以上', '株でない銘柄など 3 件を除いた。'), /（売買代金 \$1M以上）[^]*株でない銘柄など 3 件を除いた。$/)
 assert.match(box(ok(changesOf([], { excludedByFilter: 2 }, 1e6)), 'US'), />変わった銘柄は無し（0 件）<span[^>]*>株でない銘柄など 2 件を除いた。</)
 
 // 更新の帯の項目: 日本株は 5 つ（日経平均つき）、米国株は 4 つ。読めないときの字
 const labels = (market: TodayStatusMarket, load: TodayLoad) => todayStatusItems(market, load, now).map((item) => `${item.label} ${item.text}`)
-assert.deepEqual(labels('JP', ok(changesOf([]))), ['株価 12/29 の値・済み', '6ステージ 17:52 済み', '条件の当てはめ — 準備中（条件のまとめを読む口がまだ無い）', 'ML の確率 — 表がまだ無い', '日経平均の内訳 — 準備中（日経平均の内訳の表がまだ無い）'])
+assert.deepEqual(labels('JP', ok(changesOf([]))), ['株価 12/29 の値・済み', '6ステージ 17:52 済み', '条件の当てはめ — 準備中', 'ML の確率 — 準備中', '日経平均の内訳 — 準備中'])
 assert.deepEqual(labels('JP', failed).slice(0, 2), ['株価 — 読めなかった', '6ステージ — 読めなかった'])
 assert.deepEqual(labels('US', failed), ['株価 — 分析用の DB が読めない', '6ステージ — 分析用の DB が読めない', '条件の当てはめ — 毎日の当てはめが無い', 'ML の確率 — 米国株は無し'])
 assert.deepEqual(labels('JP', ok(changesOf([], { status: 'no_snapshots', date: null, priceDate: null }))).slice(0, 2), ['株価 — 株価がまだ無い', '6ステージ — 6 ステージがまだ無い'])
@@ -100,10 +111,15 @@ const pending = (market: TodayStatusMarket) => {
   const items = todayStatusItems(market, ok(changesOf([])), now)
   return html(createElement(TodayPendingBoxes, { market, conditions: items[2], ml: items[3] }))
 }
-assert.match(pending('JP'), /— 準備中（条件のまとめを読む口がまだ無い）[^]*<b[^>]*>—<\/b><br\/>準備中。保存した条件と条件トリガーの当てはめのまとめは次の PR で出す/)
-assert.match(pending('JP'), /ML の確率<span[^>]*>参考・精度検証中<\/span>[^]*上昇の確率が高い順[^]*下落の確率が高い順[^]*>— 全銘柄の確率を保存する表がまだ無い。今ある上位 80 の点数は確率ではないので出さない</)
-assert.match(pending('US'), />米国株の条件トリガーは毎日の当てはめが無い。保存した条件は日本株だけ<[^]*— 米国株は、全銘柄の確率を保存する計画が無い</)
-assert.match(html(createElement(TodayNikkeiLine)), /前の日の日経平均の内訳<\/h2><span[^>]*>— 準備中（日経平均の内訳の表がまだ無い）</)
+// 中身ができるまでは 1 行で「— 準備中」だけ（オーナー 12/30：大きな空白を作らない、開発の言葉は出さない）
+assert.match(pending('JP'), /条件に当てはまった銘柄<\/h2><span data-status-kind="none"[^>]*>— 準備中<\/span><\/div><\/section>/)
+assert.match(pending('JP'), /ML の確率<span[^>]*>参考・精度検証中<\/span><\/h2><span data-status-kind="none"[^>]*>— 準備中<\/span><\/div><\/section>$/)
+assert.match(pending('US'), /title="米国株の条件トリガーは毎日の当てはめが無い。保存した条件は日本株だけ"[^]*title="米国株は、全銘柄の確率を保存する計画が無い"/)
+assert.match(html(createElement(TodayNikkeiLine)), /前の日の日経平均の内訳<\/h2><span[^>]*>— 準備中<\/span><\/section>$/)
+const jpBand = html(createElement(TodayStatusBand, { items: todayStatusItems('JP', ok(changesOf([])), now) }))
+for (const rendered of [pending('JP'), html(createElement(TodayNikkeiLine)), jpBand]) {
+  assert.doesNotMatch(rendered, /次の PR|読む口|表がまだ無い|上昇の確率が高い順|確率ではない/, 'no developer words, no empty lists')
+}
 
 // 上の帯: 下限の初めの段・市場の切り替えで両方の下限を残す・取引日・対象の数
 assert.deepEqual([todayHref('JP', { JP: 1e8, US: 1e6 }), todayHref('US', { JP: 1e8, US: 1e6 })], ['/today', '/today?area=us'])
@@ -140,6 +156,7 @@ for (const rendered of [normal, usBox, pending('JP'), pending('US')]) assert.doe
 const page = readFileSync('app/today/page.tsx', 'utf8')
 assert.match(page, /valueDate=\{load\.changes\?\.date \?\? null\}/, '画面は ① の読み出しの日を渡す')
 assert.match(page, /export const dynamic = 'force-dynamic'/)
+assert.match(page, /<div className="grid grid-cols-1 gap-3 lg:grid-cols-3">\n\s+<TodayPendingBoxes /, '② ③ と日経は 1024px から 3 列（狭いと「— 準備中」が折れる）')
 assert.match(page, /title: '今日 — StockBoard'/)
 assert.match(page, /searchParams: Promise<SearchParams>/)
 assert.equal(page.match(/getTodayStageChanges\(/g)?.length, 2)

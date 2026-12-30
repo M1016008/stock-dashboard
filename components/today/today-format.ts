@@ -28,9 +28,9 @@ export function boxStatusText(item: TodayStatusItem): string {
 // failedReason：読めなかった所が分かる時の言葉（米国株の株の一覧は本体の DB から読むので、分析用の DB のせいにしない。⑤ U-T1）
 export type TodayLoad = { changes: TodayStageChanges | null; failed: boolean; failedReason?: string }
 
-// 条件・ML・日経はまだ読む口が無いので「— 理由」（③ 計画 8 章の字。米国株は見本 us の字）
+// 条件・ML・日経は中身ができるまで「— 準備中」だけ（オーナー 12/30：開発の言葉は出さない。米国株は見本 us の字）
 const NONE_REASONS = {
-  JP: { conditions: '準備中（条件のまとめを読む口がまだ無い）', ml: '表がまだ無い', nikkei: '準備中（日経平均の内訳の表がまだ無い）' },
+  JP: { conditions: '準備中', ml: '準備中', nikkei: '準備中' },
   US: { conditions: '毎日の当てはめが無い', ml: '米国株は無し' },
 } as const
 
