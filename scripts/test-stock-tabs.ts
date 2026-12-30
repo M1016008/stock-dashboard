@@ -59,7 +59,7 @@ assert.equal(stockTabHash('fundamental'), 'fundamental')
 // タブを選んだ時の URL：Lab のリンク（?smalab=1#chart → #sma）から 2年足を押すと smalab を消す。消さないと読み込み直しで SMA に戻る（Codex S4a 1 周目）
 const labHref = `https://example.test/stock/7203.T?${SMA_LINK_PARAMS.open}=1&${SMA_LINK_PARAMS.timeframe}=D&date=2026-06-30#sma`
 assert.equal(stockTabUrl(labHref, 'chart'), `/stock/7203.T?${SMA_LINK_PARAMS.timeframe}=D&date=2026-06-30#chart`)
-assert.deepEqual(open('#chart', new URL(`https://example.test${stockTabUrl(labHref, 'chart')}`).search).tab, 'chart', '読み込み直しても 2年足')
+assert.deepEqual(open('#chart', new URL(`https://example.test${stockTabUrl(labHref, 'chart')}`).search)?.tab, 'chart', '読み込み直しても 2年足')
 assert.equal(stockTabUrl(labHref, 'sma'), `/stock/7203.T?${SMA_LINK_PARAMS.open}=1&${SMA_LINK_PARAMS.timeframe}=D&date=2026-06-30#sma`, 'SMA のタブでは残す')
 assert.equal(stockTabUrl('https://example.test/stock/7203.T?date=2026-06-30#sma', 'fundamental', 'valuation'), '/stock/7203.T?date=2026-06-30#valuation', 'ほかのクエリ（?date=）はそのまま')
 assert.equal(client.match(/window\.history\.replaceState\(null, '', stockTabUrl\(window\.location\.href, /g)?.length, 2, 'タブと財務の小タブの両方')
