@@ -11,6 +11,7 @@
 
 import { type FormEvent, useEffect, useRef, useState } from 'react'
 import { Bookmark, Copy, LoaderCircle, Pencil, Play, RefreshCw, Save, Trash2, X } from 'lucide-react'
+import { takeSavedConditionParam } from '@/components/explore/explore-links'
 import { TriggerNotificationSettingsPanel } from '@/components/trigger-discovery/TriggerNotificationSettingsPanel'
 import { fmtCount } from '@/components/us/UsMarketMomentumParts'
 import { FOCUS_RING } from '@/components/us/trigger-discovery/UsTriggerControls'
@@ -137,6 +138,9 @@ export function UsSavedTriggerBar({
   const [evaluation, setEvaluation] = useState<EvaluationSummary | null>(null)
 
   const lifecycle = useRef<AbortController | null>(null)
+  // 「保存した条件」の一覧から開いた定義の id。開発時の Strict Mode で効果が 2 回動き、
+  // 1 回目の読込が lifecycle の中断で止まっても、2 回目に同じ id で読み直せるように ref に持つ
+  const requestedSavedId = useRef<string | null>(null)
   const selectRef = useRef<HTMLSelectElement>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
   const editorOpener = useRef<HTMLElement | null>(null)
@@ -186,6 +190,13 @@ export function UsSavedTriggerBar({
     if (saveMode) nameInputRef.current?.focus()
   }, [saveMode])
 
+  // 「保存した条件」の一覧の「開く」（?saved=定義の id）。開いたときに 1 回だけ読む
+  useEffect(() => {
+    requestedSavedId.current ??= takeSavedConditionParam()
+    if (requestedSavedId.current) void loadSelected(requestedSavedId.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   /* ---------- helpers ---------- */
 
   const isAborted = () => lifecycle.current?.signal.aborted ?? true
@@ -226,13 +237,14 @@ export function UsSavedTriggerBar({
 
   /* ---------- 読込 ---------- */
 
-  const loadSelected = async () => {
-    if (!selectedId || busy) return
+  const loadSelected = async (id = selectedId) => {
+    if (!id || busy) return
+    setSelectedId(id)
     startAction('load')
     setSaveMode(null)
     try {
       const body = await requestJson(
-        usSavedTriggerApi(`/${encodeURIComponent(selectedId)}`),
+        usSavedTriggerApi(`/${encodeURIComponent(id)}`),
         { signal: lifecycle.current?.signal },
         '保存済みTriggerを読み込めませんでした。',
       )

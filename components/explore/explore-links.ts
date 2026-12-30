@@ -29,13 +29,12 @@ export const EXPLORE_TABS = [
   { tab: 'saved', label: '保存した条件' },
 ] as const satisfies ReadonlyArray<{ tab: ExploreTab; label: string }>
 
-// 保存した条件の一覧は後の PR で作る。
-// null はその市場で開ける画面が無いこと（商品はランキング・MA 接近のデータが無い。保存した条件の一覧はまだ無い）。
+// null はその市場で開ける画面が無いこと（商品はランキング・MA 接近のデータが無く、保存する画面も無い）。
 const TAB_HREFS: Record<ExploreTab, Record<ExploreArea, string | null>> = {
   screen: { jp: '/explore', us: `/explore?${EXPLORE_AREA_PARAM}=us`, commodity: `/explore?${EXPLORE_AREA_PARAM}=commodity` },
   ranking: { jp: '/explore/ranking', us: `/explore/ranking?${EXPLORE_AREA_PARAM}=us`, commodity: null },
   ma: { jp: '/explore/ma', us: `/explore/ma?${EXPLORE_AREA_PARAM}=us`, commodity: null },
-  saved: { jp: null, us: null, commodity: null },
+  saved: { jp: '/explore/saved', us: `/explore/saved?${EXPLORE_AREA_PARAM}=us`, commodity: null },
 }
 
 // ステージ行列は日本株と米国株だけ（商品の行列の読み元は無い）
@@ -101,6 +100,36 @@ export function exploreAreaHref(tab: ExploreTab, area: ExploreArea, view: string
   if (tab === 'screen' && parseExploreView(view) === 'matrix' && MATRIX_HREFS[area]) return MATRIX_HREFS[area]
   if (tab === 'ma' && parseExploreMaView(view) === 'trigger' && TRIGGER_HREFS[area]) return TRIGGER_HREFS[area]
   return TAB_HREFS[tab][area] ?? TAB_HREFS.screen[area]!
+}
+
+/**
+ * 「保存した条件」の一覧から開く画面に、開く条件の id を渡す（?saved=）。
+ * 受けた画面は読み込んだ後に URL から消す（takeSavedConditionParam）。
+ */
+export const SAVED_CONDITION_PARAM = 'saved'
+
+export type SavedConditionKind = 'screener' | 'screen' | 'trigger'
+
+/** 保存する画面。日本株のスクリーナーの保存（ビュー）は従来テクニカル（?mode=legacy）にある */
+export function savedConditionScreenHref(kind: SavedConditionKind, area: 'jp' | 'us'): string {
+  if (kind === 'trigger') return TRIGGER_HREFS[area]!
+  return kind === 'screener' && area === 'jp' ? '/explore?mode=legacy' : TAB_HREFS.screen[area]!
+}
+
+/** 保存した条件を開く行き先。screener はスクリーナーの保存（従来テクニカル・US）、screen は統合スクリーナー、trigger は条件トリガー */
+export function savedConditionHref(kind: SavedConditionKind, area: 'jp' | 'us', id: string): string {
+  const base = savedConditionScreenHref(kind, area)
+  return `${base}${base.includes('?') ? '&' : '?'}${SAVED_CONDITION_PARAM}=${encodeURIComponent(id)}`
+}
+
+/** 開いた画面で ?saved= を読み、URL から消す（再読込や戻るで、編集した条件を保存した条件で上書きしないように） */
+export function takeSavedConditionParam(): string | null {
+  const url = new URL(window.location.href)
+  const id = url.searchParams.get(SAVED_CONDITION_PARAM)
+  if (id == null) return null
+  url.searchParams.delete(SAVED_CONDITION_PARAM)
+  window.history.replaceState(window.history.state, '', url)
+  return id || null
 }
 
 export function exploreTabLabel(tab: ExploreTab): string {

@@ -11,7 +11,6 @@ import {
 const TAB_ICONS = { screen: ListFilter, ranking: CalendarRange, ma: Radar, saved: Bookmark } as const
 
 function unavailableTitle(tab: ExploreTab, area: ExploreArea): string {
-  if (tab === 'saved') return '保存した条件の一覧は準備中です'
   return `${EXPLORE_AREAS.find((item) => item.area === area)!.label}の${EXPLORE_TABS.find((item) => item.tab === tab)!.label}はありません`
 }
 
@@ -29,9 +28,11 @@ const MA_VIEWS = [
 export function ExploreNav({ tab, area, view }: { tab: ExploreTab; area: ExploreArea; view?: ExploreView | ExploreMaView }) {
   return (
     <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-2">
+      {/* スマホの幅では 4 つのタブが入らないので折り返す（はみ出たタブは見えなくなる） */}
       <ViewTabs
         label="銘柄探索"
         current={tab}
+        className="flex-wrap"
         items={EXPLORE_TABS.map((item) => {
           const href = exploreTabHref(item.tab, area)
           const Icon = TAB_ICONS[item.tab]
