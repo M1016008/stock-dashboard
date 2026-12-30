@@ -58,14 +58,21 @@ async function stockFilterTests() {
     .filter((ticker) => filter.allows(ticker))
   assert.deepEqual(allowed, ['AAPL', 'BRK.B', 'F', 'SNOW'], 'ETF・投資信託・W/U/R・試験用・かけら・一覧に無い銘柄（TSLA）・日本株は除く')
   assert.equal(filter.stockCount, 4)
-  assert.equal(filter.allows('aapl'), true, '大文字・小文字の違いでは落とさない')
-  assert.equal(filter.allows(' AAPL '), true)
+  assert.equal(filter.allows('aapl'), false, 'ホームと同じくそのままの形で照らす')
+  assert.equal(filter.allows(' AAPL '), false)
+
+  // 大文字・小文字だけ違う 2 行（`spy` は Stock、`SPY` は ETF）があっても SPY は通さない（Codex 12/30 2 周目 P2）
+  const mixedCase = createDb()
+  for (const row of [['US', 'spy', 'Stock'], ['US', 'SPY', 'ETF']] as const) mixedCase.run('INSERT INTO market_universe (market, ticker, asset_type) VALUES (?, ?, ?)', ...row)
+  const mixedFilter = await loadUsTodayStockFilter(mixedCase.executor)
+  assert.equal(mixedFilter.allows('SPY'), false, 'ETF の SPY は通さない')
+  assert.equal(mixedFilter.allows('spy'), true)
 
   await assert.rejects(loadUsTodayStockFilter(createDb().executor), UsTodayStockListEmptyError, '一覧が空なら投げる（絞らずに出さない）')
 
-  // 株でない行だけ（ETF・投資信託・空文字・小文字の stock）も 0 件なので投げる（Codex 12/30 P3）
+  // 株でない行だけ（ETF・投資信託・空文字・小文字の stock）も 0 件なので投げる（Codex 12/30 P3）。LOWX はほかの除き方（5 文字・末尾 W/U/R）に当たらない形（2 周目 P3）
   const nonStock = createDb()
-  for (const row of [['US', 'SPY', 'ETF'], ['US', 'VFIAX', 'Mutual Fund'], ['US', 'EMPTY', ''], ['US', 'LOWER', 'stock']] as const) {
+  for (const row of [['US', 'SPY', 'ETF'], ['US', 'VFIAX', 'Mutual Fund'], ['US', 'EMPTY', ''], ['US', 'LOWX', 'stock']] as const) {
     nonStock.run('INSERT INTO market_universe (market, ticker, asset_type) VALUES (?, ?, ?)', ...row)
   }
   await assert.rejects(loadUsTodayStockFilter(nonStock.executor), UsTodayStockListEmptyError, '株でない行だけでも絞らずに出さない')

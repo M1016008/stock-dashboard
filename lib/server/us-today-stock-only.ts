@@ -41,10 +41,12 @@ export async function loadUsTodayStockFilter(executor: UsTodayQueryExecutor = de
   const rows = await executor.all<{ ticker: string }>(
     `SELECT ticker FROM market_universe WHERE market = 'US' AND ${usStockOnlySql('ticker')}`,
   )
-  const stocks = new Set(rows.map((row) => row.ticker.toUpperCase()))
+  // ホームと同じく ticker はそのままの形で照らす。大文字にそろえると、`spy`（Stock）と `SPY`（ETF）の 2 行がある時に SPY が通る（Codex 12/30 2 周目）。
+  // 分析用 DB の ticker は market_universe の ticker をそのまま写している（scripts/build-us-analytics-db.ts:497-519）
+  const stocks = new Set(rows.map((row) => row.ticker))
   if (stocks.size === 0) throw new UsTodayStockListEmptyError()
   return {
-    allows: (ticker) => stocks.has(ticker.trim().toUpperCase()),
+    allows: (ticker) => stocks.has(ticker),
     stockCount: stocks.size,
   }
 }
