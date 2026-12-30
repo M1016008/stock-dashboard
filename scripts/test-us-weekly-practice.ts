@@ -23,7 +23,7 @@ import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { ML_PHYSICS_FEATURE_SET, ML_PHYSICS_MODEL_TYPE } from '@/lib/backtest/ml-physics'
 import { PRACTICE_ROOT_MARKER } from '@/lib/us-weekly-practice'
-import { pruneBackupFamily } from '@/lib/us-weekly-paths'
+import { pruneBackupFamilies } from '@/lib/us-weekly-paths'
 
 // It deletes and rewrites the database at US_ANALYTICS_DB_PATH and a folder beside it: only inside the temporary root of the
 // isolated test runtime, compared by real paths (a link inside the root cannot lead out).
@@ -431,31 +431,57 @@ async function testBuildingException(base: string): Promise<void> {
 function testPrune(): void {
   const dir = fs.mkdtempSync(path.join(folder, 'prune-'))
   const base = path.join(dir, 'stockboard-us.db')
-  const backup = (n: number) => `${base}.pre-${US_ADJUSTED_PRICE_BASIS}-${n}`
-  fs.writeFileSync(backup(1), 'a')
-  fs.writeFileSync(`${backup(1)}.promoted-shadow-wal`, 'b')
+  const analog = path.join(dir, 'analog-us.db')
+  const backup = (file: string, n: number) => `${file}.pre-${US_ADJUSTED_PRICE_BASIS}-${n}`
+  const refused = (name: string, within: string) => {
+    assert.throws(() => pruneBackupFamilies([base, analog], 0, within), /is not a file of its own under the practice root .*: nothing removed/, name)
+    assert.ok(fs.existsSync(backup(base, 1)) && fs.existsSync(`${backup(base, 1)}.promoted-shadow-wal`), `${name}: nothing removed`)
+  }
+  fs.writeFileSync(backup(base, 1), 'a')
+  fs.writeFileSync(`${backup(base, 1)}.promoted-shadow-wal`, 'b')
   const outsideFile = path.join(folder, 'prune-outside.db')
   fs.writeFileSync(outsideFile, 'kept')
-  fs.symlinkSync(outsideFile, backup(2))
-  for (const [name, within] of [['a link among the backups', dir], ['a root that does not hold them', path.join(folder, 'elsewhere')]] as const) {
-    assert.throws(() => pruneBackupFamily(base, 0, within), /is not a file of its own under the practice root .*: nothing removed/, name)
-    assert.ok(fs.existsSync(backup(1)) && fs.lstatSync(backup(2)).isSymbolicLink(), `${name}: nothing removed`)
-  }
-  fs.rmSync(backup(2))
-  const removed = pruneBackupFamily(base, 0, dir).files.map((file) => path.basename(file))
-  assert.deepEqual(removed, [path.basename(backup(1)), `${path.basename(backup(1))}.promoted-shadow-wal`])
+  fs.symlinkSync(outsideFile, backup(base, 2))
+  refused('a link among the backups', dir)
+  refused('a root that does not hold them', path.join(folder, 'elsewhere'))
+  fs.unlinkSync(backup(base, 2))
+  // Codex 12/30 (#219 round 1): a broken link as a companion is found and refused; a bad analog backup keeps the analytics ones.
+  fs.symlinkSync(path.join(folder, 'prune-missing'), `${backup(base, 1)}-wal`)
+  refused('a broken link as a companion', dir)
+  fs.unlinkSync(`${backup(base, 1)}-wal`)
+  fs.symlinkSync(outsideFile, backup(analog, 1))
+  refused('a link among the analog backups', dir)
+  fs.unlinkSync(backup(analog, 1))
+  const removed = pruneBackupFamilies([base, analog], 0, dir).files.map((file) => path.basename(file))
+  assert.deepEqual(removed, [path.basename(backup(base, 1)), `${path.basename(backup(base, 1))}.promoted-shadow-wal`])
   assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'kept')
 }
 
-/** P1: the tail's real code (the foundation, the 4 checks, the prune, the maintenance) on the pinned places of a practice root. */
-async function testTail(base: string): Promise<void> {
-  const dir = path.join(folder, 'stockboard-test-tail')
+/** A practice root that is a small test runtime of its own; the places are the ones it pins. */
+function tailRuntime(name: string) {
+  const dir = path.join(folder, name)
   for (const sub of ['data', 'fixtures', 'artifacts', 'storage-incidents', 'home', 'tmp', 'cache']) fs.mkdirSync(path.join(dir, sub), { recursive: true })
   const env = createIsolatedRuntimeEnvironment('test', dir, process.env)
   const real = env.STOCKBOARD_ISOLATION_ROOT!
   fs.writeFileSync(path.join(real, PRACTICE_ROOT_MARKER), JSON.stringify({ createdBy: 'test', root: real }))
   const places = { analytics: env.US_ANALYTICS_DB_PATH!, building: `${env.US_ANALYTICS_DB_PATH}.${US_ADJUSTED_PRICE_BASIS}.building`,
     analog: env.ANALOG_US_DB_PATH!, source: env.STOCKBOARD_DB_PATH! }
+  return { env, real, places }
+}
+
+function runTail({ env, real, places }: ReturnType<typeof tailRuntime>) {
+  const args = ['--root', real, '--analytics-db', places.analytics, '--building-db', places.building, '--analog-db', places.analog,
+    '--source-db', places.source, '--expected-date', D, '--record', path.join(real, 'record.json')]
+  // TMPDIR (not pinned) stays the test's own (the socket path limit); the knobs for the small fake are in the header.
+  const result = run('scripts/practice-us-weekly-tail.ts', args, { ...env, ...LOW, TMPDIR: process.env.TMPDIR,
+    ML_ACCURACY_REQUIRED_HORIZONS: '5', US_ML_HEALTH_ALLOW_NON_OK: '1' }, 900_000)
+  return { ...result, record: JSON.parse(fs.readFileSync(path.join(real, 'record.json'), 'utf8')) }
+}
+
+/** P1: the tail's real code (the foundation, the 4 checks, the prune, the maintenance) on the pinned places of a practice root. */
+async function testTail(base: string): Promise<void> {
+  const tail = tailRuntime('stockboard-test-tail')
+  const { env, real, places } = tail
   fs.copyFileSync(base, places.analytics) // the generation before: no derived_* records
   fs.copyFileSync(base, places.building)
   fs.writeFileSync(places.analog, '')
@@ -485,15 +511,12 @@ async function testTail(base: string): Promise<void> {
   }
   await source.execute('PRAGMA journal_mode = DELETE')
   source.close()
-  const args = ['--root', real, '--analytics-db', places.analytics, '--building-db', places.building, '--analog-db', places.analog,
-    '--source-db', places.source, '--expected-date', D, '--record', path.join(real, 'record.json')]
-  // TMPDIR (not pinned) stays the test's own (the socket path limit); the knobs for the small fake are in the header.
-  const result = run('scripts/practice-us-weekly-tail.ts', args, { ...env, ...LOW, TMPDIR: process.env.TMPDIR,
-    ML_ACCURACY_REQUIRED_HORIZONS: '5', US_ML_HEALTH_ALLOW_NON_OK: '1' }, 900_000)
+  const result = runTail(tail)
   assert.equal(result.status, 0, result.out)
   assert.match(result.out, new RegExp(`us analytics validate: expected date ${D} from the practice entry \\(--expected-date\\); wall clock ${CLOCK}`))
-  const record = JSON.parse(fs.readFileSync(path.join(real, 'record.json'), 'utf8'))
+  const record = result.record
   assert.equal(record.failure, null)
+  assert.equal(record.result, 'passed')
   assert.deepEqual(record.steps.map((step: { step: string }) => step.step).slice(2), ['foundation: derived_* check, analog index, strict validate, promotion',
     'validate', 'deterioration (on the clone)', 'us-ml-health', 'accuracy (on the clone)', 'backups removed', 'US DB maintenance'])
   const removed = record.steps.find((step: { step: string }) => step.step === 'backups removed').result
@@ -516,6 +539,22 @@ async function testTail(base: string): Promise<void> {
   // B2 and C: the empty .env.local only in the practice's own folder, the source under its second pinned name.
   assert.equal(fs.readFileSync(path.join(real, 'practice-project', '.env.local'), 'utf8'), '')
   assert.ok(fs.statSync(env.STOCKBOARD_SOURCE_DB_PATH!).isFile())
+  // Codex 12/30 (#219 round 1): on copies that are already current (the ones P1 promoted) the foundation exits 0 having promoted
+  // nothing: the practice records not_practised, runs nothing after it, and removes no backup.
+  const again = tailRuntime('stockboard-test-tail-current')
+  for (const name of ['analytics', 'analog', 'source'] as const) {
+    for (const suffix of ['', '-wal']) if (fs.existsSync(`${places[name]}${suffix}`)) fs.copyFileSync(`${places[name]}${suffix}`, `${again.places[name]}${suffix}`)
+  }
+  fs.copyFileSync(places.analytics, again.places.building)
+  const kept = `${again.places.analytics}.pre-${US_ADJUSTED_PRICE_BASIS}-kept`
+  fs.writeFileSync(kept, 'a backup')
+  const current = runTail(again)
+  assert.equal(current.status, 1, current.out)
+  assert.match(current.out, /US adjusted foundation is current/)
+  assert.equal(current.record.result, 'not_practised')
+  assert.deepEqual(current.record.steps.slice(2), [{ step: 'foundation: derived_* check, analog index, strict validate, promotion',
+    result: 'not practised: this run promoted no new generation (the foundation found it current)' }])
+  assert.ok(fs.existsSync(kept) && fs.existsSync(again.places.building), 'nothing removed, nothing promoted')
 }
 
 async function main(): Promise<void> {

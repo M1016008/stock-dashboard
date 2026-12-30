@@ -8,7 +8,7 @@ import { MA_SEQUENCE_VERSION } from '@/lib/ml/ma-sequence'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
-import { pruneBackupFamily } from '@/lib/us-weekly-paths'
+import { pruneBackupFamilies } from '@/lib/us-weekly-paths'
 import {
   derivedDateProblems, analogPriceProblems, reader, usDerivedRules, usWeeklyPath, usWeeklyShortPathEnabled, verifyUsDerivedRange,
   writeGenerationMeta,
@@ -32,11 +32,8 @@ function nonNegativeInteger(value: string | undefined, fallback: number): number
 
 function pruneValidatedPromotedBackups(): void {
   const keep = nonNegativeInteger(process.env.US_PROMOTED_BACKUP_RETENTION, 0)
-  const analytics = pruneBackupFamily(usAnalyticsDbPath, keep)
-  const analog = pruneBackupFamily(usAnalogDbPath, keep)
-  const files = analytics.files.length + analog.files.length
-  const bytes = analytics.bytes + analog.bytes
-  console.log(`US promoted backup prune: keep=${keep}, files=${files}, bytes=${bytes}`)
+  const { files, bytes } = pruneBackupFamilies([usAnalyticsDbPath, usAnalogDbPath], keep)
+  console.log(`US promoted backup prune: keep=${keep}, files=${files.length}, bytes=${bytes}`)
 }
 
 async function metadataValue(key: string): Promise<string | null> {

@@ -18,7 +18,7 @@ import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
 import { assertUsTradingDate, checkPracticePlaces, PRACTICE_ENTRY_SOURCE } from '@/lib/us-weekly-practice'
-import { pruneBackupFamily } from '@/lib/us-weekly-paths'
+import { pruneBackupFamilies } from '@/lib/us-weekly-paths'
 
 const OPTIONS = {
   '--root': 'root', '--analytics-db': 'analytics', '--building-db': 'building', '--analog-db': 'analog', '--source-db': 'source',
@@ -80,6 +80,7 @@ async function main(): Promise<void> {
   const wallClock = expectedLatestUsTradingDate()
   const steps: Array<{ step: string; result: string }> = []
   let failure: string | null = null
+  let result: 'passed' | 'not_practised' | 'failed' = 'failed'
   console.log(`US weekly tail practice: expected date ${args.expectedDate} from the practice entry (--expected-date); wall clock ${wallClock}`)
   try {
     // 13-5: a lock that was live in production when the copy was made would stop the foundation or the maintenance: stop here,
@@ -124,7 +125,17 @@ async function main(): Promise<void> {
       steps.push({ step: name, result: 'passed' })
       return out
     }
+    const identity = (file: string) => fs.statSync(file, { throwIfNoEntry: false })?.ino
+    const before = { building: identity(places.building), analog: identity(places.analog) }
     await step('foundation: derived_* check, analog index, strict validate, promotion', 'batch:us-adjusted-foundation')
+    // Codex 12/30 (#219 round 1): the foundation also exits 0 when it finds the generation current. The tail is practised only
+    // when this run promoted both: the .building became the analytics file (a rename keeps its identity) and the analog file
+    // was replaced. Otherwise nothing after it runs, and nothing is pruned.
+    if (identity(places.analytics) !== before.building || identity(places.building) !== undefined || identity(places.analog) === before.analog) {
+      steps.at(-1)!.result = 'not practised: this run promoted no new generation (the foundation found it current)'
+      result = 'not_practised'
+      throw new Error('the foundation promoted no new generation: not practised')
+    }
     await step('validate', 'batch:us-analytics-validate')
     // A2 (② 12/30): the deterioration and accuracy checks read the database the role names, which the runtime pins; they run
     // in a second runtime under the root on a clone of the promoted generation (their records go to the clone).
@@ -140,19 +151,21 @@ async function main(): Promise<void> {
     await step('accuracy (on the clone)', 'batch:ml-accuracy-health', { ...checksEnv, ML_ACCURACY_STRICT: '1' })
     // F9: the backups removed are checked to be files of their own under the root first; their names go to the record.
     const keep = Number(process.env.US_PROMOTED_BACKUP_RETENTION ?? 0)
-    const removed = [places.analytics, places.analog].flatMap((base) => pruneBackupFamily(base, Number.isInteger(keep) && keep >= 0 ? keep : 0, places.root).files)
+    const removed = pruneBackupFamilies([places.analytics, places.analog], Number.isInteger(keep) && keep >= 0 ? keep : 0, places.root).files
     steps.push({ step: 'backups removed', result: removed.map((file) => path.basename(file)).join(', ') || 'none' })
     const maintenance = await step('US DB maintenance', 'db:maintenance', { DB_MAINT_TARGETS: 'us' })
     if (/"skipped":\s*true/.test(maintenance)) {
       steps.at(-1)!.result = 'not practised: skipped (another writer)'
+      result = 'not_practised'
       throw new Error('the US DB maintenance was skipped: not practised')
     }
+    result = 'passed'
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error)
     throw error
   } finally {
     fs.writeSync(record, `${JSON.stringify({
-      expectedDate: args.expectedDate, wallClockDate: wallClock, root: places.root, steps, failure, finishedAt: new Date().toISOString(),
+      expectedDate: args.expectedDate, wallClockDate: wallClock, root: places.root, result, steps, failure, finishedAt: new Date().toISOString(),
     }, null, 2)}\n`)
     fs.closeSync(record)
   }

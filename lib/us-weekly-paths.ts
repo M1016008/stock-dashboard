@@ -37,30 +37,38 @@ function isPromotedBackupPrimary(fileName: string, prefix: string): boolean {
 }
 
 /**
- * The promotion's backups beside `basePath` (moved here from run-us-ml-weekly-efficient.ts for the practice): the newest `keep`
- * stay, the rest go with their companions. F9 (report-15 13-5): with `within` (the practice root), every file to be removed is
- * first checked to be a regular file of its own whose real place is under it; when one is not, nothing is removed.
+ * The promotion's backups beside each of `basePaths` (moved here from run-us-ml-weekly-efficient.ts for the practice): the newest
+ * `keep` of each stay, the rest go with their companions. F9 (report-15 13-5): with `within` (the practice root), every file of
+ * every family is first checked to be a regular file of its own whose real place is under it; when one is not, nothing is removed.
+ * Companions are found with lstat, so a broken link is one of them (Codex 12/30 #219 round 1).
  */
-export function pruneBackupFamily(basePath: string, keep: number, within?: string): { files: string[]; bytes: number } {
-  const directory = path.dirname(basePath)
-  const prefix = `${path.basename(basePath)}.pre-${US_ADJUSTED_PRICE_BASIS}-`
-  const removed = fs.readdirSync(directory)
-    .filter((fileName) => isPromotedBackupPrimary(fileName, prefix))
-    .map((fileName) => path.join(directory, fileName))
-    .sort((left, right) => fs.statSync(right).mtimeMs - fs.statSync(left).mtimeMs)
-    .slice(keep)
-    .flatMap((primary) => ['', '-wal', '-shm', '.promoted-shadow-wal', '.promoted-shadow-shm'].map((suffix) => `${primary}${suffix}`))
-    .filter((candidate) => fs.existsSync(candidate))
+export function pruneBackupFamilies(basePaths: string[], keep: number, within?: string): { files: string[]; bytes: number } {
+  const removed = basePaths.flatMap((basePath) => {
+    const directory = path.dirname(basePath)
+    const prefix = `${path.basename(basePath)}.pre-${US_ADJUSTED_PRICE_BASIS}-`
+    return fs.readdirSync(directory)
+      .filter((fileName) => isPromotedBackupPrimary(fileName, prefix))
+      .map((fileName) => path.join(directory, fileName))
+      .sort((left, right) => fs.lstatSync(right).mtimeMs - fs.lstatSync(left).mtimeMs)
+      .slice(keep)
+      .flatMap((primary) => ['', '-wal', '-shm', '.promoted-shadow-wal', '.promoted-shadow-shm'].map((suffix) => `${primary}${suffix}`))
+      .filter((candidate) => fs.lstatSync(candidate, { throwIfNoEntry: false }) !== undefined)
+  })
+  const folders = new Map(basePaths.map((basePath) => [path.dirname(basePath), fs.realpathSync(path.dirname(basePath))]))
   for (const file of within ? removed : []) {
     const stat = fs.lstatSync(file)
-    const real = path.join(fs.realpathSync(directory), path.basename(file))
+    const real = path.join(folders.get(path.dirname(file))!, path.basename(file))
     if (!stat.isFile() || stat.nlink > 1 || !real.startsWith(`${within}${path.sep}`)) {
       throw new Error(`backup ${file} is not a file of its own under the practice root ${within}: nothing removed`)
     }
   }
+  // The folders are looked at again right before the removal (a smaller window; Node has no openat-style unlink).
+  for (const [folder, real] of within ? folders : []) {
+    if (fs.realpathSync(folder) !== real) throw new Error(`${folder} changed while the backups were checked: nothing removed`)
+  }
   let bytes = 0
   for (const file of removed) {
-    bytes += fs.statSync(file).size
+    bytes += fs.lstatSync(file).size
     fs.unlinkSync(file)
   }
   return { files: removed, bytes }
