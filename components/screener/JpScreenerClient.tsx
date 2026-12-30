@@ -36,6 +36,19 @@ import {
 type Market = 'JP'
 type TableView = 'compact' | 'core' | 'all'
 
+// /api/screener の mlProbability（lib/server/screener/ml-probability.ts の ScreenerProbabilityDay と同じ形）
+type MlProbabilityDay = {
+  date: string
+  status: 'complete' | 'partial' | 'none' | 'no_table' | 'error'
+  models: Array<{ horizonDays: number; upModel: string | null; downModel: string | null; trainedAt: string | null }>
+  resolvedDays: number
+}
+type ProbKey = 'probUp10' | 'probDown10' | 'probUp20' | 'probDown20'
+// 見出しの下にいつも出す文（12/28 オーナーの指示の文のまま）。条件は ML_PROBABILITY_LABELS.classic（10・20 日とも +10%・−5%）。
+// 条件が変わったら scripts/test-screener-ml-probability.ts が止める
+const ML_PROBABILITY_MEANING = '上昇＝+10% に一度でも届く確率、下落＝−5% に一度でも届く確率。条件が違うので、2つの大きさは比べられない'
+const ML_PROBABILITY_GROUP = 'ML予測（参考・精度検証中）'
+
 const TABLE_VIEW_KEY = 'stockboard_jp_screener_columns_v1'
 
 // 時価総額レンジ（円）。.minは含む / .maxは含まない。億単位の閾値で設計。
@@ -127,6 +140,11 @@ interface StockRow {
   perfPct6m?: number | null
   perfPctYtd?: number | null
   return20d?: number | null
+  // 確率 4 列（③ T5b）。一覧と同じ日付の記録（Classic）。%（0〜100）、記録の無い銘柄は null
+  probUp10?: number | null
+  probDown10?: number | null
+  probUp20?: number | null
+  probDown20?: number | null
   volume: number | null
   avgVolume10d?: number | null
   avgVolume30d?: number | null
@@ -210,6 +228,10 @@ type SortKey =
   | 'perfPct6m'
   | 'perfPctYtd'
   | 'return20d'
+  | 'probUp10'
+  | 'probDown10'
+  | 'probUp20'
+  | 'probDown20'
   | 'volume'
   | 'avgVolume10d'
   | 'avgVolume30d'
@@ -305,6 +327,10 @@ const SORT_KEY_VALUES: readonly SortKey[] = [
   'perfPct6m',
   'perfPctYtd',
   'return20d',
+  'probUp10',
+  'probDown10',
+  'probUp20',
+  'probDown20',
   'volume',
   'avgVolume10d',
   'avgVolume30d',
@@ -455,6 +481,7 @@ function LegacyScreenerPage() {
   const requestedLimit = parseUrlLimit(searchParams.get('limit'))
   const [stages, setStages] = useState<Partial<Record<StageAxisKey, number[]>>>(() => initialStageFilters(searchParams))
   const [results, setResults] = useState<StockRow[]>([])
+  const [mlProbability, setMlProbability] = useState<MlProbabilityDay | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [universe, setUniverse] = useState(0)
@@ -628,6 +655,7 @@ function LegacyScreenerPage() {
         if (cancelled) return
         if (d.error) throw new Error(d.error)
         setResults(d.results ?? [])
+        setMlProbability(d.mlProbability ?? null)
         setUniverse(d.universe ?? 0)
         setCached(d.cached)
         setSnapshotDate(d.date ?? null)
@@ -1749,11 +1777,12 @@ function LegacyScreenerPage() {
             </div>
           ) : (
             <>
+              {tableView !== 'compact' && <MlProbabilityNote probability={mlProbability} />}
               <DataTable
                 caption="従来テクニカルの結果"
                 rows={displayedResults}
                 rowKey={(row) => row.ticker}
-                columns={resultColumns(tableView, { referenceDate, tradingDates, copiedTicker, onCopyTv: copyTvSymbol, sparkline: sparklineOf })}
+                columns={resultColumns(tableView, { referenceDate, tradingDates, copiedTicker, onCopyTv: copyTvSymbol, sparkline: sparklineOf, probability: mlProbability })}
                 onSort={(key) => { if (isSortKey(key)) toggleSort(key) }}
                 sort={sort}
                 maxHeight="max-h-[72vh]"
@@ -1778,6 +1807,7 @@ const RESULT_VIEW_COLUMNS: Record<Exclude<TableView, 'all'>, ReadonlySet<string>
   compact: new Set(['stock', 'stage', 'price', 'changePercent', 'shortTermCheck', 'physicalStatus', 'sma200Angle', 'physicalMomentumScore']),
   core: new Set([
     'stock', 'marketSegment', 'sectorLarge', 'sector33', 'majorCategory', 'stage', 'sparkline20d', 'price', 'changePercent', 'return20d', 'volume', 'turnover', 'marketCap',
+    'probUp20', 'probDown20', 'probUp10', 'probDown10',
     'shortTermCheck', 'physicalStatus', 'subIndustry', 'sma200Angle', 'physicalMomentumScore', 'physicalForceScore', 'physicalEnergyScore',
   ]),
 }
@@ -1792,8 +1822,26 @@ function resultColumns(view: TableView, context: {
   onCopyTv: (ticker: string, marketSegment: string) => void
   // 20日の値動きの終値。まだ読んでいない銘柄は undefined
   sparkline: (ticker: string) => number[] | undefined
+  probability: MlProbabilityDay | null
 }): Array<DataColumn<StockRow>> {
-  const { referenceDate, tradingDates, copiedTicker, onCopyTv, sparkline } = context
+  const { referenceDate, tradingDates, copiedTicker, onCopyTv, sparkline, probability } = context
+  // 確率の見出しにカーソルを乗せた時: モデルの名前と学習日・結果が出た日の数（学習に使ったデータの正解率は出さない）
+  const probabilityTitle = (horizon: 10 | 20) => {
+    const model = probability?.models.find((item) => item.horizonDays === horizon)
+    return [
+      ML_PROBABILITY_MEANING,
+      probability?.status === 'error'
+        ? '確率を読めませんでした'
+        : model ? `モデル: 上昇 ${model.upModel ?? '—'}・下落 ${model.downModel ?? '—'}（学習日 ${model.trainedAt ?? '不明'}）` : 'この日のモデルの記録はありません',
+      `精度検証中（結果が出た日 ${probability?.resolvedDays ?? 0} 日）`,
+      '学習に使ったデータの正解率は出しません',
+    ].join('\n')
+  }
+  const prob = (key: ProbKey, label: string, horizon: 10 | 20, color: string, divider = false): DataColumn<StockRow> => ({
+    key, label: <span title={probabilityTitle(horizon)}>{label}</span>, group: ML_PROBABILITY_GROUP, sortKey: key, width: 'w-[108px]',
+    className: divider ? 'border-l border-[#cfd7e2]' : undefined,
+    cell: (row) => <ProbabilityCell value={row[key] ?? null} color={color} />,
+  })
   const OTHER = 'そのほか'
   const pct = (key: PctKey, label: string, group: string): DataColumn<StockRow> => ({
     key, label, group, sortKey: key, align: 'right', width: 'w-[80px]',
@@ -1883,6 +1931,12 @@ function resultColumns(view: TableView, context: {
       title: (row) => marketCapMissingReason(row) ?? undefined,
       cell: (row) => formatLargeJp(row.marketCap != null && row.marketCap > 0 ? row.marketCap : null),
     },
+    // 見本の案D の右端の 4 列（③ T5b）。上昇は薄い赤・下落は薄い青の棒（株価の上がり下がりの濃い赤・青とは分ける）。
+    // 20 日を先、10 日を後（12/30 オーナー）
+    prob('probUp20', '上昇確率20日', 20, '#d9898a'),
+    prob('probDown20', '下落確率20日', 20, '#7fa7d6'),
+    prob('probUp10', '上昇確率10日', 10, '#d9898a', true),
+    prob('probDown10', '下落確率10日', 10, '#7fa7d6'),
     { key: 'shortTermCheck', label: '短期チェック', group: OTHER, sortKey: 'shortTermCheckScore', width: 'w-[152px]', cell: (row) => <ShortTermCheckBadge row={row} /> },
     { key: 'physicalStatus', label: '物理状態', group: OTHER, sortKey: 'physicalStatusScore', width: 'w-[140px]', cell: (row) => <PhysicalStatusBadge row={row} /> },
     {
@@ -1958,11 +2012,16 @@ function resultColumns(view: TableView, context: {
     },
     {
       key: 'earningsLastDate', label: '前回決算', group: OTHER, sortKey: 'earningsLastDate', width: 'w-[124px]',
+      // 1 行に収める（「全列」の行の高さを「主要」とそろえる、12/30 オーナー）。入らない字は省略し、乗せると全部出る
+      title: (row) => {
+        const lastEarnings = earningsLastDisplay(row)
+        return `${row.earningsLastDate ?? lastEarnings.label}・${lastEarnings.badge}\n${lastEarnings.title}`
+      },
       cell: (row) => {
         const lastEarnings = earningsLastDisplay(row)
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'flex-start', padding: '4px 0' }}>
-            <span style={{
+          <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap">
+            <span className="shrink-0" style={{
               fontFamily: row.earningsLastDate ? 'var(--font-mono)' : undefined,
               fontSize: '11px',
               color: row.earningsLastDate ? 'var(--text-secondary)' : lastEarnings.color,
@@ -1970,8 +2029,8 @@ function resultColumns(view: TableView, context: {
             }}>
               {row.earningsLastDate ?? lastEarnings.label}
             </span>
-            <span title={lastEarnings.title} style={earningsBadgeStyle(lastEarnings)}>{lastEarnings.badge}</span>
-          </div>
+            <span className="min-w-0 truncate" style={earningsBadgeStyle(lastEarnings)}>{lastEarnings.badge}</span>
+          </span>
         )
       },
     },
@@ -1986,33 +2045,24 @@ function resultColumns(view: TableView, context: {
     },
     {
       key: 'earningsNextDate', label: '次回決算', group: OTHER, sortKey: 'earningsNextDate', width: 'w-[156px]',
+      // 1 行に収める（日付と札だけ。時刻と前場・後場は乗せると出る。12/30 オーナー）
+      title: (row) => {
+        const nextEarnings = earningsNextDisplay(row)
+        return `${row.earningsNextDate ?? nextEarnings.label}${earningsNextTimeText(row)}・${nextEarnings.badge}\n${nextEarnings.title}`
+      },
       cell: (row) => {
         const nextEarnings = earningsNextDisplay(row)
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'flex-start', padding: '4px 0' }}>
-            <span style={{
+          <span className="flex min-w-0 items-center gap-1 overflow-hidden whitespace-nowrap">
+            <span className="shrink-0" style={{
               fontFamily: row.earningsNextDate ? 'var(--font-mono)' : undefined,
               fontSize: '11px',
               color: row.earningsNextDate ? 'var(--text-secondary)' : 'var(--text-muted)',
             }}>
               {row.earningsNextDate ?? nextEarnings.label}
             </span>
-            {row.earningsNextDate && (
-              <span style={{
-                fontFamily: 'var(--font-mono)',
-                fontSize: '10px',
-                color: row.earningsNextTimeKind === 'predicted' ? '#b45309' : 'var(--text-secondary)',
-                fontWeight: 700,
-              }}>
-                {row.earningsNextTime
-                  ? `${row.earningsNextTime}${row.earningsNextTimeKind === 'predicted' ? '頃（予想）' : ''}`
-                  : '時刻未定'}
-                {' / '}
-                {earningsTimeBucketLabel((row.earningsNextTimeBucket ?? 'unknown') as EarningsTimeBucket)}
-              </span>
-            )}
-            <span title={nextEarnings.title} style={earningsBadgeStyle(nextEarnings)}>{nextEarnings.badge}</span>
-          </div>
+            <span className="min-w-0 truncate" style={earningsBadgeStyle(nextEarnings)}>{nextEarnings.badge}</span>
+          </span>
         )
       },
     },
@@ -2027,6 +2077,15 @@ function resultColumns(view: TableView, context: {
   if (view === 'all') return columns
   const keys = RESULT_VIEW_COLUMNS[view]
   return columns.filter((column) => keys.has(column.key))
+}
+
+// 次回決算の時刻と前場・後場（欄の title に出す）。日付が無ければ空
+function earningsNextTimeText(row: StockRow): string {
+  if (!row.earningsNextDate) return ''
+  const time = row.earningsNextTime
+    ? `${row.earningsNextTime}${row.earningsNextTimeKind === 'predicted' ? '頃（予想）' : ''}`
+    : '時刻未定'
+  return ` ${time} / ${earningsTimeBucketLabel((row.earningsNextTimeBucket ?? 'unknown') as EarningsTimeBucket)}`
 }
 
 function earningsBadgeStyle(display: { color: string; border: string; background: string }): React.CSSProperties {
@@ -2268,6 +2327,38 @@ function shortTermFilterChipStyle(label: ShortTermCheckLabel, active: boolean): 
     border: `1px solid ${active ? tone.color : tone.border}`,
     fontWeight: 700,
   }
+}
+
+// 確率の欄（見本の案D）: 52px の薄い溝に棒と、整数の %。値が無ければ「—」。
+// 棒は 0〜100% の目盛り（12/30 オーナー：50% で満ちると 51% と 57% が同じ長さになる）。0 より大きい値は 2px 以上
+function probabilityBarWidth(value: number): number {
+  if (!(value > 0)) return 0
+  return Math.max(2, Math.round(Math.min(100, value) / 100 * 52))
+}
+
+function ProbabilityCell({ value, color }: { value: number | null; color: string }) {
+  if (value == null || !Number.isFinite(value)) return <span className="block text-right">{NO_VALUE}</span>
+  return (
+    <span className="flex items-center justify-end gap-[6px]">
+      <span className="block h-[6px] w-[52px] overflow-hidden rounded-[3px] bg-[#edf0f4]" aria-hidden="true">
+        <span className="block h-[6px] rounded-[3px]" style={{ width: `${probabilityBarWidth(value)}px`, background: color }} />
+      </span>
+      <span className="inline-block w-[32px] text-right font-mono">{Math.round(value)}%</span>
+    </span>
+  )
+}
+
+// 確率の意味は、カーソルを乗せなくても読めるように表の上にいつも出す（12/28 オーナー）
+function MlProbabilityNote({ probability }: { probability: MlProbabilityDay | null }) {
+  return (
+    <p className="border-b border-[var(--color-border-subtle)] px-3 py-1.5 text-[11px] leading-[1.6] text-[var(--color-text-secondary)]">
+      <span className="font-semibold">{ML_PROBABILITY_GROUP}</span>　{ML_PROBABILITY_MEANING}。
+      {probability?.status === 'partial' && <span className="ml-1 text-[var(--color-text-primary)]">この日は一部の銘柄がそろう前に計算した値です（精度の確かめには使いません）。</span>}
+      {probability?.status === 'none' && <span className="ml-1">この日の確率の記録はありません（記録を始める前の日か、モデルが無かった日）。</span>}
+      {probability?.status === 'no_table' && <span className="ml-1">確率の記録はまだありません（記録の表が作られる前です）。</span>}
+      {probability?.status === 'error' && <span className="ml-1 text-[var(--color-text-primary)]">確率を読めませんでした（一覧はそのまま出しています）。</span>}
+    </p>
+  )
 }
 
 function ShortTermCheckBadge({ row }: { row: StockRow }) {

@@ -110,7 +110,7 @@ const views = jp.match(/const RESULT_VIEW_COLUMNS[^=]*= \{([\s\S]*?)\n}\n/)?.[1]
 const viewKeys = [...views.matchAll(/'([A-Za-z0-9]+)'/g)].map((match) => match[1])
 assert.ok(viewKeys.length > 20)
 const columnList = jp.slice(jp.indexOf('  const columns: Array<DataColumn<StockRow>> = ['), jp.indexOf("  if (view === 'all') return columns"))
-const defined = new Set([...columnList.matchAll(/(?:\bkey: |^\s{4}(?:pct|text|large|score|angle)\()'([A-Za-z0-9]+)'/gm)].map((match) => match[1]))
+const defined = new Set([...columnList.matchAll(/(?:\bkey: |^\s{4}(?:pct|text|large|score|angle|prob)\()'([A-Za-z0-9]+)'/gm)].map((match) => match[1]))
 assert.ok(defined.size >= 33)
 for (const key of viewKeys) assert.ok(defined.has(key), `view column ${key} is defined`)
 const core = views.match(/core: new Set\(\[([\s\S]*?)\]\)/)?.[1] ?? ''
