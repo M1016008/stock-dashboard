@@ -95,11 +95,8 @@ async function catchUp() {
   assert.throws(() => checkDailyUpdateRange('2026-12-28', today, today, catchUpRun), /daily_range_exceeds_14_days/)
   assert.throws(() => checkDailyUpdateRange(from, '2026-12-28', today, catchUpRun), /daily_range_exceeds_14_days/)
 
-  // The arguments, split as scripts/run-large-holder-operations.ts splits them (at the first '=').
-  const request = (argv: string[]) => dailyUpdateRequest(new Map(argv.map((item) => {
-    const [key, ...rest] = item.split('=')
-    return [key, rest.join('=')] as [string, string]
-  })))
+  // The arguments as the script gets them (process.argv after the command).
+  const request = (argv: string[]) => dailyUpdateRequest(argv)
   assert.deepEqual(request([]), { from: null, catchUp: false })
   assert.deepEqual(request(['--catch-up']), { from: null, catchUp: true })
   assert.deepEqual(request(['--dry-run', '--catch-up']), { from: null, catchUp: true })
@@ -108,7 +105,7 @@ async function catchUp() {
   assert.throws(() => request(['--catch-up', '--from', '2026-12-14']), /catch_up_uses_recorded_start/)
   assert.throws(() => request(['--from', '2026-12-14']), /invalid_from/)
   assert.throws(() => request(['--from=']), /invalid_from/)
-  for (const value of ['false', '0', '1']) assert.throws(() => request([`--catch-up=${value}`]), /invalid_catch_up/)
+  for (const value of ['false', '0', '1', '']) assert.throws(() => request([`--catch-up=${value}`]), /invalid_catch_up/)
   // The scheduled job runs update-daily with no other argument: it never asks for the catch-up.
   const scheduledJob = fs.readFileSync(path.join(process.cwd(), 'scripts/run-large-holder-daily-current.ts'), 'utf8')
   assert.ok(!scheduledJob.includes('--catch-up') && scheduledJob.includes("['--import', 'tsx', script, command]"), 'the scheduled job passes no catch-up')

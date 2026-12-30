@@ -74,12 +74,17 @@ export function checkDailyUpdateRange(from: string, to: string, today: string,
   }
 }
 
-// What update-daily was asked for, from its arguments as the script splits them (at the first '='). The catch-up
-// always starts from the record: it is refused with --from, and a --from without a value (`--from=`, or
+// What update-daily was asked for, from its arguments (split at the first '=', as the script splits them). The
+// catch-up always starts from the record: it is refused with --from, and a --from without a value (`--from=`, or
 // `--from 2026-12-14`) is refused rather than read as "not given".
-export function dailyUpdateRequest(args: ReadonlyMap<string, string>): { from: string | null; catchUp: boolean } {
-  // Only the bare flag asks for it; a value (`--catch-up=false`) is refused rather than read either way.
-  if (args.has('--catch-up') && args.get('--catch-up') !== '') throw new Error('invalid_catch_up')
+export function dailyUpdateRequest(argv: readonly string[]): { from: string | null; catchUp: boolean } {
+  // Only the bare flag asks for it; any value (`--catch-up=false`, or `--catch-up=` from an empty variable) is
+  // refused rather than read either way.
+  if (argv.some((item) => item.startsWith('--catch-up='))) throw new Error('invalid_catch_up')
+  const args = new Map(argv.map((item) => {
+    const [key, ...rest] = item.split('=')
+    return [key, rest.join('=')] as const
+  }))
   const catchUp = args.has('--catch-up')
   if (!args.has('--from')) return { from: null, catchUp }
   if (catchUp) throw new Error('catch_up_uses_recorded_start')
