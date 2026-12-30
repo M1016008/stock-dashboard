@@ -87,6 +87,16 @@ check('rename into scripts', 'FULL', ['1', '2'], {}, [['components/Old.tsx', 'sc
 check('reached by a job', 'FULL', ['2'], { 'lib/jobs/format.ts': "export const label = 'b'\n" })
 const dynamicBase = candidate({ 'scripts/run-any.ts': 'await import(process.env.TARGET as string)\n' })
 check('job with a non-literal import reaches all', 'FULL', ['2'], { 'lib/server/read.ts': 'export const read = () => 3\n' }, [], dynamicBase)
+// 2 の境目：コメント・文字列の中の import( と require( は読み込みでない（12/30 found-issues 25：道具自身のコメントで、いつも FULL だった）
+const quietBase = candidate({ 'scripts/run-note.ts': "// const x = require()/await import() はコメント\nexport const s = 'import(name) require(x)'\nexport const t = `${s} await import(y)`\n" })
+check('import( only in a comment or a string', 'LIGHT', [], { 'lib/server/read.ts': 'export const read = () => 3\n' }, [], quietBase)
+const memberBase = candidate({ 'scripts/run-mod.ts': "import { createRequire } from 'node:module'\nconst m = { require: createRequire(import.meta.url) }\nm.require(process.argv[2])\n" })
+check('a member require with a non-literal name reaches all', 'FULL', ['2'], { 'lib/server/read.ts': 'export const read = () => 4\n' }, [], memberBase)
+const templateBase = candidate({ 'scripts/run-tmpl.ts': "await import(`./fixed`)\n" })
+check('a backtick name still reaches all (as before)', 'FULL', ['2'], { 'lib/server/read.ts': 'export const read = () => 5\n' }, [], templateBase)
+// 本物の道具を scripts に置いても 2 にならない（元のコードでは、この道具の 44 行目のコメントで FULL になった）
+const selfBase = candidate({ 'scripts/classify-release-diff.ts': fs.readFileSync(new URL('./classify-release-diff.ts', import.meta.url), 'utf8') })
+check('the classifier itself is not a non-literal import', 'LIGHT', [], { 'lib/server/read.ts': 'export const read = () => 6\n' }, [], selfBase)
 // 3: 足した行に書く形・lib の書くファイル
 check('POST from a component', 'FULL', ['3'], { 'components/Card.tsx': card + "export const send = () => fetch('/api/x', { method: 'POST' })\n" })
 check('UPDATE and SET on two lines', 'FULL', ['3'], { 'components/Card.tsx': card + "export const q = `UPDATE t\n  SET a = 1`\n" })
