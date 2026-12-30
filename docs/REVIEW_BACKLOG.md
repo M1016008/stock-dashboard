@@ -66,6 +66,11 @@
 | 2026-12-26 | `scripts/test-us-ma25m-monitor.ts`（PR #193） | 試験の anchor の銘柄は SPY の月末にも Snapshot があるので、上の食い違いを試していない。 | 上の指摘を直すときに一緒に足す（Codex R2）。 |
 | 2026-12-30 | `scripts/batch-forward-extrema.ts` の子の処理（PR #211） | 止めるとき、runner と親の両方が子に SIGTERM を送る（2 回届く） | どちらでも届いた区切りの日付は書かれず、次の回が計算し直す。親だけが送る形にする案 | Codex 12/30 1 周目 |
 | 2026-12-30 | `scripts/test-forward-extrema-chunks.ts`（PR #211） | 親が TICKERS を受けて子へ JSON で渡す道を、親を通して試していない。一時フォルダを作れないときに失敗が記録されることも試していない | 子の側の受け方と断り方は試した。親の 2 行はコードで確かめた | Codex 12/30 2 周目 |
+| 2026-12-30 | `scripts/batch-weekly-ohlcv.ts`（PR #210） | 束ごとの DELETE と insert が 1 つの transaction でない。一時ファイルが OWC に乗る | 値は INSERT OR REPLACE で同じになる。OWC の空きは①の手順（この段の前に約 65 GiB 以上）で見る |
+| 2026-12-30 | PR #210 の本文・コメント | `/tmp` に溜まった量の書き方が 3 か所で違う（11.5 GB／14.9 GiB／15 GB） | 文だけ |
+| 2026-12-30 | `scripts/batch-signal-return-stats.ts:353-357`（前から、PR #210 の範囲の外） | DELETE と insert が 1 つの transaction でない | 前から。範囲の外 |
+| 2026-12-30 | `scripts/test-weekly-ohlcv-chunks.ts:176`（PR #210） | 合図の試験は、次の子が動いている最中とは限らない時に送る。子が親より先に終わったか、SIGINT・区切りの間の停止を別に見ていない | 細かい。親が子に渡すことと exit 1 は確かめている |
+| 2026-12-30 | `scripts/test-weekly-ohlcv-chunks.ts:36`・`:169`（PR #210） | 銘柄の受け渡しの試験に、カンマ・前後の空白を含む銘柄が無い | JSON で渡すので分け方の逆戻りは起きにくい。米国株の銘柄にカンマ・空白は無い（推測） |
 | 2026-12-27 | `scripts/test-large-holder-daily-plan.ts`（大口投資家の追いつき） | 一覧を読んだ直後に足した heartbeat が失敗したとき（DB の誤り）、取り込み・次の区切り・スナップショットへ進まずに止まることを試していない。偽物の heartbeat は必ず成功する（Codex LH-r2、P2） | 試験の足りなさで、今のコードは heartbeat を await して失敗をそのまま投げる（`runDailyUpdateRanges`）。ロックの heartbeat を見直すとき（更新 0 件を確かめる直しと一緒）に、失敗する偽物を足す |
 | 2026-12-27 | `scripts/test-large-holder-daily-plan.ts`（大口投資家の追いつき） | 記録の中身は stage・status・from・to しか確かめておらず、indexRequests・newDocuments・changedDocuments・withdrawals・processed・reason と、返す sources の中身を確かめていない（Codex LH-r2、P3） | 試験の足りなさ。中身は 95b47e0 の dailyLocked と同じことを Codex がコードで突き合わせた。記録の形を変えるときに、記録全体の比較に変える |
 | 2026-12-27 | `scripts/run-ml-learning.ts` の `startHeartbeatLoop`、`scripts/ensure-us-adjusted-foundation.ts` の 1 分ごとの延長（ロックの PR） | 延長が `update_lock_lost` を投げても、1 分ごとの延長は警告だけで子の処理を続ける。止まるのは、次に await で延長する区切り（Codex LOCK-r1 P1 の一部） | 前から同じ動き（前は 0 件でも黙って成功していた）で、この PR で悪くはならない。子の途中で止めるには、子のプロセスを止める作りが要り、小さな PR の外。直すなら、延長の失敗で子に SIGTERM を送り、ロックを放す前に終わりを待つ |

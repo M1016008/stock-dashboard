@@ -666,8 +666,9 @@ async function runFullHistory(
       SIGNAL_RETURN_NATIVE_PARALLEL: env.US_SIGNAL_RETURN_NATIVE_PARALLEL ?? '1',
       SIGNAL_RETURN_MEDIAN_SAMPLE_MOD:
         env.US_SIGNAL_RETURN_MEDIAN_SAMPLE_MOD ?? (baseline ? '10' : '1'),
-      SIGNAL_RETURN_TMPDIR:
-        env.US_SIGNAL_RETURN_TMPDIR ?? '/tmp/stockboard-us-signal-return',
+      // Unset, the tool keeps its sort files next to the DB (scripts/batch-signal-return-stats.ts), on the DB's own volume as
+      // batch-signal-stats does: the full path's files filled the internal disk's /tmp on 12/28 (about 15 GB at the peak).
+      SIGNAL_RETURN_TMPDIR: env.US_SIGNAL_RETURN_TMPDIR,
     })
     // Not the :full variant of this npm script: it pins SERVING_DATE_LIMIT=0 in its own command line, which overrides
     // the limit below and rebuilds every serving date (about 16,000 US dates, days of work) on each run.
