@@ -6,7 +6,7 @@ import { StageTimeline, type StageTimelineSnapshot } from '@/components/stock/St
 import { SmaDynamicsSection } from '@/components/stock/sma-dynamics/SmaDynamicsSection'
 import { useSmaLinkIntent } from '@/components/stock/sma-dynamics/useSmaLinkIntent'
 import { TechnicalChartSnapshot, useChartHeight } from '@/components/stock/TechnicalChartSnapshot'
-import type { TechnicalMomentumSnapshot } from '@/components/stock/technical-view'
+import { EMPTY_MOMENTUM_SNAPSHOT, type TechnicalMomentumSnapshot } from '@/components/stock/technical-view'
 import { Ma25mMonitorSummary } from '@/components/stock/Ma25mMonitorSummary'
 import { TechnicalSnapshotGuide } from '@/components/stock/tabs/chart/ChartParts'
 import { PhysicalMomentumSection } from '@/components/stock/tabs/sma/PhysicalMomentumSection'

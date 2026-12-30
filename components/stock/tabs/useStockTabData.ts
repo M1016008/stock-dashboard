@@ -1,5 +1,6 @@
 import {
   buildMaFieldInsight,
+  EMPTY_MOMENTUM_SNAPSHOT,
   maAngleSet,
   previousMomentumRow,
   type TechnicalMomentumSnapshot,

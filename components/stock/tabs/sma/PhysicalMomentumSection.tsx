@@ -5,6 +5,7 @@ import { ChevronRight } from 'lucide-react'
 import { ScoreThresholdBar } from '@/components/stock/ScoreThresholdBar'
 import {
   buildMaFieldInsight,
+  EMPTY_MOMENTUM_SNAPSHOT,
   fmtScore,
   formatDelta,
   PHYSICAL_BOUNDARIES,
