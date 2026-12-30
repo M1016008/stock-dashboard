@@ -60,16 +60,8 @@ function monitorState(point: MonitorPoint): string {
   return '監視'
 }
 
-export function Ma25mMonitorSummary({
-  ticker,
-  analysisDate,
-  onClusters,
-}: {
-  ticker: string
-  analysisDate: string | null
-  /** 渡すと集中帯を要点へ渡し、ここの集中帯の行は出さない（日本株の 2年足のタブ） */
-  onClusters?: (state: Ma25mClusterState) => void
-}) {
+/** onClusters を渡すと集中帯を要点へ渡し、ここの集中帯の行は出さない（日本株の 2年足のタブ）。米国株は渡さない */
+export function Ma25mMonitorSummary({ ticker, analysisDate, onClusters }: { ticker: string; analysisDate: string | null; onClusters?: (state: Ma25mClusterState) => void }) {
   const [payload, setPayload] = useState<DetailResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState<string | null>(null)
@@ -99,11 +91,8 @@ export function Ma25mMonitorSummary({
   const clusters = payload?.clusters ?? []
 
   useEffect(() => {
-    onClusters?.(loading
-      ? { status: 'loading' }
-      : failed
-        ? { status: 'failed' }
-        : !payload?.monitors?.length ? { status: 'missing' } : { status: 'ready', clusters: payload.clusters ?? [] })
+    onClusters?.(loading ? { status: 'loading' } : failed ? { status: 'failed' }
+      : payload?.monitors?.length ? { status: 'ready', clusters: payload.clusters ?? [] } : { status: 'missing' })
   }, [failed, loading, onClusters, payload])
 
   return (

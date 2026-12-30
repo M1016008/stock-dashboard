@@ -19,11 +19,8 @@ function MiniMetric({ label, value }: { label: string; value: string }) {
   )
 }
 
-function PhysicsAnalysisPanel({ analysis, emptyReason }: {
-  analysis: PhysicsAnalysis | null
-  /** analysis が無いときに「—」と並べる理由（SMA Dynamics のタブ） */
-  emptyReason?: string
-}) {
+/** emptyReason は analysis が無いときに「—」と並べる理由（SMA Dynamics のタブ。ML の部品は無いときに出さない） */
+function PhysicsAnalysisPanel({ analysis, emptyReason }: { analysis: PhysicsAnalysis | null; emptyReason?: string }) {
   if (!analysis) {
     return (
       <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 8, background: 'var(--surface-muted)', padding: 10 }} data-physics-empty>

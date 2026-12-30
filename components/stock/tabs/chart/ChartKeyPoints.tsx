@@ -63,9 +63,8 @@ function ChartKeyPoints({
 
   const technicals = quote?.technicals
   const macd = technicals?.macd
-  const volumeLabel = technicals?.averageVolumeObservationCount && technicals.averageVolumeObservationCount < 30
-    ? `${technicals.averageVolumeObservationCount}日平均出来高`
-    : '30日平均出来高'
+  const observed = technicals?.averageVolumeObservationCount
+  const volumeLabel = `${observed && observed < 30 ? observed : 30}日平均出来高`
 
   const items: KeyPoint[] = [
     {
@@ -86,26 +85,18 @@ function ChartKeyPoints({
     {
       label: '騰落 6ヶ月・年初来',
       value: ytd ? <span className="num"><SignedPct value={sixMonths} />・<SignedPct value={pctYearToDate(rows)} /></span> : null,
-      sub: ytd && (
-        <>
-          {sixMonths == null && listing && `6ヶ月は上場から ${listing.sessions} 営業日で、126 営業日に足りない。`}
-          {listing && lastDate && listing.date.slice(0, 4) === lastDate.slice(0, 4) && '年初来は上場日の終値から。'}
-          {`年初来高値 ${formatPrice(ytd.high)} 円（${ytd.highDate ?? '—'}）・安値 ${formatPrice(ytd.low)} 円（${ytd.lowDate ?? '—'}）。`}
-          1日〜3ヶ月は最初の画面の前日比・5/20/60日騰落
-        </>
-      ),
+      sub: ytd && [
+        sixMonths == null && listing ? `6ヶ月は上場から ${listing.sessions} 営業日で、126 営業日に足りない。` : '',
+        listing && lastDate && listing.date.slice(0, 4) === lastDate.slice(0, 4) ? '年初来は上場日の終値から。' : '',
+        `年初来高値 ${formatPrice(ytd.high)} 円（${ytd.highDate ?? '—'}）・安値 ${formatPrice(ytd.low)} 円（${ytd.lowDate ?? '—'}）。1日〜3ヶ月は最初の画面の前日比・5/20/60日騰落`,
+      ].join(''),
       reason: historyFailed ? '値動きを読めなかった' : history ? '値動きが無い' : '読み込み中',
     },
     {
       label: '月足 MA の集中帯',
       value: clusters.status !== 'ready' ? null : band ? <span className="num">{formatPrice(band.bandLow)}〜{formatPrice(band.bandHigh)} 円</span> : 'なし',
-      sub: (
-        <>
-          {band ? `${bandText(band)} が集まる${band.isStrong ? '（強）' : ''}` : 'MA が集まる帯は無い'}
-          {otherBands.map((cluster) => `・${bandText(cluster)} ${formatPrice(cluster.bandLow)}〜${formatPrice(cluster.bandHigh)} 円`).join('')}
-          ・暫定（形成中の月を含む）
-        </>
-      ),
+      sub: `${band ? `${bandText(band)} が集まる${band.isStrong ? '（強）' : ''}` : 'MA が集まる帯は無い'}${otherBands
+        .map((cluster) => `・${bandText(cluster)} ${formatPrice(cluster.bandLow)}〜${formatPrice(cluster.bandHigh)} 円`).join('')}・暫定（形成中の月を含む）`,
       reason: clusters.status === 'loading' ? '読み込み中' : clusters.status === 'failed' ? '月足 MA を取得できなかった（下の欄で再読込）' : '月足 MA の算出履歴が足りない',
     },
     {
@@ -115,12 +106,8 @@ function ChartKeyPoints({
           {macd.relation === 'golden' ? 'ゴールデンクロス側' : macd.relation === 'dead' ? 'デッドクロス側' : '中立'}
         </span>
       ) : null,
-      sub: macd && (
-        <>
-          {macd.lastCrossDate ? `直近 ${macd.lastCrossType === 'golden' ? 'GC' : 'DC'} ${macd.lastCrossDate}` : `MACD ${macd.value.toFixed(2)} / Signal ${macd.signal.toFixed(2)}`}
-          {technicals?.averageVolume30 != null && `・${volumeLabel} ${formatLargeJp(technicals.averageVolume30)}株`}
-        </>
-      ),
+      sub: macd && `${macd.lastCrossDate ? `直近 ${macd.lastCrossType === 'golden' ? 'GC' : 'DC'} ${macd.lastCrossDate}` : `MACD ${macd.value.toFixed(2)} / Signal ${macd.signal.toFixed(2)}`}${
+        technicals?.averageVolume30 != null ? `・${volumeLabel} ${formatLargeJp(technicals.averageVolume30)}株` : ''}`,
       reason: quoteReason ?? (analysisDate ? '過去の日は計算していない' : '日足の値が足りない'),
     },
   ]

@@ -195,7 +195,7 @@ assert.match(performanceSource, /mobileExpanded = true,/)
 assert.match(performanceSource, /mobilePrimary = index === 0 \|\| index === 2/)
 // 月足 MA：onClusters を渡したときだけ集中帯の行を出さず、要点へ渡す（渡さないときは今のまま）
 assert.match(ma25mSource, /\{clusters\.length > 0 && !onClusters && \(/)
-assert.match(ma25mSource, /onClusters\?\.\(loading\n\s+\? \{ status: 'loading' \}\n\s+: failed\n\s+\? \{ status: 'failed' \}\n\s+: !payload\?\.monitors\?\.length \? \{ status: 'missing' \} : \{ status: 'ready', clusters: payload\.clusters \?\? \[\] \}\)/)
+assert.match(ma25mSource, /onClusters\?\.\(loading \? \{ status: 'loading' \} : failed \? \{ status: 'failed' \}\n\s+: payload\?\.monitors\?\.length \? \{ status: 'ready', clusters: payload\.clusters \?\? \[\] \} : \{ status: 'missing' \}\)/)
 
 // 現在の技術構造：渡すとチャートの下にたたむ。渡さない（米国株）ときは今の並び
 const snapshotProps = {

@@ -115,12 +115,8 @@ function SmaKeyPoints({
     {
       label: '現在の状態（MA 力場）',
       value: field && <span style={{ color: field.color }}>{field.label}</span>,
-      sub: inputs && field && (
-        <>
-          {`${inputs.total} 本のうち上向き ${inputs.up}・下向き ${inputs.down}（±${MA_FIELD_THRESHOLD_DEG}° で判定）`}
-          {field.spreadChangeDeg != null && `・角度幅は前回比 ${deg(field.spreadChangeDeg)}（${field.spreadChangeDeg > 0 ? '広がる' : field.spreadChangeDeg < 0 ? '狭まる' : '変わらず'}）`}
-        </>
-      ),
+      sub: inputs && field && `${inputs.total} 本のうち上向き ${inputs.up}・下向き ${inputs.down}（±${MA_FIELD_THRESHOLD_DEG}° で判定）${field.spreadChangeDeg == null
+        ? '' : `・角度幅は前回比 ${deg(field.spreadChangeDeg)}（${field.spreadChangeDeg > 0 ? '広がる' : field.spreadChangeDeg < 0 ? '狭まる' : '変わらず'}）`}`,
       reason: waiting,
     },
     {
@@ -132,12 +128,7 @@ function SmaKeyPoints({
           ))}
         </span>
       ),
-      sub: (
-        <>
-          {angles?.ma200 == null && `200日線はまだ無い${listing ? `（上場から ${listing.sessions} 営業日）` : ''}。`}
-          {priceText}
-        </>
-      ),
+      sub: `${angles?.ma200 == null ? `200日線はまだ無い${listing ? `（上場から ${listing.sessions} 営業日）` : ''}。` : ''}${priceText}`,
       reason: waiting,
     },
     {
@@ -158,13 +149,8 @@ function SmaKeyPoints({
     {
       label: '時間軸の整合',
       value: alignment?.alignment ?? null,
-      sub: alignment && (
-        <>
-          {`方向 PFS ▲${alignment.forceUp} ▼${alignment.forceDown}・強さ PMS 強 ${alignment.strong} 弱 ${alignment.weak}／${alignment.total} つの足`}
-          {alignment.missing.length > 0 && `（${alignment.missing.join('・')}は足りない）`}
-          ・週足・月足は暫定（形成途中の足を含む）
-        </>
-      ),
+      sub: alignment && `方向 PFS ▲${alignment.forceUp} ▼${alignment.forceDown}・強さ PMS 強 ${alignment.strong} 弱 ${alignment.weak}／${alignment.total} つの足${
+        alignment.missing.length > 0 ? `（${alignment.missing.join('・')}は足りない）` : ''}・週足・月足は暫定（形成途中の足を含む）`,
       reason: data ? '時間軸ごとの値がまだ無い' : waiting,
     },
   ]
