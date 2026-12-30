@@ -1,3 +1,4 @@
+// 米国株の条件トリガーの検索（/api/trigger-discovery/search?area=us）。もとの /api/us/trigger-discovery/search。
 import { NextRequest, NextResponse } from 'next/server'
 import { TriggerConfigError } from '@/lib/trigger-discovery-engine'
 import {
@@ -22,11 +23,6 @@ import {
   getUsTriggerLatestAsOf,
 } from '@/lib/server/us-trigger-discovery'
 import type { UsTriggerDiscoverySearchResponse } from '@/lib/us-trigger-discovery-contract'
-
-export const dynamic = 'force-dynamic'
-export const revalidate = 0
-export const fetchCache = 'force-no-store'
-export const maxDuration = 120
 
 class UsTriggerHistoricalFilterError extends Error {
   constructor(message: string) {
@@ -58,7 +54,7 @@ async function getBaseResult(
   return { ...base, latestAsOf }
 }
 
-export async function POST(request: NextRequest) {
+export async function usTriggerDiscoverySearchResponse(request: NextRequest): Promise<NextResponse> {
   const startedAt = performance.now()
   try {
     const parsed = parseTriggerDiscoverySearchRequest(await request.json())

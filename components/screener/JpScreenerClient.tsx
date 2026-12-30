@@ -12,7 +12,7 @@ import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrig
 import { StageCode } from '@/components/ui/StageCode'
 import { MarketDateCalendar } from '@/components/ui/MarketDateCalendar'
 import { useMarketDates } from '@/lib/client/market-dates'
-import { SavedViewManager } from '@/components/ui/SavedViewManager'
+import { SCREENER_VIEW_STORAGE_KEYS, SavedViewManager } from '@/components/ui/SavedViewManager'
 import { IntegratedScreener } from '@/components/screener/IntegratedScreener'
 import { TwoYearLineFilterControl, TwoYearLineResultBadge } from '@/components/screener/TwoYearLineFilter'
 import { PageTitle } from '@/components/layout/PageTitle'
@@ -1218,7 +1218,7 @@ function LegacyScreenerPage() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-[6px] border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] px-3 py-2">
         <SavedViewManager
-          storageKey="stockboard_jp_screener_views"
+          storageKey={SCREENER_VIEW_STORAGE_KEYS.jp}
           value={savedView}
           onApply={applySavedView}
         />
