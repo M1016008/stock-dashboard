@@ -125,3 +125,4 @@
 ## S4d（ML予測・類似局面・シナリオ）
 | 2026-12-30 | `components/stock/StockDecisionSummary.tsx:212`・`app/stock/[ticker]/StockDetailClient.tsx:126`（S4a） | 最初の画面の「業種内の位置」は Physical Momentum を別に読み、タブの共通の読み（useStockTabData）と同じ API を同じ銘柄・日付で 2 回呼ぶ（Codex S4a 1 周目、できれば） | 前からある重なり（S4a で増やしていない）。最初の画面の速さを見て、共通の読みに寄せるかを S4b〜S4d の後に決める |
 | 2026-12-30 | `components/stock/tabs/FundamentalTab.tsx:90`（OverviewCompanyDetails、S4a） | 財務のタブを開いて会社情報の詳細を閉じた後に、同じ画面の `#company` のリンクへ移っても詳細が開かない（初めの値でしか開かないため）（Codex S4a 1 周目、できれば） | 同じページの中から `#company` へ移るリンクは今は無い。開く合図に回数（nonce）を足す形で、S4b で財務のタブを触る時に直す |
+| 2026-12-30 | `components/stock/tabs/HoldersTab.tsx:13`・`useStockTabData.ts:48`（S4a） | 信用残の読みが 500 などで失敗しても、画面は読み込み中・404 と同じ「---」で、失敗したことと開き直すと読み直すことが分からない（Codex S4a 2 周目、直すべきとされた） | 前の画面も失敗を出していなかった（同じ形）。S4c で大口投資家のタブを作る時に、失敗の 1 行と試験を足す（2 周目なので記録） |
