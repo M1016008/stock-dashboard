@@ -158,6 +158,7 @@
 | 2026-12-30 | `components/stock/tabs/stock-tabs.ts:17-28`（`needs`、S4a） | タブの定義の `needs` を読む所が無く、各タブの実際の読み（`useStockTabRead`）とずれても試験で分からない（別の agent の見直し） | S4b〜S4d で各タブの読みが決まった後に、`needs` から読みを決める形にするか、`needs` を消すかを決める |
 | 2026-12-30 | `components/stock/tabs/FundamentalTab.tsx:129-133`・`components/stock/sma-dynamics/SmaDynamicsSection.tsx:183-190`（S4a） | 古い `#company` と Lab のリンクは開いてすぐ 1 回だけ動かすので、上の段が後から読み終わって高さが変わると行き先がずれるおそれ（別の agent の見直し、推測） | 動かして確かめていない。S4b・S4c の画像で、`?tab=company` と Lab のリンクを開いた後の位置を見る |
 | 2026-12-30 | `scripts/test-stock-tabs.ts:182-227`（S4a） | `useStockTabData` の「日付を変えたら古い値を捨てる」「unmount の後は何もしない」「開き直したら読み直す」を動きで確かめていない（`renderToStaticMarkup` では effect が走らない）（別の agent の見直し、中） | 動きを試す道具がまだ無い。S4b〜S4d の後に、読みの状態の移り方を純な関数に分けて試すかを決める |
+| 2026-12-30 | `scripts/test-stock-tabs.ts:229`（S4a、シナリオメモの context） | 試験はソースに `?? undefined` があることだけを見て、保存する JSON の中身（値がある時は正しい値、無い時はキーが無い）を確かめていない（Codex S4a の直しの確かめ、低） | 前からの試験の形（ソースを読む）にそろえた。保存の形を動きで試すのは、`useStockTabData` の動きの試験と一緒に S4b〜S4d の後に決める |
 
 ## S4b（SMA Dynamics・2年足）
 
