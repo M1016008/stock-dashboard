@@ -83,7 +83,7 @@ assert.doesNotMatch(similarTab, /<StockMlInsights/, '値動きの近い銘柄は
 const scenario = slice(client, 'function ScenarioTabBody', 'const STOCK_TAB_BODIES')
 inOrder(scenario, ['<TabHeading tab="scenario" />', '<ScenarioProjectionChart', '<StockMovePeriods ticker={ticker} analysisDate={analysisDate} />', '<TradeScenarioNotebook'], 'scenario tab order')
 assert.match(scenario, /onUseLatest=\{\(\) => ctx\.updateAnalysisDate\(null\)\}/)
-assert.match(scenario, /context=\{\{\n\s+marketSegment: classifications\.marketSegment,\n\s+marginType: ctx\.marginType,\n\s+sector17: classifications\.sector17,\n\s+sector33: classifications\.sector33,\n\s+\}\}/)
+assert.match(scenario, /context=\{\{\n\s+marketSegment: classifications\.marketSegment \?\? undefined,\n\s+marginType: ctx\.marginType \?\? undefined,\n\s+sector17: classifications\.sector17 \?\? undefined,\n\s+sector33: classifications\.sector33 \?\? undefined,\n\s+\}\}/)
 assert.match(scenario, /selectedRange=\{null\}/)
 
 console.log('stock tabs ML / 類似局面 / シナリオ tests passed')
