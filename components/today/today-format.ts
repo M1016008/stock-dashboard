@@ -38,9 +38,13 @@ export function todayStatusItems(market: TodayStatusMarket, load: TodayLoad, now
   const { changes, failed } = load
   const unread = market === 'US' ? '分析用の DB が読めない' : '読めなかった'
   const reasons = NONE_REASONS[market]
+  // 書いている途中の日を見分ける数は日本株だけ渡す（Claude Code の判断：米国株は分析用の DB を丸ごと写して入れ替え、遅れは ② の
+  // us.dailyUpdate が決める。銘柄の数も日ごとの揺れが大きく、98% の線で誤って「途中」と出しうる）
+  const jpCounts = (latest: number | null | undefined, previous: number | null | undefined) =>
+    market === 'JP' ? { latest: latest ?? null, previous: previous ?? null } : null
   const items = [
-    todayStatusItem(market, { key: 'price', valueDate: changes?.priceDate ?? null, finishedAt: null, noneReason: failed ? unread : '株価がまだ無い' }, now),
-    todayStatusItem(market, { key: 'stage', valueDate: changes?.date ?? null, finishedAt: changes?.computedAt ?? null, noneReason: failed ? unread : '6 ステージがまだ無い' }, now),
+    todayStatusItem(market, { key: 'price', valueDate: changes?.priceDate ?? null, finishedAt: null, noneReason: failed ? unread : '株価がまだ無い', counts: jpCounts(changes?.priceCount, changes?.previousPriceCount) }, now),
+    todayStatusItem(market, { key: 'stage', valueDate: changes?.date ?? null, finishedAt: changes?.computedAt ?? null, noneReason: failed ? unread : '6 ステージがまだ無い', counts: jpCounts(changes?.universeCount, changes?.previousUniverseCount) }, now),
     todayStatusItem(market, { key: 'conditions', valueDate: null, finishedAt: null, noneReason: reasons.conditions }, now),
     todayStatusItem(market, { key: 'ml', valueDate: null, finishedAt: null, noneReason: reasons.ml }, now),
   ]
