@@ -135,5 +135,10 @@ assert.match(scenario, /return \{ color: `rgba\(107, 114, 128, \$\{opacity\}\)`,
 assert.match(scenario, /if \(direction === 'range'\) return \{ color: '#334155', bg: 'var\(--surface-muted\)', border: 'var\(--border-subtle\)' \}/)
 assert.match(scenario, /\{ key: 'range', label: '横ばい', value: summary\.totals\.range, color: '#64748b' \}/)
 assert.match(scenario, /background: '#64748b' \}\} \/>横ばい</)
+// A3 凡例の色の印は幅と高さのある四角（前は <i> に背景だけで、画面に出ていなかった）
+const legendMarks = part('<div style={legendStyle}>', '</div>').match(/<i style=\{\{[^}]*\}\} \/>/g) ?? []
+assert.equal(legendMarks.length, 4)
+for (const mark of legendMarks) assert.match(mark, /^<i style=\{\{ \.\.\.legendMarkStyle, background: '#[0-9a-f]{6}' \}\} \/>$/)
+assert.match(scenario, /const legendMarkStyle: CSSProperties = \{\n\s+display: 'inline-block',\n\s+width: 10,\n\s+height: 10,/)
 
 console.log('stage-colors tests passed')

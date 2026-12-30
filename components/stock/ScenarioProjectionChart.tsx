@@ -617,10 +617,10 @@ export function ScenarioProjectionChart({
               )}
               <ScenarioCanvas data={data} market={market} />
               <div style={legendStyle}>
-                <span><i style={{ background: '#c62828' }} />上昇</span>
-                <span><i style={{ background: '#64748b' }} />横ばい</span>
-                <span><i style={{ background: '#1565c0' }} />下落</span>
-                {data.realized?.points.length ? <span><i style={{ background: '#047857' }} />事後実績</span> : null}
+                <span><i style={{ ...legendMarkStyle, background: '#c62828' }} />上昇</span>
+                <span><i style={{ ...legendMarkStyle, background: '#64748b' }} />横ばい</span>
+                <span><i style={{ ...legendMarkStyle, background: '#1565c0' }} />下落</span>
+                {data.realized?.points.length ? <span><i style={{ ...legendMarkStyle, background: '#047857' }} />事後実績</span> : null}
                 <span>#n = 下のシナリオ順位</span>
               </div>
               <p style={noteStyle}>{data.note}</p>
@@ -1116,6 +1116,14 @@ const legendStyle: CSSProperties = {
   color: 'var(--text-muted)',
   fontSize: 11,
   marginTop: 10,
+}
+
+const legendMarkStyle: CSSProperties = {
+  display: 'inline-block',
+  width: 10,
+  height: 10,
+  borderRadius: 2,
+  marginRight: 4,
 }
 
 const noteStyle: CSSProperties = {
