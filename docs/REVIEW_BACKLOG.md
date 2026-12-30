@@ -64,6 +64,8 @@
 | 2026-12-26 | `scripts/test-us-ma25m-monitor.ts`（PR #193） | 試験は世代の SQL だけを見ていて、一覧・個別の本文の SQL の計画、キャッシュの鍵が変わったときの 503、`INDEXED BY` の索引が無いときの答え（500 になる）を試していない。 | 本文の SQL はこの PR で変えていない。索引は本番のコード（`lib/us-status.ts`）でも `INDEXED BY` で使っている。 |
 | 2026-12-26 | `lib/server/us-monthly-ma-generation.ts`（`anchor_dates`、PR #193） | 一覧の世代は 10 か月前の月の「SPY の最後の取引日」の Snapshot を見るが、本文はその月の「その銘柄の最後の Snapshot の日」を読む。銘柄がその日に Snapshot を持たない（売買停止など）と、その銘柄の anchor の行の書き直しを世代が見落とす。 | 起きるのは、その行が書き直され、直近 31 回の日の行がまだ 1 行も書き直されていない間だけ（全部の作り直しなら最初の銘柄の数秒、銘柄を絞った作り直しが途中で止まったとき）。月の全部の日を読めば直るが、一覧の読み込みが 1 回 約 46 万行増え、この PR の目的（Web を止めない）に反する（Codex R2）。 |
 | 2026-12-26 | `scripts/test-us-ma25m-monitor.ts`（PR #193） | 試験の anchor の銘柄は SPY の月末にも Snapshot があるので、上の食い違いを試していない。 | 上の指摘を直すときに一緒に足す（Codex R2）。 |
+| 2026-12-30 | `scripts/batch-forward-extrema.ts` の子の処理（PR #211） | 止めるとき、runner と親の両方が子に SIGTERM を送る（2 回届く） | どちらでも届いた区切りの日付は書かれず、次の回が計算し直す。親だけが送る形にする案 | Codex 12/30 1 周目 |
+| 2026-12-30 | `scripts/test-forward-extrema-chunks.ts`（PR #211） | 親が TICKERS を受けて子へ JSON で渡す道を、親を通して試していない。一時フォルダを作れないときに失敗が記録されることも試していない | 子の側の受け方と断り方は試した。親の 2 行はコードで確かめた | Codex 12/30 2 周目 |
 | 2026-12-30 | `scripts/batch-weekly-ohlcv.ts`（PR #210） | 束ごとの DELETE と insert が 1 つの transaction でない。一時ファイルが OWC に乗る | 値は INSERT OR REPLACE で同じになる。OWC の空きは①の手順（この段の前に約 65 GiB 以上）で見る |
 | 2026-12-30 | PR #210 の本文・コメント | `/tmp` に溜まった量の書き方が 3 か所で違う（11.5 GB／14.9 GiB／15 GB） | 文だけ |
 | 2026-12-30 | `scripts/batch-signal-return-stats.ts:353-357`（前から、PR #210 の範囲の外） | DELETE と insert が 1 つの transaction でない | 前から。範囲の外 |
