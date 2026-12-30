@@ -17,7 +17,10 @@ import {
   triggerDiscoveryBaseInput,
   triggerDiscoverySearchCriteria,
   triggerDiscoverySearchPerformance,
+  invalidTriggerAreaResponse,
+  triggerRouteMarket,
 } from '@/lib/server/trigger-discovery-routes'
+import { usTriggerDiscoverySearchResponse } from '@/lib/server/us-trigger-discovery-search'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -36,7 +39,10 @@ async function getBaseResult(parsed: ReturnType<typeof parseTriggerDiscoverySear
   )
 }
 
+// ?area=us は米国株（lib/server/us-trigger-discovery-search.ts）、area が無い・jp なら日本株
 export async function POST(request: NextRequest) {
+  const market = triggerRouteMarket(request)
+  if (market !== 'JP') return market === 'US' ? usTriggerDiscoverySearchResponse(request) : invalidTriggerAreaResponse()
   const startedAt = performance.now()
   try {
     const parsed = parseTriggerDiscoverySearchRequest(await request.json())
