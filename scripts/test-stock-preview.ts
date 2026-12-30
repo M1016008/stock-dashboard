@@ -115,7 +115,8 @@ async function main() {
   ]
   for (const file of integrationFiles) {
     const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
-    assert.match(source, /StockPreviewTrigger/, `${file} must use the shared stock preview trigger`)
+    // RankingStockCell は StockPreviewTrigger を包んだ表の銘柄の欄
+    assert.match(source, /StockPreviewTrigger|<RankingStockCell /, `${file} must use the shared stock preview trigger`)
   }
   const stockDetailSource = fs.readFileSync(path.join(process.cwd(), 'app/stock/[ticker]/StockDetailClient.tsx'), 'utf8')
   assert.doesNotMatch(stockDetailSource, /StockPreviewTrigger/, 'individual stock pages must not mount quick previews')

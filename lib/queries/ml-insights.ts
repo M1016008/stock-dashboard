@@ -1,6 +1,7 @@
 import { execAll, execGet } from '@/lib/db/client'
 import { ML_PHYSICS_FEATURE_SET } from '@/lib/backtest/ml-physics'
 import { LOW_CONFIDENCE_SIMILARITY_SCORE, MIN_DISPLAY_SIMILARITY_SCORE } from '@/lib/ml/similarity-threshold'
+import { summarizeEvaluationWindow, type EvaluationWindow, type EvaluationWindowRow } from '@/lib/ml/evaluation-labels'
 
 export type MlDirectionFilter = 'up' | 'down' | 'both'
 export type MlObjectiveVariant = 'enhanced' | 'baseline' | 'all'
@@ -100,6 +101,7 @@ export type MlModelStatus = {
   latestPhysicsFeatureDate: string | null
   latestPredictionDate: string | null
   latestEvaluationDate: string | null
+  latestEvaluationWindow: EvaluationWindow
   healthChecks: Array<{
     checkKey: string
     status: string
@@ -580,6 +582,8 @@ export async function getMlPerformance(params: {
             mode: 'model_evaluation',
             modelName: row.model_name,
             modelType: row.model_type,
+            // `direction` above folds 'wait' into 'up'; screens read this for the label.
+            evaluationDirection: row.direction,
             precisionAt20: row.precision_at_20,
             precisionAt50: row.precision_at_50,
             precisionAt80: row.precision_at_80,
@@ -734,11 +738,18 @@ export async function getMlObjectiveValidation(params: {
 }
 
 export async function getMlModelStatus(): Promise<MlModelStatus> {
-  const [latestFeatureDate, latestPhysicsFeatureDate, latestPredictionDate, latestEvaluationDate, modelRows, evaluations, healthRows, similarityRows] = await Promise.all([
+  const [latestFeatureDate, latestPhysicsFeatureDate, latestPredictionDate, latestEvaluationDate, evaluationWindowRows, modelRows, evaluations, healthRows, similarityRows] = await Promise.all([
     latestColumnDate('ml_feature_vectors', 'date'),
     latestColumnDate('ml_feature_vectors_v2', 'date'),
     latestColumnDate('ml_predictions', 'as_of_date'),
     latestColumnDate('ml_model_evaluations', 'evaluation_date'),
+    execAll<EvaluationWindowRow>(
+      `
+      SELECT model_type, validation_start_date, validation_end_date, created_at
+      FROM ml_model_evaluations
+      WHERE evaluation_date = (SELECT MAX(evaluation_date) FROM ml_model_evaluations)
+      `,
+    ),
     execAll<ModelRow>(
       `
       SELECT m.model_name, m.model_type, m.direction, m.horizon_days, m.metrics_json, m.trained_at
@@ -797,6 +808,7 @@ export async function getMlModelStatus(): Promise<MlModelStatus> {
     latestPhysicsFeatureDate,
     latestPredictionDate,
     latestEvaluationDate,
+    latestEvaluationWindow: summarizeEvaluationWindow(evaluationWindowRows),
     healthChecks: healthRows.map((row) => ({
       checkKey: row.check_key,
       status: row.status,
