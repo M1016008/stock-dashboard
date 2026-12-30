@@ -349,25 +349,6 @@ export function calculateAngle(curr: number | null, prev: number | null, days: n
   return Math.round(angleRad * (180 / Math.PI))
 }
 
-// HEX-app スタイル色
-export const STAGE_BG_COLORS: Record<number, string> = {
-  1: '#dcfce7',
-  2: '#fef3c7',
-  3: '#fee2e2',
-  4: '#fce7f3',
-  5: '#dbeafe',
-  6: '#f3e8ff',
-}
-
-export const STAGE_BORDER_COLORS: Record<number, string> = {
-  1: '#22c55e',
-  2: '#f59e0b',
-  3: '#ef4444',
-  4: '#ec4899',
-  5: '#3b82f6',
-  6: '#a855f7',
-}
-
 export const STAGE_LABELS: Record<number, string> = {
   1: '安定上昇期',
   2: '上昇変化期①',
