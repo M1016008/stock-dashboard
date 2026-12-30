@@ -30,7 +30,7 @@ const KEYS = ['daily_a_stage', 'daily_b_stage', 'weekly_a_stage', 'weekly_b_stag
 const row = (date: string, code: string): StageCodeEntry => Object.assign(
   { date },
   Object.fromEntries(KEYS.map((key, index) => [key, code[index] === '-' ? null : Number(code[index])])),
-) as StageCodeEntry
+) as unknown as StageCodeEntry
 const rows = (codes: string[]) => codes.map((code, index) => row(`2026-10-${String(index + 1).padStart(2, '0')}`, code))
 
 // 6 桁
