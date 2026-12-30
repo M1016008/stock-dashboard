@@ -24,6 +24,7 @@ import { MarginBadges } from '@/components/ui/MarginBadges'
 import { BacktestHighlightChart, type HighlightChartPoint } from '@/components/charts/BacktestHighlightChart'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { JP_CLASSIC_CANDIDATE_HORIZONS } from '@/lib/backtest/ml-horizons'
+import { evaluationDirectionLabel, evaluationModelKind, evaluationWindowWords, modelDirectionWord } from '@/lib/ml/evaluation-labels'
 import { StageCode } from '@/components/ui/StageCode'
 
 type DateOption = {
@@ -191,6 +192,9 @@ type MlPerformance = {
   payload?: {
     mode?: string
     modelName?: string | null
+    modelType?: string | null
+    // The stored direction; `direction` above turns 'wait' into 'up' (lib/queries/ml-insights.ts).
+    evaluationDirection?: string | null
     precisionAt20?: number | null
     precisionAt50?: number | null
     precisionAt80?: number | null
@@ -206,10 +210,11 @@ type MlModelStatus = {
   latestFeatureDate: string | null
   latestPredictionDate: string | null
   latestEvaluationDate: string | null
+  latestEvaluationWindow?: { mixed?: boolean; unknownEnd?: boolean; validationStartDate: string | null; validationEndDate: string | null; computedDate: string | null }
   models: Array<{
     modelName: string
     modelType: string
-    direction: 'up' | 'down'
+    direction: 'up' | 'down' | 'wait'
     horizonDays: number
     trainedAt: number | string | null
     metrics: {
@@ -1192,7 +1197,7 @@ export default function BacktestPage() {
                       <span className="bt-rank-no">{item.horizonDays}</span>
                       <div>
                         <strong style={{ color: 'var(--color-brand-900)', textAlign: 'left' }}>
-                          {item.direction === 'up' ? '上昇候補' : '下落警戒'} / {item.horizonDays}営業日
+                          {evaluationDirectionLabel(item.payload?.evaluationDirection ?? item.direction)} / {item.horizonDays}営業日{item.payload?.modelType ? ` / ${evaluationModelKind(item.payload.modelType)}` : ''}
                         </strong>
                         <p>
                           上位20 {precision == null ? '-' : `${Math.round(precision * 100)}%`}
@@ -1244,22 +1249,25 @@ export default function BacktestPage() {
               <div className="bt-ml-note">
                 <span>特徴量 {mlModelStatus?.latestFeatureDate ?? '-'}</span>
                 <span>予測 {mlModelStatus?.latestPredictionDate ?? '-'}</span>
-                <span>評価 {mlModelStatus?.latestEvaluationDate ?? '-'}</span>
+                {/* evaluation_date is the day after a walk-forward window, so show the computed day and the validated period. */}
+                <span>評価の計算 {evaluationWindowWords(mlModelStatus?.latestEvaluationWindow).computed}</span>
+                <span>{evaluationWindowWords(mlModelStatus?.latestEvaluationWindow).period}</span>
                 <span>モデル {mlModelStatus?.models.length ?? 0}世代</span>
               </div>
               <div className="bt-rank-list" style={{ marginTop: 12 }}>
                 {(mlModelStatus?.models ?? []).slice(0, 4).map((model) => (
-                  <div className="bt-rank" key={model.modelName}>
+                  // The sample count (N=330,000) is wider than the 44px column the other lists use (owner 12/30 14:0x).
+                  <div className="bt-rank" key={model.modelName} style={{ gridTemplateColumns: '24px minmax(0, 1fr) auto' }}>
                     <span className="bt-rank-no">{model.horizonDays}</span>
                     <div>
                       <strong style={{ color: 'var(--color-brand-900)', textAlign: 'left' }}>
-                        {model.direction === 'up' ? '上昇' : '下落'}モデル
+                        {modelDirectionWord(model.direction)}モデル
                       </strong>
                       <p>
                         {model.metrics.trainStartDate ?? '2008-05-07'}〜{model.metrics.trainEndDate ?? '-'}
                       </p>
                     </div>
-                    <strong>N={Number(model.metrics.samples ?? 0).toLocaleString()}</strong>
+                    <strong style={{ whiteSpace: 'nowrap' }}>N={Number(model.metrics.samples ?? 0).toLocaleString()}</strong>
                   </div>
                 ))}
                 {!mlModelStatus?.models?.length && <p className="bt-empty">モデル状態は未作成です</p>}

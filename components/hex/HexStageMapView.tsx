@@ -13,7 +13,8 @@ import HexMap from '@/components/hex/HexMap'
 import { MarketDateCalendar } from '@/components/ui/MarketDateCalendar'
 import { useMarketDates } from '@/lib/client/market-dates'
 import { replaceCurrentUrlFilters } from '@/lib/client/url-filter-state'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK } from '@/lib/stage-colors'
 import { getUniverseFilterMeta, parseUniverseFilter, UNIVERSE_FILTER_PARAM } from '@/lib/market-universe'
 import {
   decodeUsHexColumnar,
@@ -295,7 +296,7 @@ export default function HexStageMapView({ market = 'JP' }: { market?: 'JP' | 'US
               </span>
               <span className="font-mono text-[11px] tabular-nums text-[var(--color-text-tertiary)]">{countText(count)}</span>
             </div>
-            <div className="mt-0.5 font-mono text-[14px] font-bold tabular-nums" style={{ color: !countsReady || avg == null ? 'var(--color-text-tertiary)' : avg >= 0 ? 'var(--color-market-red)' : 'var(--color-market-blue)' }}>
+            <div className="mt-0.5 font-mono text-[14px] font-bold tabular-nums" style={{ color: !countsReady || avg == null ? 'var(--color-text-tertiary)' : avg >= 0 ? 'var(--color-price-up)' : 'var(--color-price-down)' }}>
               <span className="mr-1 font-sans text-[11px] font-normal text-[var(--color-text-tertiary)]">平均PMS</span>
               {!countsReady ? '—' : avg == null ? '-' : avg.toFixed(2)}
             </div>
@@ -450,7 +451,7 @@ export default function HexStageMapView({ market = 'JP' }: { market?: 'JP' | 'US
                       height: '24px',
                       borderRadius: '6px',
                       background: STAGE_BG_COLORS[s],
-                      color: STAGE_BORDER_COLORS[s],
+                      color: STAGE_INK[s],
                       border: `1.5px solid ${STAGE_BORDER_COLORS[s]}`,
                       display: 'flex',
                       alignItems: 'center',
