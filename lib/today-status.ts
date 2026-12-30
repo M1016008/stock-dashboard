@@ -4,7 +4,8 @@ import { getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
 import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
 
 export type TodayStatusMarket = 'JP' | 'US'
-export type TodayStatusKey = 'price' | 'stage' | 'conditions' | 'ml' | 'nikkei'
+// earnings（決算の予定）は「今日」では出さず、ウォッチリストの帯が使う（⑤ WL2、12/30）
+export type TodayStatusKey = 'price' | 'stage' | 'conditions' | 'ml' | 'nikkei' | 'earnings'
 export type TodayStatusKind = 'ok' | 'waiting' | 'late' | 'none'
 export type TodayStatusItem = { key: TodayStatusKey; label: string; kind: TodayStatusKind; text: string; asOf: string | null }
 // 米国株の毎日の更新の状態（② の PR の `us.dailyUpdate`、まだ main に無い）のうち、読む欄だけ
@@ -18,13 +19,13 @@ export type TodayStatusInput = {
 }
 
 export const TODAY_STATUS_LABELS: Record<TodayStatusKey, string> = {
-  price: '株価', stage: '6ステージ', conditions: '条件の当てはめ', ml: 'ML の確率', nikkei: '日経平均の内訳',
+  price: '株価', stage: '6ステージ', conditions: '条件の当てはめ', ml: 'ML の確率', nikkei: '日経平均の内訳', earnings: '決算の予定',
 }
 // 日本株はこの時刻（JST）を過ぎても期待する取引日の値が無ければ遅れ（Claude Code の判断）。夕方の回（16:40〜18:10）は
-// 株価・6 ステージと ML の速い回（上限 75 分）まで。指数・保存した条件の評価は 21:10 の回だけ
+// 株価・6 ステージと ML の速い回（上限 75 分）まで。指数・保存した条件の評価・決算の予定（batch-earnings）は 21:10 の回だけ
 // （scripts/install-local-auto-update.ts の UPDATE_LATEST_OPTIONAL_AFTER_HOUR=21、scripts/update-latest.ts の optionalScripts）
 export const JP_LATE_AFTER_MINUTES: Record<TodayStatusKey, number> = {
-  price: 18 * 60, stage: 18 * 60, ml: 19 * 60 + 30, conditions: 23 * 60 + 30, nikkei: 23 * 60 + 30,
+  price: 18 * 60, stage: 18 * 60, ml: 19 * 60 + 30, conditions: 23 * 60 + 30, nikkei: 23 * 60 + 30, earnings: 23 * 60 + 30,
 }
 const YMD = /^\d{4}-\d{2}-\d{2}$/
 // 形だけでなく、ある日か（2026-99-99・2026-02-29 は読めない）
