@@ -159,7 +159,7 @@ function MarketSwitch({ links }: { links: readonly MarketSwitchLink[] }) {
   return (
     <nav
       aria-label="市場切替"
-      className="header-market-switcher shrink-0 items-center gap-0.5 rounded-[4px] border border-[var(--color-border-default)] bg-white p-0.5"
+      className="header-market-switcher shrink-0 items-center gap-0.5"
     >
       <Globe2 size={13} aria-hidden="true" className="header-market-switch-icon ml-1 mr-0.5 text-[var(--color-text-tertiary)]" />
       {links.map((link) => (
@@ -171,10 +171,10 @@ function MarketSwitch({ links }: { links: readonly MarketSwitchLink[] }) {
           title={link.title}
           data-market-switch={link.area}
           data-market-switch-destination={link.destination}
-          className={`inline-flex h-7 min-w-[30px] items-center justify-center rounded-[3px] px-1.5 text-[11px] font-bold leading-none transition-colors lg:px-2.5 ${
+          className={`inline-flex h-7 min-w-[30px] items-center justify-center border-b-2 px-1.5 text-[11px] leading-none transition-colors lg:px-2 ${
             link.active
-              ? 'bg-[var(--color-brand-800)] text-white shadow-[inset_0_-2px_0_rgba(0,0,0,0.18)]'
-              : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)] hover:text-[var(--color-brand-800)]'
+              ? 'border-[var(--color-brand-700)] text-[var(--color-brand-700)]'
+              : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
           }`}
         >
           <span className="header-market-switch-long whitespace-nowrap">{link.label}</span>
@@ -835,7 +835,7 @@ export function Header() {
             aria-label="StockBoard ホーム"
             className="flex shrink-0 items-center gap-2.5"
           >
-            <div className="flex h-7 w-7 items-center justify-center rounded-[3px] bg-[var(--color-brand-800)] text-white shadow-sm">
+            <div className="flex h-7 w-7 items-center justify-center text-[var(--color-brand-800)]">
               <BarChart3 size={16} strokeWidth={2.5} />
             </div>
             <div className="header-brand-copy leading-tight">

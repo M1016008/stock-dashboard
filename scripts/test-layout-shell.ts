@@ -76,7 +76,7 @@ assert.match(
 )
 assert.match(
   css,
-  /@media\s*\(min-width:\s*1440px\)[\s\S]*?\.stock-detail-sticky\s*\{[\s\S]*?position:\s*sticky;[\s\S]*?top:\s*131px;[\s\S]*?\}/,
+  /@media\s*\(min-width:\s*1440px\)[\s\S]*?\.stock-detail-sticky\s*\{[\s\S]*?position:\s*sticky;[\s\S]*?top:\s*123px;[\s\S]*?\}/,
   'Stock navigation may become sticky only where the full clock row fits.',
 )
 assert.match(css, /html\s*\{\s*min-height:\s*100%;\s*\}/)

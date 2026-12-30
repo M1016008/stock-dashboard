@@ -188,7 +188,7 @@
 
 html { min-height: 100%; }
 body { min-height: 100vh; }
-html { scroll-padding-top: 126px; }
+html { scroll-padding-top: 118px; }
 
 body {
   background: var(--bg-void);
@@ -376,13 +376,13 @@ body[data-density='compact'] table td {
 }
 
 @media (max-width: 1439px) {
-  html { scroll-padding-top: 142px; }
+  html { scroll-padding-top: 134px; }
 }
 
 @media (min-width: 1440px) {
   .stock-detail-sticky {
     position: sticky;
-    top: 131px;
+    top: 123px; /* 上のメニューの段が 48px から 40px になった分（見本 06） */
   }
 }
 
