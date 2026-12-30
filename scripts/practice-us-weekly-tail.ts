@@ -54,11 +54,23 @@ async function rows(file: string, sql: string): Promise<Array<Record<string, unk
   }
 }
 
-/** An APFS clone, as the foundation makes its copies (ensure-us-adjusted-foundation.ts cloneFile); never over a file. */
-function clone(from: string, to: string): void {
+/**
+ * An APFS clone of a database and its -wal, as the foundation makes its copies (ensure-us-adjusted-foundation.ts cloneFile);
+ * never over a file. Codex 12/30 (#219 round 2): the whole family at the destination is looked at first; a link, a hard link
+ * or anything but a regular file stops it with nothing touched, and old companions go, so the copy never sits beside a stale one.
+ */
+function cloneDb(from: string, to: string): void {
+  const companions = ['-wal', '-shm', '-journal'].map((suffix) => `${to}${suffix}`)
+  for (const file of [to, ...companions]) {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false })
+    if (stat && (!stat.isFile() || stat.nlink > 1)) throw new Error(`${file} is not a file of its own: the practice copies nothing there`)
+  }
   if (fs.existsSync(to)) throw new Error(`${to} exists; the practice makes its copies only where nothing is`)
-  if (process.platform === 'darwin') execFileSync('/bin/cp', ['-c', from, to], { stdio: 'inherit' })
-  else fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE)
+  for (const file of companions) fs.rmSync(file, { force: true })
+  for (const suffix of fs.existsSync(`${from}-wal`) ? ['', '-wal'] : ['']) {
+    if (process.platform === 'darwin') execFileSync('/bin/cp', ['-c', `${from}${suffix}`, `${to}${suffix}`], { stdio: 'inherit' })
+    else fs.copyFileSync(`${from}${suffix}`, `${to}${suffix}`, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE)
+  }
 }
 
 /** `npm run <script>` from the practice's own folder, as the weekly starts its children; the output is shown and returned. */
@@ -114,9 +126,7 @@ async function main(): Promise<void> {
     fs.writeFileSync(path.join(project, '.env.local'), '', { flag: 'wx', mode: 0o600 })
     // C: the source copy under both pinned names (the foundation reads STOCKBOARD_DB_PATH, us-ml-health STOCKBOARD_SOURCE_DB_PATH;
     // the weekly gives both the same file).
-    for (const suffix of ['', '-wal']) {
-      if (suffix === '' || fs.existsSync(`${places.source}${suffix}`)) clone(`${places.source}${suffix}`, `${process.env.STOCKBOARD_SOURCE_DB_PATH}${suffix}`)
-    }
+    cloneDb(places.source, process.env.STOCKBOARD_SOURCE_DB_PATH!)
     // npm's update check is off: the runtime's fresh home would make every child ask the registry.
     const env = { ...process.env, US_ANALYTICS_EXPECTED_DATE: args.expectedDate, US_ANALYTICS_EXPECTED_DATE_SOURCE: PRACTICE_ENTRY_SOURCE,
       npm_config_update_notifier: 'false' }
@@ -143,9 +153,7 @@ async function main(): Promise<void> {
     fs.mkdirSync(checks)
     for (const sub of ['data', 'fixtures', 'artifacts', 'storage-incidents', 'home', 'tmp', 'cache']) fs.mkdirSync(path.join(checks, sub))
     const checksEnv: Record<string, string | undefined> = { ...createIsolatedRuntimeEnvironment(scope, checks, process.env), TMPDIR: process.env.TMPDIR }
-    for (const suffix of ['', '-wal']) {
-      if (suffix === '' || fs.existsSync(`${places.analytics}${suffix}`)) clone(`${places.analytics}${suffix}`, `${checksEnv.STOCKBOARD_DB_PATH}${suffix}`)
-    }
+    cloneDb(places.analytics, checksEnv.STOCKBOARD_DB_PATH!)
     await step('deterioration (on the clone)', 'batch:ml-model-deterioration', { ...checksEnv, ML_MODEL_DETERIORATION_STRICT: '1' })
     await step('us-ml-health', 'batch:us-ml-health', { US_ML_HEALTH_WRITE: '1' })
     await step('accuracy (on the clone)', 'batch:ml-accuracy-health', { ...checksEnv, ML_ACCURACY_STRICT: '1' })

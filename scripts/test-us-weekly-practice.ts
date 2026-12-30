@@ -457,6 +457,32 @@ function testPrune(): void {
   assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'kept')
 }
 
+/** Codex 12/30 (#219 round 2): the weekly's own prune (no root): a broken-link companion, a link primary, an unreadable family. */
+function testWeeklyPrune(): void {
+  const dir = fs.mkdtempSync(path.join(folder, 'weekly-prune-'))
+  const base = path.join(dir, 'stockboard-us.db')
+  const backup = (n: number) => `${base}.pre-${US_ADJUSTED_PRICE_BASIS}-${n}`
+  const missing = path.join(folder, 'weekly-missing')
+  fs.writeFileSync(backup(1), 'a')
+  fs.symlinkSync(missing, `${backup(1)}-wal`)
+  pruneBackupFamilies([base], 0)
+  assert.equal(fs.lstatSync(`${backup(1)}-wal`, { throwIfNoEntry: false }), undefined, 'the broken link went')
+  assert.equal(fs.existsSync(missing), false, 'its target was not made')
+  // keep=1 goes by the link's own time: the link (older) goes, the regular backup (newer) stays, the link's target stays.
+  const target = path.join(folder, 'weekly-target')
+  fs.writeFileSync(target, 'target')
+  fs.writeFileSync(backup(2), 'b')
+  fs.symlinkSync(target, backup(3))
+  const now = Date.now() / 1000
+  fs.utimesSync(backup(2), now - 100, now - 100)
+  fs.lutimesSync(backup(3), now - 200, now - 200)
+  assert.deepEqual(pruneBackupFamilies([base], 1).files, [backup(3)])
+  assert.ok(fs.existsSync(backup(2)) && fs.readFileSync(target, 'utf8') === 'target')
+  // An analog family that cannot be read keeps every analytics backup.
+  assert.throws(() => pruneBackupFamilies([base, path.join(folder, 'weekly-no-folder', 'analog-us.db')], 0), /ENOENT/)
+  assert.ok(fs.existsSync(backup(2)), 'the analytics backups were kept')
+}
+
 /** A practice root that is a small test runtime of its own; the places are the ones it pins. */
 function tailRuntime(name: string) {
   const dir = path.join(folder, name)
@@ -541,13 +567,21 @@ async function testTail(base: string): Promise<void> {
   assert.ok(fs.statSync(env.STOCKBOARD_SOURCE_DB_PATH!).isFile())
   // Codex 12/30 (#219 round 1): on copies that are already current (the ones P1 promoted) the foundation exits 0 having promoted
   // nothing: the practice records not_practised, runs nothing after it, and removes no backup.
-  const again = tailRuntime('stockboard-test-tail-current')
-  for (const name of ['analytics', 'analog', 'source'] as const) {
-    for (const suffix of ['', '-wal']) if (fs.existsSync(`${places[name]}${suffix}`)) fs.copyFileSync(`${places[name]}${suffix}`, `${again.places[name]}${suffix}`)
+  const currentCopy = async (name: string) => {
+    const copy = tailRuntime(name)
+    for (const which of ['analytics', 'analog', 'source'] as const) {
+      for (const suffix of ['', '-wal']) if (fs.existsSync(`${places[which]}${suffix}`)) fs.copyFileSync(`${places[which]}${suffix}`, `${copy.places[which]}${suffix}`)
+    }
+    fs.copyFileSync(places.analytics, copy.places.building)
+    await sql(copy.places.source, 'PRAGMA journal_mode = DELETE') // the source has no -wal
+    return copy
   }
-  fs.copyFileSync(places.analytics, again.places.building)
+  const again = await currentCopy('stockboard-test-tail-current')
   const kept = `${again.places.analytics}.pre-${US_ADJUSTED_PRICE_BASIS}-kept`
   fs.writeFileSync(kept, 'a backup')
+  // Codex 12/30 (#219 round 2): a stale -wal beside the source's second name goes when the source (with no -wal) is copied there.
+  const staleWal = `${again.env.STOCKBOARD_SOURCE_DB_PATH}-wal`
+  fs.writeFileSync(staleWal, 'stale')
   const current = runTail(again)
   assert.equal(current.status, 1, current.out)
   assert.match(current.out, /US adjusted foundation is current/)
@@ -555,6 +589,17 @@ async function testTail(base: string): Promise<void> {
   assert.deepEqual(current.record.steps.slice(2), [{ step: 'foundation: derived_* check, analog index, strict validate, promotion',
     result: 'not practised: this run promoted no new generation (the foundation found it current)' }])
   assert.ok(fs.existsSync(kept) && fs.existsSync(again.places.building), 'nothing removed, nothing promoted')
+  assert.equal(fs.existsSync(staleWal), false, 'the stale -wal went with the copy')
+  // ... and a -wal there that is a link to a file outside stops the practice before the copy, with nothing touched.
+  const linked = await currentCopy('stockboard-test-tail-link')
+  const outsideWal = path.join(folder, 'outside-source-wal')
+  fs.writeFileSync(outsideWal, 'outside')
+  fs.symlinkSync(outsideWal, `${linked.env.STOCKBOARD_SOURCE_DB_PATH}-wal`)
+  const link = runTail(linked)
+  assert.equal(link.status, 1, link.out)
+  assert.match(link.out, /source\.db-wal is not a file of its own: the practice copies nothing there/)
+  assert.equal(fs.readFileSync(outsideWal, 'utf8'), 'outside')
+  assert.equal(fs.existsSync(linked.env.STOCKBOARD_SOURCE_DB_PATH!), false)
 }
 
 async function main(): Promise<void> {
@@ -565,6 +610,7 @@ async function main(): Promise<void> {
   await testEntry(base)
   await testBuildingException(base)
   testPrune()
+  testWeeklyPrune()
   await testTail(base)
   fs.rmSync(folder, { recursive: true, force: true })
   console.log('ok: us-weekly-practice (P2-P8: validate 12 runs, entry 25 runs, no production use; the .building exception 17 runs; F9 prune; P1 the tail)')
