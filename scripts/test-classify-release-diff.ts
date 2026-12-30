@@ -94,6 +94,10 @@ const memberBase = candidate({ 'scripts/run-mod.ts': "import { createRequire } f
 check('a member require with a non-literal name reaches all', 'FULL', ['2'], { 'lib/server/read.ts': 'export const read = () => 4\n' }, [], memberBase)
 const templateBase = candidate({ 'scripts/run-tmpl.ts': "await import(`./fixed`)\n" })
 check('a backtick name still reaches all (as before)', 'FULL', ['2'], { 'lib/server/read.ts': 'export const read = () => 5\n' }, [], templateBase)
+const optionalBase = candidate({ 'scripts/run-opt.ts': "const name = process.argv[2]\nrequire?.(name)\nawait import /* x */ (name)\n" })
+check('an optional call or a comment inside the call still reaches all', 'FULL', ['2'], { 'lib/server/read.ts': 'export const read = () => 7\n' }, [], optionalBase)
+const brokenBase = candidate({ 'scripts/run-broken.ts': "const s = `${a} require(name)\n" }) // 閉じていない ` の中
+check('a file with a syntax error reaches all', 'FULL', ['2'], { 'lib/server/read.ts': 'export const read = () => 8\n' }, [], brokenBase)
 // 本物の道具を scripts に置いても 2 にならない（元のコードでは、この道具の 44 行目のコメントで FULL になった）
 const selfBase = candidate({ 'scripts/classify-release-diff.ts': fs.readFileSync(new URL('./classify-release-diff.ts', import.meta.url), 'utf8') })
 check('the classifier itself is not a non-literal import', 'LIGHT', [], { 'lib/server/read.ts': 'export const read = () => 6\n' }, [], selfBase)

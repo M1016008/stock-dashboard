@@ -93,7 +93,7 @@ const SHAPE_FILES = ['lib/db/schema.ts', 'lib/db/migrate.ts', 'package-lock.json
 // 先が決まらない読み込み（import(x)・require(x)・m.require(x) で、最初の引数が文字の定数でないもの）。文字の正規表現でなく
 // 構文の木で探すので、コメントと文字列の中は数えない（12/30 found-issues 25：道具自身のコメントで、いつも FULL になっていた）
 function hasNonLiteralImport(file: string, text: string): boolean {
-  if (!/\b(?:import|require)\s*\(/.test(text)) return false
+  if (!/\b(?:import|require)\b/.test(text)) return false // require?.(x)・import /* x */ (y) も木で見る（Codex 1 周目）
   let found = false
   const visit = (node: ts.Node): void => {
     if (found) return
@@ -107,7 +107,11 @@ function hasNonLiteralImport(file: string, text: string): boolean {
     }
     ts.forEachChild(node, visit)
   }
-  visit(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS))
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false, file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
+  // 構文の誤りがあると木が読み違えうるので、決まらない側に倒す（前の正規表現は、壊れた文字列の中の require(x) にも当たっていた。Codex 1 周目）
+  const errors = (source as unknown as { parseDiagnostics?: readonly unknown[] }).parseDiagnostics
+  if (!Array.isArray(errors) || errors.length > 0) return true
+  visit(source)
   return found
 }
 
