@@ -70,27 +70,23 @@ interface StageCodeProps {
   summary?: boolean
   /** row のとき、幅いっぱいに広げる（見出しを StagePairs の fill で作り、位置をそろえる表で使う） */
   fill?: boolean
-  /** 比べる前の 6 桁。渡すと、違う桁に黒い枠を付ける（どちらかが不明の桁には付けない） */
-  previous?: StageValues | string | null
   className?: string
 }
 
-export function StageCode({ stages, layout = 'row', size = 'xs', summary = false, fill = false, previous, captionClassName, className }: StageCodeProps) {
+export function StageCode({ stages, layout = 'row', size = 'xs', summary = false, fill = false, captionClassName, className }: StageCodeProps) {
   const values = normalizeStageValues(stages)
-  const before = previous == null ? null : normalizeStageValues(previous)
   if (values.every((value) => value == null)) {
     return <span className={cn('text-[11px] text-[var(--color-text-tertiary)]', className)} aria-label="6ステージ 未計算">—</span>
   }
   const label = stageCodeLabel(values)
   const tag = (index: number) => {
     const value = values[index]
-    const changed = before != null && value != null && before[index] != null && before[index] !== value
     return (
       <StageTag
         key={index}
         stage={value}
         size={size}
-        className={cn(fill && 'w-full', changed && 'outline outline-2 outline-offset-0 outline-[var(--color-text-primary)]') || undefined}
+        className={fill ? 'w-full' : undefined}
         title={`${AXIS_LONG[index]} ${value == null ? '不明' : `${value} ${STAGE_LABELS[value]}`}`}
       />
     )
