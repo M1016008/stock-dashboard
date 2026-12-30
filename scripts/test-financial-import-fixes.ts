@@ -14,6 +14,9 @@ const filing: EdinetDocumentIndexRow = {
 assert.equal(isAnnualSecuritiesReport(filing), true)
 // A withdrawal notice: its parentDocID names the withdrawn filing, its codes are empty.
 assert.equal(isAnnualSecuritiesReport({ docID: 'S1000003', parentDocID: 'S1000001', withdrawalStatus: '1' }), false)
+assert.equal(isAnnualSecuritiesReport({ ...filing, docID: 'S1000003', withdrawalStatus: '1' }), false)
+// A correction (130) of a withdrawn filing is still read: only the status of the row itself counts.
+assert.equal(isAnnualSecuritiesReport({ ...filing, docID: 'S1000002', docTypeCode: '130', parentDocID: 'S1000001' }), true)
 // A withdrawn filing after the spec's daily update (codes emptied, flags '0').
 assert.equal(isAnnualSecuritiesReport({ docID: 'S1000001', withdrawalStatus: '2', docTypeCode: null, xbrlFlag: '0' }), false)
 // A withdrawn filing that still carries its codes: refused by the status itself (before the fix it passed).
