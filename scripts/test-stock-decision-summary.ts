@@ -128,8 +128,9 @@ assert.equal(summarizeMaStructure({
   ma200Angle: rad(-4),
 }), '短期上向き・長期収縮')
 
-const stockDetailSource = readFileSync(
-  new URL('../app/stock/[ticker]/StockDetailClient.tsx', import.meta.url),
+// 2年足の「指標の見方」（S4a から components/stock/tabs/chart/ChartParts.tsx。画面の並びの試験は scripts/test-stock-tabs*.ts）
+const chartPartsSource = readFileSync(
+  new URL('../components/stock/tabs/chart/ChartParts.tsx', import.meta.url),
   'utf8',
 )
 // JP/US 共通のテクニカル表示(現在構造スナップショット・3スコアのバー・表示ヘルパー)
@@ -162,66 +163,6 @@ const ma25mSource = readFileSync(
   'utf8',
 )
 
-const topTabs = stockDetailSource.slice(
-  stockDetailSource.indexOf('function StockDetailTabs'),
-  stockDetailSource.indexOf('function FundamentalWorkspace'),
-)
-const topTabLabels = ['概要', 'チャート・6ステージ', 'ファンダメンタル', 'シナリオ', '類似・比較']
-let previousIndex = -1
-for (const label of topTabLabels) {
-  const index = topTabs.indexOf(`label: '${label}'`)
-  assert.ok(index > previousIndex, `top tab order: ${label}`)
-  previousIndex = index
-}
-assert.equal((topTabs.match(/\{ id: '/g) ?? []).length, 5)
-assert.match(topTabs, /h-11[^\n]+sm:h-9/)
-
-const fundamentalWorkspace = stockDetailSource.slice(
-  stockDetailSource.indexOf('function FundamentalWorkspace'),
-  stockDetailSource.indexOf('function OverviewWorkspace'),
-)
-const fundamentalLabels = ['サマリー', '業績', '財務', 'バリュエーション', '株主還元']
-previousIndex = -1
-for (const label of fundamentalLabels) {
-  const index = fundamentalWorkspace.indexOf(`label: '${label}'`)
-  assert.ok(index > previousIndex, `fundamental tab order: ${label}`)
-  previousIndex = index
-}
-assert.equal((fundamentalWorkspace.match(/\{ id: '/g) ?? []).length, 5)
-assert.match(fundamentalWorkspace, /h-11[^\n]+sm:h-9/)
-assert.doesNotMatch(fundamentalWorkspace, /label: '企業情報'/)
-assert.doesNotMatch(fundamentalWorkspace, /active === 'company'/)
-assert.doesNotMatch(fundamentalWorkspace, /<EarningsCard/, 'earnings dates must not be duplicated in Fundamental')
-
-const overviewRoute = stockDetailSource.slice(
-  stockDetailSource.indexOf("{activeTab === 'overview'"),
-  stockDetailSource.indexOf("{activeTab === 'chart'"),
-)
-assert.match(overviewRoute, /<OverviewWorkspace/)
-const chartWorkspace = stockDetailSource.slice(
-  stockDetailSource.indexOf('function ChartWorkspace'),
-  stockDetailSource.indexOf('function FundamentalWorkspace'),
-)
-// 読み順: 結論+チャート+根拠 → Stage変遷 → 月足MA(Stage変遷の直後) → Physical Momentum → 指標の見方
-const chartOrder = [
-  '<TechnicalChartSnapshot',
-  '<CandlestickChart',
-  '<StageTimeline\n',
-  '<Ma25mMonitorSummary',
-  '<PhysicalMomentumSection',
-  '<TechnicalSnapshotGuide',
-]
-previousIndex = -1
-for (const marker of chartOrder) {
-  const index = chartWorkspace.indexOf(marker)
-  assert.ok(index > previousIndex, `chart workspace order: ${marker}`)
-  previousIndex = index
-}
-assert.match(chartWorkspace, /onSnapshotChange=\{handleStageSnapshot\}/)
-assert.match(chartWorkspace, /onSnapshotChange=\{handleMomentumSnapshot\}/)
-assert.equal((chartWorkspace.match(/<StageTimeline\n/g) ?? []).length, 1, 'Chart workspace must mount StageTimeline once')
-assert.equal((chartWorkspace.match(/<PhysicalMomentumSection/g) ?? []).length, 1, 'Chart workspace must mount PhysicalMomentumSection once')
-assert.equal((chartWorkspace.match(/<CandlestickChart/g) ?? []).length, 1, 'Chart workspace must mount CandlestickChart once')
 const chartStageAxes = technicalSnapshotSource.slice(
   technicalSnapshotSource.indexOf('const CHART_STAGE_AXES'),
   technicalSnapshotSource.indexOf('function useChartHeight'),
@@ -230,9 +171,7 @@ for (const label of ['日A', '日B', '週A', '週B', '月A', '月B']) {
   assert.match(chartStageAxes, new RegExp(`label: '${label}'`))
 }
 // JP のチャートタブは共通の現在構造スナップショットを JP として描く(US との差は market で分岐)
-assert.match(chartWorkspace, /<TechnicalChartSnapshot\s+market="JP"/)
 assert.match(technicalSnapshotSource, /Technical snapshot/)
-assert.match(chartWorkspace, /Price &amp; moving averages/)
 assert.match(technicalSnapshotSource, /formatTechnicalSnapshotDateLabel/)
 assert.match(technicalSnapshotSource, /scoreDate: momentum\.scoreDate/)
 assert.match(technicalSnapshotSource, /maDate: momentum\.maDate/)
@@ -262,9 +201,9 @@ assert.match(
 const technicalSnapshot = [
   technicalSnapshotSource.slice(technicalSnapshotSource.indexOf('function TechnicalChartSnapshot')),
   scoreThresholdBarSource,
-  stockDetailSource.slice(
-    stockDetailSource.indexOf('function TechnicalSnapshotGuide'),
-    stockDetailSource.indexOf('function FundamentalWorkspace'),
+  chartPartsSource.slice(
+    chartPartsSource.indexOf('function TechnicalSnapshotGuide'),
+    chartPartsSource.indexOf('function LedgerItem'),
   ),
 ].join('\n')
 assert.match(technicalSnapshot, /background: value \? STAGE_BG_COLORS\[value\]/)
@@ -325,65 +264,6 @@ assert.doesNotMatch(technicalSnapshot, /xl:row-span-2|xl:grid-rows-\[/, 'The rai
 assert.match(technicalSnapshot, /function MaAngleBar/)
 assert.match(technicalSnapshot, /MA_STRONG_DEG/)
 assert.match(technicalSnapshot, /--color-price-flat/, 'PES uses neutral slate, never up/down colors')
-assert.match(chartWorkspace, /toolbarVariant="segmented"/)
-assert.match(chartWorkspace, /summaryVariant="strip"/)
-assert.match(chartWorkspace, /useChartHeight/)
-assert.doesNotMatch(chartWorkspace, /<PhysicalMaFieldMap|<PhysicalActionPoints/)
-
-const physicalMomentumSection = stockDetailSource.slice(
-  stockDetailSource.indexOf('function PhysicalMomentumSection'),
-  stockDetailSource.indexOf('function PhysicalStateSummary'),
-)
-assert.equal((physicalMomentumSection.match(/\/api\/physical-momentum\//g) ?? []).length, 1)
-assert.equal((physicalMomentumSection.match(/\/api\/stock-physical-plan\//g) ?? []).length, 1)
-assert.match(physicalMomentumSection, /aria-controls="physical-momentum-details"/)
-assert.match(physicalMomentumSection, /aria-expanded=\{mobileDetailsOpen\}/)
-// 運動状態 → 時間軸比較 → PMS推移・内訳 → 観察プラン(モバイルでは折りたたみ)
-const physicalOrder = ['<PhysicalStateSummary', '<PhysicalTimeframeConclusionPanel', '<PhysicalMomentumSparkline', 'id="physical-momentum-details"', '<PhysicalTradePlanCards']
-previousIndex = -1
-for (const marker of physicalOrder) {
-  const index = physicalMomentumSection.indexOf(marker)
-  assert.ok(index > previousIndex, `physical momentum order: ${marker}`)
-  previousIndex = index
-}
-assert.doesNotMatch(physicalMomentumSection, /<PhysicalActionPoints|<PhysicalMaFieldMap/, 'Duplicate boundary and MA blocks were merged into the Technical blocks')
-assert.doesNotMatch(stockDetailSource, /function PhysicalActionPoints|function PhysicalMaFieldMap/)
-assert.doesNotMatch(physicalMomentumSection, /Physical Momentum<\/div>|section-header/, 'Physical Momentum uses the shared section header, not the global gray header bar')
-const physicalStateSummary = stockDetailSource.slice(
-  stockDetailSource.indexOf('function PhysicalStateSummary'),
-  stockDetailSource.indexOf('function PhysicalTimeframeConclusionPanel'),
-)
-assert.match(physicalStateSummary, /運動状態\(日足・20営業日\)/)
-assert.doesNotMatch(physicalStateSummary, /現在の状態|主要指標|MA角度幅/, 'The Physical conclusion must not compete with the Current State hero')
-assert.match(physicalStateSummary, /直近の向き/)
-assert.match(physicalStateSummary, /20日変化/)
-assert.doesNotMatch(physicalStateSummary, /borderLeft/, 'Only the Current State hero carries the colored left rule')
-const physicalPlanCards = stockDetailSource.slice(
-  stockDetailSource.indexOf('function PhysicalTradePlanCards'),
-  stockDetailSource.indexOf('function MaAngleStrip'),
-)
-assert.doesNotMatch(physicalPlanCards, /tone\.background|rgba\(245, 158, 11/, 'Observation plans do not use an amber/tone fill')
-assert.doesNotMatch(physicalPlanCards, /<details|<summary/, 'The plan row toggles candidates inline instead of spending a separate row on a <details> summary')
-assert.match(physicalPlanCards, /aria-expanded=\{open\}/, 'Candidates and verification dates open from a button inside the condition line')
-assert.match(physicalPlanCards, /aria-controls=\{detailsId\}/)
-assert.match(physicalPlanCards, /lg:grid-cols-\[6rem_minmax\(0,1\.5fr\)_minmax\(0,\.9fr\)_minmax\(0,1\.3fr\)\]/, 'Plan rows use one compact 4-column row on wide screens')
-{
-  const planVisible = physicalPlanCards.slice(0, physicalPlanCards.indexOf('{open && ('))
-  assert.doesNotMatch(planVisible, /\{horizon\.suggestion\.stance\}/, 'The stance sentence only repeats the chips and headline; it lives in the expanded detail')
-}
-assert.doesNotMatch(physicalStateSummary, /20日騰落率/, 'The 20-day return lives in the Physical breakdown, not in the state row')
-const physicalSparkline = stockDetailSource.slice(
-  stockDetailSource.indexOf('function PhysicalMomentumSparkline'),
-  stockDetailSource.indexOf('function PhysicalTrendChip'),
-)
-assert.doesNotMatch(physicalSparkline, /label="最新"|label="20日変化"/, 'Latest PMS and the 20-day change are shown once (chart end label / state row)')
-const physicalTimeframePanel = stockDetailSource.slice(
-  stockDetailSource.indexOf('function PhysicalTimeframeConclusionPanel'),
-  stockDetailSource.indexOf('function PhysicalBreakdown'),
-)
-assert.doesNotMatch(physicalTimeframePanel, /grid-cols-\[3\.5rem/, 'The timeframe label column must be wide enough that 短期 / 日足 never breaks mid-word')
-assert.match(physicalTimeframePanel, /sm:contents/, 'Timeframe scores stack with full-width bars on phones and become table columns from sm')
-assert.doesNotMatch(physicalMomentumSection + physicalPlanCards, /text-\[(?:8|9|10)px\]/)
 
 assert.equal((stageTimelineSource.match(/fetch\(`\/api\/stage-history\//g) ?? []).length, 1)
 assert.match(stageTimelineSource, /onSnapshotChange\?\.\(latest \? \{/)
@@ -512,55 +392,9 @@ assert.match(candlestickSource, /summaryVariant = 'cards'/)
 assert.match(candlestickSource, /!compact && summaryVariant === 'cards' && <TimeframeSummaryBar/)
 assert.match(candlestickSource, /showTimeframeSelector && !segmented/, 'Default toolbar still renders every timeframe tab')
 assert.match(candlestickSource, /showAngle=\{effectiveInterval !== 'D'\}/)
-const overview = stockDetailSource.slice(
-  stockDetailSource.indexOf('function OverviewWorkspace'),
-  stockDetailSource.indexOf('function OverviewBasicInfoPanel'),
-)
-const overviewOrder = [
-  '<OverviewBasicInfoPanel',
-  '<StockDecisionSummary',
-  '<FinancialPerformanceTimeline',
-]
-previousIndex = -1
-for (const marker of overviewOrder) {
-  const index = overview.indexOf(marker)
-  assert.ok(index > previousIndex, `overview order: ${marker}`)
-  previousIndex = index
-}
-assert.equal(
-  (overview.match(/fetch\(physicalUrl/g) ?? []).length,
-  1,
-  'Overview must fetch physical momentum exactly once and share it by props',
-)
-assert.ok(
-  overview.indexOf('const requestTimer = window.setTimeout') < overview.indexOf('fetch(physicalUrl'),
-  'Overview physical fetch must wait for direct hash-tab reconciliation',
-)
-assert.match(overview, /hash !== 'overview' && hash !== 'company' && hash !== 'shikiho'/)
-assert.match(overview, /window\.clearTimeout\(requestTimer\)/)
-assert.match(stockDetailSource, /shortTerm\.reading/)
 // 短期/中期の根拠の一文化は JP/US 共通の technical-view に移った(JP はそれを呼んで reading を作る)
-assert.match(stockDetailSource, /shortTermSideReading\('短期', shortSide\)/)
 assert.match(technicalViewSource, /export function shortTermSideReading/)
 assert.match(technicalViewSource, /何が支え、何が逆向き・中立か/)
-const basicInfoCard = stockDetailSource.slice(
-  stockDetailSource.indexOf('function BasicInfoCard'),
-  stockDetailSource.indexOf('function buildBasicDecisionSummary'),
-)
-assert.doesNotMatch(basicInfoCard, /\/api\/physical-momentum/, 'BasicInfoCard must not issue a duplicate physical request')
-// ③ S2：6ステージの最新の 1 行は画面で 1 回読んだ /api/stage-history から（概要のタブは読まない）
-assert.doesNotMatch(basicInfoCard, /fetch\(`\/api\/stage-history/, 'BasicInfoCard must not issue a duplicate stage-history request')
-assert.match(basicInfoCard, /const combinedLoading = summaryLoading \|\| stageLoading \|\| physicalLoading/)
-assert.match(stockDetailSource, /const latestStage = firstScreen\.stage\.status === 'ready' \? firstScreen\.stage\.entries\.at\(-1\) \?\? null : null/)
-const marketSnapshotCard = stockDetailSource.slice(
-  stockDetailSource.indexOf('function MarketSnapshotCard'),
-  stockDetailSource.indexOf('function CurrentOnlyDataNotice'),
-)
-assert.match(marketSnapshotCard, /その他の騰落率・信用残/)
-assert.match(marketSnapshotCard, /aria-expanded=\{mobileExpanded\}/)
-assert.match(marketSnapshotCard, /sm:block/)
-assert.equal((marketSnapshotCard.match(/<PerformanceCard ticker=\{ticker\}/g) ?? []).length, 1, 'Market snapshot must mount PerformanceCard once')
-assert.match(marketSnapshotCard, /mobileExpanded=\{mobileExpanded\}/)
 const performanceSource = readFileSync(
   new URL('../components/stock/PerformanceCard.tsx', import.meta.url),
   'utf8',
@@ -568,58 +402,6 @@ const performanceSource = readFileSync(
 assert.match(performanceSource, /mobilePrimary = index === 0 \|\| index === 2/)
 assert.match(performanceSource, /mobileExpanded \? '' : 'hidden sm:block'/)
 
-const overviewBasicInfo = stockDetailSource.slice(
-  stockDetailSource.indexOf('function OverviewBasicInfoPanel'),
-  stockDetailSource.indexOf('function OverviewCompanyDetails'),
-)
-assert.match(overviewBasicInfo, /id="company-basic-info"/)
-assert.match(overviewBasicInfo, /<ShikihoOverviewSection/)
-assert.match(overviewBasicInfo, /<OverviewCompanyDetails/)
-assert.match(overviewBasicInfo, /<EarningsCard ticker=\{ticker\} compact/)
-assert.doesNotMatch(overviewBasicInfo, /<StockClassificationBar/)
-assert.match(overviewBasicInfo, /data-overview-basic-grid/)
-assert.match(overviewBasicInfo, /className="grid items-start gap-x-4 gap-y-3/)
-assert.match(overviewBasicInfo, /marketSnapshot=\{\(/)
-assert.match(stockDetailSource, /<CompanyInformationDetail ticker=\{ticker\} analysisDate=\{analysisDate\} \/>/)
-assert.match(stockDetailSource, /会社四季報の数字と記事は現在情報のため/)
-
-assert.match(basicInfoCard, /className=\{embedded \? 'contents' : 'card'\}/)
-assert.match(basicInfoCard, /data-overview-signal-row/)
-const signalDisclosure = basicInfoCard.slice(basicInfoCard.indexOf('<SheetRow label="根拠と条件"'))
-assert.ok(basicInfoCard.includes('<SheetRow label="根拠と条件"'), 'Evidence and conditions live in one sheet row')
-assert.match(signalDisclosure, /aria-expanded=\{showSignalDetails\}/)
-assert.match(signalDisclosure, /aria-controls=\{signalDetailsId\}/)
-assert.match(signalDisclosure, /id=\{signalDetailsId\} hidden=\{!showSignalDetails\}/)
-assert.match(signalDisclosure, /shortTerm\.sides\.map/, 'Short/mid evidence keeps every side')
-assert.match(signalDisclosure, /aria-label="見方が変わる条件"/)
-assert.match(signalDisclosure, /<ConditionList conditions=\{changeConditions\} \/>/)
-assert.match(signalDisclosure, /<ConditionList conditions=\{shortTerm\.conditions\} \/>/)
-const marginInfoCard = stockDetailSource.slice(
-  stockDetailSource.indexOf('function MarginInfoCard'),
-  stockDetailSource.indexOf('const marketSnapshotCardStyle'),
-)
-assert.match(marginInfoCard, /data-margin-info/)
-assert.match(marginInfoCard, /grid-cols-1[^\"]+sm:grid-cols-2/)
-assert.doesNotMatch(marginInfoCard, /min-h-|h-full|flex-grow|gridTemplateColumns/)
-for (const label of ['基準週', '信用倍率', '買残', '売残', '買残増減', '売残増減']) {
-  assert.match(marginInfoCard, new RegExp(`label="${label}"`))
-}
-
-// ③ S1：上の帯は「銘柄の概要」のカード（components/stock/StockSummaryCard.tsx）に。固定の帯はタブと細い 1 行（Q5）
-const stockHeader = stockDetailSource.slice(
-  stockDetailSource.indexOf('<StockSummaryCard'),
-  stockDetailSource.indexOf('<HistoricalAnalysisModeBar'),
-)
-assert.ok(stockHeader.indexOf('<StockSummaryCard') < stockHeader.indexOf('<div className="stock-detail-sticky'), 'カードは固定の帯の上（固定しない）')
-assert.match(stockHeader, /onOutOfViewChange=\{setSummaryOutOfView\}/)
-assert.match(stockHeader, /shikiho=\{shikihoInfo\?\.profile \?\? null\}/)
-assert.match(stockHeader, /quote=\{displayedQuote\}/)
-const stickyBar = stockHeader.slice(stockHeader.indexOf('<div className="stock-detail-sticky'))
-assert.match(stickyBar, /\{summaryOutOfView && \(/)
-assert.match(stickyBar, /hidden h-9 shrink-0 items-center gap-2 min-\[1440px\]:flex/, '細い 1 行はタブと同じ行・同じ高さ（帯が固定される 1440 以上だけ）')
-assert.ok(stickyBar.indexOf('data-stock-compact-identity') < stickyBar.indexOf('<StockDetailTabs'), '細い 1 行はタブの左')
-assert.match(stickyBar, /\{analysisDate && \([\s\S]*?過去終値 \{displayedQuote\?\.priceDate \?\? analysisDate\}/, '過去の日は細い 1 行にも過去の印')
-assert.doesNotMatch(stockDetailSource, /function StockHeaderClassifications|<PriceDisplay/)
 const summaryCardSource = readFileSync(new URL('../components/stock/StockSummaryCard.tsx', import.meta.url), 'utf8')
 assert.doesNotMatch(summaryCardSource, />個別銘柄<\/p>/, '「個別銘柄」の小見出しは出さない（オーナー 12/30）')
 for (const label of ['17業種', '33業種', '60分類']) assert.match(summaryCardSource, new RegExp(`label: '${label}'`))
@@ -649,7 +431,6 @@ const firstScreenSource = readFileSync(new URL('../components/stock/StockChartSt
 assert.match(firstScreenSource, /period: '2y', meta: '1', calendar: '1'/)
 assert.match(firstScreenSource, /if \(analysisDate\) historyParams\.set\('asOfDate', analysisDate\)/, '過去の日はその日までの値で数える')
 assert.doesNotMatch(summaryCardSource, /fetch\(/)
-assert.match(stockHeader, /history=\{firstScreen\.history\}\n\s+historyFailed=\{firstScreen\.historyFailed\}/)
 assert.match(summaryCardSource, /analysisDate \? '—' : formatLargeJp\(quote\?\.marketCap\)/, '過去の日の時価総額は今の株数で作らない')
 assert.match(summaryCardSource, /特色・連結事業は現在情報のため、過去の日では表示していません/)
 assert.match(summaryCardSource, /出典：会社四季報/)
@@ -672,36 +453,14 @@ assert.match(watchlistButtonSource, /withLabel \? 'min-h-11 [^']*sm:min-h-8' : u
 assert.match(watchlistButtonSource, /\{withLabel && <span aria-hidden="true">\{active \? '監視中' : '監視に追加'\}<\/span>\}/)
 // 読み上げの名前に見える字を入れる（WCAG 2.5.3。Codex 前の見直し 12/30）。字の無い星だけの形は前のまま
 assert.match(watchlistButtonSource, /aria-label=\{withLabel\s+\? `\$\{active \? '監視中' : '監視に追加'\}（\$\{market\} \$\{normalizedTicker\}）`\s+: `\$\{market\} \$\{normalizedTicker\}を\$\{active \? 'ウォッチリストから削除' : 'ウォッチリストに追加'\}`\}/)
-const shikihoOverview = stockDetailSource.slice(
-  stockDetailSource.indexOf('function ShikihoOverviewSection'),
-  stockDetailSource.indexOf('function ShikihoArticle'),
-)
-assert.doesNotMatch(shikihoOverview, /profile\.companyFeature|profile\.consolidatedBusiness/, '特色・連結事業は上のカードだけ（重ねて出さない）')
-assert.doesNotMatch(shikihoOverview, /<details|<summary/)
-assert.doesNotMatch(shikihoOverview, /四季報の指標・記事を見る/)
-assert.doesNotMatch(shikihoOverview, /clampLines=\{3\}/)
-for (const label of ['四季報サマリー', '業績展望・注目点', '収録号', '発売日']) {
-  assert.match(shikihoOverview, new RegExp(label))
-}
-assert.doesNotMatch(shikihoOverview, /index="0\d"/, 'Shikiho sections read by headings and rules, not ordinal numbers')
-
-for (const legacyHash of ['performance', 'financial', 'valuation', 'returns']) {
-  assert.match(stockDetailSource, new RegExp(`hash === '${legacyHash}'`))
-}
-assert.match(stockDetailSource, /hash === 'company' \|\| hash === 'shikiho'/)
-assert.match(stockDetailSource, /hash === 'shikiho'/)
-assert.match(stockDetailSource, /legacyQueryTab === 'company'/)
-assert.match(stockDetailSource, /url\.hash = 'overview'/)
-assert.match(stockDetailSource, /getElementById\('company-basic-info'\)/)
 
 const stageLabels = ['日A', '日B', '週A', '週B', '月A', '月B']
-// 6軸の並びは JP/US 共通の STAGE_KEYS(JP の StageRibbon もこれを使う)
-assert.match(stockDetailSource, /STAGE_KEYS\.slice\(start, start \+ 2\)/)
+// 6軸の並びは JP/US 共通の STAGE_KEYS
 const stageKeys = technicalViewSource.slice(
   technicalViewSource.indexOf('export const STAGE_KEYS'),
   technicalViewSource.indexOf('export const STAGE_TIMEFRAME_LABELS'),
 )
-previousIndex = -1
+let previousIndex = -1
 for (const label of stageLabels) {
   const index = stageKeys.indexOf(`label: '${label}'`)
   assert.ok(index > previousIndex, `stage order: ${label}`)
@@ -714,7 +473,7 @@ assert.match(summarySource, /33業種の構造順位/)
 assert.match(summarySource, /\$\{data\.sector\.rank\} \/ \$\{data\.sector\.totalGroups\}区分/)
 assert.match(summarySource, /6軸Stage 70% \+ MA方向 30%/)
 assert.match(summarySource, /順位はその他を含む全区分/)
-assert.match(summarySource, /if \(variant === 'overview'\) \{\s+getJson<StockSectorContextResult>\(urls\.sector/)
+assert.match(summarySource, /if \(readsSector\) \{\s+getJson<StockSectorContextResult>\(urls\.sector/)
 assert.equal((summarySource.match(/urls\.sector/g) ?? []).length, 1, 'sector context must be fetched exactly once')
 assert.match(summarySource, /sectorAvailability: 'error'/)
 assert.match(summarySource, /33業種平均との差/)
@@ -726,9 +485,5 @@ assert.match(analysisVisualsSource, /-2\.5から\+2\.5のZスコア目盛り/)
 assert.match(analysisVisualsSource, /export function PeerPositionRow/)
 assert.match(analysisVisualsSource, /export function BoundedMeter/)
 assert.doesNotMatch(analysisVisualsSource, /StageAlignmentBar/)
-assert.doesNotMatch(stockDetailSource.slice(
-  stockDetailSource.indexOf('const basicStageCellTextStyle'),
-  stockDetailSource.indexOf('const basicMutedTextStyle'),
-), /textOverflow|ellipsis|overflow: 'hidden'/)
 
 console.log('stock decision summary tests passed')

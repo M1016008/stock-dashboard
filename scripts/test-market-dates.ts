@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'

@@ -98,6 +98,12 @@ const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.ur
 const panels = read('components/stock/StockChartStagePanels.tsx')
 const bandSource = read('components/stock/DailyStageBand.tsx')
 const client = read('app/stock/[ticker]/StockDetailClient.tsx')
+// S4a からタブの帯・2年足・財務は components/stock/tabs/ の別のファイル（S4 計画 2-5）
+const nav = read('components/stock/tabs/StockTabsNav.tsx')
+const chartTab = read('components/stock/tabs/ChartTab.tsx')
+const fundamentalTab = read('components/stock/tabs/FundamentalTab.tsx')
+const tabSources = ['SmaTab', 'ChartTab', 'MlTab', 'SimilarTab', 'HoldersTab', 'EarningsTab', 'FundamentalTab', 'useStockTabData']
+  .map((file) => read(`components/stock/tabs/${file}.ts${file.startsWith('use') ? '' : 'x'}`))
 const chart = read('components/charts/CandlestickChart.tsx')
 assert.equal((panels.match(/fetch\(`\/api\/history\//g) ?? []).length, 1, '/api/history は 1 回')
 assert.equal((panels.match(/fetch\(`\/api\/stage-history\//g) ?? []).length, 1, '/api/stage-history は 1 回')
@@ -115,9 +121,11 @@ assert.match(panels, /const \{ signal \} = controller\n(?:\s+\/\/.*\n)?\s+setHis
 assert.doesNotMatch(panels, /setHistory\(null\)|setStage\(\{ status: 'loading' \}\)/, 'effect で空にする形に戻さない')
 assert.match(panels, /useEffect\(\(\) => setLayout\(null\), \[history\]\)/, '日付を変えたら前のチャートの位置で帯を描かない')
 assert.match(panels, /layout=\{history && history\.rows\.length > 0 \? layout : null\}/, '値動きが無い日は帯を描かない')
-assert.match(client, /target\?\.focus\(\{ preventScroll: true \}\)/, '「すべて見る」は読み上げの位置も変遷へ')
-assert.match(client, /<div id="stage-timeline" tabIndex=\{-1\}/)
-assert.doesNotMatch(client, /fetch\(`\/api\/(stage-history|history)\//, '画面は自分で読まない（前は概要のタブが count=1 で読んでいた）')
+assert.match(chartTab, /target\?\.focus\(\{ preventScroll: true \}\)/, '「すべて見る」は読み上げの位置も変遷へ')
+assert.match(chartTab, /<div id="stage-timeline" tabIndex=\{-1\}/)
+for (const source of [client, ...tabSources]) {
+  assert.doesNotMatch(source, /fetch\(`\/api\/(stage-history|history)\//, '画面は自分で読まない（前は概要のタブが count=1 で読んでいた）')
+}
 assert.doesNotMatch(read('components/stock/StockSummaryCard.tsx'), /fetch\(/, 'カードは渡された値だけ')
 // 並び：携帯は結論 1 行 → チャート → 6ステージの残り。広い画面は横に並べて高さをそろえる
 const order = ['data-stage-conclusion', '<ChartPanel', '<SixStagePanel'].map((marker) => panels.indexOf(marker))
@@ -172,22 +180,28 @@ assert.doesNotMatch(panels, /border-\[var\(--color-border-default\)\] px-3 py-2\
 assert.match(panels, /週・月は形成途中の足を含む（暫定）/)
 assert.match(panels, /黒枠＝変化した桁/)
 assert.match(panels, /営業日\{run\.truncated \? '以上' : ''\} 継続中/)
-assert.match(client, /onShowAllStages=\{\(\) => \{\n\s+selectTab\('chart'\)\n\s+setStageTimelineFocus\(true\)/)
-assert.match(client, /<div id="stage-timeline"[^>]*>\n\s+<StageTimeline\n/, 'StageTimeline は消さずに印を付ける')
-assert.match(client, /const target = document\.getElementById\('stage-timeline'\)\n\s+target\?\.scrollIntoView\(\{ block: 'start' \}\)/)
+// 「すべて見る」は 2年足を開いてステージの変遷へ（オーナー B2 12/30）
+assert.match(client, /onShowAllStages=\{\(\) => \{\n\s+selectTab\('chart'\)\n\s+setTabFocus\('stage-timeline'\)/)
+assert.match(chartTab, /<div id="stage-timeline"[^>]*>\n\s+<StageTimeline\n/, 'StageTimeline は消さずに印を付ける')
+assert.match(chartTab, /if \(focus !== 'stage-timeline'\) return\n\s+const target = document\.getElementById\('stage-timeline'\)\n\s+target\?\.scrollIntoView\(\{ block: 'start' \}\)/)
+assert.match(chartTab, /if \(stageSnapshot\.status !== 'loading'\) onFocused\(\)\n\s+\}, \[focus, onFocused, stageSnapshot\.status\]\)/, '変遷を読み終えるまで動かし直す')
 // 開いたときはタブを横にだけ動かす（scrollIntoView の block: 'nearest' は携帯で開いたときにページを下げていた）。
 // タブが変わったときだけ、今までどおり縦にも動かす（下の方のリンクから移っても新しいタブの頭が見える）
-assert.doesNotMatch(client, /activeTabRef\.current\?\.scrollIntoView/)
+for (const source of [client, nav, fundamentalTab]) assert.doesNotMatch(source, /activeTabRef\.current\?\.scrollIntoView/)
 // 開いたときの URL のハッシュ（#financial・#chart など、ほかの画面からのリンク）でも縦に動かさない
-assert.equal(client.match(/const activeTabRef = useActiveTabInView\(active, revealOnChange\)/g)?.length, 2, '個別銘柄とファンダメンタルの 2 つのタブ')
-assert.match(client, /if \(changed && revealOnChange\.current\) \{\n\s+tab\?\.scrollIntoView\(\{ behavior: 'auto', block: 'nearest', inline: 'center' \}\)\n\s+return\n\s+\}/)
-assert.equal(client.match(/revealOnChange=\{revealTabRef\}/g)?.length, 2)
+assert.equal(nav.match(/const activeTabRef = useActiveTabInView\(active, revealOnChange\)/g)?.length, 1, '個別銘柄のタブ')
+assert.equal(fundamentalTab.match(/const activeTabRef = useActiveTabInView\(active, revealOnChange\)/g)?.length, 1, 'ファンダメンタルのタブ')
+assert.match(fundamentalTab, /import \{ useActiveTabInView \} from '@\/components\/stock\/tabs\/StockTabsNav'/, '同じ関数を使う')
+assert.match(nav, /if \(changed && revealOnChange\.current\) \{\n\s+tab\?\.scrollIntoView\(\{ behavior: 'auto', block: 'nearest', inline: 'center' \}\)\n\s+return\n\s+\}/)
+assert.equal(client.match(/revealOnChange=\{revealTabRef\}/g)?.length, 1)
+assert.equal(client.match(/revealOnChange: revealTabRef,/g)?.length, 1, '財務のタブへは ctx で渡す')
+assert.match(fundamentalTab, /revealOnChange=\{ctx\.revealOnChange\}/)
 // 縦に動かしてよくなるのは、タブを押した・画面の中でタブを選んだ・ハッシュが変わった（リンク・戻る進む）ときだけ。最初の readTab() では立てない
-assert.match(client, /const selectTab = \(tab: StockDetailTab\) => \{\n\s+revealTabRef\.current = true/)
+assert.match(client, /const selectTab = \(tab: StockTabId, subTab: FundamentalTab = 'summary'\) => \{\n\s+revealTabRef\.current = true/)
 assert.match(client, /const selectFundamentalTab = \(tab: FundamentalTab\) => \{\n\s+revealTabRef\.current = true/)
 assert.match(client, /const onHashChange = \(\) => \{\n\s+revealTabRef\.current = true\n\s+readTab\(\)\n\s+\}\n\s+window\.addEventListener\('hashchange', onHashChange\)/)
 assert.equal(client.match(/revealTabRef\.current = true/g)?.length, 3)
-assert.match(client, /strip\.scrollTo\(\{ left: strip\.scrollLeft \+ offset - \(strip\.clientWidth - tab\.offsetWidth\) \/ 2, behavior: 'auto' \}\)/)
+assert.match(nav, /strip\.scrollTo\(\{ left: strip\.scrollLeft \+ offset - \(strip\.clientWidth - tab\.offsetWidth\) \/ 2, behavior: 'auto' \}\)/)
 // 最初の画面はカードの下、固定の帯（タブ）の上
 assert.ok(client.indexOf('<StockSummaryCard') < client.indexOf('<StockChartStagePanels') && client.indexOf('<StockChartStagePanels') < client.indexOf('<div className="stock-detail-sticky'))
 

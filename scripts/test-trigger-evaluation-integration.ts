@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { NextRequest } from 'next/server'
 import { POST as evaluateRoute } from '@/app/api/trigger-discovery/saved/[id]/evaluate/route'

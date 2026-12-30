@@ -25,6 +25,7 @@ import { applyTwoYearLineScreenerFilter, parseTwoYearLineScreenerQuery } from '@
 import { usScreenerResponse } from '@/lib/server/screener/us'
 import { commodityScreenerResponse } from '@/lib/server/screener/commodity'
 import { EXPLORE_AREA_PARAM } from '@/components/explore/explore-links'
+import { loadScreenerProbabilitiesSafely, withProbabilities } from '@/lib/server/screener/ml-probability'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -1448,9 +1449,12 @@ export async function GET(request: NextRequest) {
         })
       : filtered
     const paged = limit == null ? sorted.slice(offset) : sorted.slice(offset, offset + limit)
+    // 確率 4 列（③ T5b）。一覧の控え（6 時間）の外で、一覧と同じ日付の記録を毎回付ける
+    const probabilities = await loadScreenerProbabilitiesSafely(date)
 
     return NextResponse.json({
-      results: paged,
+      results: withProbabilities(paged, probabilities.byTicker),
+      mlProbability: probabilities.day,
       total: filtered.length,
       universe,
       date,
