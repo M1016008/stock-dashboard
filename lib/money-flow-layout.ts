@@ -187,11 +187,13 @@ export function layoutWithLabels(diagram: Pick<DrawnDiagram, 'nodes' | 'links'>,
 const LINE = 14
 
 /** top: the first line's baseline. leader: where a label moved away from its box points back to (the box's middle). */
-export type LabelSpot = { x: number; top: number; anchor: 'start' | 'middle' | 'end'; leader?: { x: number; y: number } }
+export type LabelSpot = { x: number; top: number; anchor: 'start' | 'middle' | 'end'; leader?: { x: number; y: number }; listed?: true }
 /**
  * Where each label goes: beside its box as the layout says; where it would cover another box or a label put before it
  * (columns close together, as on a balance sheet with 債務超過), on the box's other side or beside it, else moved down
  * until it is clear. The balance sheet's two sides choose first, then the larger boxes.
+ * A label moved down never passes another box (it would read as that box's name, owner 2026-12-31): one that would is
+ * `listed`, drawn in the list under the diagram instead.
  */
 export function placeLabels(nodes: PlacedNode[], nw: number, widthOf: (node: PlacedNode) => number): Map<string, LabelSpot> {
   const spots = new Map<string, LabelSpot>()
@@ -219,6 +221,20 @@ export function placeLabels(nodes: PlacedNode[], nw: number, widthOf: (node: Pla
     let chosen = tries.find((candidate) => !covers(box(candidate, width))) ?? tries[0]
     for (let moves = 0, other = covers(box(chosen, width)); other && moves < nodes.length; moves += 1, other = covers(box(chosen, width))) {
       chosen = { ...chosen, top: other[3] + 11 + 2, leader: { x: placed.x + nw / 2, y: placed.y + placed.height / 2 } }
+    }
+    const passes = (spot: LabelSpot) => {
+      const mine = box(spot, width)
+      return [...rects].some(([id, rect]) => id !== placed.node.id && rect[0] < mine[1] && mine[0] < rect[1]
+        && ((rect[2] >= placed.y + placed.height - 0.5 && rect[3] <= mine[2] + 0.5) || (rect[3] <= placed.y + 0.5 && rect[2] >= mine[3] - 0.5)))
+    }
+    if (chosen.leader && passes(chosen)) {
+      // Moving up instead, under the same rule, before giving the name to the list.
+      let up: LabelSpot = { ...tries[0], leader: { x: placed.x + nw / 2, y: placed.y + placed.height / 2 } }
+      for (let moves = 0, other = covers(box(up, width)); other && moves < nodes.length; moves += 1, other = covers(box(up, width))) {
+        up = { ...up, top: other[2] - LINE - 3 - 2 }
+      }
+      if (up.top - 11 >= 0 && !covers(box(up, width)) && !passes(up)) chosen = up
+      else { spots.set(placed.node.id, { ...chosen, listed: true }); continue }
     }
     spots.set(placed.node.id, chosen)
     boxes.push(box(chosen, width))

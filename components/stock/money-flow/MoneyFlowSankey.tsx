@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useId, useLayoutEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { layoutWithLabels, placeLabels, type DrawnDiagram, type PlacedNode } from '@/lib/money-flow-layout'
 import {
   bandLook, formatYen, labelLines, labelWidth, MONEY_FLOW_LOOK, nodeLooks, screenOrder, type AmountFormat, type FlowMeaning, type NodeLook,
@@ -24,15 +24,18 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
   minWidth?: number
   height?: number
 }) {
-  const box = useRef<HTMLDivElement>(null)
+  // The box is held in state (a callback ref), so the width is taken whenever the box appears, and taken at once
+  // before paint, not only when the ResizeObserver first answers (1440 shots of 12/31 drew 860px in a 1300px box).
+  const [box, setBox] = useState<HTMLDivElement | null>(null)
   const [boxWidth, setBoxWidth] = useState<number>(minWidth ?? MONEY_FLOW_LOOK.desktop.minWidth)
-  useEffect(() => {
-    const element = box.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(([entry]) => setBoxWidth(Math.floor(entry.contentRect.width)))
-    observer.observe(element)
+  useLayoutEffect(() => {
+    if (!box) return
+    setBoxWidth(Math.floor(box.clientWidth))
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(() => setBoxWidth(Math.floor(box.clientWidth)))
+    observer.observe(box)
     return () => observer.disconnect()
-  }, [])
+  }, [box])
   const hatch = `hatch-${useId().replace(/:/g, '')}`
   // A phone's sizes below 640px (⑤'s phone column); the diagram keeps its least width and scrolls sideways.
   const SIZE = boxWidth < 640 ? MONEY_FLOW_LOOK.phone : MONEY_FLOW_LOOK.desktop
@@ -77,10 +80,12 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
   }
   const spots = placeLabels(layout.nodes, nw, (placed) => widthOf(labelLines(placed.node, base, format)))
   // A label moved down past the last box makes the picture taller rather than being cut off.
-  const tall = Math.ceil(Math.max(layout.height, ...[...spots.values()].map((spot) => spot.top + LINE + 8)))
+  const tall = Math.ceil(Math.max(layout.height, ...[...spots.values()].filter((spot) => !spot.listed).map((spot) => spot.top + LINE + 8)))
+  // Names that would sit past another box (lib/money-flow-layout.ts placeLabels) go to a list under the diagram.
+  const listed = layout.nodes.filter((placed) => spots.get(placed.node.id)?.listed)
   const text = (placed: PlacedNode) => {
     const spot = spots.get(placed.node.id)
-    if (!spot) return null
+    if (!spot || spot.listed) return null
     const [name, amount] = labelLines(placed.node, base, format)
     const { x, top, anchor, leader } = spot
     return (
@@ -95,7 +100,7 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
   }
 
   return (
-    <div ref={box} className="overflow-x-auto" onKeyDown={(event) => keys(event)}>
+    <div ref={setBox} className="overflow-x-auto" onKeyDown={(event) => keys(event)}>
       {boxWidth < least && <p className="sticky left-0 mb-1 text-[11px] text-[var(--color-text-tertiary)]">図は横に動かすと全体が見えます（文字は縮めていません）</p>}
       <svg width={layout.width} height={tall} viewBox={`0 0 ${layout.width} ${tall}`} role="group" aria-label={title}
         style={{ display: 'block', fontFamily: 'Inter, "Noto Sans JP", sans-serif' }}>
@@ -135,6 +140,23 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
           )
         })}
       </svg>
+      {listed.length > 0 && (
+        <p className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.small }}>
+          名前を図に置けなかった項目（押すと図の棒が濃く残ります）：
+          {listed.map((placed, index) => {
+            const [name, amount] = labelLines(placed.node, base, format)
+            return (
+              <span key={placed.node.id}>{index > 0 ? '、' : ''}
+                <button type="button" aria-pressed={selected === placed.node.id} onClick={() => choose(placed.node.id)}
+                  className="underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2"
+                  style={selected === placed.node.id ? { color: INK.selected } : undefined}>
+                  <span style={{ color: selected === placed.node.id ? INK.selected : INK.name }}>{name}</span> <span className="tabular-nums" style={{ color: INK.amount }}>{amount}</span>
+                </button>
+              </span>
+            )
+          })}
+        </p>
+      )}
       {diagram.aside.length > 0 && (
         <p className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.small }}>
           図に帯で描かない項目（押すと説明）：

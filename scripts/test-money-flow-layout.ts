@@ -111,7 +111,7 @@ assert.ok(![...Object.values(MONEY_FLOW_LOOK.color), ...Object.values(MONEY_FLOW
   .some((color) => ['#C62828', '#1565C0'].includes(color.toUpperCase())))
 
 // 1. The 149 filings: every drawn diagram is laid out, and keeps the above; the labels cover no other label or box.
-const placedCount = { diagrams: 0, moved: 0, labels: 0 }
+const placedCount = { diagrams: 0, moved: 0, labels: 0, listed: 0 }
 const covered: string[] = []
 let lowest = 0
 for (const row of rows) {
@@ -128,9 +128,17 @@ for (const row of rows) {
     const boxes = layout.nodes.flatMap((placed) => {
       const spot = spots.get(placed.node.id)
       if (!spot) return []
+      if (spot.listed) { placedCount.listed += 1; return [] }
       const width = labelWidth(labelLines(placed.node, base))
       const left = spot.anchor === 'end' ? spot.x - width : spot.anchor === 'middle' ? spot.x - width / 2 : spot.x
       placedCount.labels += 1
+      // Owner 12/31 (4005・6861 C/F): a label moved down never passes another box on its way.
+      if (spot.leader) {
+        const passed = layout.nodes.find((other) => other !== placed && other.x < left + width && left < other.x + layout.nodeWidth
+          && ((other.y >= placed.y + placed.height - 0.5 && other.y + other.height <= spot.top - 11 + 0.5)
+            || (other.y + other.height <= placed.y + 0.5 && other.y >= spot.top + 17 - 0.5)))
+        assert.ok(!passed, `${where} ${placed.node.id} passes ${passed?.node.id}`)
+      }
       // Above the top or past the bottom, the screen makes the picture taller; nothing is cut off at the top.
       assert.ok(spot.top - 11 >= 0, `${where} ${placed.node.id}`)
       lowest = Math.max(lowest, spot.top + 17)
