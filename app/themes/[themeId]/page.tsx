@@ -38,7 +38,7 @@ function changeTone(value: string | null | undefined): string {
 
 function shortTermTone(label: string | null | undefined): string {
   if (label === '強気優勢') return 'border-[#f0b8b8] bg-[var(--color-price-up-bg)] text-[var(--color-price-up-mid)]'
-  if (label === '好転候補') return 'border-[#f5cfd3] bg-[#fff7f8] text-[var(--color-price-up-mid)]'
+  if (label === '好転候補') return 'border-[rgba(20,184,166,0.3)] bg-[rgba(20,184,166,0.07)] text-[#0f766e]'
   if (label === '下落警戒') return 'border-[#b9d3f0] bg-[var(--color-price-down-bg)] text-[var(--color-price-down-mid)]'
   if (label === '弱含み注意') return 'border-[#cfe0f3] bg-[#f6faff] text-[var(--color-price-down-mid)]'
   return 'border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)]'

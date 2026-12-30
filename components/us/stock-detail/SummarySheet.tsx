@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS } from '@/lib/stage-colors'
 import {
   normalizeStage,
   shortStageLabel,

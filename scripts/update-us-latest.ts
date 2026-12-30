@@ -261,6 +261,7 @@ async function main() {
     try {
       await runNpm('batch:us-universe', {
         US_INCLUDE_INACTIVE: process.env.US_DAILY_INCLUDE_INACTIVE ?? '0',
+        // lib/us-universe-activity.ts counts a sync still running after 60 minutes as stopped: review that when raising this.
         UPDATE_CHILD_TIMEOUT_MINUTES: process.env.US_UNIVERSE_TIMEOUT_MINUTES ?? '30',
       }, heartbeat)
     } catch (error) {
