@@ -859,6 +859,8 @@ function LeadScenarioMatrix({
 }) {
   const tone = scenarioTone(scenario.direction, scenario.probabilityRank)
   const evidence = (hideValidation ? withoutValidation(scenario.evidence) : scenario.evidence).slice(0, 4)
+  // 検証値が無い（判定不能）時はスコアに入っていないので「過去検証を含む」と書かず、元の説明のまま（見直し 12/30）
+  const hideValidationPart = (part: ScenarioScoreBreakdown) => hideValidation && part.key === 'historical_validation' && part.availability === 'available'
   return (
     <article className="border bg-white" style={{ borderColor: tone.border }} aria-label={`最上位シナリオ ${scenario.label}`}>
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-2" style={{ borderColor: tone.border, background: tone.bg }}>
@@ -891,9 +893,9 @@ function LeadScenarioMatrix({
           )}
         </section>
         <section className="min-w-0" aria-label="スコア寄与">
-          <h4 className="mb-1.5 text-[11px] font-black text-[var(--text-secondary)]">スコア寄与 <span className="font-semibold text-[var(--text-muted)]">値/上限{hideValidation && '・過去検証を含む'}</span></h4>
+          <h4 className="mb-1.5 text-[11px] font-black text-[var(--text-secondary)]">スコア寄与 <span className="font-semibold text-[var(--text-muted)]">値/上限{scenario.scoreBreakdown.some(hideValidationPart) && '・過去検証を含む'}</span></h4>
           <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-            {scenario.scoreBreakdown.map((part) => <ScoreRow key={`${scenario.id}-${part.key}`} part={part} detail={hideValidation && part.key === 'historical_validation' ? HIT_RATE_HIDDEN_REASON : part.detail} />)}
+            {scenario.scoreBreakdown.map((part) => <ScoreRow key={`${scenario.id}-${part.key}`} part={part} detail={hideValidationPart(part) ? HIT_RATE_HIDDEN_REASON : part.detail} />)}
           </div>
         </section>
         <section className="min-w-0" aria-label="価格水準">

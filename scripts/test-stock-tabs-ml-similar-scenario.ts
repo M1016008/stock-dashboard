@@ -80,7 +80,7 @@ assert.ok(mlInsights.indexOf('    if (!onSummary) return\n    onSummary(data ? {
 assert.match(mlInsights, /loadSimilars \? loadSimilars\(\) as Promise<Partial<ApiResponse>> : requiredJson<Partial<ApiResponse>>\(`\$\{similarEndpoint\}\?\$\{similarParams\.toString\(\)\}`\)/)
 assert.match(mlInsights, /\}, \[analysisDate, loadSimilars, market, ticker\]\)/)
 
-// 信頼性チェック：日本株の ML予測のタブは特徴量日・学習日・類似候補を外す。銘柄別の過去一致率は今のまま（B6）
+// 信頼性チェック：日本株の ML予測のタブは特徴量日・学習日・類似候補を外す。銘柄別の過去一致率は件数と「参考」を添えて残す（B6、オーナー 12/30）
 {
   const assessment: MlReliabilityAssessment = {
     tone: 'good', label: '架空', summary: '架空の評価', outOfDistribution: false,
@@ -280,8 +280,11 @@ assert.match(slice(projection, 'thesis: [', '].join'), /showSummaryPanels \? sce
   assert.ok(!words.test('上方向のシナリオです。目処は1,200円付近。根拠は物理状態: 上昇、PMS 0.42、PFS 0.31です。'), '検証に触れない文はそのまま')
 }
 // オーナー 12/30：スコア寄与の「過去検証」は棒と点を残し、「過去検証を含む」と小さく書く
-assert.match(projection, /値\/上限\{hideValidation && '・過去検証を含む'\}/)
-assert.match(projection, /detail=\{hideValidation && part\.key === 'historical_validation' \? HIT_RATE_HIDDEN_REASON : part\.detail\}/)
+assert.match(projection, /値\/上限\{scenario\.scoreBreakdown\.some\(hideValidationPart\) && '・過去検証を含む'\}/, '検証値がある時だけ')
+assert.match(projection, /const hideValidationPart = \(part: ScenarioScoreBreakdown\) => hideValidation && part\.key === 'historical_validation' && part\.availability === 'available'/, '判定不能の行は元の説明')
+assert.match(projection, /detail=\{hideValidationPart\(part\) \? HIT_RATE_HIDDEN_REASON : part\.detail\}/)
+// 画面の filter は作る側の根拠の字の先頭「過去検証」に頼る（lib/stock-scenarios/projections.ts）
+assert.match(read('lib/stock-scenarios/projections.ts'), /\? `過去検証 的中\$\{Math\.round/)
 assert.equal((projection.match(/title=\{detail\}/g) ?? []).length, 2, 'ScoreRow の 2 つの形とも')
 // 件数は今の一覧の数（書く形は足さない）
 assert.match(movePeriods, /onCount\?\.\(loading \? null : \{/)
