@@ -1,21 +1,14 @@
-import type { Metadata } from 'next'
+// 「MA 接近 › 条件トリガー」の米国株（/explore/ma?area=us&view=trigger）。もとの /us/trigger-discovery。
 import Link from 'next/link'
 import { PageTitle } from '@/components/layout/PageTitle'
+import { ExploreNav } from '@/components/explore/ExploreNav'
+import { exploreMaViewHref } from '@/components/explore/explore-links'
 import { EmptyState, Notice } from '@/components/ui/EmptyState'
-import { UsAnalysisNav } from '@/components/us/UsAnalysisNav'
+import { UsDataCoverageStrip } from '@/components/us/UsDataCoverageStrip'
 import { fmtCount } from '@/components/us/UsMarketMomentumParts'
 import { getUsTriggerDiscoveryOptions } from '@/lib/server/us-trigger-discovery'
 import type { UsTriggerDiscoveryOptionsResponse } from '@/lib/us-trigger-discovery-contract'
 import { UsTriggerDiscoveryClient } from './UsTriggerDiscoveryClient'
-
-export const metadata: Metadata = {
-  title: 'US条件トリガー — StockBoard',
-  description: '上向きの月足・2週足移動平均へ上から近づく米国株を探し、ミニチャートと6ステージで比較します。',
-}
-
-export const dynamic = 'force-dynamic'
-export const revalidate = 0
-export const fetchCache = 'force-no-store'
 
 function Header({ options }: { options: UsTriggerDiscoveryOptionsResponse | null }) {
   return (
@@ -30,12 +23,13 @@ function Header({ options }: { options: UsTriggerDiscoveryOptionsResponse | null
         </>
       ) : undefined}
     >
-      <UsAnalysisNav current="/us/trigger-discovery" />
+      <ExploreNav tab="ma" area="us" view="trigger" />
+      <UsDataCoverageStrip scope="trigger-discovery" />
     </PageTitle>
   )
 }
 
-export default async function UsTriggerDiscoveryPage() {
+export async function UsTriggerDiscovery() {
   let options: UsTriggerDiscoveryOptionsResponse | null = null
   try {
     options = await getUsTriggerDiscoveryOptions()
@@ -51,7 +45,7 @@ export default async function UsTriggerDiscoveryPage() {
           tone="error"
           role="alert"
           title="US条件トリガーを準備できませんでした"
-          action={<Link href="/us/trigger-discovery" prefetch={false} className="btn" data-size="sm">再読み込み</Link>}
+          action={<Link href={exploreMaViewHref('us', 'trigger')!} prefetch={false} className="btn" data-size="sm">再読み込み</Link>}
         >
           米国株データの最新日と取引所の一覧を取得できませんでした。時間をおいて再読み込みしてください。
         </Notice>
