@@ -14,7 +14,7 @@ import {
   type WatchlistTickerChange,
 } from '@/lib/watchlist-changes'
 import type { MarketCode } from '@/lib/markets'
-import { changedStageCodeAxes } from '@/lib/stage-transition-scanner'
+import { STAGE_CODE_AXES, changedStageCodeAxes } from '@/lib/stage-transition-scanner'
 
 export type WatchlistKindFilter = 'all' | WatchlistChangeKind
 
@@ -145,4 +145,9 @@ export function shortWatchlistDate(date: string | null): string {
 /** 「日A 2→1・週B 3→1」。どちらかが 6 桁でない・変わっていない時は空（U-T1 の lib/today-us-fold.ts と同じ文。後で 1 つにまとめる）。 */
 export function stageMoveText(fromCode: string, toCode: string): string {
   return changedStageCodeAxes(fromCode, toCode).map((axis) => `${axis.label} ${axis.from}→${axis.to}`).join('・')
+}
+
+/** 変わった桁の位置（0 = 日A … 5 = 月B）。StageCode の changed に渡す（③ P4 の lib/today-stage-changes.ts と同じ式）。 */
+export function stageChangedIndexes(fromCode: string, toCode: string): number[] {
+  return changedStageCodeAxes(fromCode, toCode).map((axis) => STAGE_CODE_AXES.findIndex((entry) => entry.key === axis.key))
 }

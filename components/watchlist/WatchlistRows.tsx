@@ -11,6 +11,7 @@ import type { WatchlistChangeKind, WatchlistEarningsTimeBucket } from '@/lib/wat
 import {
   WATCHLIST_KIND_LABELS,
   shortWatchlistDate,
+  stageChangedIndexes,
   stageMoveText,
   type WatchlistKindFilter,
   type WatchlistView,
@@ -99,10 +100,11 @@ function StageCell({ row, compact = false }: { row: WatchlistViewRow; compact?: 
   if (!stage || stage.currentCode == null) return <span className={FAINT}>— <span className="text-[11px]">6ステージが無い</span></span>
   const change = state === 'counted' ? row.decision?.stageChange : null
   const move = change && stage.previousCode ? stageMoveText(stage.previousCode, stage.currentCode) : ''
+  const changed = change && stage.previousCode ? stageChangedIndexes(stage.previousCode, stage.currentCode) : undefined
   return (
     <span className={cn('flex flex-wrap items-center gap-x-1.5 gap-y-0.5', !compact && 'flex-col items-start')}>
       <span className="inline-flex items-center gap-1.5">
-        <StageCode stages={stage.currentCode} previous={change ? stage.previousCode : null} />
+        <StageCode stages={stage.currentCode} changed={changed} />
         {change && change.direction !== 'unchanged' && <DirectionPill direction={change.direction} />}
         {state === 'late' && <span className={PILL_WARN}>遅れ</span>}
         {state !== 'late' && stage.previousCode == null && <span className={SMALL}>比べられない</span>}

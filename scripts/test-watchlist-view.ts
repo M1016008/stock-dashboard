@@ -12,6 +12,7 @@ import {
   comparableChangePercent,
   parseWatchlistKind,
   shortWatchlistDate,
+  stageChangedIndexes,
   stageMoveText,
   summarizeWatchlistConditions,
   watchlistCheckLabel,
@@ -52,6 +53,9 @@ assert.deepEqual(summarizeWatchlistConditions([oldNew], TRADE), { first: oldNew,
 
 assert.equal(stageMoveText('333333', '133333'), '日A 3→1')
 assert.equal(stageMoveText('333333', '333333'), '')
+assert.deepEqual(stageChangedIndexes('333333', '133334'), [0, 5])
+assert.deepEqual(stageChangedIndexes('333333', '333333'), [])
+assert.deepEqual(stageChangedIndexes('3-3333', '133333'), [], '6 桁でない時は付けない')
 assert.equal(shortWatchlistDate('2026-12-29'), '12/29')
 assert.equal(shortWatchlistDate(null), '—')
 
@@ -128,6 +132,7 @@ assert.match(jpHtml, /変わらなかった <span class="font-mono">2<\/span> �
 assert.match(jpHtml, /良くなった/)
 assert.match(jpHtml, /日A 3→1/)
 assert.equal(jpHtml.match(/outline-2/g)?.length, 2, '変わった桁の黒い枠（表と詰めた行で 1 つずつ）')
+assert.equal(jpHtml.match(/、変わった桁 日A"/g)?.length, 2, '変わった桁を読み上げにも出す（③ P4 の StageCode）')
 assert.match(jpHtml, /新しく<\/span> 架空の条件 B/)
 assert.match(jpHtml, /あと <b class="font-mono">3<\/b> 日/)
 assert.match(jpHtml, /取得失敗/)
