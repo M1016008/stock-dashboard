@@ -70,10 +70,37 @@ export async function listEdinetDocuments(date: string): Promise<EdinetDocumentI
   return payload.results ?? []
 }
 
+/** The presentation (表示の順) and Japanese label (日本語の名前) linkbases of a filing, as filed; null when the zip has none. */
+export interface EdinetLinkbases {
+  pre: Uint8Array | null
+  lab: Uint8Array | null
+}
+
+const PUBLIC_XBRL = /XBRL\/PublicDoc\/.*\.xbrl$/i
+// Only the Japanese label file: `_lab-en.xml` does not end in `_lab.xml`.
+const PUBLIC_LINKBASE = /XBRL\/PublicDoc\/.*_(pre|lab)\.xml$/i
+
+/**
+ * The filing's XBRL (the largest one in PublicDoc) and, when asked, the presentation and Japanese label linkbases
+ * that belong to it: those whose name is the XBRL's name with `_pre.xml` or `_lab.xml` in place of `.xbrl`.
+ */
+export function pickEdinetPublicFiles(files: Record<string, Uint8Array>): { xbrlName: string; xbrl: Uint8Array; linkbases: EdinetLinkbases } | null {
+  const xbrl = Object.entries(files).filter(([name]) => PUBLIC_XBRL.test(name))
+    .sort((left, right) => right[1].byteLength - left[1].byteLength)[0]
+  if (!xbrl) return null
+  const stem = xbrl[0].slice(0, -'.xbrl'.length)
+  return {
+    xbrlName: xbrl[0],
+    xbrl: xbrl[1],
+    linkbases: { pre: files[`${stem}_pre.xml`] ?? null, lab: files[`${stem}_lab.xml`] ?? null },
+  }
+}
+
 async function downloadEdinetPublicArchive(
   documentId: string,
   maxArchiveBytes = 80 * 1024 * 1024,
-): Promise<{ xml: string; coverHtml: string | null; archiveDateHint: string | null }> {
+  withLinkbases = false,
+): Promise<{ xml: string; coverHtml: string | null; archiveDateHint: string | null; linkbases: EdinetLinkbases }> {
   const params = new URLSearchParams({ type: '1', 'Subscription-Key': apiKey() })
   const response = await edinetFetch(
     `${API_BASE}/documents/${encodeURIComponent(documentId)}?${params}`,
@@ -84,17 +111,18 @@ async function downloadEdinetPublicArchive(
   const bytes = new Uint8Array(await response.arrayBuffer())
   if (bytes.byteLength > maxArchiveBytes) throw new Error(`EDINET archive too large: ${bytes.byteLength} bytes`)
   const files = unzipSync(bytes, {
-    filter: (file) => /XBRL\/PublicDoc\/.*\.xbrl$/i.test(file.name)
+    filter: (file) => PUBLIC_XBRL.test(file.name)
+      || (withLinkbases && PUBLIC_LINKBASE.test(file.name))
       || /^PublicDoc\/0000000_header\.htm$/i.test(file.name),
   })
-  const xbrl = Object.entries(files).filter(([name]) => /XBRL\/PublicDoc\/.*\.xbrl$/i.test(name))
-    .sort((left, right) => right[1].byteLength - left[1].byteLength)[0]
-  if (!xbrl) throw new Error(`EDINET document ${documentId}: PublicDoc XBRL not found`)
+  const picked = pickEdinetPublicFiles(files)
+  if (!picked) throw new Error(`EDINET document ${documentId}: PublicDoc XBRL not found`)
   const cover = files['PublicDoc/0000000_header.htm']
   return {
-    xml: new TextDecoder('utf-8').decode(xbrl[1]),
+    xml: new TextDecoder('utf-8').decode(picked.xbrl),
     coverHtml: cover ? new TextDecoder('utf-8').decode(cover) : null,
-    archiveDateHint: xbrl[0].match(/_(\d{4}-\d{2}-\d{2})\.xbrl$/i)?.[1] ?? null,
+    archiveDateHint: picked.xbrlName.match(/_(\d{4}-\d{2}-\d{2})\.xbrl$/i)?.[1] ?? null,
+    linkbases: picked.linkbases,
   }
 }
 
@@ -103,6 +131,15 @@ export async function downloadEdinetPublicXbrl(
   maxArchiveBytes = 80 * 1024 * 1024,
 ): Promise<string> {
   return (await downloadEdinetPublicArchive(documentId, maxArchiveBytes)).xml
+}
+
+/** The filing's XBRL with its presentation and Japanese label linkbases, as filed (for the kept copies). */
+export async function downloadEdinetPublicXbrlWithLinkbases(
+  documentId: string,
+  maxArchiveBytes = 80 * 1024 * 1024,
+): Promise<{ xml: string; linkbases: EdinetLinkbases }> {
+  const { xml, linkbases } = await downloadEdinetPublicArchive(documentId, maxArchiveBytes, true)
+  return { xml, linkbases }
 }
 
 export async function downloadEdinetPublicArchiveBytes(
@@ -125,7 +162,8 @@ export async function downloadEdinetPublicXbrlWithCover(
   documentId: string,
   maxArchiveBytes = 80 * 1024 * 1024,
 ): Promise<{ xml: string; coverHtml: string | null; archiveDateHint: string | null }> {
-  return downloadEdinetPublicArchive(documentId, maxArchiveBytes)
+  const { xml, coverHtml, archiveDateHint } = await downloadEdinetPublicArchive(documentId, maxArchiveBytes)
+  return { xml, coverHtml, archiveDateHint }
 }
 
 export function tickerFromEdinetSecurityCode(secCode?: string | null): string | null {
