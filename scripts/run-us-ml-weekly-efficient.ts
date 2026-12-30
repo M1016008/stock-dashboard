@@ -8,6 +8,7 @@ import { MA_SEQUENCE_VERSION } from '@/lib/ml/ma-sequence'
 import { waitForMemoryHeadroom, withMemoryGuardEnv } from '@/lib/system/memory-guard'
 import { resolveConfiguredStoragePath } from '@/lib/storage-paths'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
+import { pruneBackupFamily } from '@/lib/us-weekly-paths'
 import {
   derivedDateProblems, analogPriceProblems, reader, usDerivedRules, usWeeklyPath, usWeeklyShortPathEnabled, verifyUsDerivedRange,
   writeGenerationMeta,
@@ -29,48 +30,11 @@ function nonNegativeInteger(value: string | undefined, fallback: number): number
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback
 }
 
-function isPromotedBackupPrimary(fileName: string, prefix: string): boolean {
-  return (
-    fileName.startsWith(prefix)
-    && !fileName.endsWith('-wal')
-    && !fileName.endsWith('-shm')
-    && !fileName.endsWith('.promoted-shadow-wal')
-    && !fileName.endsWith('.promoted-shadow-shm')
-  )
-}
-
-function pruneBackupFamily(basePath: string, keep: number): { files: number; bytes: number } {
-  const directory = path.dirname(basePath)
-  const prefix = `${path.basename(basePath)}.pre-${US_ADJUSTED_PRICE_BASIS}-`
-  const primaries = fs.readdirSync(directory)
-    .filter((fileName) => isPromotedBackupPrimary(fileName, prefix))
-    .map((fileName) => path.join(directory, fileName))
-    .sort((left, right) => fs.statSync(right).mtimeMs - fs.statSync(left).mtimeMs)
-
-  let files = 0
-  let bytes = 0
-  for (const primary of primaries.slice(keep)) {
-    for (const candidate of [
-      primary,
-      `${primary}-wal`,
-      `${primary}-shm`,
-      `${primary}.promoted-shadow-wal`,
-      `${primary}.promoted-shadow-shm`,
-    ]) {
-      if (!fs.existsSync(candidate)) continue
-      bytes += fs.statSync(candidate).size
-      fs.unlinkSync(candidate)
-      files += 1
-    }
-  }
-  return { files, bytes }
-}
-
 function pruneValidatedPromotedBackups(): void {
   const keep = nonNegativeInteger(process.env.US_PROMOTED_BACKUP_RETENTION, 0)
   const analytics = pruneBackupFamily(usAnalyticsDbPath, keep)
   const analog = pruneBackupFamily(usAnalogDbPath, keep)
-  const files = analytics.files + analog.files
+  const files = analytics.files.length + analog.files.length
   const bytes = analytics.bytes + analog.bytes
   console.log(`US promoted backup prune: keep=${keep}, files=${files}, bytes=${bytes}`)
 }

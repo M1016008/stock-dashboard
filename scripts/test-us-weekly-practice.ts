@@ -1,10 +1,15 @@
 // scripts/test-us-weekly-practice.ts
 //
-// report-15 13-4 の P2〜P8（P1 は最後の部分の段ができてから）。npm run test:us-weekly-practice（隔離した試験の実行）で動かす。
+// report-15 13-4 の P1〜P8。npm run test:us-weekly-practice（隔離した試験の実行）で動かす。
 // - 小さな米国株の分析 DB を作る。表の形は本物の定義から: lib/db/migrate.ts の ensureSchema と、
 //   scripts/build-us-analytics-db.ts:412-429（us_analytics_copy_state・us_analytics_metadata）。値は作ったもの（2 銘柄 × 6 日）。
 // - 「本番の場所」は試験の中の偽物だけ（STOCKBOARD_PRACTICE_TEST_PRODUCTION_PLACES、試験の scope でだけ足せる）。
 //   本当の本番の場所（/Volumes）は、試験の中では stat もしない。
+// - P1（testTail）: 最後の部分の本物のコードを、練習の根（試験の隔離の中の小さな隔離）の固定の場所で通す。
+//   偽の .building は上の DB に、週次の厳しい validate・deterioration・accuracy が読む行を足したもの（表の形は ensureSchema、
+//   値は作ったもの。ステージの軸の名前は lib/queries/us-trade-workbench.ts:330）。derived_* の記録は先に入れておく（② 12/30 の D）:
+//   ml-full-history の直後に記録を書く段（ensure-us-adjusted-foundation.ts:719-724）は通らない（#221 の帳面を待つ）。
+//   偽の DB が小さいので、件数の下限（LOW）・accuracy の期間（5 日だけ）・us-ml-health の合否（US_ML_HEALTH_ALLOW_NON_OK）は緩める。
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -16,7 +21,9 @@ import { ensureSchema } from '@/lib/db/migrate'
 import { assertIsolatedRuntimeEnvironment, createIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
 import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
+import { ML_PHYSICS_FEATURE_SET, ML_PHYSICS_MODEL_TYPE } from '@/lib/backtest/ml-physics'
 import { PRACTICE_ROOT_MARKER } from '@/lib/us-weekly-practice'
+import { pruneBackupFamily } from '@/lib/us-weekly-paths'
 
 // It deletes and rewrites the database at US_ANALYTICS_DB_PATH and a folder beside it: only inside the temporary root of the
 // isolated test runtime, compared by real paths (a link inside the root cannot lead out).
@@ -74,11 +81,11 @@ function fingerprint(file: string): string {
   return `${createHash('sha256').update(fs.readFileSync(file)).digest('hex')} ${fs.statSync(file).mtimeMs} ${companions.join(',')}`
 }
 
-function run(script: string, args: string[], env: Record<string, string | undefined>) {
+function run(script: string, args: string[], env: Record<string, string | undefined>, timeout = 120_000) {
   const merged: NodeJS.ProcessEnv = { ...process.env, ...env }
   for (const name of Object.keys(merged)) if (merged[name] === undefined) delete merged[name]
   const result = spawnSync(path.join(root, 'node_modules', '.bin', 'tsx'), [script, ...args], {
-    cwd: root, env: merged, encoding: 'utf8', timeout: 120_000,
+    cwd: root, env: merged, encoding: 'utf8', timeout,
   })
   return { status: result.status, out: `${result.stdout}\n${result.stderr}` }
 }
@@ -173,7 +180,7 @@ async function testEntry(base: string): Promise<void> {
   let result = practise(practice)
   assert.equal(result.status, 1, result.out)
   assert.match(result.out, new RegExp(`expected date ${D} from the practice entry \\(--expected-date\\); wall clock ${CLOCK}`))
-  assert.match(result.out, /the tail steps are not built in this commit/)
+  assert.match(result.out, /--analytics-db must be the pinned .*: the tail's children read the pinned places/)
   const record = JSON.parse(fs.readFileSync(result.record!, 'utf8'))
   assert.deepEqual([record.expectedDate, record.wallClockDate, record.steps.map((step: { result: string }) => step.result)],
     [D, CLOCK, ['none', `${D}, the .building copy's latest price date`]])
@@ -311,7 +318,7 @@ async function testEntry(base: string): Promise<void> {
   result = practise(practice)
   assert.match(result.out, /live locks in the source copy: us_adjusted_foundation/)
   await sql(practice.source, `UPDATE update_locks SET lease_expires_at = unixepoch() - 1`)
-  assert.match(practise(practice).out, /the tail steps are not built in this commit/)
+  assert.match(practise(practice).out, /--analytics-db must be the pinned/)
 }
 
 /** P8: no production path (weekly, daily, LaunchAgent installers, anything in scripts/ and lib/) uses the practice. */
@@ -328,7 +335,7 @@ function testNoProductionUse(): void {
   walk('lib')
   const practiceFiles = ['lib/us-weekly-practice.ts', 'scripts/practice-us-weekly-tail.ts', 'scripts/test-us-weekly-practice.ts']
   const users = (pattern: RegExp) => files.filter((file) => pattern.test(fs.readFileSync(path.join(root, file), 'utf8'))).sort()
-  assert.deepEqual(users(/practice-entry|PRACTICE_ENTRY_SOURCE/), ['lib/us-weekly-practice.ts', 'scripts/test-us-weekly-practice.ts'])
+  assert.deepEqual(users(/practice-entry|PRACTICE_ENTRY_SOURCE/), practiceFiles.slice().sort())
   assert.deepEqual(users(/practice-us-weekly-tail/).filter((file) => !practiceFiles.includes(file)), [])
   assert.deepEqual(users(/US_ANALYTICS_EXPECTED_DATE/).filter((file) => !practiceFiles.includes(file)), [], 'only the practice gives an expected date')
   assert.ok(users(/['"]weekly-frozen['"]/).filter((file) => !practiceFiles.includes(file)).length <= 1, 'weekly-frozen: the weekly only')
@@ -420,6 +427,97 @@ async function testBuildingException(base: string): Promise<void> {
   ] as const) refused(name, pinnedCase.building, { ...pinnedCase.child, [name]: value }, [pinnedCase.building], name)
 }
 
+/** F9: with the practice root given, a backup that is a link or lies outside it stops the prune before anything goes. */
+function testPrune(): void {
+  const dir = fs.mkdtempSync(path.join(folder, 'prune-'))
+  const base = path.join(dir, 'stockboard-us.db')
+  const backup = (n: number) => `${base}.pre-${US_ADJUSTED_PRICE_BASIS}-${n}`
+  fs.writeFileSync(backup(1), 'a')
+  fs.writeFileSync(`${backup(1)}.promoted-shadow-wal`, 'b')
+  const outsideFile = path.join(folder, 'prune-outside.db')
+  fs.writeFileSync(outsideFile, 'kept')
+  fs.symlinkSync(outsideFile, backup(2))
+  for (const [name, within] of [['a link among the backups', dir], ['a root that does not hold them', path.join(folder, 'elsewhere')]] as const) {
+    assert.throws(() => pruneBackupFamily(base, 0, within), /is not a file of its own under the practice root .*: nothing removed/, name)
+    assert.ok(fs.existsSync(backup(1)) && fs.lstatSync(backup(2)).isSymbolicLink(), `${name}: nothing removed`)
+  }
+  fs.rmSync(backup(2))
+  const removed = pruneBackupFamily(base, 0, dir).files.map((file) => path.basename(file))
+  assert.deepEqual(removed, [path.basename(backup(1)), `${path.basename(backup(1))}.promoted-shadow-wal`])
+  assert.equal(fs.readFileSync(outsideFile, 'utf8'), 'kept')
+}
+
+/** P1: the tail's real code (the foundation, the 4 checks, the prune, the maintenance) on the pinned places of a practice root. */
+async function testTail(base: string): Promise<void> {
+  const dir = path.join(folder, 'stockboard-test-tail')
+  for (const sub of ['data', 'fixtures', 'artifacts', 'storage-incidents', 'home', 'tmp', 'cache']) fs.mkdirSync(path.join(dir, sub), { recursive: true })
+  const env = createIsolatedRuntimeEnvironment('test', dir, process.env)
+  const real = env.STOCKBOARD_ISOLATION_ROOT!
+  fs.writeFileSync(path.join(real, PRACTICE_ROOT_MARKER), JSON.stringify({ createdBy: 'test', root: real }))
+  const places = { analytics: env.US_ANALYTICS_DB_PATH!, building: `${env.US_ANALYTICS_DB_PATH}.${US_ADJUSTED_PRICE_BASIS}.building`,
+    analog: env.ANALOG_US_DB_PATH!, source: env.STOCKBOARD_DB_PATH! }
+  fs.copyFileSync(base, places.analytics) // the generation before: no derived_* records
+  fs.copyFileSync(base, places.building)
+  fs.writeFileSync(places.analog, '')
+  await sql(places.building, `
+    INSERT INTO us_analytics_metadata (key, value) VALUES ('derived_price_basis', '${US_ADJUSTED_PRICE_BASIS}'), ('derived_price_date', '${D}');
+    INSERT INTO model_features (ticker, date) VALUES ('AAPL', '${D}');
+    INSERT INTO pattern_stats (pattern_code, horizon_days, count) VALUES ('P1', 5, 1);
+    INSERT INTO stage_transitions (axis, from_stage, to_stage, count) VALUES ('日A', 1, 2, 1), ('日B', 1, 2, 1), ('週A', 1, 2, 1), ('週B', 1, 2, 1), ('月A', 1, 2, 1), ('月B', 1, 2, 1);
+    INSERT INTO serving_backtest_dates (date, total_tickers, signal_tickers) VALUES ('${D}', 2, 1);
+    INSERT INTO ml_model_evaluations (model_name, model_type, direction, horizon_days, evaluation_date, train_end_date, sample_count, precision_at_50, metrics_json)
+      VALUES ('classic-up-5', 'logistic_regression_v1', 'up', 5, '${D}', '2026-12-16', 10, 0.6, '{}');
+    INSERT INTO ml_physics_status_evaluations (evaluation_id, evaluation_date, feature_set, status_label, target_direction, horizon_days, end_date, sample_count, metrics_json)
+      VALUES ('e1', '${D}', '${ML_PHYSICS_FEATURE_SET}', 'trend', 'up', 5, '${D}', 1, '{}');
+    INSERT INTO ml_models (model_name, model_type, direction, horizon_days, feature_names_json, weights_json, metrics_json) VALUES
+      ('classic-up-5', 'logistic_regression_v1', 'up', 5, '[]', '[]', '{}'), ('classic-down-5', 'logistic_regression_v1', 'down', 5, '[]', '[]', '{}'),
+      ('physics-up-5', '${ML_PHYSICS_MODEL_TYPE}', 'up', 5, '[]', '[]', '{}'), ('physics-down-5', '${ML_PHYSICS_MODEL_TYPE}', 'down', 5, '[]', '[]', '{}'),
+      ('physics-wait-5', '${ML_PHYSICS_MODEL_TYPE}', 'wait', 5, '[]', '[]', '{}');
+    INSERT INTO forward_extrema (ticker, date, horizon_days) VALUES ('AAPL', '2026-12-16', 5);
+    INSERT INTO serving_ml_candidates (as_of_date, direction, rank, ticker, candidate_score, model_name, feature_json, reason_json, explanation_json)
+      VALUES ('${D}', 'up', 1, 'AAPL', 1, 'ma_stage_up_5', '{}', '{}', '{}');`)
+  const source = createClient({ url: `file:${places.source}` })
+  await ensureSchema(source)
+  await source.execute(`INSERT INTO market_data_runs (market, job_type, status, finished_at, payload_json)
+    VALUES ('US', 'us_snapshot_price_basis', 'success', unixepoch(), '{"priceBasis":"${US_ADJUSTED_PRICE_BASIS}"}')`)
+  for (const ticker of ['AAPL', 'MSFT']) {
+    for (const date of DATES) await source.execute({ sql: `INSERT INTO market_ohlcv_daily (market, ticker, date, open, high, low, close, volume, source) VALUES ('US', ?, ?, 50, 51, 49, 50, 1000, 'tiingo')`, args: [ticker, date] })
+  }
+  await source.execute('PRAGMA journal_mode = DELETE')
+  source.close()
+  const args = ['--root', real, '--analytics-db', places.analytics, '--building-db', places.building, '--analog-db', places.analog,
+    '--source-db', places.source, '--expected-date', D, '--record', path.join(real, 'record.json')]
+  // TMPDIR (not pinned) stays the test's own (the socket path limit); the knobs for the small fake are in the header.
+  const result = run('scripts/practice-us-weekly-tail.ts', args, { ...env, ...LOW, TMPDIR: process.env.TMPDIR,
+    ML_ACCURACY_REQUIRED_HORIZONS: '5', US_ML_HEALTH_ALLOW_NON_OK: '1' }, 900_000)
+  assert.equal(result.status, 0, result.out)
+  assert.match(result.out, new RegExp(`us analytics validate: expected date ${D} from the practice entry \\(--expected-date\\); wall clock ${CLOCK}`))
+  const record = JSON.parse(fs.readFileSync(path.join(real, 'record.json'), 'utf8'))
+  assert.equal(record.failure, null)
+  assert.deepEqual(record.steps.map((step: { step: string }) => step.step).slice(2), ['foundation: derived_* check, analog index, strict validate, promotion',
+    'validate', 'deterioration (on the clone)', 'us-ml-health', 'accuracy (on the clone)', 'backups removed', 'US DB maintenance'])
+  const removed = record.steps.find((step: { step: string }) => step.step === 'backups removed').result
+  assert.match(removed, new RegExp(`stockboard-us\\.db\\.pre-${US_ADJUSTED_PRICE_BASIS}-.*analog-us\\.db\\.pre-${US_ADJUSTED_PRICE_BASIS}-`))
+  // The building was promoted, the analog index built and promoted, the backups removed, all under the root.
+  assert.equal(fs.existsSync(places.building), false)
+  assert.deepEqual(fs.readdirSync(path.dirname(places.analytics)).filter((name) => name.includes('.pre-')), [])
+  const one = async (file: string, query: string) => {
+    const client = createClient({ url: `file:${file}` })
+    try { return String((await client.execute(query)).rows[0]?.value ?? '') } finally { client.close() }
+  }
+  assert.equal(await one(places.analytics, `SELECT value FROM us_analytics_metadata WHERE key = 'analog_index_price_date'`), D)
+  assert.equal(await one(places.analog, `SELECT value FROM analog_sequence_meta WHERE key = 'source_date'`), D)
+  // A2: the two checks wrote to the clone, us-ml-health to the promoted generation.
+  const clone = path.join(real, 'practice-checks', 'data', 'stockboard.db')
+  assert.equal(await one(clone, `SELECT COUNT(*) AS value FROM ml_feature_health_checks WHERE check_key LIKE 'model_deterioration.%'`), '1')
+  assert.notEqual(await one(clone, `SELECT COUNT(*) AS value FROM ml_feature_health_checks WHERE check_key LIKE 'accuracy_readiness.%'`), '0')
+  assert.equal(await one(places.analytics, `SELECT COUNT(*) AS value FROM ml_feature_health_checks WHERE check_key LIKE 'accuracy_readiness.%'`), '0')
+  assert.notEqual(await one(places.analytics, `SELECT COUNT(*) AS value FROM ml_feature_health_checks WHERE check_key LIKE 'us_%'`), '0')
+  // B2 and C: the empty .env.local only in the practice's own folder, the source under its second pinned name.
+  assert.equal(fs.readFileSync(path.join(real, 'practice-project', '.env.local'), 'utf8'), '')
+  assert.ok(fs.statSync(env.STOCKBOARD_SOURCE_DB_PATH!).isFile())
+}
+
 async function main(): Promise<void> {
   const base = path.join(folder, 'base.db')
   await buildAnalytics(base)
@@ -427,8 +525,10 @@ async function main(): Promise<void> {
   await testValidate(base)
   await testEntry(base)
   await testBuildingException(base)
+  testPrune()
+  await testTail(base)
   fs.rmSync(folder, { recursive: true, force: true })
-  console.log('ok: us-weekly-practice (P2-P8: validate 12 runs, entry 25 runs, no production use; the .building exception 17 runs; P1 waits for the tail)')
+  console.log('ok: us-weekly-practice (P2-P8: validate 12 runs, entry 25 runs, no production use; the .building exception 17 runs; F9 prune; P1 the tail)')
 }
 
 main().catch((error) => {

@@ -76,12 +76,12 @@ export function checkPracticeRoot(givenRoot: string, env: NodeJS.ProcessEnv = pr
   if (!givenRoot.trim()) throw new Error('no practice root given')
   const root = fs.realpathSync(givenRoot)
   // Codex 12/30 (#219, round 2): a test scope is believed only with the whole isolated test runtime, and only for a root inside
-  // its temporary root (stockboard-test-*). A test scope that is not believed is refused, not taken as development: unset it
+  // its temporary root (stockboard-test-*) or that root itself (P1: the development shape, where the root is the runtime's). A test scope that is not believed is refused, not taken as development: unset it
   // to practise (the development rules, the OWC development area, apply without it).
   let testRoot = false
   if (env.STOCKBOARD_RUNTIME_SCOPE === 'test') {
     const isolationRoot = assertIsolatedRuntimeEnvironment(env) === 'test' ? fs.realpathSync(env.STOCKBOARD_ISOLATION_ROOT ?? '') : ''
-    if (!path.basename(isolationRoot).startsWith('stockboard-test-') || !inside(isolationRoot, root)) {
+    if (!path.basename(isolationRoot).startsWith('stockboard-test-') || (root !== isolationRoot && !inside(isolationRoot, root))) {
       throw new Error(`the practice root ${root} is outside the isolated test root: a test scope is not believed for it`)
     }
     testRoot = true

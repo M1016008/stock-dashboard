@@ -6,11 +6,19 @@
 //     --analog-db <file> --source-db <file> --expected-date YYYY-MM-DD --record <new file>
 // The package.json line runs it in the isolated development runtime with <root> as its root. Every argument is required (no
 // default places). The backups are beside the databases under the root, so there is no --backup-dir (F9).
+// The places are the ones the runtime pins (data/stockboard-us.db, its .building, data/analog-us.db, data/stockboard.db): the
+// tail's children read their places from the pinned settings, and only the two .building copies may differ
+// (lib/runtime/isolation.ts, owner 12/30 ②-9 plan 1).
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
+import path from 'node:path'
 
+import { assertIsolatedRuntimeEnvironment, createIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { expectedLatestUsTradingDate } from '@/lib/server/us-data-freshness'
 import { openExistingGuardedClient } from '@/lib/storage/guarded-libsql-client'
-import { assertUsTradingDate, checkPracticePlaces } from '@/lib/us-weekly-practice'
+import { US_ADJUSTED_PRICE_BASIS } from '@/lib/us-adjusted-ohlcv'
+import { assertUsTradingDate, checkPracticePlaces, PRACTICE_ENTRY_SOURCE } from '@/lib/us-weekly-practice'
+import { pruneBackupFamily } from '@/lib/us-weekly-paths'
 
 const OPTIONS = {
   '--root': 'root', '--analytics-db': 'analytics', '--building-db': 'building', '--analog-db': 'analog', '--source-db': 'source',
@@ -46,6 +54,24 @@ async function rows(file: string, sql: string): Promise<Array<Record<string, unk
   }
 }
 
+/** An APFS clone, as the foundation makes its copies (ensure-us-adjusted-foundation.ts cloneFile); never over a file. */
+function clone(from: string, to: string): void {
+  if (fs.existsSync(to)) throw new Error(`${to} exists; the practice makes its copies only where nothing is`)
+  if (process.platform === 'darwin') execFileSync('/bin/cp', ['-c', from, to], { stdio: 'inherit' })
+  else fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE)
+}
+
+/** `npm run <script>` from the practice's own folder, as the weekly starts its children; the output is shown and returned. */
+function npm(cwd: string, script: string, env: Record<string, string | undefined>): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('npm', ['run', script], { cwd, env: env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'inherit'] })
+    let out = ''
+    child.stdout.on('data', (chunk: Buffer) => { out += chunk; process.stdout.write(chunk) })
+    child.on('error', reject)
+    child.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`npm run ${script} failed: code=${code}`))))
+  })
+}
+
 async function main(): Promise<void> {
   const args = parseArguments(process.argv.slice(2))
   assertUsTradingDate(args.expectedDate)
@@ -69,9 +95,58 @@ async function main(): Promise<void> {
       throw new Error(`--expected-date ${args.expectedDate} is not the latest price date of the .building copy (${copyDate ?? 'none'})`)
     }
     steps.push({ step: 'expected date', result: `${copyDate}, the .building copy's latest price date` })
-    // The tail itself (derived_* records, analog index, strict validate, promotion, the 4 checks, backups, maintenance) is not
-    // here yet: its child steps pass database places by settings that the isolated runtime pins (question to ②).
-    throw new Error('the tail steps are not built in this commit (they cannot run in the isolated runtime as written)')
+    // P1: the tail on the places the isolated runtime pins (13-5).
+    const scope = assertIsolatedRuntimeEnvironment()
+    const suffix = `.${US_ADJUSTED_PRICE_BASIS}.building`
+    const pinned = { analytics: process.env.US_ANALYTICS_DB_PATH!, building: `${process.env.US_ANALYTICS_DB_PATH}${suffix}`,
+      analog: process.env.ANALOG_US_DB_PATH!, source: process.env.STOCKBOARD_DB_PATH! }
+    for (const [name, place] of Object.entries(pinned)) {
+      if (places[name as keyof typeof pinned] !== place) throw new Error(`--${name}-db must be the pinned ${place}: the tail's children read the pinned places`)
+    }
+    // B2 (② 12/30): the children's npm lines load .env.local from where they start; the practice starts them from a folder of
+    // its own under the root, holding the code by links and an empty .env.local. The pinned settings win over the file.
+    const project = path.join(places.root, 'practice-project')
+    fs.mkdirSync(project)
+    for (const entry of ['package.json', 'tsconfig.json', 'node_modules', 'app', 'components', 'lib', 'scripts', 'types']) {
+      fs.symlinkSync(fs.realpathSync(entry), path.join(project, entry))
+    }
+    fs.writeFileSync(path.join(project, '.env.local'), '', { flag: 'wx', mode: 0o600 })
+    // C: the source copy under both pinned names (the foundation reads STOCKBOARD_DB_PATH, us-ml-health STOCKBOARD_SOURCE_DB_PATH;
+    // the weekly gives both the same file).
+    for (const suffix of ['', '-wal']) {
+      if (suffix === '' || fs.existsSync(`${places.source}${suffix}`)) clone(`${places.source}${suffix}`, `${process.env.STOCKBOARD_SOURCE_DB_PATH}${suffix}`)
+    }
+    // npm's update check is off: the runtime's fresh home would make every child ask the registry.
+    const env = { ...process.env, US_ANALYTICS_EXPECTED_DATE: args.expectedDate, US_ANALYTICS_EXPECTED_DATE_SOURCE: PRACTICE_ENTRY_SOURCE,
+      npm_config_update_notifier: 'false' }
+    const step = async (name: string, script: string, extra: Record<string, string | undefined> = {}) => {
+      const out = await npm(project, script, { ...env, ...extra })
+      steps.push({ step: name, result: 'passed' })
+      return out
+    }
+    await step('foundation: derived_* check, analog index, strict validate, promotion', 'batch:us-adjusted-foundation')
+    await step('validate', 'batch:us-analytics-validate')
+    // A2 (② 12/30): the deterioration and accuracy checks read the database the role names, which the runtime pins; they run
+    // in a second runtime under the root on a clone of the promoted generation (their records go to the clone).
+    const checks = path.join(places.root, 'practice-checks')
+    fs.mkdirSync(checks)
+    for (const sub of ['data', 'fixtures', 'artifacts', 'storage-incidents', 'home', 'tmp', 'cache']) fs.mkdirSync(path.join(checks, sub))
+    const checksEnv: Record<string, string | undefined> = { ...createIsolatedRuntimeEnvironment(scope, checks, process.env), TMPDIR: process.env.TMPDIR }
+    for (const suffix of ['', '-wal']) {
+      if (suffix === '' || fs.existsSync(`${places.analytics}${suffix}`)) clone(`${places.analytics}${suffix}`, `${checksEnv.STOCKBOARD_DB_PATH}${suffix}`)
+    }
+    await step('deterioration (on the clone)', 'batch:ml-model-deterioration', { ...checksEnv, ML_MODEL_DETERIORATION_STRICT: '1' })
+    await step('us-ml-health', 'batch:us-ml-health', { US_ML_HEALTH_WRITE: '1' })
+    await step('accuracy (on the clone)', 'batch:ml-accuracy-health', { ...checksEnv, ML_ACCURACY_STRICT: '1' })
+    // F9: the backups removed are checked to be files of their own under the root first; their names go to the record.
+    const keep = Number(process.env.US_PROMOTED_BACKUP_RETENTION ?? 0)
+    const removed = [places.analytics, places.analog].flatMap((base) => pruneBackupFamily(base, Number.isInteger(keep) && keep >= 0 ? keep : 0, places.root).files)
+    steps.push({ step: 'backups removed', result: removed.map((file) => path.basename(file)).join(', ') || 'none' })
+    const maintenance = await step('US DB maintenance', 'db:maintenance', { DB_MAINT_TARGETS: 'us' })
+    if (/"skipped":\s*true/.test(maintenance)) {
+      steps.at(-1)!.result = 'not practised: skipped (another writer)'
+      throw new Error('the US DB maintenance was skipped: not practised')
+    }
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error)
     throw error
