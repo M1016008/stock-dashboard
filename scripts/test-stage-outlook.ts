@@ -2,6 +2,7 @@
 // 合成のデータで確かめる（本番の DB は開かない）。答え合わせには、手順 0（12/20、12/14 の写し）で数えた問い合わせ
 // （報告フォルダ backup-20261213/ssd-read-sql-20261220-m0/b2-outlook.sql）を、期間と除く銘柄だけ定数に替えて使う。
 // 除く銘柄 1663 と期間（2016-11-01〜2022-12-30）は lib/research/discovery-period.ts と計画書 (b) の 2 章に合わせた。
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'

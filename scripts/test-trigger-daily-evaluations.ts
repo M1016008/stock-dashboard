@@ -1,3 +1,4 @@
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'

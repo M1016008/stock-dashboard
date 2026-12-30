@@ -138,11 +138,12 @@ function conditionMargin(condition: ScreeningCondition, value: unknown): { value
 
 function servingSource(row: IntegratedScreeningRow, metric: ScreeningMetricKey): ScreenerReasonItem['source'] {
   const category = SCREENING_METRIC_MAP.get(metric)?.category
-  const sourceDate = category === 'structure' || category === 'margin' ? row.snapshotDate
+  const sourceDate = category === 'structure' || category === 'margin' || category === 'price' ? row.snapshotDate
     : category === 'valuation' ? row.valuationDate
       : null
   return {
-    source: 'stock_screening_serving', sourceMetric: metric, asOf: row.asOf,
+    // 終値は一覧と同じく、読む時に結んだ ohlcv_daily の値（③ T3b）
+    source: category === 'price' ? 'ohlcv_daily' : 'stock_screening_serving', sourceMetric: metric, asOf: row.asOf,
     sourceDate, sourceId: `${row.ticker}:${row.asOf}`,
   }
 }

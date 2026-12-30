@@ -1,6 +1,7 @@
 // 統合スクリーナーで、確定したデータの無い過去の日を選んだときの答え（/api/integrated-screener）。
 // 12/25 の開発の点検で、英語の中身の文が画面にそのまま赤く出て、API は 500 だった。
 // DB は run-isolated-runtime.ts test が作る一時の DB だけを使う。本番の DB は開かない。
+import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'

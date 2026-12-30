@@ -145,7 +145,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "8a9897a01f3308a6e9fa9424f5865456610232da",
+      "git": "d5ac4c6644f69bd422acac42a59599f45ffc3c26",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -253,7 +253,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "0722e26e62f341960ac149f865f8f93036f71558",
+      "git": "28615406972fded0a54407a8a391df2a6983e4dd",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -328,7 +328,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "e0aebc9e3abb8d095f8a4e4accecb05b2ef7585f",
+      "git": "4f6ea2c85e828b054715a7ce73a7ac5306f9f601",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -1254,7 +1254,7 @@
       "remaining": "Current and single-date searches and market-scoped persistence are implemented; period scans using historical classifications remain unavailable.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_OR_HISTORICAL_EVIDENCE",
-      "git": "0722e26e62f341960ac149f865f8f93036f71558",
+      "git": "d5ac4c6644f69bd422acac42a59599f45ffc3c26",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "DATA: effective-dated US classifications are absent.",
       "nextAction": "Retain explicit limitations until classification history is approved.",
