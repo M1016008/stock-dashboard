@@ -33,3 +33,13 @@ export const STAGE_INK: Record<number, string> = {
   5: '#2B3542',
   6: '#5C1010',
 }
+
+// 遷移の向きの色（⑤-33、12/30 オーナー: 改善は赤・悪化は青。個別銘柄の遷移の札と同じ組）。今ある色だけを使う
+// rgb は 'R, G, B'（透明度を付けて使う）。改善＝ステージ 1 の濃い色、大幅改善＝--color-price-up-strong、
+// 悪化＝ステージ 4 の濃い色、大幅悪化＝--color-price-down-strong。据置・不明は lib/hex-stage.ts の灰色のまま
+export const TRANSITION_DIRECTION_COLORS = {
+  improve: { rgb: '198, 40, 40', text: 'var(--color-price-up-mid)' },
+  jump_improve: { rgb: '121, 0, 0', text: 'var(--color-price-up-mid)' },
+  deteriorate: { rgb: '21, 101, 192', text: 'var(--color-price-down-mid)' },
+  jump_deteriorate: { rgb: '0, 51, 110', text: 'var(--color-price-down-mid)' },
+} as const

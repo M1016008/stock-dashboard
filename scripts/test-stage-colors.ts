@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK } from '../lib/stage-colors'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK, TRANSITION_DIRECTION_COLORS } from '../lib/stage-colors'
 
 const css = fs.readFileSync('app/globals.css', 'utf8')
 const token = (name: string) => {
@@ -117,5 +117,63 @@ assert.match(fs.readFileSync('components/screener/JpScreenerClient.tsx', 'utf8')
 const reasons = fs.readFileSync('components/hex/HexSectorSelector.tsx', 'utf8').match(/candidate\.reasons\.slice\(0, 3\)\.map\(\(reason\) => <span key=\{reason\} className="[^"]*"/g) ?? []
 assert.equal(reasons.length, 2)
 for (const reason of reasons) assert.match(reason, /bg-\[var\(--color-surface-subtle\)\] px-1\.5 py-1 text-\[9px\] font-bold text-\[var\(--color-brand-900\)\]"$/)
+
+// 決まりにそろえる（⑤-34、12/30 オーナー）
+// ⑤-31 シナリオは過去の値動きから作る数を出すので、決まり 3 の文を方向の帯の上に 1 つ置く
+assert.match(scenario, /import \{ HistoricalPriceNote \} from '@\/components\/ui\/HistoricalPriceNote'/)
+assert.equal(scenario.match(/<HistoricalPriceNote market=\{market\} \/>/g)?.length, 1)
+assert.match(scenario, /<div style=\{loadedStackStyle\}>\n\s+<HistoricalPriceNote market=\{market\} \/>\n\s+<DirectionSummaryPanel data=\{data\} \/>/)
+// A2 横ばいは決まりの灰色系（帯と凡例 #64748b、箱の見出し #334155）。「見直し」の線と「再計算」の注の橙は横ばいでないので見ない
+const part = (start: string, end: string) => {
+  const from = scenario.indexOf(start)
+  assert.ok(from >= 0, start)
+  return scenario.slice(from, scenario.indexOf(end, from))
+}
+for (const [start, end] of [['function scenarioTone(', '\n}\n'], ['function summaryTone(', '\n}\n'], ['<div style={legendStyle}>', '</div>'], ['function DirectionSummaryPanel(', '\n}\n']]) {
+  assert.doesNotMatch(part(start, end), /#b45309|#f59e0b|245, 158, 11/i, `${start} の横ばいに橙`)
+}
+assert.match(scenario, /return \{ color: `rgba\(107, 114, 128, \$\{opacity\}\)`, bg: 'rgba\(100, 116, 139, 0\.06\)', border: 'rgba\(100, 116, 139, 0\.24\)' \}/)
+assert.match(scenario, /if \(direction === 'range'\) return \{ color: '#334155', bg: 'var\(--surface-muted\)', border: 'var\(--border-subtle\)' \}/)
+assert.match(scenario, /\{ key: 'range', label: '横ばい', value: summary\.totals\.range, color: '#64748b' \}/)
+assert.match(scenario, /background: '#64748b' \}\} \/>横ばい</)
+// A3 凡例の色の印は幅と高さのある四角（前は <i> に背景だけで、画面に出ていなかった）
+const legendMarks = part('<div style={legendStyle}>', '</div>').match(/<i style=\{\{[^}]*\}\} \/>/g) ?? []
+assert.equal(legendMarks.length, 4)
+for (const mark of legendMarks) assert.match(mark, /^<i style=\{\{ \.\.\.legendMarkStyle, background: '#[0-9a-f]{6}' \}\} \/>$/)
+assert.match(scenario, /const legendMarkStyle: CSSProperties = \{\n\s+display: 'inline-block',\n\s+width: 10,\n\s+height: 10,/)
+
+// ⑤-33 A4 遷移の向きは 改善＝赤・悪化＝青（12/30 オーナー）。lib/hex-stage.ts の緑・橙は画面で使わない（定期処理も読むので値は変えない）
+const transitions = fs.readFileSync('components/hex/TransitionMatrixMock.tsx', 'utf8')
+assert.doesNotMatch(transitions, /STAGE_DIRECTION_META\.(improve|deteriorate|jump_improve|jump_deteriorate)\.(rgb|text)/)
+assert.equal(transitions.match(/^    (rgb|text): TRANSITION_DIRECTION_COLORS\.(\w+)\.\1,$/gm)?.length, 8)
+assert.equal(token('color-price-up-strong'), '#790000')
+assert.equal(token('color-price-down-strong'), '#00336e')
+const rgbList = (rgb: number[]) => rgb.join(', ')
+assert.deepEqual(TRANSITION_DIRECTION_COLORS, {
+  improve: { rgb: rgbList(STRONG[1]), text: 'var(--color-price-up-mid)' },
+  jump_improve: { rgb: rgbList(rgbOf(token('color-price-up-strong'))), text: 'var(--color-price-up-mid)' },
+  deteriorate: { rgb: rgbList(STRONG[4]), text: 'var(--color-price-down-mid)' },
+  jump_deteriorate: { rgb: rgbList(rgbOf(token('color-price-down-strong'))), text: 'var(--color-price-down-mid)' },
+})
+// 表のマス：一番濃いマス（地の濃さ 0.50）でも、件数と割合の字（濃い字）と地の差が 4.5 以上（12/30 Codex）
+assert.match(transitions, /const alpha = n > 0 \? 0\.08 \+ intensity \* 0\.42 : 0/)
+assert.match(transitions, /\n\s+color: 'var\(--color-text-primary\)',\n\s+\}\}\n\s+title=\{`\$\{from\}→\$\{to\}/)
+assert.match(transitions, /<span className="mt-1 text-\[10px\]">\{formatPct\(n, total\)\}<\/span>/)
+const overWhite = (rgb: string, alpha: number) => `#${rgb.split(', ').map((v) => Math.round(255 - alpha * (255 - Number(v))).toString(16).padStart(2, '0')).join('')}`
+for (const [name, { rgb }] of Object.entries(TRANSITION_DIRECTION_COLORS)) {
+  assert.ok(contrast(overWhite(rgb, 0.5), token('color-text-primary')) >= 4.5, `遷移の表の一番濃いマスの字 ${name}`)
+}
+const axisChips = fs.readFileSync('components/hex/StageTransitionAxisChips.tsx', 'utf8')
+assert.doesNotMatch(axisChips, /22, 163, 74|#166534|#f0fdf4|37, 99, 235|#1d4ed8/)
+assert.match(axisChips, /improving: \{ background: 'var\(--color-price-up-bg\)', border: 'rgba\(198, 40, 40, 0\.35\)', color: 'var\(--color-price-up-mid\)'/)
+assert.match(axisChips, /deteriorating: \{ background: 'var\(--color-price-down-bg\)', border: 'rgba\(21, 101, 192, 0\.35\)', color: 'var\(--color-price-down-mid\)'/)
+for (const side of ['up', 'down']) assert.ok(contrast(token(`color-price-${side}-bg`), token(`color-price-${side}-mid`)) >= 4.5, `札の字 ${side}`)
+// ⑤-32 A5 上のナビ・日経225 の切り替え・開いたメニューで選んでいる所は赤を使わない（赤は上昇だけ。12/30 オーナー: 案 A 白い地に紺の字）
+const header = fs.readFileSync('components/layout/Header.tsx', 'utf8')
+assert.doesNotMatch(header, /color-market-red/)
+assert.match(header, /active\n\s+\? 'border-white text-\[var\(--color-brand-900\)\]'\n\s+: 'border-\[#b4c9e6\]/, 'ナビのアイコン')
+assert.match(header, /active\n\s+\? 'border-white bg-white text-\[var\(--color-brand-900\)\] shadow-/, 'ナビの項目')
+assert.equal(header.match(/activeUniverse === 'nikkei225'\n\s+\? 'border-\[var\(--color-brand-700\)\] bg-white text-\[var\(--color-brand-700\)\]/g)?.length, 2, '日経225 の切り替え（広い・狭い）')
+assert.match(header, /itemActive\n\s+\? 'border-\[var\(--color-brand-700\)\] bg-\[var\(--color-surface-subtle\)\] text-\[var\(--color-brand-900\)\]'/, 'メニューの今の頁')
 
 console.log('stage-colors tests passed')
