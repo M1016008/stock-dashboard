@@ -23,7 +23,8 @@ export function TodayNo({ n, small = false }: { n: number; small?: boolean }) {
   )
 }
 
-/** 箱の見出し: 番号・題・右に「いつの値・済み」（遅れだけ黄の印、帯と同じ）。help は題の横の「？」（押す・乗せると出る）。
+/** 箱の見出し: 番号・題・右に「いつの値・済み」（遅れだけ黄の印、帯と同じ）。help は題の横の「？」（押すと出る。乗せて開く形は
+ *  焦点が戻った時に開き直してキーボードで抜けられなくなるおそれがあるので使わない。別の agent の見直し 12/30）。
  *  compact は中身がまだ無い箱の 1 行（下の線なし、オーナー 12/30「準備中の箱は小さく 1 行」） */
 export function TodayBoxHead({ n, title, note, item, help, compact = false }: { n: number; title: string; note?: string; item: TodayStatusItem; help?: ReactNode; compact?: boolean }) {
   return (
@@ -42,7 +43,6 @@ export function TodayBoxHead({ n, title, note, item, help, compact = false }: { 
           triggerTitle={`${title}の見方`}
           triggerClassName="h-5 w-5 shrink-0 self-center justify-center rounded-full text-[var(--color-text-tertiary)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-200)]"
           showPatternBadge={false}
-          openOnHover
           className="max-w-[calc(100vw-24px)] text-[11px] leading-5"
         >
           <div className="space-y-1.5 text-[11px] leading-5 text-[var(--color-text-secondary)]">{help}</div>

@@ -66,6 +66,7 @@ assert.match(todayStageNotes(jpCounts, '売買代金 1億円以上', ''), /（�
 assert.match(todayStageNotes(jpCounts, '売買代金 1億円以上', ''), /改善と悪化が混ざった 1 銘柄は「すべて」に出る。下限より少ない・売買代金が無い 1 銘柄は除いた。時価総額が無い 1 銘柄は後ろに並べた。$/)
 assert.match(normal, /<button type="button" aria-label="ステージが変わった銘柄の見方" title="ステージが変わった銘柄の見方"/)
 assert.doesNotMatch(normal, /6桁のどれかが変わった|遷移の画面は改善・悪化を分けずに出す|黒い枠＝/, 'the notes are folded')
+assert.doesNotMatch(readFileSync('components/today/TodayStageBox.tsx', 'utf8'), /openOnHover/, '「？」は押すと出る（乗せて開くと、焦点が戻った時に開き直して抜けられない）')
 assert.match(normal, /<div class="grid grid-cols-1 gap-x-4 gap-y-1\.5 md:grid-cols-2">/, 'the box is full width: improved | worsened side by side')
 assert.doesNotMatch(box(ok(changesOf([]))), /の見方/, 'no help when nothing is listed')
 assert.doesNotMatch(normal, /株でない銘柄など/, 'the stock-only note is US only')
