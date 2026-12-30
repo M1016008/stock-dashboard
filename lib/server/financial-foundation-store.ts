@@ -217,6 +217,16 @@ function metricInsert(metric: CalculatedFinancialMetric, computedAt: number) {
   }
 }
 
+// Runs the delete and the new rows as one libsql batch, which is one transaction: if any statement fails or the run
+// stops in between, the old rows stay (Codex 12/30 on the #196 import).
+export async function replaceCalculatedFinancialMetrics(
+  remove: { sql: string; args: Args },
+  metrics: CalculatedFinancialMetric[],
+  computedAt = Math.floor(Date.now() / 1000),
+): Promise<void> {
+  await execBatch([remove, ...metrics.map((metric) => metricInsert(metric, computedAt))])
+}
+
 export async function upsertCalculatedFinancialMetrics(
   metrics: CalculatedFinancialMetric[],
   computedAt = Math.floor(Date.now() / 1000),
