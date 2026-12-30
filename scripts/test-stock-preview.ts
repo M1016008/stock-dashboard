@@ -115,7 +115,8 @@ async function main() {
   ]
   for (const file of integrationFiles) {
     const source = fs.readFileSync(path.join(process.cwd(), file), 'utf8')
-    assert.match(source, /StockPreviewTrigger/, `${file} must use the shared stock preview trigger`)
+    // RankingStockCell は StockPreviewTrigger を包んだ表の銘柄の欄
+    assert.match(source, /StockPreviewTrigger|<RankingStockCell /, `${file} must use the shared stock preview trigger`)
   }
   // ③ S4a：日本株の個別銘柄のタブは components/stock/tabs/ に分かれた。どのタブも同じ決まり
   const stockDetailFiles = ['app/stock/[ticker]/StockDetailClient.tsx', ...fs.readdirSync(path.join(process.cwd(), 'components/stock/tabs'), { recursive: true })
