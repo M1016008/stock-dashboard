@@ -2,11 +2,13 @@
 // 「今日」① ステージが変わった銘柄（見本 01-today.html の stageSide・stageFoot）。サーバーで描く。
 // 改善・悪化それぞれ件数と 5 件（1・4 に入った銘柄が先、足りない分は細い見出しの下）。黒い枠＝変わった桁。
 
+import { CircleHelp } from 'lucide-react'
 import Link from 'next/link'
 import type { ReactNode } from 'react'
+import { DataPopover } from '@/components/shared/DataPopover'
 import { StageCode } from '@/components/ui/StageCode'
 import { boxStatusText, changeRateClass, formatChangeRate, formatCount, type TodayLoad } from '@/components/today/today-format'
-import type { TodayStageChangeItem, TodayStageChangePick } from '@/lib/today-stage-changes'
+import type { TodayStageChangeItem, TodayStageChangePick, TodayStageChanges } from '@/lib/today-stage-changes'
 import type { TodayStatusItem, TodayStatusMarket } from '@/lib/today-status'
 import type { TurnoverFloor } from '@/lib/turnover-floor'
 import { cn } from '@/lib/util/cn'
@@ -21,15 +23,31 @@ export function TodayNo({ n, small = false }: { n: number; small?: boolean }) {
   )
 }
 
-/** 箱の見出し: 番号・題・右に「いつの値・済み」（遅れだけ黄の印、帯と同じ） */
-export function TodayBoxHead({ n, title, note, item }: { n: number; title: string; note?: string; item: TodayStatusItem }) {
+/** 箱の見出し: 番号・題・右に「いつの値・済み」（遅れだけ黄の印、帯と同じ）。help は題の横の「？」（押す・乗せると出る）。
+ *  compact は中身がまだ無い箱の 1 行（下の線なし、オーナー 12/30「準備中の箱は小さく 1 行」） */
+export function TodayBoxHead({ n, title, note, item, help, compact = false }: { n: number; title: string; note?: string; item: TodayStatusItem; help?: ReactNode; compact?: boolean }) {
   return (
-    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 border-b border-[var(--color-border-default)] pb-1.5">
+    <div className={cn('flex flex-wrap items-baseline gap-x-2 gap-y-0.5', compact ? 'min-w-0 flex-1' : 'border-b border-[var(--color-border-default)] pb-1.5')}>
       <TodayNo n={n} />
       <h2 className="m-0 text-sm font-bold text-[var(--color-text-primary)]">
         {title}
         {note && <span className={cn(MUTED, 'ml-1.5 font-normal')}>{note}</span>}
       </h2>
+      {help && (
+        <DataPopover
+          trigger={<CircleHelp size={13} aria-hidden />}
+          title={`${title}の見方`}
+          align="start"
+          triggerAriaLabel={`${title}の見方`}
+          triggerTitle={`${title}の見方`}
+          triggerClassName="h-5 w-5 shrink-0 self-center justify-center rounded-full text-[var(--color-text-tertiary)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-200)]"
+          showPatternBadge={false}
+          openOnHover
+          className="max-w-[calc(100vw-24px)] text-[11px] leading-5"
+        >
+          <div className="space-y-1.5 text-[11px] leading-5 text-[var(--color-text-secondary)]">{help}</div>
+        </DataPopover>
+      )}
       <span data-status-kind={item.kind} className={cn('ml-auto text-[11px] tabular-nums', item.kind === 'late' ? 'rounded bg-amber-100 px-1.5 text-amber-800' : 'text-[var(--color-text-tertiary)]')}>
         {boxStatusText(item)}
       </span>
@@ -85,6 +103,18 @@ function Empty({ children }: { children: ReactNode }) {
   return <div className="rounded-[6px] border border-dashed border-[var(--color-border-default)] px-2.5 py-3.5 text-center text-[12.5px] text-[var(--color-text-secondary)]">{children}</div>
 }
 
+/** ① の見方（見出しの「？」の中）。数が 0 の注記は出さない */
+export function todayStageNotes(counts: TodayStageChanges['summary']['counts'], floorText: string, filterNote: string): string {
+  return [
+    `前の営業日から 6桁のどれかが変わった銘柄（${floorText}）。改善は 1 に入った銘柄、悪化は 4 に入った銘柄を先に、時価総額の大きい順に 5 件。`,
+    '足りない分はほかの変化で埋める。黒い枠＝変わった桁、週・月は暫定。',
+    counts.mixed > 0 && `改善と悪化が混ざった ${formatCount(counts.mixed)} 銘柄は「すべて」に出る。`,
+    counts.belowFloor > 0 && `下限より少ない・売買代金が無い ${formatCount(counts.belowFloor)} 銘柄は除いた。`,
+    counts.missingMarketCap > 0 && `時価総額が無い ${formatCount(counts.missingMarketCap)} 銘柄は後ろに並べた。`,
+    filterNote,
+  ].filter(Boolean).join('')
+}
+
 export function TodayStageBox({ market, floor, load, item }: { market: TodayStatusMarket; floor: TurnoverFloor; load: TodayLoad; item: TodayStatusItem }) {
   const { changes } = load
   const counts = changes?.summary.counts
@@ -92,6 +122,7 @@ export function TodayStageBox({ market, floor, load, item }: { market: TodayStat
   // 米国株の「株だけ」の口（⑤ の U-T2）で落とした数。数だけ出し、種類ごとには出さない（Claude Code の判断）
   const filterNote = market === 'US' && changes && changes.excludedByFilter > 0 ? `株でない銘柄など ${formatCount(changes.excludedByFilter)} 件を除いた。` : ''
   let body: ReactNode
+  let help: ReactNode = null
   if (load.failed || !changes || !counts) body = <Empty>— 読めなかった</Empty>
   else if (changes.status === 'no_snapshots') body = <Empty>— 6 ステージがまだ無い</Empty>
   else if (changes.status === 'no_previous') body = <Empty>— 比べる前の営業日が無い</Empty>
@@ -104,26 +135,24 @@ export function TodayStageBox({ market, floor, load, item }: { market: TodayStat
     )
   } else {
     const href = todayTransitionsHref(market, floor.min)
-    const notes = [
-      `前の営業日から 6桁のどれかが変わった銘柄（${floorText}）。改善は 1 に入った銘柄、悪化は 4 に入った銘柄を先に、時価総額の大きい順に 5 件。`,
-      '足りない分はほかの変化で埋める。黒い枠＝変わった桁、週・月は暫定。',
-      counts.mixed > 0 && `改善と悪化が混ざった ${formatCount(counts.mixed)} 銘柄は「すべて」に出る。`,
-      counts.belowFloor > 0 && `下限より少ない・売買代金が無い ${formatCount(counts.belowFloor)} 銘柄は除いた。`,
-      counts.missingMarketCap > 0 && `時価総額が無い ${formatCount(counts.missingMarketCap)} 銘柄は後ろに並べた。`,
-      filterNote,
-    ].filter(Boolean).join('')
-    body = (
+    const notes = todayStageNotes(counts, floorText, filterNote)
+    // 長い説明は見出しの「？」にたたむ（オーナー 12/30）。箱は全幅なので、広い画面では改善｜悪化を左右に並べる
+    help = (
       <>
+        <p className="m-0">{notes}</p>
+        <p className="m-0">遷移の画面は改善・悪化を分けずに出す</p>
+      </>
+    )
+    body = (
+      <div className="grid grid-cols-1 gap-x-4 gap-y-1.5 md:grid-cols-2">
         <StageSide up count={counts.improved} entered={counts.enteredOne} pick={changes.summary.improved} href={href} market={market} />
         <StageSide up={false} count={counts.worsened} entered={counts.enteredFour} pick={changes.summary.worsened} href={href} market={market} />
-        <p className={cn(MUTED, 'mt-auto')}>{notes}</p>
-        <p className={MUTED}>遷移の画面は改善・悪化を分けずに出す</p>
-      </>
+      </div>
     )
   }
   return (
     <section id="today-stage" aria-label="ステージが変わった銘柄" className="card flex min-w-0 flex-col gap-1.5 px-3.5 py-3">
-      <TodayBoxHead n={1} title="ステージが変わった銘柄" item={item} />
+      <TodayBoxHead n={1} title="ステージが変わった銘柄" item={item} help={help} />
       {body}
     </section>
   )

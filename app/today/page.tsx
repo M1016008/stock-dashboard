@@ -68,11 +68,12 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
       </TodayToolbar>
       <TodayStatusBand items={items} />
       <TodayTiles load={load} />
-      <div className="grid grid-cols-1 items-stretch gap-3 md:grid-cols-3">
-        <TodayStageBox market={market} floor={floor} load={load} item={item('stage')} />
+      <TodayStageBox market={market} floor={floor} load={load} item={item('stage')} />
+      {/* 中身ができるまでの 1 行の箱（オーナー 12/30：大きな空白を作らない） */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <TodayPendingBoxes market={market} conditions={item('conditions')} ml={item('ml')} />
+        {market === 'JP' && <TodayNikkeiLine />}
       </div>
-      {market === 'JP' && <TodayNikkeiLine />}
     </div>
   )
 }
