@@ -626,10 +626,16 @@ export function StockMlInsights({
   ticker,
   analysisDate = null,
   market = 'JP',
+  showPhysicsPanel = true,
+  loadSimilars,
 }: {
   ticker: string
   analysisDate?: string | null
   market?: 'JP' | 'US'
+  /** 日本株の個別銘柄は物理ステータスを SMA Dynamics のタブに出すので false。米国株・商品は今のまま */
+  showPhysicsPanel?: boolean
+  /** 親で 1 回だけ読んだ /api/ml/current-similars（同じ形）。渡したときは自分では読まない */
+  loadSimilars?: () => Promise<unknown>
 }) {
   const [data, setData] = useState<ApiResponse | null>(null)
   const [caseStudies, setCaseStudies] = useState<CaseStudy[]>([])
@@ -662,7 +668,7 @@ export function StockMlInsights({
       ? loadUsMlStatus<MlBackendStatus>(statusEndpoint)
       : optionalJson<MlBackendStatus>(statusEndpoint)
     Promise.all([
-      requiredJson<Partial<ApiResponse>>(`${similarEndpoint}?${similarParams.toString()}`),
+      loadSimilars ? loadSimilars() as Promise<Partial<ApiResponse>> : requiredJson<Partial<ApiResponse>>(`${similarEndpoint}?${similarParams.toString()}`),
       historyRequest,
       statusRequest,
     ])
@@ -689,7 +695,7 @@ export function StockMlInsights({
         }
       })
     return () => { cancelled = true }
-  }, [analysisDate, market, ticker])
+  }, [analysisDate, loadSimilars, market, ticker])
 
   const rows = data?.similars ?? []
   const predictions = data?.predictions ?? []
@@ -760,7 +766,7 @@ export function StockMlInsights({
           <div key={index} style={{ minHeight: 56, border: '1px solid var(--border-subtle)', borderRadius: 8, background: 'var(--surface-muted)' }} />
         ))}
         {reliability && <MlReliabilityStrip assessment={reliability} />}
-        {data?.physicsAnalysis && <PhysicsAnalysisPanel analysis={data.physicsAnalysis} />}
+        {showPhysicsPanel && data?.physicsAnalysis && <PhysicsAnalysisPanel analysis={data.physicsAnalysis} />}
         {mlReading && (
           <div style={{
             border: `1px solid ${mlReading.border}`,

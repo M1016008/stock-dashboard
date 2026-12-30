@@ -2,6 +2,7 @@
 
 import { BookOpenText } from 'lucide-react'
 import type { ShikihoInfo } from '@/components/stock/tabs/types'
+
 function ShikihoOverviewSection({
   info,
   loading,

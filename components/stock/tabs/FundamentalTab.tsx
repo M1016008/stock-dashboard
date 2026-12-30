@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronRight, FileSearch, LayoutDashboard, Landmark, Scale, TrendingUp, WalletCards } from 'lucide-react'
 import { StockDecisionSummary } from '@/components/stock/StockDecisionSummary'
 import { FinancialPerformanceDetail } from '@/components/stock/FinancialPerformanceDetail'
@@ -10,7 +10,10 @@ import { ShareholderReturnsDetail } from '@/components/stock/ShareholderReturnsD
 import { CompanyInformationDetail } from '@/components/stock/CompanyInformationDetail'
 import type { StockQuote } from '@/types/stock'
 import type { FundamentalTab } from '@/components/stock/tabs/stock-tabs'
+import type { StockTabContext } from '@/components/stock/tabs/types'
+import { TabHeading } from '@/components/stock/tabs/StockTabFrame'
 import { useActiveTabInView } from '@/components/stock/tabs/StockTabsNav'
+
 function FundamentalWorkspace({
   ticker,
   analysisDate,
@@ -84,8 +87,8 @@ function FundamentalWorkspace({
   )
 }
 
-function OverviewCompanyDetails({ ticker, analysisDate }: { ticker: string; analysisDate: string | null }) {
-  const [expanded, setExpanded] = useState(false)
+function OverviewCompanyDetails({ ticker, analysisDate, initiallyExpanded = false }: { ticker: string; analysisDate: string | null; initiallyExpanded?: boolean }) {
+  const [expanded, setExpanded] = useState(initiallyExpanded)
   return (
     <>
       <section className="mx-3 overflow-hidden border-t border-[var(--color-border-soft)] sm:mx-4" aria-label="EDINET企業情報詳細">
@@ -118,4 +121,33 @@ function OverviewCompanyDetails({ ticker, analysisDate }: { ticker: string; anal
   )
 }
 
-export { FundamentalWorkspace, OverviewCompanyDetails }
+/** 財務：5 つの切り替え（サブタブの状態は親）→ 会社情報（EDINET、一番下）。S4c が要点と四季報サマリーを足す */
+function FundamentalTabBody({ ctx }: { ctx: StockTabContext }) {
+  const { ticker, analysisDate, focus, onFocused } = ctx
+
+  // 古い #company・?tab=company から来たとき：会社情報を開いて動かす
+  useEffect(() => {
+    if (focus !== 'company') return
+    document.getElementById('company-info')?.scrollIntoView({ behavior: 'auto', block: 'start' })
+    onFocused()
+  }, [focus, onFocused])
+
+  return (
+    <>
+      <TabHeading tab="fundamental" />
+      <FundamentalWorkspace
+        ticker={ticker}
+        analysisDate={analysisDate}
+        quote={ctx.displayedQuote}
+        active={ctx.fundamentalTab}
+        onSelect={ctx.selectFundamentalTab}
+        revealOnChange={ctx.revealOnChange}
+      />
+      <section id="company-info" className="scroll-mt-32 overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white">
+        <OverviewCompanyDetails ticker={ticker} analysisDate={analysisDate} initiallyExpanded={focus === 'company'} />
+      </section>
+    </>
+  )
+}
+
+export { FundamentalTabBody }

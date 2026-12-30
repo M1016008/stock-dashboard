@@ -3,6 +3,7 @@
 import type { CSSProperties } from 'react'
 import { MarginBadges } from '@/components/ui/MarginBadges'
 import type { StockMarginInfo } from '@/components/stock/tabs/types'
+
 function fmtShares(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return '---'
   if (Math.abs(value) >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}百万株`

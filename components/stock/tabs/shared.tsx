@@ -1,6 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
+
 function CurrentOnlyDataNotice({ label, compact = false }: { label: string; compact?: boolean }) {
   return (
     <div className={`rounded-[4px] border border-dashed border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] px-3 py-2 text-[12px] font-medium leading-5 text-[var(--color-text-secondary)] ${compact ? 'mt-1' : ''}`}>

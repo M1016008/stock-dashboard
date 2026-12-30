@@ -1,10 +1,34 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { directionLabelJa, fmtLift, fmtPct, fmtRate } from '@/components/stock/technical-view'
 import { physicalPlanDirectionLabel, physicalPlanStatisticsLabel } from '@/lib/physical-plan'
 import type { PhysicalPlanLevel, PhysicalPlanHorizon, PhysicalPlanResponse } from '@/components/stock/tabs/types'
+
+/** 観察プラン。/api/stock-physical-plan は ML予測のタブだけが読む（今は Physical Momentum の欄の中で読んでいた） */
+function PhysicalTradePlanPart({ ticker, analysisDate }: { ticker: string; analysisDate: string | null }) {
+  const [plan, setPlan] = useState<PhysicalPlanResponse | null>(null)
+  const [planLoading, setPlanLoading] = useState(true)
+  const [planError, setPlanError] = useState('')
+
+  useEffect(() => {
+    let cancelled = false
+    setPlanLoading(true)
+    setPlanError('')
+    const planParams = analysisDate ? `?date=${encodeURIComponent(analysisDate)}` : ''
+    fetch(`/api/stock-physical-plan/${encodeURIComponent(ticker)}${planParams}`, { cache: 'no-store' })
+      .then((res) => res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))
+      .then((value: PhysicalPlanResponse) => { if (!cancelled) setPlan(value) }, (reason: Error) => { if (!cancelled) setPlanError(reason.message) })
+      .finally(() => {
+        if (!cancelled) setPlanLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [ticker, analysisDate])
+
+  return <PhysicalTradePlanCards loading={planLoading} error={planError} plan={plan} />
+}
+
 function PhysicalTradePlanCards({
   loading,
   error,
@@ -218,4 +242,4 @@ function fmtPrice(value: number | null | undefined): string {
   return `${Math.round(value).toLocaleString('ja-JP')}円`
 }
 
-export { PhysicalTradePlanCards }
+export { PhysicalTradePlanPart, PhysicalTradePlanCards }

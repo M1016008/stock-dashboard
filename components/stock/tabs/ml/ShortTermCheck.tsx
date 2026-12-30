@@ -1,11 +1,18 @@
 'use client'
 
+import { useState } from 'react'
+import { ChevronRight } from 'lucide-react'
 import {
+  buildMaFieldInsight,
   directionColor,
   directionGlyph,
   directionWord,
   fmtPct,
   formatDelta,
+  maAngleSet,
+  maFieldChangeConditions,
+  maFieldInputs,
+  previousMomentumRow,
   SHORT_TERM_CHANGE_THRESHOLD,
   SHORT_TERM_LEAN_PCT,
   SHORT_TERM_PFS_THRESHOLD,
@@ -22,10 +29,13 @@ import {
   type ShortTermEvidenceSide,
   type StageEntry,
 } from '@/components/stock/technical-view'
-import { buildShortTermCheck, type ShortTermCheckTone } from '@/lib/short-term-check'
+import { buildShortTermCheck, formatShortTermStrength, type ShortTermCheckTone } from '@/lib/short-term-check'
 import { physicsStatusTone, type PhysicsStatus } from '@/lib/ml/physics-analysis'
 import type { StockQuote } from '@/types/stock'
 import type { PhysicalMomentumResponse, BasicMlResponse } from '@/components/stock/tabs/types'
+import type { StockTabRead } from '@/components/stock/tabs/useStockTabData'
+import { ConditionList, SheetRow } from '@/components/stock/tabs/shared'
+
 function buildBasicDecisionSummary(
   stage: StageEntry | null,
   physical: PhysicalMomentumResponse | null,
@@ -221,4 +231,128 @@ function physicsToneStyle(status: PhysicsStatus) {
   return { color: 'var(--text-secondary)', border: 'var(--border-subtle)', background: 'var(--bg-elevated)' }
 }
 
-export { buildBasicDecisionSummary, buildBasicPhysicsSummary, buildShortTermEvidence }
+/** ML予測の「短期チェック」「根拠と条件」の 2 行（今の概要の判断シートの行。中身は今のまま） */
+function ShortTermCheck({
+  ticker,
+  quote,
+  physicalRead,
+  similarsRead,
+  latestStage,
+  stageLoading,
+}: {
+  ticker: string
+  quote: StockQuote | null
+  physicalRead: StockTabRead<PhysicalMomentumResponse>
+  similarsRead: StockTabRead<BasicMlResponse>
+  latestStage: StageEntry | null
+  stageLoading: boolean
+}) {
+  const [showSignalDetails, setShowSignalDetails] = useState(false)
+  const physical = physicalRead.data
+  const physicalLoading = physicalRead.loading
+  const ml = similarsRead.data
+  const summaryLoading = similarsRead.loading
+  const combinedLoading = summaryLoading || stageLoading || physicalLoading
+  const decision = buildBasicDecisionSummary(latestStage, physical, ml, quote)
+  const physics = buildBasicPhysicsSummary(ml, summaryLoading)
+
+  const latestPhysical = physical?.latest ?? null
+  const field = latestPhysical ? buildMaFieldInsight(latestPhysical, previousMomentumRow(physical)) : null
+  const angles = latestPhysical ? maAngleSet(latestPhysical) : null
+  const fieldInputs = angles ? maFieldInputs(angles) : null
+  const changeConditions = field && fieldInputs ? maFieldChangeConditions(field.label, fieldInputs) : []
+  const shortTerm = buildShortTermEvidence(latestStage, physical, ml, quote, decision)
+
+  const rowId = ticker.replace(/[^a-zA-Z0-9_-]/g, '-')
+  const signalDetailsId = `overview-signal-details-${rowId}`
+  const conditionCount = changeConditions.length + shortTerm.conditions.length
+  const evidenceSummary = shortTerm.sides
+    .map((side) => `${side.key === 'short' ? '短期' : '中期'} ${directionWord(side.direction)}(▲${side.up} ▼${side.down})`)
+    .join(' ・ ')
+
+  return (
+    <div className="card" style={{ padding: '12px' }}>
+      <div className="@container min-w-0">
+        <SheetRow label="短期チェック" note="現在">
+          <div data-overview-signal-row>
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <strong className="text-[15px] font-black leading-tight" style={{ color: decision.color }}>
+                {combinedLoading ? '読み込み中' : decision.label}
+              </strong>
+              {!combinedLoading && (
+                <span className="font-mono text-[11px] font-bold tabular-nums" style={{ color: decision.color }}>
+                  {formatShortTermStrength(decision.label, decision.score)}
+                </span>
+              )}
+              <span className="text-[11px] font-semibold text-[var(--color-text-secondary)]">
+                短期と中期 <b style={{ color: shortTerm.agreement.color }}>{shortTerm.agreement.label}</b>
+              </span>
+            </div>
+            {!combinedLoading && shortTerm.reading && (
+              <p className="m-0 mt-1 text-[12px] font-medium leading-5 text-[var(--color-text-secondary)]">{shortTerm.reading}</p>
+            )}
+          </div>
+        </SheetRow>
+
+        <SheetRow label="根拠と条件" note="短期・中期・見方が変わる条件">
+          <button
+            type="button"
+            className="flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-0.5 py-1 text-left hover:bg-[var(--color-surface-subtle)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-brand-700)] sm:min-h-9"
+            aria-expanded={showSignalDetails}
+            aria-controls={signalDetailsId}
+            onClick={() => setShowSignalDetails((current) => !current)}
+          >
+            <span className="min-w-0 text-[11px] font-semibold text-[var(--color-text-secondary)]">
+              {combinedLoading ? '読み込み中' : <>{evidenceSummary} ・ 変わる条件 <b className="font-mono tabular-nums">{conditionCount}</b>件</>}
+            </span>
+            <span className="ml-auto inline-flex shrink-0 items-center gap-1 text-[11px] font-bold text-[var(--color-brand-700)]">
+              {showSignalDetails ? '閉じる' : '根拠と条件を見る'}
+              <ChevronRight size={13} className={`transition-transform ${showSignalDetails ? 'rotate-90' : ''}`} aria-hidden="true" />
+            </span>
+          </button>
+          <div id={signalDetailsId} hidden={!showSignalDetails} className="mt-2 grid gap-x-8 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
+            {shortTerm.sides.map((side) => (
+              <section key={side.key} className="min-w-0" aria-label={side.label}>
+                <div className="flex items-baseline justify-between gap-2 border-b border-[var(--color-border-soft)] pb-1">
+                  <h4 className="text-[11px] font-bold text-[var(--color-text-primary)]">{side.label}</h4>
+                  <span className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-[var(--color-text-tertiary)]">▲{side.up} ▼{side.down}</span>
+                </div>
+                <ul className="m-0 mt-1 grid gap-0.5 p-0">
+                  {side.items.map((item) => (
+                    <li key={item.label} className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-baseline gap-1.5 text-[11px] leading-5">
+                      <span aria-hidden="true" className="font-mono text-[10px] font-black" style={{ color: directionColor(item.direction) }}>{directionGlyph(item.direction)}</span>
+                      <span className="font-medium text-[var(--color-text-tertiary)]">{item.label}</span>
+                      <b className="text-right font-mono text-[11px] font-semibold tabular-nums text-[var(--color-text-primary)]">
+                        <span className="sr-only">{directionWord(item.direction)} </span>{item.value}
+                      </b>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+            <section className="min-w-0 md:col-span-2 xl:col-span-1" aria-label="見方が変わる条件">
+              <h4 className="border-b border-[var(--color-border-soft)] pb-1 text-[11px] font-bold text-[var(--color-text-primary)]">見方が変わる条件</h4>
+              {changeConditions.length > 0 && (
+                <>
+                  <div className="mt-1.5 text-[11px] font-semibold text-[var(--color-text-tertiary)]">MA力場「{field?.label}」</div>
+                  <ConditionList conditions={changeConditions} />
+                </>
+              )}
+              <div className="mt-1.5 text-[11px] font-semibold text-[var(--color-text-tertiary)]">短期チェック「{decision.label}」</div>
+              {shortTerm.conditions.length > 0
+                ? <ConditionList conditions={shortTerm.conditions} />
+                : <p className="m-0 mt-0.5 text-[11px] font-medium text-[var(--color-text-tertiary)]">—</p>}
+            </section>
+            <p className="m-0 flex flex-wrap gap-x-4 gap-y-0.5 text-[11px] font-medium text-[var(--color-text-tertiary)] md:col-span-2 xl:col-span-3">
+              <span>値動きの近い銘柄 <b className="text-[var(--color-text-secondary)]">{decision.mlText}</b></span>
+              {physics.pullbackVerdict && <span>押し目判定 <b className="text-[var(--color-text-secondary)]">{physics.pullbackVerdict}</b></span>}
+              <span>物理特徴量 <span className="font-mono tabular-nums">{physics.asOfDate ?? '---'}</span></span>
+            </p>
+          </div>
+        </SheetRow>
+      </div>
+    </div>
+  )
+}
+
+export { ShortTermCheck }

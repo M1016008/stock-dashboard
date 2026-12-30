@@ -1,7 +1,6 @@
 'use client'
 
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { ChevronRight } from 'lucide-react'
 import { ScoreThresholdBar } from '@/components/stock/ScoreThresholdBar'
 import {
   buildMaFieldInsight,
@@ -23,66 +22,41 @@ import {
 } from '@/components/stock/technical-view'
 import { selectPhysicalMomentumScoreRow } from '@/lib/stock-decision-summary'
 import { buildPhysicalMomentumView, buildPhysicalRawMetricView } from '@/lib/physical-momentum-view'
-import type { PhysicalMomentumApiRow, PhysicalMomentumResponse, PhysicalMomentumTimeframeView, PhysicalPlanResponse } from '@/components/stock/tabs/types'
-import { technicalMomentumSnapshotFromResponse } from '@/components/stock/tabs/useStockTabData'
-import { PhysicalTradePlanCards } from '@/components/stock/tabs/ml/PhysicalTradePlanCards'
+import type { PhysicalMomentumApiRow, PhysicalMomentumResponse, PhysicalMomentumTimeframeView } from '@/components/stock/tabs/types'
+import { technicalMomentumSnapshotFromResponse, type StockTabLoad } from '@/components/stock/tabs/useStockTabData'
+
 function PhysicalMomentumSection({
-  ticker,
-  analysisDate,
+  load,
   onSnapshotChange,
 }: {
-  ticker: string
-  analysisDate: string | null
+  /** /api/physical-momentum（limit 260）は親で 1 回だけ読む（2年足・ML予測と同じ読み） */
+  load: StockTabLoad
   onSnapshotChange?: (snapshot: TechnicalMomentumSnapshot) => void
 }) {
   const [data, setData] = useState<PhysicalMomentumResponse | null>(null)
-  const [plan, setPlan] = useState<PhysicalPlanResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [planLoading, setPlanLoading] = useState(true)
-  const [planError, setPlanError] = useState('')
-  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     setError('')
-    setPlanLoading(true)
-    setPlanError('')
-    setMobileDetailsOpen(false)
     onSnapshotChange?.({ ...EMPTY_MOMENTUM_SNAPSHOT, status: 'loading', message: null })
-    const planParams = analysisDate ? `?date=${encodeURIComponent(analysisDate)}` : ''
-    Promise.allSettled([
-      fetch(`/api/physical-momentum/${encodeURIComponent(ticker)}?market=JP&limit=260${analysisDate ? `&date=${encodeURIComponent(analysisDate)}` : ''}`, { cache: 'no-store' })
-        .then((res) => res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))),
-      fetch(`/api/stock-physical-plan/${encodeURIComponent(ticker)}${planParams}`, { cache: 'no-store' })
-        .then((res) => res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))),
-    ])
-      .then(([momentumResult, planResult]) => {
+    load('physical')
+      .then((payload) => {
         if (cancelled) return
-        if (momentumResult.status === 'fulfilled') {
-          const payload = momentumResult.value as PhysicalMomentumResponse
-          setData(payload)
-          onSnapshotChange?.(technicalMomentumSnapshotFromResponse(payload))
-        } else {
-          const message = (momentumResult.reason as Error).message
-          setError(message)
-          onSnapshotChange?.({ ...EMPTY_MOMENTUM_SNAPSHOT, status: 'error', message })
-        }
-        if (planResult.status === 'fulfilled') {
-          setPlan(planResult.value)
-        } else {
-          setPlanError((planResult.reason as Error).message)
-        }
+        setData(payload)
+        onSnapshotChange?.(technicalMomentumSnapshotFromResponse(payload))
+      }, (reason: Error) => {
+        if (cancelled) return
+        setError(reason.message)
+        onSnapshotChange?.({ ...EMPTY_MOMENTUM_SNAPSHOT, status: 'error', message: reason.message })
       })
       .finally(() => {
-        if (!cancelled) {
-          setLoading(false)
-          setPlanLoading(false)
-        }
+        if (!cancelled) setLoading(false)
       })
     return () => { cancelled = true }
-  }, [ticker, analysisDate, onSnapshotChange])
+  }, [load, onSnapshotChange])
 
   const latest = data?.latest ?? null
   const momentumHistoryCount = data?.history?.length ?? 0
@@ -115,7 +89,7 @@ function PhysicalMomentumSection({
   const accelerationMetric = buildPhysicalRawMetricView('acceleration', latest?.acceleration)
   const forceMetric = buildPhysicalRawMetricView('force', latest?.force)
 
-  // 読み順: 運動状態(結論) → 時間軸比較 → PMS推移・内訳 → 観察プラン(条件)
+  // 読み順: 運動状態(結論) → 時間軸比較 → PMS推移・内訳（観察プランは ML予測のタブ）
   return (
     <section className="card p-3 sm:p-4" aria-labelledby="physical-momentum-title">
       <header className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -184,21 +158,6 @@ function PhysicalMomentumSection({
               </div>
             )}
           />
-
-          <button
-            type="button"
-            className="mb-2 inline-flex min-h-11 w-full items-center justify-between rounded-[4px] border border-[var(--color-border-default)] bg-white px-3 text-left text-[12px] font-bold text-[var(--color-text-primary)] sm:hidden"
-            onClick={() => setMobileDetailsOpen((open) => !open)}
-            aria-expanded={mobileDetailsOpen}
-            aria-controls="physical-momentum-details"
-          >
-            <span>観察プラン(短期・中期・長期)</span>
-            <ChevronRight size={15} className={`transition-transform ${mobileDetailsOpen ? 'rotate-90' : ''}`} aria-hidden="true" />
-          </button>
-
-          <div id="physical-momentum-details" className={`${mobileDetailsOpen ? 'block' : 'hidden'} sm:block`}>
-            <PhysicalTradePlanCards loading={planLoading} error={planError} plan={plan} />
-          </div>
         </>
       )}
     </section>

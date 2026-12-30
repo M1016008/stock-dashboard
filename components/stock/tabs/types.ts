@@ -1,5 +1,11 @@
 import type { PhysicsStatus } from '@/lib/ml/physics-analysis'
 import type { PhysicalPlanDecision } from '@/lib/physical-plan'
+import type { StageEntry } from '@/components/stock/technical-view'
+import type { useStockFirstScreenData } from '@/components/stock/StockChartStagePanels'
+import type { StockQuote } from '@/types/stock'
+import type { FundamentalTab, StockTabFocus, StockTabId } from '@/components/stock/tabs/stock-tabs'
+import type { StockTabLoad } from '@/components/stock/tabs/useStockTabData'
+
 interface StockMarginInfo {
   latest: {
     marginType: string | null
@@ -173,4 +179,42 @@ type BasicMlResponse = {
   } | null
 }
 
-export type { StockMarginInfo, ShikihoInfo, PhysicalMomentumApiRow, PhysicalMomentumResponse, PhysicalMomentumTimeframeView, PhysicalPlanLevel, PhysicalPlanHorizon, PhysicalPlanResponse, BasicMlResponse }
+/** 親（StockDetailClient）が全部のタブに渡す値。S4a の後は変えない（S4 計画 2-1・5 章） */
+interface StockTabContext {
+  ticker: string
+  code: string
+  /** 分からないときは null */
+  name: string | null
+  analysisDate: string | null
+  analysisParamsReady: boolean
+  showActual: boolean
+  /** 最新の値 */
+  quote: StockQuote | null
+  /** 過去の日を選んだときはその日の値 */
+  displayedQuote: StockQuote | null
+  loading: boolean
+  shikihoInfo: ShikihoInfo | null
+  marginType: string | null
+  classifications: {
+    marketSegment: string | null
+    sector17: string | null
+    sector33: string | null
+    majorCategory: string | null
+    subIndustry: string | null
+  }
+  /** 最初の画面で 1 回読んだ /api/history・/api/stage-history */
+  firstScreen: ReturnType<typeof useStockFirstScreenData>
+  latestStage: StageEntry | null
+  /** 共通の読み込み（physical・similars・margin。useStockTabData） */
+  load: StockTabLoad
+  fundamentalTab: FundamentalTab
+  selectTab: (tab: StockTabId, fundamentalTab?: FundamentalTab) => void
+  selectFundamentalTab: (tab: FundamentalTab) => void
+  revealOnChange: { readonly current: boolean }
+  /** 開いた後に動かす先。動かし終えたら onFocused */
+  focus: StockTabFocus | null
+  onFocused: () => void
+  updateAnalysisDate: (date: string | null) => void
+}
+
+export type { StockMarginInfo, ShikihoInfo, PhysicalMomentumApiRow, PhysicalMomentumResponse, PhysicalMomentumTimeframeView, PhysicalPlanLevel, PhysicalPlanHorizon, PhysicalPlanResponse, BasicMlResponse, StockTabContext }
