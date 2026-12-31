@@ -213,6 +213,14 @@ assert.ok(Math.abs(pts[0] - pts[1] - (H - 6) / 2) < 1e-9, `pct ${pts}`)
 assert.deepEqual(ys(sparkGeometry(cellsOf([100, 200]), 'yen', new Set(), 88, H)), [H - 3, 3])
 // Below zero: −100・50・20 spans 150 (more than 10% of 100), top to bottom.
 assert.deepEqual(ys(sparkGeometry(cellsOf([-100, 50, 20]), 'yen', new Set(), 88, H)).slice(0, 2), [H - 3, 3])
+// The span exactly at the floor (90・100: 10 is 10% of 100): top to bottom, as without the floor.
+assert.deepEqual(ys(sparkGeometry(cellsOf([90, 100]), 'days', new Set(), 88, H)), [H - 3, 3])
+// A row with 0 in it: 0・1 against a floor of 0.1 is the whole height; 0・0 is flat.
+assert.deepEqual(ys(sparkGeometry(cellsOf([0, 1]), 'yen', new Set(), 88, H)), [H - 3, 3])
+assert.deepEqual(ys(sparkGeometry(cellsOf([0, 0]), 'yen', new Set(), 88, H)), [11, 11])
+// Only below zero and nearly the same (−1,000・−990): the floor is 100, so a small step, centred.
+const negative = ys(sparkGeometry(cellsOf([-1000, -990]), 'yen', new Set(), 88, H))
+assert.ok(Math.abs(negative[0] - negative[1] - (H - 6) * 0.1) < 1e-9 && Math.abs((negative[0] + negative[1]) / 2 - H / 2) < 1e-9, `negative ${negative}`)
 // A break and a 「—」: no line across either.
 const cut = sparkGeometry(cellsOf([10, 20, 30, null, 40]), 'yen', new Set([2]), 88, H)
 assert.deepEqual(cut.runs.map((run) => run.length), [2])
