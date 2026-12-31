@@ -21,7 +21,7 @@ export function MoneyFlowIndicators({ current, prior }: { current: TablePeriod; 
             <dd className="text-[16px] font-bold tabular-nums text-[var(--color-text-primary)]">{item.text}</dd>
             {item.reason && <dd className="text-[11px] text-[var(--color-text-secondary)]">{item.reason}</dd>}
             <dd className="text-[11px] tabular-nums text-[var(--color-text-secondary)]">
-              {'text' in item.change ? <>前期から {item.change.text}</> : item.reason ? null : item.change.reason}
+              {'text' in item.change ? <>前期から {item.change.text}</> : item.reason && item.change.reason === '前期と比べられない' ? null : `前期比：${item.change.reason}`}
             </dd>
           </div>
         ))}

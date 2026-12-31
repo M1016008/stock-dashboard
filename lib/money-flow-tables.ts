@@ -9,25 +9,49 @@ import { formatShare, formatYen, itemName, periodLabel } from '@/lib/money-flow-
  * another profit; 営業 CF ÷ 純利益 is not given when the profit is 0 or less.
  */
 
-/** Whole months from a period's first day to its last (2025-04-01 → 2026-03-31 is 12; 2025-03-21 → 2026-03-20 is 12). */
+/**
+ * Months from a period's first day to its last: whole when the day after the end is the start's date some months on
+ * (2025-04-01 → 2026-03-31 is 12; 2025-03-21 → 2026-03-20 is 12; a month-end start → month-end end too); otherwise
+ * to one decimal (2025-04-01 → 2026-04-15 is 12.5; 2026-04-29 is 13, Codex TBL-r1), so that it is not taken for 12; within a week of
+ * whole months is that many (a 52・53 週 year).
+ */
 export function periodMonths(start: string, end: string): number {
   const [sy, sm, sd] = start.split('-').map(Number)
   const [ey, em, ed] = end.split('-').map(Number)
-  // The day after the end, against the start: a period ends the day before the same date some months on.
+  const first = Date.UTC(sy, sm - 1, sd)
   const after = new Date(Date.UTC(ey, em - 1, ed + 1))
-  return (after.getUTCFullYear() - sy) * 12 + (after.getUTCMonth() + 1 - sm) + (after.getUTCDate() >= sd ? 0 : -1)
+  const whole = (after.getUTCFullYear() - sy) * 12 + (after.getUTCMonth() + 1 - sm)
+  // The start's date that many months on (clamped to the month's last day: 1/31 + 1 month is 2/28 or 2/29).
+  const last = new Date(Date.UTC(sy, sm - 1 + whole + 1, 0)).getUTCDate()
+  if (Date.UTC(sy, sm - 1 + whole, Math.min(sd, last)) === after.getTime()) return whole
+  // Within a week of whole months is that many (52・53 週の決算: 364 or 371 days is a year); else one decimal.
+  const months = (after.getTime() - first) / 86400000 / 30.4375
+  return Math.abs(months - Math.round(months)) <= 7 / 30.4375 ? Math.round(months) : Math.round(months * 10) / 10
 }
 
 const STANDARDS: Record<FlowPeriod['standard'], string> = { ifrs: 'IFRS', japan: '日本基準' }
 
 /** One period as the tables see it. */
-export interface TablePeriod { periodEnd: string; flow: FlowPeriod | null; months: number | null }
+export interface TablePeriod {
+  periodEnd: string
+  flow: FlowPeriod | null
+  months: number | null
+  /** 連結 or 単体 (a change of scope breaks the trend as well, Codex TBL-r1). */
+  scope?: 'consolidated' | 'standalone'
+  /**
+   * The standard of the report before this one when it differs (period.standardChanged): the year before in this
+   * report is then restated, but the owner's rule (12/31) is not to compare across the change.
+   */
+  changedFrom?: FlowPeriod['standard'] | null
+}
 
 /** Why two periods are not compared (another standard, or a period not 12 months long); null when they are. */
 export function breakBetween(newer: TablePeriod, older: TablePeriod): string | null {
-  if (newer.flow && older.flow && newer.flow.standard !== older.flow.standard) {
-    return `会計基準が違う（${STANDARDS[older.flow.standard]} → ${STANDARDS[newer.flow.standard]}）ので比べない`
+  const was = newer.changedFrom ?? older.flow?.standard
+  if (newer.flow && was && newer.flow.standard !== was) {
+    return `会計基準が違う（${STANDARDS[was]} → ${STANDARDS[newer.flow.standard]}）ので比べない`
   }
+  if (newer.scope && older.scope && newer.scope !== older.scope) return '連結と単体が違うので比べない'
   const odd = [newer, older].find((one) => one.months != null && one.months !== 12)
   return odd ? `${periodLabel(odd.periodEnd)}は ${odd.months} か月の決算なので比べない` : null
 }
@@ -35,7 +59,8 @@ export function breakBetween(newer: TablePeriod, older: TablePeriod): string | n
 /** A period's own mark (another standard than the one before it, or not 12 months long); null for none. */
 export function periodMark(period: TablePeriod, older: TablePeriod | null): string | null {
   const marks = [
-    older?.flow && period.flow && older.flow.standard !== period.flow.standard ? `この期から${STANDARDS[period.flow.standard]}` : null,
+    period.flow && (period.changedFrom ?? older?.flow?.standard ?? period.flow.standard) !== period.flow.standard ? `この期から${STANDARDS[period.flow.standard]}` : null,
+    period.scope && older?.scope && period.scope !== older.scope ? (period.scope === 'consolidated' ? 'この期から連結' : 'この期から単体') : null,
     period.months != null && period.months !== 12 ? `${period.months} か月の決算` : null,
   ].filter((mark): mark is string => mark != null)
   return marks.length ? marks.join('・') : null
@@ -241,7 +266,10 @@ export function trend(periods: TablePeriod[]): Trend {
     { label: '現金化にかかる日数', cell: days((d) => (d.receivables != null && d.inventories != null && d.payables != null ? d.receivables + d.inventories - d.payables : null)) },
     {
       label: '営業利益率', cell: pct('operating_income', 'sales'),
-      note: (flows) => (flows.some((flow) => flow && value(flow, 'operating_income') == null) ? '「—」の期は本表に営業利益の行が無い（ほかの利益で代えない）' : null),
+      note: (flows) => {
+        const why = [...new Set(flows.flatMap((flow) => (flow && ratio(flow, 'operating_income', 'sales').value == null ? [ratio(flow, 'operating_income', 'sales').reason] : [])))]
+        return why.length ? `営業利益率の「—」：${why.join('・')}` : null
+      },
     },
     { label: '純資産 ÷ 総資産', cell: pct('total_equity', 'total_assets') },
     { label: '有利子負債 − 現金', cell: yen(debtLessCash) },

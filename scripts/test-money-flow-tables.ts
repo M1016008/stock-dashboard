@@ -28,8 +28,9 @@ const periodsOf = (row: Row): { current: TablePeriod; prior: TablePeriod | null 
   }))
   const flows = flowPeriods({ documentId: row.docID, publishedAt: '2026-06-30T00:00:00', scope: row.scope, check: row.check, facts })
   const months = (end: string) => {
-    const fact = facts.find((one) => one.periodEnd === end && one.periodStart != null)
-    return fact ? periodMonths(fact.periodStart!, end) : null
+    const starts = new Set(facts.filter((one) => one.periodEnd === end && one.periodStart != null
+      && ['filed_revenue', 'profit_loss', 'operating_cash_flow'].includes(one.metric)).map((one) => one.periodStart!))
+    return starts.size === 1 ? periodMonths([...starts][0], end) : null
   }
   const [current, prior] = flows
   return {
@@ -54,6 +55,13 @@ assert.equal(periodMonths('2025-03-21', '2026-03-20'), 12)
 assert.equal(periodMonths('2025-04-01', '2025-12-31'), 9)
 assert.equal(periodMonths('2024-01-01', '2025-03-31'), 15)
 assert.equal(periodMonths('2025-03-01', '2026-02-28'), 12)
+assert.equal(periodMonths('2023-03-01', '2024-02-29'), 12)
+assert.equal(periodMonths('2025-03-21', '2025-12-20'), 9)
+assert.equal(periodMonths('2025-04-01', '2026-04-29'), 13)
+assert.equal(periodMonths('2025-04-01', '2026-04-15'), 12.5)
+assert.equal(periodMonths('2025-03-30', '2026-03-28'), 12) // 52 週（364 日）
+assert.equal(periodMonths('2025-03-30', '2026-04-04'), 12) // 53 週（371 日）
+assert.equal(periodMonths('2025-04-01', '2026-01-31'), 10)
 const odd = all.filter(({ current }) => current.months !== 12)
 console.log(`months: ${all.length - odd.length} of ${all.length} are 12; others ${JSON.stringify(odd.map(({ row, current }) => `${row.ticker} ${current.months}`))}`)
 
@@ -106,6 +114,14 @@ for (const changed of [asIfrs, nine]) {
   assert.ok(bigChanges(changed, sample.prior).reason)
   assert.ok(watchPoints(changed, sample.prior).every((point) => !/売上高の伸び/.test(point)))
 }
+// The year before restated in the new standard (same report) is still not compared across the change (owner 12/31).
+const restated: TablePeriod = { ...asIfrs, changedFrom: 'japan' }
+const restatedPrior: TablePeriod = { ...sample.prior!, flow: { ...sample.prior!.flow!, standard: 'ifrs' } }
+assert.match(breakBetween(restated, restatedPrior) ?? '', /日本基準 → IFRS/)
+assert.ok(indicators(restated, restatedPrior).every((item) => 'reason' in item.change))
+assert.equal(periodMark(restated, restatedPrior), 'この期からIFRS')
+// 連結 and 単体 are not joined either.
+assert.equal(breakBetween({ ...sample.current, scope: 'consolidated' }, { ...sample.prior!, scope: 'standalone' }), '連結と単体が違うので比べない')
 const compared = indicators(sample.current, sample.prior)
 assert.ok(compared.some((item) => 'text' in item.change), 'a compared pair gives changes')
 assert.ok(bigChanges(sample.current, sample.prior).rows.length > 0)
@@ -120,6 +136,9 @@ assert.equal(t.columns[1].mark, 'この期からIFRS')
 assert.deepEqual(t.breaks.map((one) => one.at), [1])
 assert.match(t.breaks[0].reason, /会計基準が違う/)
 assert.equal(t.rows.length, 8)
+// 7012's IFRS report has no 営業利益 line: the note says why, and the cell is 「—」.
+const marginRow = t.rows.find((row) => row.label === '営業利益率')!
+if (marginRow.cells.some((cell) => cell.text === '—')) assert.match(marginRow.note ?? '', /営業利益率の「—」：.*(行が無い|読めていない)/)
 // A 9-month period in the middle breaks both sides of it.
 const three = [{ ...sample.current, periodEnd: '2026-03-31' }, { ...sample.current, periodEnd: '2025-03-31', months: 9 }, { ...sample.current, periodEnd: '2024-06-30' }]
 assert.deepEqual(trend(three).breaks.map((one) => one.at), [1, 2])

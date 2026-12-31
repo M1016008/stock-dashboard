@@ -45,8 +45,15 @@ export function MoneyFlowView({ ticker, analysisDate }: { ticker: string; analys
   const standard = flow?.standard ?? (period.accountingStandard === 'IFRS' ? 'ifrs' : 'japan')
   const marks = periodMarks(period)
   const choose = (end: string) => { setChosenEnd(end); setSelected(null) }
-  const current: TablePeriod = { periodEnd: period.periodEnd, flow, months: period.months.current }
-  const prior: TablePeriod | null = period.flow.prior ? { periodEnd: period.flow.prior.periodEnd, flow: period.flow.prior, months: period.months.prior } : null
+  // The report before this one, for a change of standard (owner 12/31: not compared across it, though this report restates).
+  const older = model.periods[model.periods.indexOf(period) + 1]
+  const olderStandard = older ? older.flow.current?.standard ?? (older.accountingStandard === 'IFRS' ? 'ifrs' : 'japan') : null
+  const current: TablePeriod = {
+    periodEnd: period.periodEnd, flow, months: period.months.current, scope: period.scope,
+    changedFrom: period.standardChanged ? olderStandard : null,
+  }
+  const prior: TablePeriod | null = period.flow.prior
+    ? { periodEnd: period.flow.prior.periodEnd, flow: period.flow.prior, months: period.months.prior, scope: period.scope } : null
 
   return (
     <div className="space-y-4">
@@ -93,7 +100,7 @@ export function MoneyFlowView({ ticker, analysisDate }: { ticker: string; analys
         </PanelSection>
       )}
       <PanelSection id="money-flow-trend" icon={TrendingUp} title="5 期の推移">
-        <MoneyFlowTrend periods={model.periods.map((one) => ({ periodEnd: one.periodEnd, flow: one.flow.current, months: one.months.current }))} />
+        <MoneyFlowTrend periods={model.periods.map((one) => ({ periodEnd: one.periodEnd, flow: one.flow.current, months: one.months.current, scope: one.scope }))} />
       </PanelSection>
     </div>
   )
