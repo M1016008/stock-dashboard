@@ -37,7 +37,7 @@ function KeyPoints({ items, note }: { items: KeyPoint[]; note?: ReactNode }) {
   return (
     <div className="flex flex-col gap-1">
       <dl
-        className={`m-0 grid grid-cols-2 overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-soft)] bg-white ${items.length === 5 ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}
+        className={`m-0 grid grid-cols-2 overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-soft)] bg-white ${items.length === 5 ? 'md:grid-cols-5' : items.length === 3 ? 'md:grid-cols-3' : 'md:grid-cols-4'}`}
         aria-label="要点"
       >
         {items.map((item) => {

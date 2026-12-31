@@ -8,7 +8,7 @@ import { NextRequest } from 'next/server'
 import { execRun } from '@/lib/db/client'
 import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { STAGE_OUTLOOK_DDL, STAGE_OUTLOOK_DEFINITION, type StageOutlookNextRow, type StageOutlookSummaryRow } from '@/lib/stage-outlook'
-import { buildStageOutlookHorizon, stageOutlookShortage } from '@/lib/stage-outlook-view'
+import { buildStageOutlookBaseline, buildStageOutlookHorizon, stageOutlookShortage } from '@/lib/stage-outlook-view'
 import { getStageOutlook, isStageOutlookCode } from '@/lib/server/stage-outlook'
 import { GET } from '@/app/api/stage-outlook/route'
 
@@ -48,6 +48,22 @@ function viewChecks(): void {
   assert.equal(oneSide.down.rows.length, 0)
   // 場面がすべて変わらずなら割合は出さない
   assert.equal(buildStageOutlookHorizon([summary(10, 0, 0, 4, 0, 0)], [], 10)!.up.share, null)
+  // 比べる基準：全部のコードを足した割合。差は画面に出す丸めた % どうしの差
+  const base = [{ horizonDays: 20, nUp: 510, nDown: 490 }, { horizonDays: 10, nUp: 0, nDown: 0 }]
+  const ok = buildStageOutlookHorizon([summary(20, 540, 460, 9, 120, 110)], [], 20)!
+  assert.deepEqual(buildStageOutlookBaseline(base, ok, 20), { upShare: 0.51, downShare: 0.49, diffPt: 3 })
+  // 丸めた値どうし：53.6% と 51.4% は 54−51 で +3（生の差 2.2 を丸めた 2 ではない）
+  const near = buildStageOutlookHorizon([summary(20, 536, 464, 0, 120, 110)], [], 20)!
+  assert.equal(buildStageOutlookBaseline([{ horizonDays: 20, nUp: 514, nDown: 486 }], near, 20)!.diffPt, 3)
+  const below = buildStageOutlookHorizon([summary(20, 480, 520, 0, 120, 110)], [], 20)!
+  assert.equal(buildStageOutlookBaseline(base, below, 20)!.diffPt, -3)
+  // データ不足の側がある帯は平均だけ（差は出さない）
+  assert.deepEqual(buildStageOutlookBaseline(base, view, 20), { upShare: 0.51, downShare: 0.49, diffPt: null })
+  // 見通しが無い・割合が無い帯も平均だけ、全部のコードの件数が無ければ行を出さない
+  assert.equal(buildStageOutlookBaseline(base, null, 20)!.diffPt, null)
+  assert.equal(buildStageOutlookBaseline(base, buildStageOutlookHorizon([summary(20, 0, 0, 4, 0, 0)], [], 20), 20)!.diffPt, null)
+  assert.equal(buildStageOutlookBaseline(base, ok, 10), null)
+  assert.equal(buildStageOutlookBaseline([], ok, 20), null)
   // コードの形
   for (const code of ['111111', '654321', '1-1111']) assert.equal(isStageOutlookCode(code), true, code)
   for (const code of ['', '11111', '1111111', '711111', '011111', 'abcdef', '11111 ']) assert.equal(isStageOutlookCode(code), false, code)
@@ -77,6 +93,8 @@ async function readChecks(): Promise<void> {
   // 同じ版・同じコードの行だけ（古い版・ほかのコードは入らない）
   assert.deepEqual(ready.summary.map((row) => [row.horizonDays, row.nUp, row.nTickersDown, row.nExcluded]), [[10, 60, 18, 2], [20, 55, 21, 4]])
   assert.deepEqual(ready.next.map((row) => [row.direction, row.nextCode, row.n]).sort(), [['down', '321111', 40], ['up', '111111', 40]])
+  // 比べる基準は同じ版の全部のコードの合計（古い版は入らない）
+  assert.deepEqual(ready.baseline, [{ horizonDays: 10, nUp: 60, nDown: 40 }, { horizonDays: 20, nUp: 55, nDown: 45 }])
   // 場面の無いコードは ready で空（画面は「場面はありません」）
   const none = await getStageOutlook('444444')
   assert.deepEqual(none.status === 'ready' ? [none.summary.length, none.next.length] : none, [0, 0])
@@ -103,6 +121,9 @@ function sourceChecks(): void {
   assert.match(section, /const HORIZONS = \[10, 20\] as const/)
   assert.match(section, /opacity: view\[side\]\.shortage \? 0\.35 : 1/)
   assert.match(section, /参考・精度検証中/)
+  assert.match(section, /data-stage-outlook-baseline/)
+  assert.doesNotMatch(section, /買い|売り|サイン/, '差は観測として書く')
+  assert.match(section, /max-sm:hidden">銘柄<\/th>/, 'スマホでは銘柄の列を外す')
   assert.match(section, /analysisDate <= STAGE_OUTLOOK_END/)
   assert.match(section, /場面はすべて変わらずなので/)
   assert.match(tab, /analysisDate=\{analysisDate\}/)

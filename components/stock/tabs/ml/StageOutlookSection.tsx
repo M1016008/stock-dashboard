@@ -8,9 +8,11 @@ import { useEffect, useState } from 'react'
 import { StageDigits } from '@/components/stock/StockChartStagePanels'
 import { STAGE_OUTLOOK_END, STAGE_OUTLOOK_START } from '@/lib/stage-outlook'
 import {
+  buildStageOutlookBaseline,
   buildStageOutlookHorizon,
   STAGE_OUTLOOK_MIN_SCENES,
   STAGE_OUTLOOK_MIN_TICKERS,
+  type StageOutlookBaselineView,
   type StageOutlookHorizonView,
   type StageOutlookResponse,
   type StageOutlookSideView,
@@ -64,7 +66,9 @@ export function StageOutlookSection({ code, asOf, analysisDate = null }: { code:
   else body = (
     <>
       <div className="grid gap-x-6 gap-y-3 md:grid-cols-2">
-        {HORIZONS.map((h) => <HorizonBand key={h} horizon={h} view={horizons[h]} isTable={h === tableHorizon} />)}
+        {HORIZONS.map((h) => (
+          <HorizonBand key={h} horizon={h} view={horizons[h]} isTable={h === tableHorizon} baseline={buildStageOutlookBaseline(ready?.baseline ?? [], horizons[h], h)} />
+        ))}
       </div>
       <NextCodeTables code={code} view={horizons[tableHorizon]} horizon={tableHorizon} onHorizon={setTableHorizon} />
       <Notes view={horizons[tableHorizon]} />
@@ -100,7 +104,7 @@ function Pill({ children }: { children: React.ReactNode }) {
 }
 
 /** 上の帯：その期間に上がった｜下がった割合（変わらずは入れない）。データ不足の側は薄くして理由 */
-function HorizonBand({ horizon, view, isTable }: { horizon: Horizon; view: StageOutlookHorizonView | null; isTable: boolean }) {
+function HorizonBand({ horizon, view, isTable, baseline }: { horizon: Horizon; view: StageOutlookHorizonView | null; isTable: boolean; baseline: StageOutlookBaselineView | null }) {
   return (
     <div className="flex min-w-0 flex-col gap-1" data-stage-outlook-band={horizon}>
       <div className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-[var(--color-text-tertiary)]">
@@ -124,7 +128,19 @@ function HorizonBand({ horizon, view, isTable }: { horizon: Horizon; view: Stage
           </div>
         </>
       )}
+      {baseline && <BaselineLine baseline={baseline} />}
     </div>
+  )
+}
+
+/** 比べる基準の 1 行。差は観測として書く（売買を勧める言葉にしない）。データ不足の側がある帯は平均だけ */
+function BaselineLine({ baseline }: { baseline: StageOutlookBaselineView }) {
+  const diff = baseline.diffPt == null ? null : baseline.diffPt === 0 ? '±0pt' : `${baseline.diffPt > 0 ? '+' : '−'}${Math.abs(baseline.diffPt)}pt`
+  return (
+    <p className="m-0 text-[11px] text-[var(--color-text-tertiary)]" data-stage-outlook-baseline>
+      全部のコードの平均：上がった <span className="num">{percent(baseline.upShare)}</span>・下がった <span className="num">{percent(baseline.downShare)}</span>
+      {diff && <>（このコードの上がった割合は平均と <span className="num">{diff}</span>）</>}
+    </p>
   )
 }
 
@@ -182,11 +198,11 @@ function SideTable({ code, side, horizon }: { code: string; side: StageOutlookSi
         <table className="w-full border-collapse text-[12px]">
           <thead>
             <tr className="text-[11px] text-[var(--color-text-tertiary)]">
-              <th className="py-1 text-left font-normal">{horizon}日後のコード</th>
+              <th className="whitespace-nowrap py-1 text-left font-normal">{horizon}日後のコード</th>
               <th className="py-1 text-left font-normal">この側の中の割合</th>
               <th className="py-1 text-right font-normal" />
-              <th className="py-1 text-right font-normal">場面</th>
-              <th className="py-1 text-right font-normal">銘柄</th>
+              <th className="whitespace-nowrap py-1 text-right font-normal sm:pr-2">場面</th>
+              <th className="whitespace-nowrap py-1 pl-2 text-right font-normal max-sm:hidden">銘柄</th>
             </tr>
           </thead>
           <tbody>
@@ -198,8 +214,8 @@ function SideTable({ code, side, horizon }: { code: string; side: StageOutlookSi
                 </td>
                 <td className="w-full py-[3px] pr-2"><ShareBar share={row.share} color={BAR[side.direction]} opacity={faded} /></td>
                 <td className="num py-[3px] pr-2 text-right">{percent(row.share)}</td>
-                <td className="num py-[3px] pr-2 text-right">{count(row.n)}</td>
-                <td className="num py-[3px] text-right">{count(row.nTickers)}</td>
+                <td className="num py-[3px] text-right sm:pr-2">{count(row.n)}</td>
+                <td className="num py-[3px] pl-2 text-right max-sm:hidden">{count(row.nTickers)}</td>
               </tr>
             ))}
             {side.other && (
@@ -207,8 +223,8 @@ function SideTable({ code, side, horizon }: { code: string; side: StageOutlookSi
                 <td className="py-[3px] pr-2 text-[11px] text-[var(--color-text-tertiary)]">その他</td>
                 <td className="py-[3px] pr-2"><ShareBar share={side.other.share} color={BAR[side.direction]} opacity={faded} /></td>
                 <td className="num py-[3px] pr-2 text-right">{percent(side.other.share)}</td>
-                <td className="num py-[3px] pr-2 text-right">{count(side.other.n)}</td>
-                <td className="num py-[3px] text-right">—</td>
+                <td className="num py-[3px] text-right sm:pr-2">{count(side.other.n)}</td>
+                <td className="num py-[3px] pl-2 text-right max-sm:hidden">—</td>
               </tr>
             )}
           </tbody>
@@ -220,7 +236,7 @@ function SideTable({ code, side, horizon }: { code: string; side: StageOutlookSi
 
 function ShareBar({ share, color, opacity }: { share: number; color: string; opacity: number }) {
   return (
-    <span className="block h-2 min-w-[60px] overflow-hidden rounded-[2px] bg-[var(--color-surface-muted)]" aria-hidden="true">
+    <span className="block h-2 min-w-[24px] overflow-hidden sm:min-w-[60px] rounded-[2px] bg-[var(--color-surface-muted)]" aria-hidden="true">
       <span className="block h-full" style={{ width: `${Math.max(0, Math.min(1, share)) * 100}%`, background: color, opacity }} />
     </span>
   )

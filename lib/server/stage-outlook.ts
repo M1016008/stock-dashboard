@@ -33,6 +33,12 @@ export async function getStageOutlook(code: string): Promise<StageOutlookRespons
          FROM stage_code_outlook_summary WHERE definition = ? AND code = ? ORDER BY horizon_days`,
       [STAGE_OUTLOOK_DEFINITION, code],
     )
+    // 比べる基準：同じ版の全部のコードの上がった・下がったの件数を、期間ごとに足す（新しい表は作らない）
+    const baseline = await execAll<{ horizon_days: number; n_up: number; n_down: number }>(
+      `SELECT horizon_days, SUM(n_up) AS n_up, SUM(n_down) AS n_down
+         FROM stage_code_outlook_summary WHERE definition = ? GROUP BY horizon_days ORDER BY horizon_days`,
+      [STAGE_OUTLOOK_DEFINITION],
+    )
     const next = await execAll<{ horizon_days: number; direction: string; next_code: string; n: number; n_tickers: number }>(
       `SELECT horizon_days, direction, next_code, n, n_tickers
          FROM stage_code_outlook_next WHERE definition = ? AND code = ?`,
@@ -41,6 +47,7 @@ export async function getStageOutlook(code: string): Promise<StageOutlookRespons
     return {
       status: 'ready',
       code,
+      baseline: baseline.map((row) => ({ horizonDays: Number(row.horizon_days), nUp: Number(row.n_up ?? 0), nDown: Number(row.n_down ?? 0) })),
       summary: summary.map((row): StageOutlookSummaryRow => ({
         code,
         horizonDays: Number(row.horizon_days),

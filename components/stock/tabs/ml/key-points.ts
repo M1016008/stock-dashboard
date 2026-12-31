@@ -13,7 +13,7 @@ const HIT_RATE_HIDDEN_REASON = '学習と同じ期間の行で数えた値なの
 /** 近い銘柄が無いときの今の部品の文 */
 const NO_SIMILARS = '該当する銘柄はありません(特徴量が未生成、または十分に近いMA形状がないため)'
 
-/** ML予測の要点 4 つ（S4 計画 5-3）。次の 6 ステージは S5 まで、観察プランの的中率などは測り直すまで「—」と理由 */
+/** ML予測の要点 3 つ（S4 計画 5-3）。次の 6 ステージは上の見通しの部品に出すので要点には入れない（オーナー 1/1）。観察プランの的中率などは測り直すまで「—」と理由 */
 function mlKeyPoints(shortTerm: ShortTermView, ml: StockMlSummary | null): KeyPoint[] {
   const similar: KeyPoint = { label: '値動きの近い銘柄', value: null }
   if (!ml) similar.reason = '読み込み中'
@@ -25,7 +25,6 @@ function mlKeyPoints(shortTerm: ShortTermView, ml: StockMlSummary | null): KeyPo
     similar.sub = `上昇寄り ${ml.up}・下落寄り ${ml.down}・参考類似 ${ml.reference}（類似候補 ${ml.similarCount} 件${top}）`
   }
   return [
-    { label: '次の 6 ステージ', value: null, reason: '次の 6 ステージの見込みは準備中' },
     shortTerm.combinedLoading || shortTerm.noInputs
       ? { label: '短期チェック', value: null, reason: shortTerm.combinedLoading ? '読み込み中' : '6ステージ・Physical Momentum・近い銘柄の値をどれも読めなかった' }
       : {

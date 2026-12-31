@@ -4,9 +4,42 @@
 import type { StageOutlookDirection, StageOutlookNextRow, StageOutlookSummaryRow } from '@/lib/stage-outlook'
 
 export type StageOutlookResponse =
-  | { status: 'ready'; code: string; summary: StageOutlookSummaryRow[]; next: StageOutlookNextRow[] }
+  | { status: 'ready'; code: string; baseline: StageOutlookBaselineRow[]; summary: StageOutlookSummaryRow[]; next: StageOutlookNextRow[] }
   | { status: 'not_ready'; code: string }
   | { status: 'undetermined'; code: string }
+
+/** 全部のコードを足した件数（期間ごと）。帯の下の「比べる基準」の 1 行に使う */
+export interface StageOutlookBaselineRow {
+  horizonDays: number
+  nUp: number
+  nDown: number
+}
+
+export interface StageOutlookBaselineView {
+  /** 全部のコードの上がった・下がったの割合（変わらずは入れない） */
+  upShare: number
+  downShare: number
+  /** このコードの上がった割合と平均の差（ポイント）。画面に出す丸めた % どうしの差。データ不足の側がある・割合が無いときは null */
+  diffPt: number | null
+}
+
+/** 比べる基準。全部のコードの件数が無ければ null。差は観測で、売買のサインではない */
+export function buildStageOutlookBaseline(
+  baseline: readonly StageOutlookBaselineRow[],
+  view: StageOutlookHorizonView | null,
+  horizonDays: number,
+): StageOutlookBaselineView | null {
+  const row = baseline.find((item) => item.horizonDays === horizonDays)
+  const total = row ? row.nUp + row.nDown : 0
+  if (!row || total <= 0) return null
+  const upShare = row.nUp / total
+  const comparable = view != null && view.up.share != null && !view.up.shortage && !view.down.shortage
+  return {
+    upShare,
+    downShare: row.nDown / total,
+    diffPt: comparable ? Math.round(view.up.share! * 100) - Math.round(upShare * 100) : null,
+  }
+}
 
 /** データ不足の目安（それぞれの側で、50 件未満か 20 銘柄未満。12/20 オーナーの決定） */
 export const STAGE_OUTLOOK_MIN_SCENES = 50
