@@ -317,4 +317,12 @@ for (const [source, count, label] of [[notebook, 3, 'TradeScenarioNotebook'], [m
   for (const text of ['価格データが不足しているため、シナリオを表示できません。', 'シナリオメモを読めませんでした（HTTP 500）']) assert.ok(failed.includes(text), text)
 }
 
+// シナリオのチャート：幅が変わったら全体を合わせ直す（390 から広げると右端に縮んでいた、オーナー 12/31）。自分で拡大・移動した後は戻さない
+{
+  const chartSource = readFileSync('components/stock/ScenarioProjectionChart.tsx', 'utf8')
+  assert.match(chartSource, /applyOptions\(\{ width: containerRef\.current\.clientWidth \}\)\n\s+if \(!userMoved\) chartRef\.current\.timeScale\(\)\.fitContent\(\)/)
+  assert.match(chartSource, /\['pointerdown', 'wheel', 'touchstart'\] as const/)
+  assert.match(chartSource, /removeEventListener\(name, markMoved\)/)
+}
+
 console.log('stock tabs ML / 類似局面 / シナリオ tests passed')

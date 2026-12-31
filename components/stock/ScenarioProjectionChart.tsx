@@ -339,13 +339,21 @@ function ScenarioCanvas({ data, market }: { data: ProjectionResponse; market: Ma
 
     chart.timeScale().fitContent()
     chartRef.current = chart
+    // 幅が変わったら全体を合わせ直す。利用者が自分で拡大・移動した後は、その表示を残す
+    const container = containerRef.current
+    let userMoved = false
+    const markMoved = () => { userMoved = true }
+    const moveEvents = ['pointerdown', 'wheel', 'touchstart'] as const
+    for (const name of moveEvents) container.addEventListener(name, markMoved, { passive: true })
     const resize = () => {
       if (containerRef.current && chartRef.current) {
         chartRef.current.applyOptions({ width: containerRef.current.clientWidth })
+        if (!userMoved) chartRef.current.timeScale().fitContent()
       }
     }
     window.addEventListener('resize', resize)
     return () => {
+      for (const name of moveEvents) container.removeEventListener(name, markMoved)
       window.removeEventListener('resize', resize)
       if (chartRef.current) {
         chartRef.current.remove()
