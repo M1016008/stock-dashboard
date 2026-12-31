@@ -84,6 +84,8 @@ export async function IndexBreakdownSection({ date }: { date: string | null }) {
       <div className="grid gap-1">
         {sources.stale && <Caution>係数が古い見込みです（係数 {sources.factorsAsOf ?? 'なし'}）。</Caution>}
         {difference && <Caution>{difference}</Caution>}
+        {quality.noBase > 0 && <Caution>前の日の株価が無い {quality.noBase} 銘柄を外して計算しています（次の回で計算し直します）。</Caution>}
+        {quality.rebuildPendingFrom && <Caution>{quality.rebuildPendingFrom} からの作り直しが残っています。</Caution>}
         {quality.pendingReview !== null && <Caution>係数の一覧が定期見直しの日でもないのに変わりました（要確認、まだ反映していません）。{quality.pendingReview.match(/足す [^、]*、外す [^、]*/)?.[0] ?? ''}</Caution>}
         <p className="text-[11px] tabular-nums text-[var(--color-text-tertiary)]">
           {([['株価', sources.pricesAsOf], ['係数', sources.factorsAsOf], ['構成銘柄', sources.constituentsAsOf], ['6 ステージ', sources.stagesAsOf], ['公式の終値', sources.officialAsOf]] as const)

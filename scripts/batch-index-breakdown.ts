@@ -17,7 +17,7 @@ import { parseFactorsCsv, type FactorTable } from '@/lib/index-breakdown/factors
 import { decodeCsvBytes, parseOfficialCsv } from '@/lib/index-breakdown/official-csv'
 import { FIXED_LIST_DIFF_TAG, fixedListDifferenceLine, listDifference } from '@/lib/index-breakdown/membership'
 import {
-  ensureIndexBreakdownTables, execFinish, fetchedOn, importFactors, importOfficial, lastModifiedOf, pendingRecentDates,
+  ensureIndexBreakdownTables, execFinish, importFactors, importOfficial, lastModifiedOf, oldestRebuildRequest, pendingRecentDates,
   rebuildFrom, startFetchRecord, tradingDaysBetween, computeAndStoreDay, type FetchRows, type SourceKind,
 } from '@/lib/index-breakdown/store'
 
@@ -56,22 +56,24 @@ async function adjustmentsOn(context: RunContext, date: string): Promise<Map<str
   return new Map(rows.filter((row) => typeof row.AdjFactor === 'number').map((row) => [fromJQuantsCode(row.Code), row.AdjFactor!]))
 }
 
+// 作り直しの頼みは表に残る（importFactors が期間と同じ取引で書く）。済むまで毎晩ここで続け、長いものは人に知らせ続ける。
 async function rebuild(context: RunContext, from: string | null, limit: number | null): Promise<void> {
   if (!from) return
   const days = tradingDaysBetween(from, context.today)
   if (limit !== null && days > limit) {
-    warn(context, `${from} から ${days} 営業日の作り直しが要ります。日次の時間帯を外して --rebuild-from ${from} を流してください`)
+    warn(context, `${from} から ${days} 営業日の作り直しが残っています。日次の時間帯を外して --rebuild-from ${from} を流してください`)
     return
   }
-  const statuses = await rebuildFrom(from, context.today, context.fetchRows, context.now())
+  const { statuses, complete } = await rebuildFrom(from, context.today, context.fetchRows, context.now())
   context.log(`index-breakdown rebuilt from ${from}: ${[...statuses].map(([date, status]) => `${date} ${status}`).join(', ')}`)
+  if (!complete) warn(context, `${from} からの作り直しが終わっていません（前の行は残した）。次の回で続けます`)
 }
 
 /** 1 つのファイルを、その日に 1 回だけ取って取り込む。 */
 async function fetchAndImport(context: RunContext, kind: NikkeiSourceKind): Promise<string | null> {
-  if (await fetchedOn(kind, context.today)) { context.log(`index-breakdown ${kind}: 今日はもう取りに行った（1 日 1 回）`); return null }
   const url = NIKKEI_SOURCES[kind]
-  const id = await startFetchRecord(kind, url, context.now())
+  const id = await startFetchRecord(kind, url, context.now(), context.today) // その日の記録が無いときだけ、1 つの文で作る
+  if (id === null) { context.log(`index-breakdown ${kind}: 今日はもう取りに行った（1 日 1 回）`); return null }
   const outcome = await fetchSourceFile(url, await lastModifiedOf(kind), context.fetchImpl)
   if (outcome.status !== 'success') {
     await execFinish(id, outcome, context.now())
@@ -94,8 +96,12 @@ async function fetchAndImport(context: RunContext, kind: NikkeiSourceKind): Prom
     if (result.status === 'pending_review') { // 人が CLI で有効日を入れられるよう、中身を手のフォルダに残す（配らない）
       mkdirSync(context.manualDir, { recursive: true })
       const file = path.join(context.manualDir, `pending-factor-${table.asOf}-${outcome.sha256.slice(0, 8)}.csv`)
-      writeFileSync(file, outcome.bytes)
-      warn(context, `要確認の係数の CSV を ${file} に置いた。--factors-file ${file} --effective-date <発表の有効日> で入れる`)
+      try {
+        writeFileSync(file, outcome.bytes, { flag: 'wx', mode: 0o600 }) // 新しく作るだけ（あるファイル・symlink は書かない）
+        warn(context, `要確認の係数の CSV を ${file} に置いた。--factors-file ${file} --effective-date <発表の有効日> で入れる`)
+      } catch (error) {
+        warn(context, `要確認の係数の CSV を置けませんでした（${(error as NodeJS.ErrnoException).code ?? error}）: ${file}`)
+      }
     }
     reportFactorResult(context, table, result)
     return result.rebuildFrom
@@ -109,8 +115,8 @@ async function fetchAndImport(context: RunContext, kind: NikkeiSourceKind): Prom
 export async function runDaily(context: RunContext): Promise<void> {
   if (!isJpMarketTradingDate(context.today)) { context.log(`index-breakdown: ${context.today} は休み（カレンダーの目安）なので何もしない`); return }
   await fetchAndImport(context, 'daily_close_csv')
-  const from = await fetchAndImport(context, 'factor_csv')
-  await rebuild(context, from, NIGHTLY_REBUILD_MAX_DAYS)
+  await fetchAndImport(context, 'factor_csv')
+  await rebuild(context, await oldestRebuildRequest(), NIGHTLY_REBUILD_MAX_DAYS)
   const pending = await pendingRecentDates(context.today)
   for (const date of pending) context.log(`index-breakdown ${date}: ${await computeAndStoreDay(date, context.fetchRows, context.now())}`)
 }
@@ -124,10 +130,13 @@ export async function runManual(context: RunContext, argv: string[]): Promise<vo
   const effectiveDate = option('--effective-date')
   if ([factorsFile, officialFile, rebuildDate].filter(Boolean).length !== 1 || (effectiveDate !== undefined && (!factorsFile || !isDate(effectiveDate)))
     || (rebuildDate !== undefined && !isDate(rebuildDate))) throw new Error(USAGE)
-  if (rebuildDate) return rebuild(context, rebuildDate, null)
+  if (rebuildDate) {
+    const requested = await oldestRebuildRequest()
+    return rebuild(context, requested && requested < rebuildDate ? requested : rebuildDate, null)
+  }
   const bytes = readFileSync((factorsFile ?? officialFile)!)
   const kind: SourceKind = officialFile ? 'manual_official_csv' : effectiveDate ? 'manual_effective_date' : 'manual_factor_csv'
-  const id = await startFetchRecord(kind, null, context.now())
+  const id = (await startFetchRecord(kind, null, context.now()))!
   const end = { status: 'success' as const, bytes: bytes.byteLength }
   try {
     const text = decodeCsvBytes(bytes)
@@ -141,7 +150,7 @@ export async function runManual(context: RunContext, argv: string[]): Promise<vo
       adjustments: effectiveDate ? undefined : await adjustmentsOn(context, table.asOf), effectiveDate,
     })
     reportFactorResult(context, table, result)
-    await rebuild(context, result.rebuildFrom, null)
+    await rebuild(context, await oldestRebuildRequest(), null)
   } catch (error) {
     await execFinish(id, { ...end, status: 'rejected', error: error instanceof Error ? error.message : String(error) }, context.now())
     throw error
@@ -149,6 +158,8 @@ export async function runManual(context: RunContext, argv: string[]): Promise<vo
 }
 
 async function main(argv: string[]): Promise<void> {
+  // 本番の定期処理（update-latest の子）は USE_LOCAL_DB=1。手で流すときも同じ（Turso に表を作らない・書かない）
+  if (process.env.USE_LOCAL_DB !== '1') throw new Error('USE_LOCAL_DB=1 で動かしてください（npm run batch:index-breakdown）')
   await ensureReady()
   await ensureIndexBreakdownTables()
   const skipLock = argv.length === 0 && process.env.INDEX_BREAKDOWN_SKIP_LOCK === '1'

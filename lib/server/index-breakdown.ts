@@ -22,7 +22,7 @@ export type IndexBreakdownSummary =
     sectors: { top: SectorPoints[]; bottom: SectorPoints[] }
     stage: { axis: 'DA'; counts: StageCounts; previousDay: StageCounts | null }
     stageChanges: null // 良くなった・悪くなったの決まり（1-4）が決まるまで出さない
-    quality: { members: number; carried: number; noBase: number; provisionalFactors: number; fixedListDifference: ListDifference; pendingReview: string | null }
+    quality: { members: number; carried: number; noBase: number; provisionalFactors: number; fixedListDifference: ListDifference; pendingReview: string | null; rebuildPendingFrom: string | null }
     sources: {
       pricesAsOf: string; stagesAsOf: string | null; constituentsAsOf: string | null; factorsAsOf: string | null; officialAsOf: string | null
       lastFetch: { status: string; at: number } | null; stale: boolean
@@ -97,7 +97,7 @@ export async function getIndexBreakdownSummary(date: string | null): Promise<Ind
   const fetches = await execAll<{ source_kind: string; status: string; requested_at: number; data_as_of: string | null; error: string | null }>(
     `SELECT source_kind, status, requested_at, data_as_of, error FROM index_source_fetches WHERE index_id = ? ORDER BY id DESC LIMIT 200`, [ID])
   const factorsAsOf = fetches.find((row) => row.source_kind.includes('factor') && ['success', 'unchanged'].includes(row.status))?.data_as_of ?? null
-  const lastFactorFetch = fetches.find((row) => row.source_kind === 'factor_csv' || row.source_kind.startsWith('manual_'))
+  const lastFactorFetch = fetches.find((row) => row.source_kind === 'factor_csv' || row.source_kind === 'manual_factor_csv' || row.source_kind === 'manual_effective_date')
   const officialAsOf = (await execGet<{ date: string | null }>('SELECT MAX(date) AS date FROM index_official_daily WHERE index_id = ?', [ID]))?.date ?? null
   const stagesAsOf = (await execGet<{ date: string | null }>('SELECT MAX(date) AS date FROM daily_snapshots WHERE date <= ?', [day]))?.date ?? null
   const current = await stageCounts(day, tickers, sector33)
@@ -126,6 +126,8 @@ export async function getIndexBreakdownSummary(date: string | null): Promise<Ind
       fixedListDifference: listDifference(periods.map((row) => row.ticker)),
       // 要確認の係数の CSV（定期見直しの日でも分割でもない変更）。足す・外す銘柄は取り込みの記録の文から
       pendingReview: lastFactorFetch?.status === 'pending_review' ? (lastFactorFetch.error ?? '') : null,
+      rebuildPendingFrom: fetches.filter((row) => row.source_kind === 'rebuild_request' && row.status === 'pending_review')
+        .map((row) => row.data_as_of ?? '').sort()[0] ?? null,
     },
     sources: {
       pricesAsOf: day, stagesAsOf, constituentsAsOf: periods.map((row) => row.valid_from).sort().at(-1) ?? null, factorsAsOf, officialAsOf,

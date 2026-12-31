@@ -7,7 +7,8 @@
 // - 分割: 日経の FAQ 2-4 の考え（1 株 → 2 株で係数 2 倍）。AdjFactor 0.5 は設計書 4-4 の読み（推測）。
 import './lib/require-isolated-test-db'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -17,7 +18,7 @@ import { NIKKEI225_TICKERS } from '@/lib/market-universe'
 import { NIKKEI_HOST, NIKKEI_SOURCES, SOURCE_FETCH_USER_AGENT, fetchSourceFile, type FetchLike } from '@/lib/index-breakdown/fetch-source'
 import { compareFactorTables, fixedListDifferenceLine, isPeriodicReviewDate, listDifference } from '@/lib/index-breakdown/membership'
 import { INDEX_BREAKDOWN_NOTICE } from '@/lib/index-breakdown/notice'
-import { ensureIndexBreakdownTables } from '@/lib/index-breakdown/store'
+import { ensureIndexBreakdownTables, pendingRecentDates, rebuildFrom, startFetchRecord } from '@/lib/index-breakdown/store'
 import { getIndexBreakdownSummary } from '@/lib/server/index-breakdown'
 import { IndexBreakdownSection } from '@/components/dashboard/IndexBreakdownSection'
 import { memoRows, runDaily, runManual, type RunContext } from './batch-index-breakdown'
@@ -208,10 +209,16 @@ async function dbChecks(): Promise<void> {
 
   // 2 日目（12/28 月）: 終値は 304、係数は定期見直しでもないのに入れ替え → pending_review、期間は変えない、CSV を手のフォルダに残す
   const swapped = [...MEMBERS.slice(1), '9999']
+  const swappedCsv = factorCsv('2026-12-28', swapped, (_ticker, index) => factorOf(index + 1))
   const day2 = fakeNikkei({
     [NIKKEI_SOURCES.daily_close_csv]: () => new Response(null, { status: 304 }),
-    [NIKKEI_SOURCES.factor_csv]: () => csvResponse(factorCsv('2026-12-28', swapped, (_ticker, index) => factorOf(index + 1))),
+    [NIKKEI_SOURCES.factor_csv]: () => csvResponse(swappedCsv),
   })
+  // 要確認の CSV の置き場所に先に symlink があっても、その先を書かない（Codex NKA-r1 の 8）
+  const victim = path.join(manualDir, 'victim.txt')
+  writeFileSync(victim, 'ORIGINAL')
+  const pendingName = `pending-factor-2026-12-28-${createHash('sha256').update(swappedCsv).digest('hex').slice(0, 8)}.csv`
+  symlinkSync(victim, path.join(manualDir, pendingName))
   const jq2 = fakeJQuants({ '2026-12-25': 'default', '2026-12-28': 'default' })
   const log2: string[] = []
   await runDaily(context('2026-12-28', day2.fetchImpl, jq2.fetchRows, manualDir, log2))
@@ -219,8 +226,11 @@ async function dbChecks(): Promise<void> {
   assert.equal((await execGet<{ status: string }>(`SELECT status FROM index_source_fetches WHERE source_kind = 'daily_close_csv' ORDER BY id DESC LIMIT 1`))?.status, 'unchanged')
   assert.equal((await execGet<{ status: string }>(`SELECT status FROM index_source_fetches WHERE source_kind = 'factor_csv' ORDER BY id DESC LIMIT 1`))?.status, 'pending_review')
   assert.equal(Number((await execGet<{ n: number }>(`SELECT COUNT(*) AS n FROM index_constituent_periods WHERE ticker = '9999'`))?.n), 0)
-  const pendingFile = readdirSync(manualDir).find((name) => name.startsWith('pending-factor-2026-12-28'))
-  assert.ok(pendingFile, 'pending CSV kept')
+  assert.equal(readFileSync(victim, 'utf8'), 'ORIGINAL')
+  assert.ok(log2.some((line) => line.includes('置けませんでした') && line.includes('EEXIST')))
+  const pendingFile = 'pending-copy.csv'
+  writeFileSync(path.join(manualDir, pendingFile), swappedCsv)
+  void readdirSync
   assert.ok(log2.some((line) => line.includes('INDEX_BREAKDOWN_WARN') && line.includes('pending_review')))
   assert.ok(log2.some((line) => line.startsWith('INDEX_BREAKDOWN_FIXED_LIST_DIFF') && line.includes('足す（9999）')))
   // 前の日（12/25）の公式があるので 12/28 は古い期間で計算する。12/28 の公式はまだ → 差は null
@@ -262,6 +272,53 @@ async function dbChecks(): Promise<void> {
   assert.ok(Math.abs(Number(provisional?.f) - before * 2) < 1e-12)
   const splitRow = await execGet<{ c: number }>(`SELECT contribution_points AS c FROM index_constituent_daily WHERE date = '2026-12-29' AND ticker = ?`, [split])
   assert.ok(Math.abs(Number(splitRow?.c)) < 1e-9, 'no move on the ex-date = no contribution')
+
+  // 分割より前の日付の CSV は、仮の係数の確かめに使わない（Codex NKA-r1 の 5）
+  const olderFile = path.join(manualDir, 'older.csv')
+  writeFileSync(olderFile, factorCsv('2026-12-28', swapped, (ticker, index) => (ticker === split ? before : factorOf(index + 1))))
+  await runManual(context('2026-12-29', fakeNikkei({}).fetchImpl, fakeJQuants({ '2026-12-28': 'default' }).fetchRows, manualDir, []), ['--factors-file', olderFile])
+  assert.equal((await execGet<{ basis: string }>(`SELECT factor_basis AS basis FROM index_constituent_periods WHERE ticker = ? AND valid_from = '2026-12-29'`, [split]))?.basis, 'split_provisional')
+
+  // 昔の日の分割の期間は、後で確定した期間を消さない（Codex NKA-r1 の 3）
+  const later = swapped[5]
+  await execRun(`UPDATE index_constituent_periods SET valid_to = '2026-12-30' WHERE ticker = ? AND valid_to IS NULL`, [later])
+  await execRun(`INSERT INTO index_constituent_periods (index_id, ticker, valid_from, price_factor, effective_factor, factor_basis, date_basis)
+    VALUES ('nk225', ?, '2026-12-30', 9, 9, 'csv', 'periodic_rule')`, [later])
+  const laterRows29 = rows29.map((row) => (row.Code === `${later}0` ? { ...row, AdjFactor: 0.5 } : row))
+  await rebuildFrom('2026-12-29', '2026-12-29', fakeJQuants({ '2026-12-29': laterRows29 }).fetchRows, 1)
+  assert.deepEqual((await execAll<{ valid_from: string; valid_to: string | null; factor_basis: string }>(`SELECT valid_from, valid_to, factor_basis
+    FROM index_constituent_periods WHERE ticker = ? ORDER BY valid_from`, [later])).map((row) => `${row.valid_from}..${row.valid_to} ${row.factor_basis}`),
+  ['2026-12-25..2026-12-29 csv', '2026-12-29..2026-12-30 split_provisional', '2026-12-30..null csv'])
+
+  // 作り直しが失敗しても前の行は消さず、頼みは残る（Codex NKA-r1 の 2・6）
+  const kept = await execAll(`SELECT * FROM index_constituent_daily WHERE date = '2026-12-29' ORDER BY ticker`)
+  await execRun(`INSERT INTO index_source_fetches (index_id, source_kind, requested_at, status, data_as_of) VALUES ('nk225', 'rebuild_request', 1, 'pending_review', '2026-12-29')`)
+  const failed = await rebuildFrom('2026-12-29', '2026-12-29', fakeJQuants({}).fetchRows, 2)
+  assert.equal(failed.statuses.get('2026-12-29'), 'not_yet')
+  assert.deepEqual(await execAll(`SELECT * FROM index_constituent_daily WHERE date = '2026-12-29' ORDER BY ticker`), kept)
+  await execRun(`INSERT INTO index_source_fetches (index_id, source_kind, requested_at, status, data_as_of) VALUES ('nk225', 'rebuild_request', 1, 'pending_review', '2026-10-01')`)
+  const old = await getIndexBreakdownSummary(null)
+  assert.ok(old.status === 'ok' && old.quality.rebuildPendingFrom === '2026-10-01')
+  assert.match(renderToStaticMarkup(await IndexBreakdownSection({ date: null })), /2026-10-01 からの作り直しが残っています/)
+  const logOld: string[] = []
+  await runDaily(context('2026-12-29', fakeNikkei({}).fetchImpl, fakeJQuants({ '2026-12-29': rows29 }).fetchRows, manualDir, logOld))
+  assert.ok(logOld.some((line) => line.includes('2026-10-01 から') && line.includes('作り直しが残っています')))
+  assert.equal(Number((await execGet<{ n: number }>(`SELECT COUNT(*) AS n FROM index_source_fetches WHERE source_kind = 'rebuild_request' AND status = 'pending_review'`))?.n), 2)
+  await execRun(`UPDATE index_source_fetches SET status = 'success' WHERE source_kind = 'rebuild_request'`)
+
+  // 基準価格の無い銘柄を外した日は、済みに数えない（Codex NKA-r1 の 7）
+  assert.equal((await pendingRecentDates('2026-12-29')).includes('2026-12-28'), false)
+  await execRun(`UPDATE index_constituent_daily SET price_status = 'no_base' WHERE date = '2026-12-28' AND ticker = ?`, [swapped[3]])
+  assert.equal((await pendingRecentDates('2026-12-29')).includes('2026-12-28'), true)
+  assert.match(renderToStaticMarkup(await IndexBreakdownSection({ date: '2026-12-28' })), /前の日の株価が無い 1 銘柄を外して/)
+  await execRun(`UPDATE index_constituent_daily SET price_status = 'trade' WHERE date = '2026-12-28' AND ticker = ?`, [swapped[3]])
+
+  // 1 日 1 回の記録は 1 つの文で作る。同じ日の 2 回目は作らない、番号は作った行のもの（Codex NKA-r1 の 1）
+  const first = await startFetchRecord('daily_close_csv', null, Math.floor(Date.parse('2027-01-04T21:10:00+09:00') / 1000), '2027-01-04')
+  const second = await startFetchRecord('daily_close_csv', null, Math.floor(Date.parse('2027-01-04T22:10:00+09:00') / 1000), '2027-01-04')
+  assert.ok(first !== null && second === null)
+  assert.equal((await execGet<{ id: number }>(`SELECT MAX(id) AS id FROM index_source_fetches`))?.id, first)
+  await execRun(`DELETE FROM index_source_fetches WHERE id = ?`, [first])
 
   // 4 日目（12/30）: CSV に分割後の係数 → split_confirmed。前の一覧と半分以上違う CSV は rejected で書かない
   await execRun(`INSERT INTO index_official_daily (index_id, date, close) VALUES ('nk225', '2026-12-29', 50210)`)
@@ -309,6 +366,13 @@ function wiringChecks(): void {
   const batch = readFileSync(path.join(root, 'scripts/batch-index-breakdown.ts'), 'utf8')
   assert.match(batch, /INDEX_BREAKDOWN_SKIP_LOCK === '1'/)
   assert.match(batch, /acquireExclusiveUpdateLock\('index_breakdown'\)/)
+  assert.match(batch, /process\.env\.USE_LOCAL_DB !== '1'\) throw/) // 手で流しても Turso に書かない（Codex NKA-r1 の 4）
+  const lock = readFileSync(path.join(root, 'lib/server/update-lock.ts'), 'utf8')
+  for (const list of ['EXCLUSIVE_UPDATE_JOB_TYPES', 'JP_STOCKBOARD_UPDATE_JOB_TYPES']) { // 手の CLI と夜の回が互いに待つ（Codex NKA-r1 の 1）
+    const start = lock.indexOf(`export const ${list} = [`)
+    assert.match(lock.slice(start, lock.indexOf('] as const', start)), /'index_breakdown',/, list)
+  }
+  assert.match(readFileSync(path.join(root, 'package.json'), 'utf8'), /"batch:index-breakdown": "USE_LOCAL_DB=1 tsx/)
   // 日経の URL はコードに固定、相手は 1 つ
   for (const url of Object.values(NIKKEI_SOURCES)) assert.equal(new URL(url).hostname, NIKKEI_HOST)
   const migrate = readFileSync(path.join(root, 'lib/db/migrate.ts'), 'utf8')

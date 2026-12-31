@@ -12,7 +12,7 @@ import { compareFactorTables, isPeriodicReviewDate, sameFactor } from '@/lib/ind
 
 type Statement = { sql: string; args?: Args }
 // 手で置いたものは別の種類（毎日の 1 日 1 回の数に入れない）
-export type SourceKind = 'daily_close_csv' | 'factor_csv' | 'manual_official_csv' | 'manual_factor_csv' | 'manual_effective_date'
+export type SourceKind = 'daily_close_csv' | 'factor_csv' | 'manual_official_csv' | 'manual_factor_csv' | 'manual_effective_date' | 'rebuild_request'
 export type FetchStatus = 'success' | 'unchanged' | 'failed' | 'blocked' | 'rejected' | 'pending_review' | 'skipped'
 export type FetchRows = (date: string) => Promise<{ Code: string; C: number | null; AdjFactor: number | null }[]>
 
@@ -23,13 +23,6 @@ export async function ensureIndexBreakdownTables(): Promise<void> {
 /** 日本の日付 date の 0 時（unix 秒）。 */
 export const jstDayStart = (date: string) => Math.floor(Date.parse(`${date}T00:00:00+09:00`) / 1000)
 
-/** その日に同じファイルの記録（どの結果でも）があるか。あれば取りに行かない（1 日 1 回）。 */
-export async function fetchedOn(kind: SourceKind, date: string): Promise<boolean> {
-  const row = await execGet<{ n: number }>(`SELECT COUNT(*) AS n FROM index_source_fetches
-    WHERE index_id = ? AND source_kind = ? AND requested_at >= ? AND requested_at < ?`, [ID, kind, jstDayStart(date), jstDayStart(date) + 86_400])
-  return Number(row?.n ?? 0) > 0
-}
-
 export async function lastModifiedOf(kind: SourceKind): Promise<string | null> {
   const row = await execGet<{ last_modified: string | null }>(`SELECT last_modified FROM index_source_fetches
     WHERE index_id = ? AND source_kind = ? AND status IN ('success', 'unchanged') AND last_modified IS NOT NULL
@@ -37,12 +30,34 @@ export async function lastModifiedOf(kind: SourceKind): Promise<string | null> {
   return row?.last_modified ?? null
 }
 
-/** 取りに行く前に記録を作る（途中で落ちても、その日の記録が残るので、もう取りに行かない）。 */
-export async function startFetchRecord(kind: SourceKind, url: string | null, nowSeconds: number): Promise<number> {
-  await execRun(`INSERT INTO index_source_fetches (index_id, source_kind, url, requested_at, status, error)
-    VALUES (?, ?, ?, ?, 'failed', 'started')`, [ID, kind, url, nowSeconds])
-  const row = await execGet<{ id: number }>('SELECT MAX(id) AS id FROM index_source_fetches WHERE index_id = ? AND source_kind = ?', [ID, kind])
-  return Number(row!.id)
+/**
+ * 取りに行く前に記録を作る（途中で落ちても、その日の記録が残るので、もう取りに行かない）。
+ * onceOn（日本の日付）を渡すと、その日に同じ種類の記録が無いときだけ 1 つの文で作る。あれば null（取りに行かない）。
+ */
+export async function startFetchRecord(kind: SourceKind, url: string | null, nowSeconds: number, onceOn?: string): Promise<number | null> {
+  const row = await execGet<{ id: number }>(`INSERT INTO index_source_fetches (index_id, source_kind, url, requested_at, status, error)
+    SELECT ?, ?, ?, ?, 'failed', 'started'
+    WHERE ? IS NULL OR NOT EXISTS (SELECT 1 FROM index_source_fetches WHERE index_id = ? AND source_kind = ? AND requested_at >= ? AND requested_at < ?)
+    RETURNING id`, [ID, kind, url, nowSeconds, onceOn ?? null, ID, kind, onceOn ? jstDayStart(onceOn) : 0, onceOn ? jstDayStart(onceOn) + 86_400 : 0])
+  return row ? Number(row.id) : null
+}
+
+// ─── 作り直しの頼み（期間を足した・直した日）。終わるまで残し、夜の回か CLI が続ける（途中で落ちても忘れない） ───
+export function rebuildRequestStatement(from: string, nowSeconds: number): Statement {
+  return { sql: `INSERT INTO index_source_fetches (index_id, source_kind, requested_at, status, data_as_of)
+    VALUES (?, 'rebuild_request', ?, 'pending_review', ?)`, args: [ID, nowSeconds, from] }
+}
+
+export async function oldestRebuildRequest(): Promise<string | null> {
+  const row = await execGet<{ d: string | null }>(`SELECT MIN(data_as_of) AS d FROM index_source_fetches
+    WHERE index_id = ? AND source_kind = 'rebuild_request' AND status = 'pending_review'`, [ID])
+  return row?.d ?? null
+}
+
+/** from から作り直しが済んだら、from 以後の頼みを済みにする。 */
+export async function finishRebuildRequests(from: string, nowSeconds: number): Promise<void> {
+  await execRun(`UPDATE index_source_fetches SET status = 'success', finished_at = ? WHERE index_id = ? AND source_kind = 'rebuild_request'
+    AND status = 'pending_review' AND data_as_of >= ?`, [nowSeconds, ID, from])
 }
 
 export interface FetchRecordEnd {
@@ -97,18 +112,23 @@ async function openPeriods(): Promise<PeriodRow[]> {
     WHERE index_id = ? AND valid_to IS NULL ORDER BY ticker`, [ID])
 }
 
-/** ticker の期間を from で切り、新しい期間を入れる文（factor が null なら外すだけ）。from 以後の古い期間は消す。 */
+/**
+ * ticker の期間を from で切り、新しい期間を入れる文（factor が null なら外すだけ）。
+ * 入れ替えるのは from を含む期間だけ。from より後に始まる期間（後で確定した変更）は消さず、新しい期間はその手前で終わる。
+ * from から始まる期間がすでにあれば、それを入れ替える。
+ */
 function switchPeriodStatements(ticker: string, from: string, factor: number | null, factorBasis: string, dateBasis: string,
   name: string | null, fetchId: number | null, note: string | null): Statement[] {
+  const next = `(SELECT MIN(valid_from) FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from > ?)`
   const statements: Statement[] = [
-    { sql: 'DELETE FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from >= ?', args: [ID, ticker, from] },
+    { sql: 'DELETE FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from = ?', args: [ID, ticker, from] },
     { sql: `UPDATE index_constituent_periods SET valid_to = ? WHERE index_id = ? AND ticker = ? AND valid_from < ?
       AND (valid_to IS NULL OR valid_to > ?)`, args: [from, ID, ticker, from, from] },
   ]
   if (factor !== null) {
     statements.push({ sql: `INSERT INTO index_constituent_periods (index_id, ticker, valid_from, valid_to, price_factor, cap_ratio,
-      effective_factor, factor_basis, date_basis, source_name, source_fetch_id, note) VALUES (?, ?, ?, NULL, ?, NULL, ?, ?, ?, ?, ?, ?)`,
-    args: [ID, ticker, from, factor, factor, factorBasis, dateBasis, name, fetchId, note] })
+      effective_factor, factor_basis, date_basis, source_name, source_fetch_id, note) VALUES (?, ?, ?, ${next}, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+    args: [ID, ticker, from, ID, ticker, from, factor, factor, factorBasis, dateBasis, name, fetchId, note] })
   }
   return statements
 }
@@ -147,7 +167,7 @@ export async function importFactors(table: FactorTable, fetchId: number, end: Fe
     for (const [ticker, factor] of table.factors) {
       statements.push(...switchPeriodStatements(ticker, from, factor, 'csv', 'initial', names.get(ticker) ?? null, fetchId, null))
     }
-    await execBatch([...statements, finish('success', null)])
+    await execBatch([...statements, rebuildRequestStatement(from, nowSeconds), finish('success', null)])
     return { ...result, status: 'success', rebuildFrom: from }
   }
   if (change.bigChange) {
@@ -155,7 +175,12 @@ export async function importFactors(table: FactorTable, fetchId: number, end: Fe
     return { ...result, status: 'rejected' }
   }
 
-  const provisional = new Map(current.filter((row) => row.factor_basis === 'split_provisional').map((row) => [row.ticker, row]))
+  // 今の期間が CSV の対象日付より後に始まる銘柄（後の分割の仮の係数・後で確定した変更）は、古い CSV と比べない
+  const tooOld = new Set(current.filter((row) => row.valid_from > table.asOf).map((row) => row.ticker))
+  change.factorChanged = change.factorChanged.filter((ticker) => !tooOld.has(ticker))
+  change.removed = change.removed.filter((ticker) => !tooOld.has(ticker))
+  Object.assign(result, { factorChanged: change.factorChanged, removed: change.removed })
+  const provisional = new Map(current.filter((row) => row.factor_basis === 'split_provisional' && !tooOld.has(row.ticker)).map((row) => [row.ticker, row]))
   for (const [ticker, row] of provisional) {
     if (!table.factors.has(ticker)) continue
     if (!change.factorChanged.includes(ticker)) {
@@ -199,6 +224,7 @@ export async function importFactors(table: FactorTable, fetchId: number, end: Fe
     result.warnings.push(`定期見直しの日 ${table.asOf} なのに係数の CSV が変わっていません`)
   }
   result.status = statements.length > 0 ? 'success' : 'unchanged'
+  if (result.rebuildFrom) statements.push(rebuildRequestStatement(result.rebuildFrom, nowSeconds))
   await execBatch([...statements, finish(result.status, result.warnings.join(' / ') || null)])
   return result
 }
@@ -271,23 +297,29 @@ export async function computeAndStoreDay(date: string, fetchRows: FetchRows, now
 export async function pendingRecentDates(today: string, count = 5): Promise<string[]> {
   const from = new Date(Date.parse(`${today}T00:00:00Z`) - (count * 2 + 14) * 86_400_000).toISOString().slice(0, 10)
   const dates = getJpTradingDates(from, today).slice(-count)
-  const done = new Set((await execAll<{ date: string }>(`SELECT DISTINCT date FROM index_constituent_daily
-    WHERE index_id = ? AND basis = ? AND date >= ?`, [ID, INDEX_BREAKDOWN_BASIS, dates[0] ?? today])).map((row) => row.date))
+  // 基準価格の無い銘柄を外した日（computed_incomplete）は、済みに数えずに次の回でも計算し直す
+  const done = new Set((await execAll<{ date: string }>(`SELECT date FROM index_constituent_daily
+    WHERE index_id = ? AND basis = ? AND date >= ? GROUP BY date HAVING SUM(price_status = 'no_base') = 0`,
+  [ID, INDEX_BREAKDOWN_BASIS, dates[0] ?? today])).map((row) => row.date))
   return dates.filter((date) => !done.has(date))
 }
 
-/** from から today まで作り直す。計算できない日は、古い行を消す（期間が変わったので、古い値は残さない）。 */
+/**
+ * from から today まで作り直す。計算できない日も、前の行は消さない（失敗しても前の値を残す決まり）。
+ * 全部の日が計算できた（まだ J-Quants の行が無い新しい端の日を除く）ときだけ、作り直しの頼みを済みにする。
+ */
 export async function rebuildFrom(from: string, today: string, fetchRows: FetchRows, nowSeconds: number):
-  Promise<Map<string, DayStatus>> {
+  Promise<{ statuses: Map<string, DayStatus>; complete: boolean }> {
   const statuses = new Map<string, DayStatus>()
-  for (const date of getJpTradingDates(from, today)) {
-    const status = await computeAndStoreDay(date, fetchRows, nowSeconds)
-    if (status !== 'computed' && status !== 'computed_incomplete') {
-      await execRun('DELETE FROM index_constituent_daily WHERE index_id = ? AND date = ?', [ID, date])
-    }
-    statuses.set(date, status)
-  }
-  return statuses
+  for (const date of getJpTradingDates(from, today)) statuses.set(date, await computeAndStoreDay(date, fetchRows, nowSeconds))
+  // 新しい端の「まだ」の日は、前の行が無いときだけ済みに数える（前の行が残る日は、古い期間の値なので作り直しを続ける）
+  const stored = new Set((await execAll<{ date: string }>('SELECT DISTINCT date FROM index_constituent_daily WHERE index_id = ? AND date >= ?',
+    [ID, from])).map((row) => row.date))
+  const entries = [...statuses]
+  while (entries.length > 0 && ['not_yet', 'no_previous_official'].includes(entries.at(-1)![1]) && !stored.has(entries.at(-1)![0])) entries.pop()
+  const complete = entries.every(([, status]) => status === 'computed' || status === 'no_periods')
+  if (complete) await finishRebuildRequests(from, nowSeconds)
+  return { statuses, complete }
 }
 
 export const tradingDaysBetween = (from: string, to: string) => getJpTradingDates(from, to).length
