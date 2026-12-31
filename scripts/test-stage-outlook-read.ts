@@ -97,12 +97,15 @@ function sourceChecks(): void {
   // 読むだけ（書く・作る文が無い）。ML予測のタブの一番上に置き、帯は 10・20 日後の 2 つ、下の表は最初 20 日後
   const server = readFileSync(new URL('../lib/server/stage-outlook.ts', import.meta.url), 'utf8')
   assert.doesNotMatch(server, /\b(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)\b/)
+  const tab = readFileSync(new URL('../components/stock/tabs/MlTab.tsx', import.meta.url), 'utf8')
   const section = readFileSync(new URL('../components/stock/tabs/ml/StageOutlookSection.tsx', import.meta.url), 'utf8')
   assert.match(section, /useState<Horizon>\(20\)/)
   assert.match(section, /const HORIZONS = \[10, 20\] as const/)
   assert.match(section, /opacity: view\[side\]\.shortage \? 0\.35 : 1/)
   assert.match(section, /参考・精度検証中/)
-  const tab = readFileSync(new URL('../components/stock/tabs/MlTab.tsx', import.meta.url), 'utf8')
+  assert.match(section, /analysisDate <= STAGE_OUTLOOK_END/)
+  assert.match(section, /場面はすべて変わらずなので/)
+  assert.match(tab, /analysisDate=\{analysisDate\}/)
   assert.ok(tab.indexOf('<StageOutlookSection') < tab.indexOf('<KeyPoints'), 'outlook sits above the key points')
 }
 

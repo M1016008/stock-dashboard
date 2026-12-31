@@ -29,7 +29,7 @@ function MlTab({ ctx }: { ctx: StockTabContext }) {
   return (
     <>
       <TabHeading tab="ml" asOf={ml && !ml.unavailable ? `特徴量 ${ml.featureDate ?? '—'}・モデル学習 ${ml.modelDate ?? '—'}` : undefined} />
-      <StageOutlookSection code={ctx.latestStage ? stageCodeOf(ctx.latestStage) : null} asOf={ctx.latestStage?.date ?? null} />
+      <StageOutlookSection code={ctx.latestStage ? stageCodeOf(ctx.latestStage) : null} asOf={ctx.latestStage?.date ?? null} analysisDate={analysisDate} />
       <KeyPoints items={mlKeyPoints(shortTerm, ml)} />
       <ShortTermEvidencePart view={shortTerm} />
       <PhysicalTradePlanPart ticker={ticker} analysisDate={analysisDate} />

@@ -29,20 +29,22 @@ const period = `${STAGE_OUTLOOK_START.slice(0, 7)}〜${STAGE_OUTLOOK_END.slice(0
 
 type Read = { code: string; data: StageOutlookResponse | null; failed: boolean }
 
-export function StageOutlookSection({ code, asOf }: { code: string | null; asOf: string | null }) {
+export function StageOutlookSection({ code, asOf, analysisDate = null }: { code: string | null; asOf: string | null; analysisDate?: string | null }) {
+  // 数えた期間（〜2022-12）より前の日を指定した画面では、その日より後の値動きが混ざるので出さない
+  const beforeEnd = analysisDate != null && analysisDate <= STAGE_OUTLOOK_END
   const [read, setRead] = useState<Read | null>(null)
   // 下の表は最初に 20日後。10日後は切り替えで出す（上の 2 つの帯はいつも出す）
   const [tableHorizon, setTableHorizon] = useState<Horizon>(20)
 
   useEffect(() => {
-    if (!code || code.includes('-')) return
+    if (!code || code.includes('-') || beforeEnd) return
     let cancelled = false
     fetch(`/api/stage-outlook?code=${encodeURIComponent(code)}`, { cache: 'no-store' })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
       .then((data: StageOutlookResponse) => { if (!cancelled) setRead({ code, data, failed: false }) })
       .catch(() => { if (!cancelled) setRead({ code, data: null, failed: true }) })
     return () => { cancelled = true }
-  }, [code])
+  }, [code, beforeEnd])
 
   const current = read && read.code === code ? read : null
   const ready = current?.data?.status === 'ready' ? current.data : null
@@ -52,6 +54,7 @@ export function StageOutlookSection({ code, asOf }: { code: string | null; asOf:
 
   let body: React.ReactNode
   if (!code) body = <Message>今の 6 桁のコードを読み込み中…</Message>
+  else if (beforeEnd) body = <Message>{STAGE_OUTLOOK_END} より前の日の画面では出しません（数えた場面にこの日より後の値動きが入るため）。</Message>
   else if (code.includes('-')) body = <Message>今のコードに決まらない桁（-）があるので、見通しは出せません（決まらない桁がある日は場面に数えていません）。</Message>
   else if (!current) body = <Message>過去の同じ 6 桁の場面を読み込み中…</Message>
   else if (current.failed || !current.data) body = <Message>見通しを読み込めませんでした。</Message>
@@ -105,8 +108,10 @@ function HorizonBand({ horizon, view, isTable }: { horizon: Horizon; view: Stage
         {isTable && <span className="font-semibold text-[var(--color-text-secondary)]">下の表</span>}
         {view && <span>同じ 6 桁の場面 <b className="num text-[var(--color-text-primary)]">{count(view.nScenes)}</b> 件・場面のある日 {count(view.nDates)} 日</span>}
       </div>
-      {!view || view.nScenes - view.nFlat === 0 ? (
+      {!view || view.nScenes === 0 ? (
         <Message>この期間の場面はありません。</Message>
+      ) : view.nScenes - view.nFlat === 0 ? (
+        <Message>場面はすべて変わらずなので、割合は出せません。</Message>
       ) : (
         <>
           <div className="flex h-3 overflow-hidden rounded-[3px] bg-[var(--color-surface-muted)]" role="img" aria-label={`${horizon}日後 上がった ${percent(view.up.share)}・下がった ${percent(view.down.share)}`}>
