@@ -2,14 +2,11 @@
 
 import type { ReactNode } from 'react'
 import {
-  fmtPct,
   MA_FIELD_THRESHOLD_DEG,
   maFieldChangeConditions,
   maFieldInputs,
   type TechnicalMomentumSnapshot,
 } from '@/components/stock/technical-view'
-import type { StockQuote } from '@/types/stock'
-import { SheetRow } from '@/components/stock/tabs/shared'
 
 function TechnicalSnapshotGuide({ momentum }: { momentum: TechnicalMomentumSnapshot }) {
   const inputs = momentum.maAngles ? maFieldInputs(momentum.maAngles) : null
@@ -82,115 +79,4 @@ function TechnicalSnapshotGuide({ momentum }: { momentum: TechnicalMomentumSnaps
   )
 }
 
-/** 二次レイヤーの値。ラベルを上、数値(mono/tabular)を下に置き、列で比べる */
-function LedgerItem({ label, value, detail, color }: { label: string; value: string; detail?: string; color?: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-[11px] font-medium text-[var(--color-text-tertiary)]">{label}</dt>
-      <dd className="m-0 font-mono text-[13px] font-semibold tabular-nums" style={{ color: color ?? 'var(--color-text-primary)' }}>
-        <span className="whitespace-nowrap">{value}</span>
-        {detail && <span className="block text-[10px] font-medium text-[var(--color-text-tertiary)]">{detail}</span>}
-      </dd>
-    </div>
-  )
-}
-
-/** 2年足の「52週の位置」「市場データ」（MACD・30日平均出来高）。今の概要の判断シートの行（S4b で要点へ移す） */
-function ChartMarketRows({ quote }: { quote: StockQuote | null }) {
-  const technicals = quote?.technicals
-  const macd = technicals?.macd
-  const averageVolumeLabel = technicals?.averageVolumeObservationCount &&
-    technicals.averageVolumeObservationCount < 30
-    ? `${technicals.averageVolumeObservationCount}日平均出来高`
-    : '30日平均出来高'
-  const macdValue = macd?.relation === 'golden'
-    ? 'ゴールデンクロス側'
-    : macd?.relation === 'dead'
-      ? 'デッドクロス側'
-      : macd?.relation === 'neutral'
-        ? '中立'
-        : '---'
-  const macdDetail = macd?.lastCrossDate
-    ? `直近${macd.lastCrossType === 'golden' ? 'GC' : 'DC'} ${macd.lastCrossDate}`
-    : macd
-      ? `MACD ${macd.value.toFixed(2)} / Signal ${macd.signal.toFixed(2)}`
-      : '日足データ不足'
-  const highDistance = quote?.price != null && quote.fiftyTwoWeekHigh != null && quote.fiftyTwoWeekHigh > 0
-    ? ((quote.price / quote.fiftyTwoWeekHigh) - 1) * 100
-    : null
-  const lowDistance = quote?.price != null && quote.fiftyTwoWeekLow != null && quote.fiftyTwoWeekLow > 0
-    ? ((quote.price / quote.fiftyTwoWeekLow) - 1) * 100
-    : null
-  const rangePosition = quote?.price != null && quote.fiftyTwoWeekHigh != null && quote.fiftyTwoWeekLow != null &&
-    quote.fiftyTwoWeekHigh > quote.fiftyTwoWeekLow
-    ? Math.min(100, Math.max(0, ((quote.price - quote.fiftyTwoWeekLow) / (quote.fiftyTwoWeekHigh - quote.fiftyTwoWeekLow)) * 100))
-    : null
-  const items = [
-    {
-      label: averageVolumeLabel,
-      value: technicals?.averageVolume30 != null
-        ? `${Math.round(technicals.averageVolume30).toLocaleString('ja-JP')} 株`
-        : '---',
-      detail: technicals?.asOfDate ? `基準 ${technicals.asOfDate}` : undefined,
-    },
-    {
-      label: 'MACD (12・26・9)',
-      value: macdValue,
-      detail: macdDetail,
-      color: macd?.relation === 'golden'
-        ? 'var(--color-market-red)'
-        : macd?.relation === 'dead'
-          ? 'var(--color-market-blue)'
-          : 'var(--text-primary)',
-    },
-  ]
-  // 52週の高値・安値は判断シートの「52週の位置」行で、位置バー・高値比・安値比と一緒に1回だけ表示する
-  const fiftyTwoWeekHighText = quote?.fiftyTwoWeekHigh != null ? `¥${quote.fiftyTwoWeekHigh.toLocaleString('ja-JP', { maximumFractionDigits: 1 })}` : '---'
-  const fiftyTwoWeekLowText = quote?.fiftyTwoWeekLow != null ? `¥${quote.fiftyTwoWeekLow.toLocaleString('ja-JP', { maximumFractionDigits: 1 })}` : '---'
-
-  return (
-    <div className="card" style={{ padding: '12px' }}>
-      <div className="@container min-w-0">
-        <SheetRow label="52週の位置" note="高値・安値レンジ">
-          {quote?.fiftyTwoWeekHigh == null && quote?.fiftyTwoWeekLow == null ? (
-            <p className="m-0 text-[11px] font-medium text-[var(--color-text-tertiary)]">---</p>
-          ) : (
-            <div className="max-w-[720px]">
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[11px] font-medium text-[var(--color-text-tertiary)]">
-                <span>安値 <b className="font-mono text-[13px] font-semibold tabular-nums text-[var(--color-text-primary)]">{fiftyTwoWeekLowText}</b></span>
-                {rangePosition != null && (
-                  <span>レンジ内の位置 <b className="font-mono text-[15px] font-black tabular-nums text-[var(--color-text-primary)]">{rangePosition.toFixed(0)}%</b></span>
-                )}
-                <span>高値 <b className="font-mono text-[13px] font-semibold tabular-nums text-[var(--color-text-primary)]">{fiftyTwoWeekHighText}</b></span>
-              </div>
-              {rangePosition != null && quote?.fiftyTwoWeekLow != null && quote.fiftyTwoWeekHigh != null && (
-                <span
-                  className="relative mt-1.5 block h-3"
-                  role="img"
-                  aria-label={`52週安値${quote.fiftyTwoWeekLow}円から高値${quote.fiftyTwoWeekHigh}円の間での現在価格の位置 ${rangePosition.toFixed(0)}%`}
-                >
-                  <span className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 bg-[var(--color-surface-subtle)] ring-1 ring-[var(--color-border-soft)]" />
-                  <span className="absolute top-0 h-3 w-[3px] -translate-x-1/2 bg-[var(--color-brand-900)]" style={{ left: `${rangePosition}%` }} />
-                </span>
-              )}
-              <div className="mt-1 flex flex-wrap justify-between gap-x-4 font-mono text-[11px] font-medium tabular-nums text-[var(--color-text-tertiary)]">
-                <span>安値比 {lowDistance == null ? '---' : fmtPct(lowDistance)}</span>
-                <span>高値比 {highDistance == null ? '---' : fmtPct(highDistance)}</span>
-              </div>
-            </div>
-          )}
-        </SheetRow>
-
-        <SheetRow label="市場データ">
-          <dl className="m-0 grid grid-cols-2 gap-x-6 gap-y-2.5 @[46rem]:grid-cols-4">
-            {items.map(({ label, value, detail, color }) => (
-              <LedgerItem key={label} label={label} value={value} detail={detail} color={color} />
-            ))}
-          </dl>
-        </SheetRow>
-      </div>
-    </div>
-  )
-}
-
-export { TechnicalSnapshotGuide, LedgerItem, ChartMarketRows }
+export { TechnicalSnapshotGuide }

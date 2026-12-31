@@ -49,14 +49,33 @@ const basisLabel: Record<HoldingBasis, string> = {
 }
 const officialUrl = (value: string | null) => value?.startsWith('https://disclosure2.edinet-fsa.go.jp/') ? value : null
 
-export function StockLargeHolders({ ticker, analysisDate, analysisParamsReady }: {
-  ticker: string; analysisDate: string | null; analysisParamsReady: boolean }) {
+/** 要点の段へ渡す数（数の 2 行と同じ値） */
+export type StockLargeHolderSummary = Pick<StockHoldersResponse,
+  'currentState' | 'certificationAsOf' | 'activityWindowEnd' | 'totalObservedHolders' | 'holderCountByClass' | 'activityCounts'>
+
+/** 読めない時の言葉（下の欄と要点の段で同じにする） */
+export function stockLargeHolderFailureMessage(state: StockLargeHolderAvailability | null): string {
+  return state === 'REFRESHING' ? '最新の認定状態を確認しています…'
+    : state === 'STALE' ? '最新の認定データを待っています。30秒ごとに自動で再確認します。'
+      : state === 'NOT_CONFIGURED' ? '大口保有データはまだ設定されていません。設定後に再試行してください。'
+        : state === 'NO_DATA' ? '大口保有データはまだありません。時間をおいて再試行してください。'
+          : '大口保有を読み込めませんでした。時間をおいて再試行してください。'
+}
+
+/**
+ * showCounts: 数の 2 行（人・社と種別、直近 90 日）を出すか（既定は出す。個別銘柄の大口投資家のタブは要点に出すので false）。
+ * onData: 読めた数を渡す。読み込み中・失敗・再試行の間・過去の日は null（古い数を出し続けない）。読めなかった時は 2 つ目に状態。同じ関数を渡す
+ */
+export function StockLargeHolders({ ticker, analysisDate, analysisParamsReady, showCounts = true, onData }: {
+  ticker: string; analysisDate: string | null; analysisParamsReady: boolean
+  showCounts?: boolean; onData?: (summary: StockLargeHolderSummary | null, failure: StockLargeHolderAvailability | null) => void }) {
   const section = useRef<HTMLElement>(null)
   const [visible, setVisible] = useState(false)
   const [result, setResult] = useState<HolderResult | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const current = result?.ticker === ticker ? result : null
   const data = current?.kind === 'data' ? current.data : null
+  const shownData = analysisParamsReady && !analysisDate ? data : null
   const stateRef = useRef<StockLargeHolderAvailability | null>(null)
   const loadRef = useRef<((background: boolean) => void) | null>(null)
   const baseState: StockLargeHolderAvailability | null = !current ? null
@@ -71,6 +90,9 @@ export function StockLargeHolders({ ticker, analysisDate, analysisParamsReady }:
     if (!background) setResult(null)
     loadRef.current?.(background)
   }, [])
+
+  const shownFailure = analysisParamsReady && !analysisDate && current?.kind === 'failure' ? state : null
+  useEffect(() => { onData?.(shownData, shownFailure) }, [onData, shownData, shownFailure])
 
   useEffect(() => {
     if (!analysisParamsReady || analysisDate) return
@@ -147,11 +169,7 @@ export function StockLargeHolders({ ticker, analysisDate, analysisParamsReady }:
         <p className="mt-3 text-sm text-[var(--color-text-secondary)]">現在の大量保有開示は過去時点分析に表示していません。</p>
       ) : current?.kind === 'failure' ? (
         <div role="status" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-[var(--color-text-secondary)]" data-holder-state={state}>
-          <p>{state === 'REFRESHING' ? '最新の認定状態を確認しています…'
-            : current.state === 'STALE' ? '最新の認定データを待っています。30秒ごとに自動で再確認します。'
-              : current.state === 'NOT_CONFIGURED' ? '大口保有データはまだ設定されていません。設定後に再試行してください。'
-                : current.state === 'NO_DATA' ? '大口保有データはまだありません。時間をおいて再試行してください。'
-                  : '大口保有を読み込めませんでした。時間をおいて再試行してください。'}</p>
+          <p>{stockLargeHolderFailureMessage(state === 'REFRESHING' ? state : current.state)}</p>
           <button type="button" onClick={retry} disabled={state === 'REFRESHING'} className="inline-flex items-center gap-1.5 border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-semibold text-[var(--color-text-primary)] hover:bg-slate-50 disabled:opacity-50">
             <RefreshCw size={12} className={state === 'REFRESHING' ? 'animate-spin' : undefined} aria-hidden="true" />再試行
           </button>
@@ -159,11 +177,12 @@ export function StockLargeHolders({ ticker, analysisDate, analysisParamsReady }:
       ) : !data ? (
         <p className="mt-3 text-sm text-[var(--color-text-tertiary)]">{visible ? '読み込み中…' : '大口保有の情報を読み込みます。'}</p>
       ) : (
-        <div data-holder-state="CURRENT">
+        <div data-holder-state="CURRENT" className={showCounts ? undefined : 'mt-3'}>
           {data.currentState === 'CURRENT_STATE_BLOCKED_BY_SOURCE' && <p role="status" className="mt-3 border-l-2 border-amber-500 pl-2 text-sm text-amber-900">
             最新提出書類に整合性未解決のため、大口保有情報の更新を保留しています。
             {data.blockedSourceDocuments?.map((item) => <span key={item.documentId} className="ml-2 font-medium">{item.documentId}</span>)}
           </p>}
+          {showCounts && <>
           <div className="mt-3 flex flex-wrap items-baseline gap-x-5 gap-y-1 border-b border-[var(--color-border-soft)] pb-3 text-sm" data-holder-summary>
             <span><strong className="font-semibold text-[var(--color-text-primary)]">{data.totalObservedHolders}人・社</strong> <span className="text-[var(--color-text-tertiary)]">開示保有者（0株除外）</span></span>
             {(['INDIVIDUAL', 'INSTITUTIONAL', 'OTHER', 'UNCLASSIFIED'] as const).map((kind) => (
@@ -176,6 +195,7 @@ export function StockLargeHolders({ ticker, analysisDate, analysisParamsReady }:
               <span key={kind}>{EVENT_LABEL[kind]} <strong className="font-semibold text-[var(--color-text-primary)]">{data.activityCounts[kind] ?? 0}</strong></span>
             ))}
           </div>
+          </>}
           {data.latestDisclosedLargeHolders.length ? (
             <div className="overflow-x-auto" data-holder-table-scroll>
               <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">

@@ -24,6 +24,8 @@ interface TradeScenarioNotebookProps {
   quote: StockQuote | null
   selectedRange: DateRange | null
   context?: Record<string, string | null | undefined>
+  /** 保存したメモの数と読めなかった時の文（日本株のシナリオのタブの要点へ） */
+  onCount?: (state: { loading: boolean; count: number; error: string }) => void
 }
 
 interface ScenarioFormState {
@@ -108,6 +110,7 @@ export function TradeScenarioNotebook({
   quote,
   selectedRange,
   context,
+  onCount,
 }: TradeScenarioNotebookProps) {
   const [scenarios, setScenarios] = useState<TradeScenario[]>([])
   const [form, setForm] = useState<ScenarioFormState>(() => initialForm(quote?.price))
@@ -164,6 +167,10 @@ export function TradeScenarioNotebook({
     window.addEventListener('trade-scenario-saved', onScenarioSaved)
     return () => window.removeEventListener('trade-scenario-saved', onScenarioSaved)
   }, [reload, ticker, market])
+
+  useEffect(() => {
+    onCount?.({ loading, count: scenarios.length, error })
+  }, [error, loading, onCount, scenarios.length])
 
   function setDirection(direction: TradeScenarioDirection) {
     setForm((prev) => {

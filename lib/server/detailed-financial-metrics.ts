@@ -1,4 +1,4 @@
-import { execGet, execRun } from '@/lib/db/client'
+import { execGet } from '@/lib/db/client'
 import {
   calculateAdvancedFinancialMetrics,
   type CalculatedFinancialMetric,
@@ -8,7 +8,7 @@ import { loadDetailedFinancialFacts } from '@/lib/server/detailed-financial-foun
 import {
   loadFinancialForecastSnapshots,
   loadNormalizedFinancialFacts,
-  upsertCalculatedFinancialMetrics,
+  replaceCalculatedFinancialMetrics,
 } from '@/lib/server/financial-foundation-store'
 
 export const ADVANCED_FINANCIAL_METRIC_KEYS = [
@@ -70,16 +70,23 @@ export async function buildAdvancedFinancialMetricsForTicker(
   return { ticker, asOf, isFinancialSector, metrics }
 }
 
+// The old values of the as-of date go and the new ones come in one transaction, so a failure leaves the old ones.
+export async function storeAdvancedFinancialMetrics(result: AdvancedMetricBuildResult): Promise<void> {
+  await replaceCalculatedFinancialMetrics({
+    sql: `
+      DELETE FROM calculated_financial_metrics
+      WHERE ticker = ? AND as_of = ?
+        AND metric IN (${ADVANCED_FINANCIAL_METRIC_KEYS.map(() => '?').join(',')})
+    `,
+    args: [result.ticker, result.asOf, ...ADVANCED_FINANCIAL_METRIC_KEYS],
+  }, result.metrics)
+}
+
 export async function calculateAndStoreAdvancedFinancialMetrics(
   ticker: string,
   requestedAsOf?: string,
 ): Promise<AdvancedMetricBuildResult> {
   const result = await buildAdvancedFinancialMetricsForTicker(ticker, requestedAsOf)
-  await execRun(`
-    DELETE FROM calculated_financial_metrics
-    WHERE ticker = ? AND as_of = ?
-      AND metric IN (${ADVANCED_FINANCIAL_METRIC_KEYS.map(() => '?').join(',')})
-  `, [ticker, result.asOf, ...ADVANCED_FINANCIAL_METRIC_KEYS])
-  await upsertCalculatedFinancialMetrics(result.metrics)
+  await storeAdvancedFinancialMetrics(result)
   return result
 }
