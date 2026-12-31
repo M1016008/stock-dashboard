@@ -583,14 +583,27 @@ function StageTimeline({ points }: { points: StagePoint[] }) {
   )
 }
 
+/** 日本株の類似局面のタブの要点に出す数（検索は押した後だけ動く） */
+export interface HistoricalAnalogSummary {
+  started: boolean
+  loading: boolean
+  error: string
+  summary: AnalogResponse['summary'] | null
+}
+
 export function HistoricalAnalogExplorer({
   ticker,
   market = 'JP',
   analysisDate = null,
+  showSummaryCounts = true,
+  onSummary,
 }: {
   ticker: string
   market?: Market
   analysisDate?: string | null
+  /** 該当・同一銘柄・他銘柄・類似度の中央値の段を出すか。日本株の類似局面のタブは要点に出すので false（表示の件数と最新の類似局面は 1 行で残す）。米国株は今のまま */
+  showSummaryCounts?: boolean
+  onSummary?: (summary: HistoricalAnalogSummary) => void
 }) {
   const initialEndDate = analysisDate ?? todayIso()
   const [startDate, setStartDate] = useState(() => addDays(initialEndDate, -90))
@@ -702,6 +715,9 @@ export function HistoricalAnalogExplorer({
     setTableSortDirection('asc')
   }, [analysisDate, market, ticker])
   const busy = loading || loadingMore
+  useEffect(() => {
+    onSummary?.({ started, loading, error, summary: data?.summary ?? null })
+  }, [data, error, loading, onSummary, started])
   const paginationCriteriaChanged = data != null && (
     data.base.startDate !== startDate
     || data.base.endDate !== endDate
@@ -961,6 +977,7 @@ export function HistoricalAnalogExplorer({
             これらの絞り込みと並べ替えは、読み込み済み候補の表示だけに適用されます。
           </div>
 
+          {showSummaryCounts ? (
           <div className="mx-3 mt-3 grid grid-cols-2 border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] sm:mx-4 sm:grid-cols-5">
             {[
               {
@@ -978,6 +995,11 @@ export function HistoricalAnalogExplorer({
               </div>
             ))}
           </div>
+          ) : (
+            <p className="mx-3 mt-3 text-[10px] font-bold text-[var(--color-text-secondary)] sm:mx-4">
+              表示 <b className="font-mono">{data.summary.displayedCount}</b>件 ・ 最新の類似局面 <span className="font-mono">{data.summary.latestMatchEndDate ?? '-'}</span>
+            </p>
+          )}
 
           {selected && (
             <div className="mx-3 mt-4 border border-[var(--color-border-default)] bg-white sm:mx-4">
