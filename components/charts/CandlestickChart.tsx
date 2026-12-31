@@ -37,7 +37,7 @@ import {
   type ChartIntervalCode,
 } from '@/lib/timeframes'
 import { movingAverageColor } from '@/lib/chart-colors'
-import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
+import { STAGE_BORDER_COLORS, STAGE_CHIP_COLORS, STAGE_INK } from '@/lib/stage-colors'
 import {
   aggregateTwentyFourMonthCandles,
   standardizedRisingCloseAngleDeg,
@@ -53,9 +53,9 @@ import {
 import { TwoYearLineSettings, useTwoYearLineDisplaySettings } from '@/components/charts/TwoYearLineSettings'
 import {
   buildTwoYearLineRegistry,
-  projectRisingCloseLineToDates,
   type TwoYearLineRegistry,
 } from '@/lib/two-year-line-registry'
+import { projectRisingCloseLineToBars } from '@/lib/two-year-line-chart-points'
 
 export type TvInterval = ChartIntervalCode
 
@@ -436,7 +436,7 @@ export function CandlestickChart({
       ? twoYearRegistry?.lines ?? []
       : []
     const projectedRisingCloseLines = risingCloseLines
-      .map((line) => ({ line, points: projectRisingCloseLineToDates(line, grouped.map((row) => row.date)) }))
+      .map((line) => ({ line, points: projectRisingCloseLineToBars(line, grouped.map((row) => row.date)) }))
       .filter((entry) => entry.points.length >= 2)
 
     return { grouped, candles, mas, resolvedAnalysisDate, twoYearCandles, risingCloseLines, projectedRisingCloseLines }
@@ -617,26 +617,25 @@ export function CandlestickChart({
           .map((point) => ({
             x: chart.timeScale().timeToCoordinate(dateToTime(point.time)),
             y: entry.series.priceToCoordinate(point.value),
+            value: point.value,
           }))
           .flatMap((point) => point.x === null || point.y === null
             ? []
-            : [{ x: Number(point.x), y: Number(point.y) }])
+            : [{ x: Number(point.x), y: Number(point.y), value: point.value }])
         const end = coordinates.at(-1)
         const previous = [...coordinates].reverse().find((point) => end && Math.abs(point.x - end.x) > 0.5)
         if (!end || !previous) continue
         const rightEdge = plotWidth - 1
         if (end.x >= rightEdge) continue
-        const slope = (end.y - previous.y) / (end.x - previous.x)
-        if (!Number.isFinite(slope)) continue
+        // 値の上の直線のまま右へ延ばす（対数の目盛りでは線と同じく少し曲がる）
+        const valuePerPx = (end.value - previous.value) / (end.x - previous.x)
         const startX = Math.max(0, end.x)
-        const startY = end.y + slope * (startX - end.x)
-        const endY = end.y + slope * (rightEdge - end.x)
-        if (![startY, endY].every(Number.isFinite)) continue
+        const points = Array.from({ length: Math.ceil((rightEdge - startX) / 8) + 1 }, (_, step) => Math.min(rightEdge, startX + step * 8))
+          .map((x) => [x, entry.series.priceToCoordinate(end.value + valuePerPx * (x - end.x))] as const)
+          .flatMap(([x, y]) => y === null || !Number.isFinite(Number(y)) ? [] : [`${x},${Number(y)}`]).join(' ')
+        if (!points.includes(' ')) continue
         appendTwoYearExtensionLine(layer, {
-          x1: startX,
-          y1: startY,
-          x2: rightEdge,
-          y2: endY,
+          points,
           color: TWO_YEAR_LINE_HALO_COLOR,
           width: 4,
           dashArray: entry.dashArray,
@@ -645,10 +644,7 @@ export function CandlestickChart({
           halo: true,
         })
         appendTwoYearExtensionLine(layer, {
-          x1: startX,
-          y1: startY,
-          x2: rightEdge,
-          y2: endY,
+          points,
           color: entry.mainColor,
           width: entry.mainWidth,
           dashArray: entry.dashArray,
@@ -1168,10 +1164,7 @@ function lightweightLineStyle(style: ResolvedTwoYearLineDisplay['style']): LineS
 function appendTwoYearExtensionLine(
   layer: SVGSVGElement,
   options: Readonly<{
-    x1: number
-    y1: number
-    x2: number
-    y2: number
+    points: string
     color: string
     width: number
     dashArray: string | null
@@ -1180,11 +1173,9 @@ function appendTwoYearExtensionLine(
     halo: boolean
   }>,
 ) {
-  const line = document.createElementNS('http://www.w3.org/2000/svg', 'line')
-  line.setAttribute('x1', String(options.x1))
-  line.setAttribute('y1', String(options.y1))
-  line.setAttribute('x2', String(options.x2))
-  line.setAttribute('y2', String(options.y2))
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline')
+  line.setAttribute('points', options.points)
+  line.setAttribute('fill', 'none')
   line.setAttribute('stroke', options.color)
   line.setAttribute('stroke-width', String(options.width))
   line.setAttribute('stroke-linecap', 'round')
@@ -1517,7 +1508,7 @@ function TimeframeSummaryBar({ summary }: { summary: TimeframeSummary | null }) 
   return (
     <div style={summaryBarStyle}>
       <div style={summaryHeaderStyle}>
-        <span style={summaryBadgeStyle(stageTone)}>{summary.intervalLabel} {summary.stageText}</span>
+        <span style={summaryBadgeStyle(stageTone, (summary.stage != null && STAGE_INK[summary.stage]) || stageTone)}>{summary.intervalLabel} {summary.stageText}</span>
         <strong style={summaryHeadlineStyle(toneColor)}>{summary.headline}</strong>
         <span style={summaryObservationStyle}>{summary.observation}</span>
       </div>
@@ -1982,8 +1973,8 @@ function summaryStripStageMarkStyle(stage: number): React.CSSProperties {
     height: '18px',
     padding: '0 4px',
     borderRadius: '3px',
-    background: STAGE_BORDER_COLORS[stage] ?? 'var(--text-muted)',
-    color: '#fff',
+    background: STAGE_CHIP_COLORS[stage]?.bg ?? 'var(--text-muted)',
+    color: STAGE_CHIP_COLORS[stage]?.text ?? '#fff',
     fontFamily: 'var(--font-mono)',
     fontSize: '11px',
     fontWeight: 700,
@@ -2124,13 +2115,13 @@ const summaryChipSubStyle: React.CSSProperties = {
   lineHeight: 1.3,
 }
 
-function summaryBadgeStyle(color: string): React.CSSProperties {
+function summaryBadgeStyle(color: string, ink = color): React.CSSProperties {
   return {
     display: 'inline-flex',
     alignItems: 'center',
     border: `1px solid ${color}`,
     borderRadius: '999px',
-    color,
+    color: ink,
     background: 'rgba(255,255,255,0.72)',
     fontFamily: 'var(--font-mono)',
     fontSize: '11px',

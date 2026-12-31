@@ -10,7 +10,7 @@ import { DailyStageBand } from '@/components/stock/DailyStageBand'
 import type { StageEntry } from '@/components/stock/technical-view'
 import { movingAverageColor } from '@/lib/chart-colors'
 import { getStageTransitionTone, STAGE_DIRECTION_META, STAGE_LABELS } from '@/lib/hex-stage'
-import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
+import { STAGE_CHIP_COLORS } from '@/lib/stage-colors'
 import { MAX_STAGE_TIMELINE_DISPLAY_COUNTS } from '@/lib/stage-history-window'
 import {
   formatMovingAverage,
@@ -235,13 +235,13 @@ function ChartPanel({
         <span className={LABEL}>ステージの帯（日足A）</span>
         {STAGES.map((stage) => (
           <span key={stage} className="inline-flex items-center gap-1">
-            <span aria-hidden="true" className="h-3 w-3 rounded-[2px]" style={{ background: STAGE_BORDER_COLORS[stage] }} />
+            <span aria-hidden="true" className="h-3 w-3 rounded-[2px]" style={{ background: STAGE_CHIP_COLORS[stage].bg }} />
             {stage} {STAGE_LABELS[stage]}
           </span>
         ))}
         <span className="inline-flex items-center gap-1">
-          <span aria-hidden="true" className="h-3 w-3 rounded-[2px]" style={{ background: 'var(--color-surface-subtle)' }} />
-          灰色＝記録なし・未判定
+          <span aria-hidden="true" className="stage-none h-3 w-3 rounded-[2px] border border-[var(--color-border-default)]" />
+          斜線＝記録なし・未判定
         </span>
       </div>
     </section>

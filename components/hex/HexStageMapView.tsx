@@ -423,7 +423,7 @@ export default function HexStageMapView({ market = 'JP' }: { market?: 'JP' | 'US
           <div className="flex flex-wrap gap-x-3 gap-y-1">
             {[1, 2, 3, 4, 5, 6].map((s) => (
               <span key={s} style={legendChipStyle()} title={STAGE_LABELS[s]}>
-                <span style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: STAGE_BORDER_COLORS[s] }}>{s}</span>
+                <span style={{ fontWeight: 700, fontFamily: 'var(--font-mono)', color: STAGE_INK[s] }}>{s}</span>
                 <span>{STAGE_LABELS[s]}</span>
               </span>
             ))}
