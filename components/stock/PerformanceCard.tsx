@@ -25,7 +25,8 @@ interface YtdInfo {
   returnPct: number | null
 }
 
-function pctFromHistory(ohlcv: OHLCV[], periodsBack: number): number | null {
+// 騰落の計算は日本株の 2年足の要点（components/stock/tabs/chart/ChartKeyPoints.tsx）も使う
+export function pctFromHistory(ohlcv: OHLCV[], periodsBack: number): number | null {
   if (ohlcv.length <= periodsBack) return null
   const last = ohlcv[ohlcv.length - 1]?.close
   const prev = ohlcv[ohlcv.length - 1 - periodsBack]?.close
@@ -33,7 +34,7 @@ function pctFromHistory(ohlcv: OHLCV[], periodsBack: number): number | null {
   return ((last - prev) / prev) * 100
 }
 
-function pctYearToDate(ohlcv: OHLCV[]): number | null {
+export function pctYearToDate(ohlcv: OHLCV[]): number | null {
   const last = ohlcv[ohlcv.length - 1]
   if (!last?.date || last.close == null) return null
   const year = String(last.date).slice(0, 4)
@@ -42,7 +43,7 @@ function pctYearToDate(ohlcv: OHLCV[]): number | null {
   return ((last.close - first.close) / first.close) * 100
 }
 
-function yearToDateInfo(ohlcv: OHLCV[]): YtdInfo {
+export function yearToDateInfo(ohlcv: OHLCV[]): YtdInfo {
   const last = ohlcv[ohlcv.length - 1]
   if (!last?.date) return { high: null, highDate: null, low: null, lowDate: null, returnPct: null }
   const year = String(last.date).slice(0, 4)

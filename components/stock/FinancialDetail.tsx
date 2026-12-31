@@ -58,13 +58,14 @@ import {
   type BarRow,
 } from '@/components/stock/fundamentals/primitives'
 import { useFundamentalReadModel } from '@/components/stock/fundamentals/useFundamentalReadModel'
+import { MoneyFlowView } from '@/components/stock/money-flow/MoneyFlowView'
 
 interface FinancialDetailProps {
   ticker: string
   analysisDate: string | null
 }
 
-type FinancialSubtab = 'summary' | 'metrics' | 'pl' | 'bs' | 'cf'
+type FinancialSubtab = 'summary' | 'metrics' | 'pl' | 'bs' | 'cf' | 'flow'
 type PlMetric = keyof FinancialDetailPlPeriod['metrics']
 type BsMetric = keyof FinancialDetailBalancePeriod['metrics']
 type CashFlowView = 'three' | 'simple'
@@ -76,6 +77,7 @@ const SUBTABS: Array<{ id: FinancialSubtab; label: string }> = [
   { id: 'pl', label: 'P/L' },
   { id: 'bs', label: 'B/S' },
   { id: 'cf', label: 'C/F' },
+  { id: 'flow', label: 'お金の流れ' },
 ]
 
 const MODE_OPTIONS: Array<{ value: FinancialTimelineMode; label: string }> = [
@@ -181,7 +183,7 @@ export function FinancialDetail({ ticker, analysisDate }: FinancialDetailProps) 
           meta={<span>分析基準日 {model.asOf}</span>}
           flow={['4観点のまとめ', '指標の推移', 'P/L・B/S・C/F', '定義']}
         />
-        <nav className="grid grid-cols-5 border-b border-[var(--color-border-soft)] bg-white px-2 sm:px-3" aria-label="財務内メニュー" role="tablist">
+        <nav className="grid grid-cols-6 border-b border-[var(--color-border-soft)] bg-white px-2 sm:px-3" aria-label="財務内メニュー" role="tablist">
           {SUBTABS.map((tab) => (
             <button
               key={tab.id}
@@ -215,6 +217,7 @@ export function FinancialDetail({ ticker, analysisDate }: FinancialDetailProps) 
       {subtab === 'pl' && <ProfitAndLoss model={model} />}
       {subtab === 'bs' && <BalanceSheet model={model} />}
       {subtab === 'cf' && <CashFlow model={model} />}
+      {subtab === 'flow' && <MoneyFlowView key={ticker} ticker={ticker} analysisDate={analysisDate} />}
     </section>
   )
 }
