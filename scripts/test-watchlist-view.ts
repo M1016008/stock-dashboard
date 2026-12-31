@@ -156,7 +156,7 @@ assert.match(jpHtml, /あと <b class="font-mono">3<\/b> 日/)
 assert.match(jpHtml, /取得失敗/)
 assert.match(jpHtml, /表がまだ無い/)
 assert.match(jpHtml, /href="\/stock\/1001"/)
-assert.equal(jpHtml.match(/data-preview=/g)?.length, 5, '早見は広い表の銘柄ごとに 1 つ')
+assert.equal(jpHtml.match(/data-preview=/g)?.length, 10, '早見は広い表と携帯の詰めた行の銘柄ごとに 1 つずつ（携帯にも前からあった、Codex WL2 2 周目）')
 
 // 種類で絞る：急変だけを「変わった」の組に出し、「すべてに戻す」を出す
 const surgeHtml = table({ view, total: tickers.length, context: context({ kind: 'surge' }) })

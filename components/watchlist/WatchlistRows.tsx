@@ -203,6 +203,8 @@ function ListRow({ row, context, changed }: { row: WatchlistViewRow; context: Wa
         <span className="flex min-w-0 items-center gap-1.5">
           <Link href={rowHref(row, context.market)} prefetch={false} className="shrink-0 font-mono text-[13px] font-bold text-[var(--color-brand-800)] hover:underline">{row.ticker}</Link>
           <span className="min-w-0 truncate text-[13px]" title={name}>{name}</span>
+          {/* 早見（目とチャートの印）。前の携帯の行にもあった（Codex WL2 2 周目） */}
+          <span className="shrink-0">{context.preview?.(row.ticker)}</span>
         </span>
         <span className="font-mono text-[13px] font-bold tabular-nums">{formatWatchlistPrice(row.quote?.price, context.market)}</span>
         <span className="text-[12px]"><ChangeCell row={row} /></span>
