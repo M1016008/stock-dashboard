@@ -253,3 +253,6 @@
 | 2026-12-31 | `scripts/test-financial-import-fixes.ts`（Codex FIX196-r1 低） | 指標の batch が SQLITE_BUSY で丸ごと流し直される形（lib/db/client.ts の withBusyRetry）を、試験で確かめていない。 | 流し直しは前の batch が ROLLBACK された後で、Codex も「全体を再実行」と読んだ。BUSY を起こす試験は 2 つの接続が要り、この小さな PR の外。 |
 | 2026-12-31 | `components/stock/ScenarioProjectionChart.tsx:346`（シナリオのチャートの幅、Codex 2 周目） | タップで指が少し動いただけ（touchmove）でも「自分で動かした」になり、後で幅を変えても合わせ直さない。ホイールはチャートが拡大に使うので縦のスクロールにはならない。直すなら表示範囲が実際に変わったかで決める |
 | 2026-12-31 | `scripts/test-stock-tabs-ml-similar-scenario.ts`（同上、Codex 1 周目） | 試験はソースの照合だけで、クリック後の合わせ直し・拡大後の表示を動かして確かめていない。DOM の試験の道具が無く、依存は足さない（オーナー 12/31）ので画像で確かめた |
+| 2026-12-31 | `components/stock/money-flow/MoneyFlowView.tsx:49`（お金の流れ くわしい表、Codex TBL-r2 高） | 表示する 5 期のうち一番古い期で会計基準が変わった場合、その前の有報が API に無いので changedFrom が渡らず、その期を選ぶと同じ有報の組み替えた前期と比べてしまう | 一番古い期で基準が変わり、かつその期を選んだときだけ。直すには API に 6 期目の基準を足す必要があり、表示だけの小さな端の場合のため。次の配置の前にまとめて直す |
+| 2026-12-31 | `lib/server/money-flow-read-model.ts:235`（同上、Codex TBL-r2 中） | 月数を項目名（filed_revenue・profit_loss・operating_cash_flow）だけで選び、本表の行に限っていない。注記だけに別の開始日があれば取り違える | この 3 つは本表の合計の項目で、注記の行で入る形は 149 通に無い。開始日が 2 つなら月数は不明にして比べない（TBL-r2 で直した）ので、取り違えても比べ方は止まる側に倒れる |
+| 2026-12-31 | `lib/money-flow-tables.ts:269`（同上、Codex TBL-r2 中） | 5 期の推移の営業利益率の「—」の理由を重ねずにまとめるので、どの理由がどの期か分からない。図の無い期の「—」には理由が出ない | 理由そのものは出ている。期ごとの対応は画面の小さな直しなので、画像を見てもらうときにまとめて直す |

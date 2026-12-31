@@ -52,6 +52,9 @@ export function breakBetween(newer: TablePeriod, older: TablePeriod): string | n
     return `会計基準が違う（${STANDARDS[was]} → ${STANDARDS[newer.flow.standard]}）ので比べない`
   }
   if (newer.scope && older.scope && newer.scope !== older.scope) return '連結と単体が違うので比べない'
+  // A length not known (no P/L total with a start, or two starts) stops it as well (Codex TBL-r2).
+  const unknown = [newer, older].find((one) => one.flow && one.months == null)
+  if (unknown) return `${periodLabel(unknown.periodEnd)}は決算の月数が分からないので比べない`
   const odd = [newer, older].find((one) => one.months != null && one.months !== 12)
   return odd ? `${periodLabel(odd.periodEnd)}は ${odd.months} か月の決算なので比べない` : null
 }

@@ -120,6 +120,9 @@ const restatedPrior: TablePeriod = { ...sample.prior!, flow: { ...sample.prior!.
 assert.match(breakBetween(restated, restatedPrior) ?? '', /日本基準 → IFRS/)
 assert.ok(indicators(restated, restatedPrior).every((item) => 'reason' in item.change))
 assert.equal(periodMark(restated, restatedPrior), 'この期からIFRS')
+// A length not known stops it too (Codex TBL-r2).
+assert.match(breakBetween({ ...sample.current, months: null }, sample.prior!) ?? '', /月数が分からないので比べない/)
+assert.ok(indicators({ ...sample.current, months: null }, sample.prior).every((item) => 'reason' in item.change))
 // 連結 and 単体 are not joined either.
 assert.equal(breakBetween({ ...sample.current, scope: 'consolidated' }, { ...sample.prior!, scope: 'standalone' }), '連結と単体が違うので比べない')
 const compared = indicators(sample.current, sample.prior)
