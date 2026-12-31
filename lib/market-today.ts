@@ -57,12 +57,12 @@ export type MarketTodayResult =
 
 const finite = (value: number | null | undefined): number | null => (value != null && Number.isFinite(value) ? value : null)
 
-/** 値上がり・値下がり・変わらず。前の日の終値が無い銘柄は unobserved */
-export function countBreadth(today: readonly MarketTodayRow[], previous: ReadonlyMap<string, MarketTodayRow>): MarketTodayBody['breadth'] {
+/** 値上がり・値下がり・変わらず。前の日の終値が無い銘柄は unobserved。前の日の終値は ticker → 終値 */
+export function countBreadth(today: readonly MarketTodayRow[], previousCloses: ReadonlyMap<string, number | null>): MarketTodayBody['breadth'] {
   const result = { advances: 0, declines: 0, unchanged: 0, unobserved: 0 }
   for (const row of today) {
     const close = finite(row.close)
-    const before = finite(previous.get(row.ticker)?.close)
+    const before = finite(previousCloses.get(row.ticker))
     if (close == null || before == null || before <= 0) result.unobserved += 1
     else if (close > before) result.advances += 1
     else if (close < before) result.declines += 1
@@ -149,6 +149,8 @@ export function buildMarketToday(input: {
   previous: readonly MarketTodayRow[] | null
   base: readonly MarketTodayRow[] | null
   extremes: readonly MarketTodayExtremeRow[]
+  /** 前の日の終値（ohlcv_daily）。無ければ前の日の snapshot の行の終値を使う */
+  previousCloses?: ReadonlyMap<string, number | null>
 }): MarketTodayBody {
   const previousMap = new Map((input.previous ?? []).map((row) => [row.ticker, row]))
   const aboveMa = Object.fromEntries(MARKET_TODAY_MA_KEYS.map((key) => [key, {
@@ -164,7 +166,7 @@ export function buildMarketToday(input: {
     baseDate: input.baseDate,
     universe: input.today.length,
     excluded: input.excluded,
-    breadth: countBreadth(input.today, previousMap),
+    breadth: countBreadth(input.today, input.previousCloses ?? new Map([...previousMap].map(([ticker, row]) => [ticker, row.close]))),
     aboveMa,
     highsLows: countHighsLows(input.extremes),
     stageChanges: countStageChanges(input.today, previousMap),

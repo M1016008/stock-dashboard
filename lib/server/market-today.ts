@@ -70,14 +70,17 @@ export function marketToday52wStart(date: string): string {
 }
 
 async function loadExtremes(date: string, tickers: ReadonlySet<string>): Promise<MarketTodayExtremeRow[]> {
+  // 前の 52 週は、その日の daily_snapshots にある銘柄だけを読む（上場をやめた銘柄の行を読まない。Codex M2 1 周目）。
+  // 銘柄ごとに主キー (ticker, date) の範囲を読む形
   const [today, prior] = await Promise.all([
     execAll<{ ticker: string; high: number | null; low: number | null }>(`SELECT ticker, high, low FROM ohlcv_daily WHERE date = ?`, [date]),
     execAll<{ ticker: string; prior_high: number | null; prior_low: number | null; sessions: number }>(
-      `SELECT ticker, MAX(high) AS prior_high, MIN(low) AS prior_low, COUNT(*) AS sessions
-         FROM ohlcv_daily
-        WHERE date >= ? AND date < ?
-        GROUP BY ticker`,
-      [marketToday52wStart(date), date],
+      `SELECT px.ticker, MAX(px.high) AS prior_high, MIN(px.low) AS prior_low, COUNT(*) AS sessions
+         FROM ohlcv_daily AS px
+        WHERE px.ticker IN (SELECT snap.ticker FROM daily_snapshots AS snap WHERE snap.date = ?)
+          AND px.date >= ? AND px.date < ?
+        GROUP BY px.ticker`,
+      [date, marketToday52wStart(date), date],
     ),
   ])
   const priorMap = new Map(prior.map((row) => [row.ticker, row]))
@@ -118,7 +121,13 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
     baseDate ? loadDay(baseDate) : Promise.resolve(null),
   ])
   const today = keep(todayRaw).map(toRow)
-  const extremes = await loadExtremes(target, new Set(today.map((row) => row.ticker)))
+  const [extremes, previousCloses] = await Promise.all([
+    loadExtremes(target, new Set(today.map((row) => row.ticker))),
+    // 値上がり・値下がりは、前の日の snapshot の有無と別に、前の日の終値で比べる（Codex M2 1 周目）
+    previousDate
+      ? execAll<{ ticker: string; close: number | null }>(`SELECT ticker, close FROM ohlcv_daily WHERE date = ?`, [previousDate])
+      : Promise.resolve([]),
+  ])
   return buildMarketToday({
     date: target,
     previousDate,
@@ -128,5 +137,26 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
     previous: previousRaw ? keep(previousRaw).map(toRow) : null,
     base: baseRaw ? keep(baseRaw).map(toRow) : null,
     extremes,
+    previousCloses: new Map(previousCloses.map((row) => [row.ticker, row.close == null ? null : Number(row.close)])),
   })
+}
+
+type CacheEntry = { at: number; value: MarketTodayResult }
+const CACHE_TTL_MS = 10 * 60 * 1000
+const globalForMarketToday = globalThis as unknown as { marketTodayCache?: Map<string, CacheEntry> }
+
+/**
+ * 同じ日の数は 10 分だけ手元に持つ（52 週の集計を開くたびに読まない。Codex M2 1 周目）。
+ * 持つのはこのプロセスの中だけで、書き込みは無い。日（date 引数）ごとに持ち、10 分を過ぎたら読み直す。
+ */
+export async function getMarketTodayCached({ date }: { date: string | null }, now = Date.now()): Promise<MarketTodayResult> {
+  const cache = (globalForMarketToday.marketTodayCache ??= new Map())
+  const key = date ?? 'latest'
+  const hit = cache.get(key)
+  if (hit && now - hit.at < CACHE_TTL_MS) return hit.value
+  const value = await getMarketToday({ date })
+  if (value.status !== 'ok') return value // まだ無い日は持たない（取り込みの後すぐ出るように）
+  cache.set(key, { at: now, value })
+  if (cache.size > 16) cache.delete(cache.keys().next().value!)
+  return value
 }

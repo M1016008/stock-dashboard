@@ -11,13 +11,13 @@ import { execRun } from '@/lib/db/client'
 import {
   buildMarketToday, classifyStageChange, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
 } from '@/lib/market-today'
-import { marketToday52wStart } from '@/lib/server/market-today'
+import { getMarketTodayCached, marketToday52wStart } from '@/lib/server/market-today'
 
 const ma = (value: number | null) => ({ ma_5: value, ma_25: value, ma_75: value, ma_150: value, ma_300: value })
 const row = (ticker: string, close: number | null, code: string | null, maValue: number | null = 100): MarketTodayRow => ({ ticker, close, code, ma: ma(maValue) })
 
 // 値上がり・値下がり：前の日の終値が無いものは比べられない
-const prev = new Map([row('A', 100, null), row('B', 100, null), row('C', 100, null)].map((item) => [item.ticker, item]))
+const prev = new Map<string, number | null>([['A', 100], ['B', 100], ['C', 100], ['E', 100]])
 assert.deepEqual(countBreadth([row('A', 101, null), row('B', 99, null), row('C', 100, null), row('D', 50, null), row('E', null, null)], prev),
   { advances: 1, declines: 1, unchanged: 1, unobserved: 2 })
 
@@ -63,6 +63,13 @@ const maHtml = renderToStaticMarkup(createElement(MarketJpAboveMa, { body }))
 assert.match(maHtml, /50\.0%/)
 assert.match(maHtml, /0\.0pt/) // 前の日も 1/2 が上
 assert.match(renderToStaticMarkup(createElement(MarketJpTopCodes, { body })), /data-market-today="top-codes"/)
+// 比べる値が無い時は 0 ではなく「—」と理由（Codex M2 1 周目）
+assert.match(countsHtml, /52週 新高値 <b[^>]*>1<\/b>/)
+const noPrior = renderToStaticMarkup(createElement(MarketJpTodayCounts, { body: { ...body, previousDate: null, highsLows: { newHighs: 0, newLows: 0, counted: 0 } } }))
+assert.match(noPrior, /data-market-pending="値上がり・値下がり"/)
+assert.match(noPrior, /data-market-pending="ステージの改善・悪化"/)
+assert.match(noPrior, /200 日以上ある銘柄が無い/)
+assert.doesNotMatch(noPrior, /値上がり <b/)
 
 // API：引数の決まりと、一時的な DB からの読み出し
 const request = (query: string) => GET(new NextRequest(`http://127.0.0.1/api/market/today${query}`))
@@ -108,6 +115,21 @@ async function main() {
   assert.deepEqual(ok.body.highsLows, { newHighs: 0, newLows: 0, counted: 0 }) // 前の 52 週が 1 日だけ
   assert.deepEqual((ok.body.aboveMa as MarketTodayBody['aboveMa']).ma_25.today, { above: 1, counted: 1, share: 1 })
   assert.equal((await json(await request('?date=2026-12-01'))).body.status, 'no_data')
+
+  // 前の日の snapshot が無くても、前の日の終値があれば値上がり・値下がりに数える（Codex M2 1 周目）
+  await execRun(`INSERT INTO ticker_universe (ticker, name, sector33_code) VALUES ('1003', 'C', '3050')`)
+  await snap('1003', '2026-12-29', 100, '111111')
+  await px('1003', '2026-12-26', 110)
+  await px('1003', '2026-12-29', 100)
+  const more = await json(await request('?date=2026-12-29'))
+  assert.deepEqual(more.body.breadth, { advances: 1, declines: 1, unchanged: 0, unobserved: 0 })
+  assert.deepEqual(more.body.stageChanges, { improved: 1, worsened: 0, mixed: 0, unchanged: 0, uncounted: 1 })
+
+  // 画面の読み出しは、済んだ日を 10 分だけ持つ。まだ無い日は持たない
+  const first = await getMarketTodayCached({ date: '2026-12-29' }, 1_000_000)
+  await px('1003', '2026-12-27', 1) // 持っている間は読み直さない
+  assert.deepEqual(await getMarketTodayCached({ date: '2026-12-29' }, 1_000_000 + 9 * 60_000), first)
+  assert.equal((await getMarketTodayCached({ date: '2026-11-01' }, 1_000_000)).status, 'no_data')
   console.log('test-market-today: ok')
 }
 

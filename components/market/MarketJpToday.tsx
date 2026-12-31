@@ -3,6 +3,7 @@
 // 移動平均線より上の割合（ブレッドス）、6 桁の並びの上位 14（市場の6ステージ）。値は getMarketToday。サーバーで描く。
 // どれもその日の観測で、売買のサインとしては書かない（オーナー 1/1）。
 
+import { MarketPending } from '@/components/market/MarketSection'
 import { StageCode } from '@/components/ui/StageCode'
 import { formatCount } from '@/components/today/today-format'
 import { formatPoint, formatShare } from '@/lib/market-page'
@@ -23,27 +24,41 @@ const diff = (now: number | null, before: number | null | undefined) => (now != 
 
 export function MarketJpTodayCounts({ body }: { body: MarketTodayBody }) {
   const { breadth, highsLows, stageChanges } = body
+  // 比べる値が無い時は 0 と書かず「—」と理由（Codex M2 1 周目）
+  const noPrevious = body.previousDate == null
   return (
     <div className="flex flex-col gap-1.5 text-[13px]" data-market-today="counts">
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <span>値上がり <b className="tabular-nums text-[var(--color-price-up)]">{formatCount(breadth.advances)}</b></span>
-        <span>値下がり <b className="tabular-nums text-[var(--color-price-down)]">{formatCount(breadth.declines)}</b></span>
-        <span>変わらず <b className="tabular-nums">{formatCount(breadth.unchanged)}</b></span>
-        {breadth.unobserved > 0 && <span className={MUTED}>前の日と比べられない {formatCount(breadth.unobserved)}</span>}
-      </div>
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <span>52週 新高値 <b className="tabular-nums">{formatCount(highsLows.newHighs)}</b></span>
-        <span>新安値 <b className="tabular-nums">{formatCount(highsLows.newLows)}</b></span>
-        <span className={MUTED}>前の 52 週の取引が 200 日以上ある {formatCount(highsLows.counted)} 銘柄から</span>
-      </div>
-      <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <span>ステージの改善 <b className="tabular-nums text-[var(--color-price-up)]">{formatCount(stageChanges.improved)}</b></span>
-        <span>悪化 <b className="tabular-nums text-[var(--color-price-down)]">{formatCount(stageChanges.worsened)}</b></span>
-        <span>混在 <b className="tabular-nums">{formatCount(stageChanges.mixed)}</b></span>
-        <span className={MUTED}>前の日{body.previousDate ? `（${formatTodayDate(body.previousDate)}）` : ''}と比べた 6 桁。売買代金の下限なし</span>
-      </div>
+      {noPrevious ? (
+        <MarketPending label="値上がり・値下がり" reason="前の日の値が無い" />
+      ) : (
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <span>値上がり <b className="tabular-nums text-[var(--color-price-up)]">{formatCount(breadth.advances)}</b></span>
+          <span>値下がり <b className="tabular-nums text-[var(--color-price-down)]">{formatCount(breadth.declines)}</b></span>
+          <span>変わらず <b className="tabular-nums">{formatCount(breadth.unchanged)}</b></span>
+          {breadth.unobserved > 0 && <span className={MUTED}>前の日と比べられない {formatCount(breadth.unobserved)}</span>}
+        </div>
+      )}
+      {highsLows.counted === 0 ? (
+        <MarketPending label="52週 新高値・新安値" reason="前の 52 週の取引が 200 日以上ある銘柄が無い" />
+      ) : (
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <span>52週 新高値 <b className="tabular-nums">{formatCount(highsLows.newHighs)}</b></span>
+          <span>新安値 <b className="tabular-nums">{formatCount(highsLows.newLows)}</b></span>
+          <span className={MUTED}>前の 52 週の取引が 200 日以上ある {formatCount(highsLows.counted)} 銘柄から</span>
+        </div>
+      )}
+      {noPrevious ? (
+        <MarketPending label="ステージの改善・悪化" reason="前の日の値が無い" />
+      ) : (
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <span>ステージの改善 <b className="tabular-nums text-[var(--color-price-up)]">{formatCount(stageChanges.improved)}</b></span>
+          <span>悪化 <b className="tabular-nums text-[var(--color-price-down)]">{formatCount(stageChanges.worsened)}</b></span>
+          <span>混在 <b className="tabular-nums">{formatCount(stageChanges.mixed)}</b></span>
+          <span className={MUTED}>前の日（{formatTodayDate(body.previousDate!)}）と比べた 6 桁。売買代金の下限なし</span>
+        </div>
+      )}
       <span className={MUTED}>
-        数えた {formatCount(body.universe)} 銘柄（除いた {formatCount(body.excluded)}：ETF・REIT など、6 ステージの分布と同じ）
+        {formatTodayDate(body.date)} の値。数えた {formatCount(body.universe)} 銘柄（除いた {formatCount(body.excluded)}：ETF・REIT など、6 ステージの分布と同じ）
       </span>
     </div>
   )

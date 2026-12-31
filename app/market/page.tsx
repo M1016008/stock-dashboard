@@ -1,6 +1,6 @@
 // app/market/page.tsx
 // マーケット（計画 05-market-plan の M1 骨組み）。欄は 概況 → 市場の6ステージ → 業種の6ステージ → ブレッドス → 今日の動き。
-// 日本株の今日の数（M2）は getMarketToday。今ある表と読み出しで出せる値だけを出し、ほかは「—」と理由（オーナー 1/1）。新しい表・定期処理・新しい API は作らない。
+// 日本株の今日の数（M2）は getMarketTodayCached（同じ日は 10 分持つ）。今ある表と読み出しで出せる値だけを出し、ほかは「—」と理由（オーナー 1/1）。新しい表・定期処理・新しい API は作らない。
 // 市場は ?area=us（「今日」・/explore と同じ）。ナビにはまだ足さない（「今日」の /today と同じ進め方）。
 // ステージが変わった銘柄の一覧は「今日」に任せ、ここには行き先だけを置く（計画 05 の 2 章、案 A）。
 
@@ -13,7 +13,7 @@ import { MarketUsBreadth, MarketUsIndices, MarketUsMovers, MarketUsStageBand } f
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { MARKET_DIVERGENCE_NOTE, MARKET_PENDING, marketHref, parseMarketArea, stageDistributionUnavailableText, type MarketArea } from '@/lib/market-page'
 import type { MarketTodayResult } from '@/lib/market-today'
-import { getMarketToday } from '@/lib/server/market-today'
+import { getMarketTodayCached } from '@/lib/server/market-today'
 import { getStageDistributionSnapshot, type StageDistributionSnapshot } from '@/lib/server/stage-distribution'
 import { loadUsDailyCloseReport, type UsDailyCloseReport } from '@/lib/server/us-daily-close-report'
 import { formatTodayDate } from '@/lib/today-status'
@@ -41,7 +41,7 @@ async function loadJp(): Promise<JpLoad> {
 
 async function loadJpToday(): Promise<JpTodayLoad> {
   try {
-    return await getMarketToday({ date: null })
+    return await getMarketTodayCached({ date: null })
   } catch (error) {
     console.error('[market] JP today counts read failed', error)
     return { status: 'failed' }
@@ -161,7 +161,8 @@ export default async function MarketPage({ searchParams }: { searchParams: Promi
   const [load, today] = await Promise.all([loadJp(), loadJpToday()])
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
-      <Toolbar area={area} valueDate={load.status === 'ok' ? load.date : null} />
+      {/* 上の日は今日の数の日（daily_snapshots）。6 ステージの分布の表は自分の日を書く（Codex M2 1 周目） */}
+      <Toolbar area={area} valueDate={today.status === 'ok' ? today.date : load.status === 'ok' ? load.date : null} />
       <JpMarket load={load} today={today} />
     </div>
   )
