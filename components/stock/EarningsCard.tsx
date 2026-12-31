@@ -1,45 +1,12 @@
 // components/stock/EarningsCard.tsx
 'use client'
 
-import { useEffect, useState } from 'react'
 import {
   earningsPredictionConfidenceLabel,
   earningsTimeBucketLabel,
-  type EarningsPredictionConfidence,
-  type EarningsTimeBucket,
   type EarningsTimeKind,
 } from '@/lib/earnings-time'
-
-interface SnapshotInfo {
-  ticker: string
-  date: string | null
-  earningsLastDate: string | null
-  earningsNextDate: string | null
-  earningsLastSource?: string | null
-  earningsLastFiscalPeriod?: string | null
-  earningsLastActualDate?: string | null
-  earningsLastActualTime?: string | null
-  earningsLastActualSource?: string | null
-  earningsLastScheduledTime?: string | null
-  earningsNextSource?: string | null
-  earningsNextFiscalPeriod?: string | null
-  earningsNextDateKind?: 'confirmed' | 'estimated' | 'cached' | 'not_announced' | 'not_applicable' | 'no_history' | null
-  earningsNextNote?: string | null
-  earningsNextTime?: string | null
-  earningsNextTimeKind?: EarningsTimeKind | null
-  earningsNextTimeBucket?: EarningsTimeBucket | null
-  earningsNextScheduledTime?: string | null
-  earningsNextScheduledTimeKind?: string | null
-  earningsNextScheduledTimeSource?: string | null
-  earningsNextPredictedTime?: string | null
-  earningsNextPredictionConfidence?: EarningsPredictionConfidence | null
-  earningsNextPredictionSampleCount?: number | null
-  earningsNextPredictionModeCount?: number | null
-  earningsCalendarLatestKnownDate?: string | null
-  earningsCalendarLatestImportedAt?: number | null
-  earningsScheduleLatestKnownDate?: string | null
-  earningsScheduleLatestImportedAt?: number | null
-}
+import { summarizeEarnings, useEarningsSnapshot, type SnapshotInfo } from '@/components/stock/tabs/earnings/earnings-summary'
 
 interface Props {
   ticker: string
@@ -47,19 +14,7 @@ interface Props {
 }
 
 export function EarningsCard({ ticker, compact = false }: Props) {
-  const [data, setData] = useState<SnapshotInfo | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    fetch(`/api/stock-snapshot/${encodeURIComponent(ticker)}`, { cache: 'no-store' })
-      .then((r) => r.json())
-      .then((d) => { if (!cancelled) setData(d) })
-      .catch(() => {})
-      .finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
-  }, [ticker])
+  const { data, loading } = useEarningsSnapshot(ticker)
 
   if (loading) {
     return (
@@ -73,34 +28,7 @@ export function EarningsCard({ ticker, compact = false }: Props) {
     return compact ? <div className="text-[10px] font-semibold text-[var(--color-text-tertiary)]">決算日情報は未取得です。</div> : null
   }
 
-  const today = todayIsoJst()
-  const daysToNext = data.earningsNextDate ? daysBetween(today, data.earningsNextDate) : null
-  const daysSinceLast = data.earningsLastDate ? daysBetween(data.earningsLastDate, today) : null
-  const nextKind = data.earningsNextDateKind
-    ?? (data.earningsNextSource === 'estimated_from_previous_earnings' ? 'estimated' : data.earningsNextDate ? 'confirmed' : null)
-  const nextTone = nextKind === 'confirmed'
-    ? { color: 'var(--accent-primary)', bg: 'rgba(37,99,235,0.08)', border: 'rgba(37,99,235,0.24)' }
-    : nextKind === 'estimated' || nextKind === 'cached'
-      ? { color: '#b45309', bg: 'rgba(245,158,11,0.10)', border: 'rgba(245,158,11,0.32)' }
-      : { color: 'var(--text-muted)', bg: 'var(--bg-elevated)', border: 'var(--border-subtle)' }
-  const lastDisplayDate = data.earningsLastActualDate ?? data.earningsLastDate
-  const timeKind = data.earningsNextTimeKind ?? 'unknown'
-  const timeLabel = timeKind === 'predicted'
-    ? `${data.earningsNextTime ?? '--:--'}頃`
-    : data.earningsNextTime ?? '時刻未定'
-  const timeBadge = timeKind === 'confirmed'
-    ? '確定予定時刻'
-    : timeKind === 'scheduled'
-      ? '予定時刻'
-      : timeKind === 'predicted'
-        ? '予想時刻'
-        : '時刻未定'
-  const predictionEvidence =
-    timeKind === 'predicted' &&
-    data.earningsNextPredictionSampleCount != null &&
-    data.earningsNextPredictionModeCount != null
-      ? `過去${data.earningsNextPredictionSampleCount}回のうち${data.earningsNextPredictionModeCount}回が${data.earningsNextPredictedTime}前後に開示`
-      : null
+  const { daysToNext, daysSinceLast, nextKind, nextTone, lastDisplayDate, timeKind, timeLabel, timeBadge, predictionEvidence } = summarizeEarnings(data)
 
   if (compact) {
     return (
@@ -292,25 +220,6 @@ function SourceBadge({
       {label ?? '取得'}
     </span>
   )
-}
-
-function todayIsoJst(): string {
-  const now = new Date()
-  const jst = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }))
-  return [
-    jst.getFullYear(),
-    String(jst.getMonth() + 1).padStart(2, '0'),
-    String(jst.getDate()).padStart(2, '0'),
-  ].join('-')
-}
-
-function daysBetween(a: string, b: string): number | null {
-  try {
-    const ms = new Date(b).getTime() - new Date(a).getTime()
-    return Math.round(ms / (1000 * 60 * 60 * 24))
-  } catch {
-    return null
-  }
 }
 
 function formatJapaneseDate(date: string | null): string {

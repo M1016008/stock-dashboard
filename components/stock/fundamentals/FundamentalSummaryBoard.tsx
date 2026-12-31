@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { BadgeCheck, ChevronRight, CircleDollarSign, HandCoins, ShieldCheck, TrendingUp, type LucideIcon } from 'lucide-react'
 import {
+  buildStockDecisionSummaryUrls,
   formatFinancialSummaryValue,
   type FinancialSummaryFormat,
 } from '@/lib/stock-decision-summary'
@@ -39,9 +40,11 @@ import {
 
 type Remote<T> = { status: 'loading' } | { status: 'error' } | { status: 'ready'; data: T }
 
-function useRemote<T>(url: string): Remote<T> {
+/** url が null のときは読まない（財務のタブが読んだ値を使う） */
+function useRemote<T>(url: string | null): Remote<T> {
   const [state, setState] = useState<Remote<T>>({ status: 'loading' })
   useEffect(() => {
+    if (!url) return
     const controller = new AbortController()
     setState({ status: 'loading' })
     fetch(url, { cache: 'no-store', signal: controller.signal })
@@ -147,6 +150,7 @@ function medianWord(direction: Direction): string {
 /* ------------------------------------------------------------------ */
 
 type AxisId = 'growth' | 'profitability' | 'safety' | 'valuation' | 'returns'
+export type FundamentalAxisId = AxisId
 
 interface GlanceItem {
   id: AxisId
@@ -157,87 +161,33 @@ interface GlanceItem {
   sub: string
 }
 
-export function FundamentalSummaryBoard({
-  ticker,
-  analysisDate,
-  financial,
-  loading,
-  failed,
-  financialAsOf,
-  onSelectTab,
-}: {
-  ticker: string
-  analysisDate: string | null
-  financial: FinancialOverviewReadModel | null
-  loading: boolean
-  failed: boolean
-  financialAsOf: string
-  onSelectTab?: (tab: FundamentalTabId) => void
-}) {
-  const detail = useRemote<FinancialDetailReadModel>(detailUrl('/api/financial-detail', ticker, analysisDate))
-  const valuation = useRemote<ValuationDetailReadModel>(detailUrl('/api/valuation-detail', ticker, analysisDate))
-  const returns = useRemote<ShareholderReturnsReadModel>(detailUrl('/api/shareholder-returns', ticker, analysisDate))
+function percentOf(value: number | null | undefined) {
+  return value == null ? null : `過去5年の${value.toFixed(0)}%水準`
+}
 
-  const growth = financial?.performanceAndGrowth
-  const currentFy = financial?.forecasts.currentFy
-  const nextFy = financial?.forecasts.nextFy
-  const overviewReturns = financial?.shareholderReturns
-  const pending = loading && !financial
-
-  // ---- 成長 ----
-  const growthReference = availableNumber(growth?.revenueCagr3y) != null ? growth?.revenueCagr3y : growth?.revenueCagr5y
-  const growthReferenceLabel = availableNumber(growth?.revenueCagr3y) != null ? '3年CAGR' : '5年CAGR'
-  const growthReads: Reading[] = [
-    ...compareReading('pace', growth?.ltmRevenueGrowth, growthReference, 0.1, '直近1年の売上成長', growthReferenceLabel),
-    ...compareReading('rev-forecast', currentFy?.revenue, growth?.ltmRevenue, 1e7, '今期会社予想の売上高', 'LTM'),
-  ]
-  const profitReads: Reading[] = compareReading('op-forecast', currentFy?.operatingProfit, growth?.ltmOperatingProfit, 1e7, '今期会社予想の営業利益', 'LTM')
-
-  // ---- 財務安全性 ----
-  const safetyModel = detail.status === 'ready' ? detail.data : null
-  const health = safetyModel?.summary.financialHealth
-  const cashFlow = safetyModel?.summary.cashFlow
-  const safetyReads: Reading[] = []
-  if (cashFlow) {
-    const operating = directionOfSigned(cashFlow.operatingCashFlow.value)
-    if (operating) safetyReads.push({ key: 'ocf', direction: operating, text: `営業CFは${operating === 'higher' ? 'プラス' : operating === 'lower' ? 'マイナス' : 'ゼロ'}` })
-    const fcf = directionOfSigned(cashFlow.simpleFcf.value)
-    if (fcf) safetyReads.push({ key: 'fcf', direction: fcf, text: `簡易FCFは${fcf === 'higher' ? 'プラス' : fcf === 'lower' ? 'マイナス' : 'ゼロ'}` })
-  }
-
-  // ---- 株価の位置 ----
-  const valuationModel = valuation.status === 'ready' ? valuation.data : null
+/** 株価の位置：予想PER（無ければ PBR）の自社過去5年・33業種の位置 */
+function valuationPosition(valuationModel: ValuationDetailReadModel | null) {
   const valuationMetric: (ValuationHistoryMetric & ValuationPeerMetric) | null = valuationModel
     ? (['forward_per', 'pbr'] as const).find((metric) => valuationModel.history[metric].statistics['5y'].current != null) ?? null
     : null
   const history = valuationModel && valuationMetric ? valuationModel.history[valuationMetric] : null
   const stats = history ? history.statistics['5y'] : null
   const peer = valuationModel && valuationMetric ? valuationModel.peers.sector33.metrics[valuationMetric] : null
-  const historyDirection = stats ? directionFromMedianComparison(stats.medianComparison) : null
-  const peerDirection = peer && peer.displayable ? directionFromMedianComparison(peer.medianComparison) : null
-  const valuationReads: Reading[] = []
-  if (history && stats && historyDirection) {
-    valuationReads.push({ key: 'own', direction: historyDirection, text: `${history.label}は自社過去5年の中央値${medianWord(historyDirection)}` })
-  }
-  if (history && peer && peerDirection) {
-    valuationReads.push({ key: 'peer', direction: peerDirection, text: `${history.label}は33業種の中央値${medianWord(peerDirection)}` })
-  }
+  return { history, stats, peer }
+}
 
-  // ---- 株主還元 ----
-  const returnsModel = returns.status === 'ready' ? returns.data : null
-  const cuts = returnsModel?.direction.cutsLast5Years
-  const returnReads: Reading[] = compareReading('dps', overviewReturns?.currentForecastDps, overviewReturns?.actualDps, 0.1, '今期予想DPS', '実績')
-  if (cuts && cuts.value != null) {
-    returnReads.push({
-      key: 'cuts',
-      direction: cuts.value === 0 ? 'same' : 'lower',
-      text: cuts.value === 0 ? '直近5年に減配なし' : `直近5年の減配は${cuts.value.toFixed(0)}回`,
-    })
-  }
-
-  const percentOf = (value: number | null | undefined) => (value == null ? null : `過去5年の${value.toFixed(0)}%水準`)
-
-  const glance: GlanceItem[] = [
+/** 5軸の現在地（成長・収益性・財務安全性・株価の位置・株主還元）。値が無いときは「読み込み中」「取得不可」「—」 */
+function buildFundamentalGlance({ financial, pending, detail, valuation }: {
+  financial: FinancialOverviewReadModel | null
+  pending: boolean
+  detail: Remote<FinancialDetailReadModel>
+  valuation: Remote<ValuationDetailReadModel>
+}): GlanceItem[] {
+  const growth = financial?.performanceAndGrowth
+  const overviewReturns = financial?.shareholderReturns
+  const health = detail.status === 'ready' ? detail.data.summary.financialHealth : undefined
+  const { stats } = valuationPosition(valuation.status === 'ready' ? valuation.data : null)
+  return [
     (() => {
       const v = overviewText(growth?.ltmRevenueGrowth, 'percent', { signed: true })
       return { id: 'growth' as const, label: '成長', icon: TrendingUp, value: pending ? '読み込み中' : v.text, unavailable: pending || v.unavailable, sub: '売上 直近1年(LTM)' }
@@ -274,6 +224,111 @@ export function FundamentalSummaryBoard({
       return { id: 'returns' as const, label: '株主還元', icon: HandCoins, value: pending ? '読み込み中' : v.text, unavailable: pending || v.unavailable, sub: '予想配当利回り' }
     })(),
   ]
+}
+
+/** 財務のタブで 1 回読んだ財務詳細・バリュエーション */
+type FundamentalSharedReads = { detail: Remote<FinancialDetailReadModel>; valuation: Remote<ValuationDetailReadModel> }
+
+/** 財務のタブの要点（5軸の現在地）。財務の概要・財務詳細・バリュエーションをタブで 1 回読む（サマリーの小タブにも渡す） */
+export function useFundamentalGlance(ticker: string, analysisDate: string | null) {
+  const financial = useRemote<FinancialOverviewReadModel>(buildStockDecisionSummaryUrls(ticker, analysisDate).financial)
+  const detail = useRemote<FinancialDetailReadModel>(detailUrl('/api/financial-detail', ticker, analysisDate))
+  const valuation = useRemote<ValuationDetailReadModel>(detailUrl('/api/valuation-detail', ticker, analysisDate))
+  const model = financial.status === 'ready' ? financial.data : null
+  return {
+    items: buildFundamentalGlance({ financial: model, pending: financial.status === 'loading', detail, valuation }),
+    asOf: model?.asOf ?? null,
+    failed: financial.status === 'error',
+    shared: { detail, valuation } satisfies FundamentalSharedReads,
+  }
+}
+
+/** 財務のタブからサマリーの部品へ渡す形（StockDecisionSummary を通す） */
+export interface FundamentalBoardOptions {
+  /** 5軸の現在地の段を出すか（既定は出す。財務のタブは要点の段に出すので false） */
+  showGlance?: boolean
+  /** 財務のタブで読んだ値（無いときは自分で読む） */
+  shared?: FundamentalSharedReads
+}
+
+export function FundamentalSummaryBoard({
+  ticker,
+  analysisDate,
+  financial,
+  loading,
+  failed,
+  financialAsOf,
+  onSelectTab,
+  showGlance = true,
+  shared,
+}: {
+  ticker: string
+  analysisDate: string | null
+  financial: FinancialOverviewReadModel | null
+  loading: boolean
+  failed: boolean
+  financialAsOf: string
+  onSelectTab?: (tab: FundamentalTabId) => void
+} & FundamentalBoardOptions) {
+  const ownDetail = useRemote<FinancialDetailReadModel>(shared ? null : detailUrl('/api/financial-detail', ticker, analysisDate))
+  const ownValuation = useRemote<ValuationDetailReadModel>(shared ? null : detailUrl('/api/valuation-detail', ticker, analysisDate))
+  const detail = shared?.detail ?? ownDetail
+  const valuation = shared?.valuation ?? ownValuation
+  const returns = useRemote<ShareholderReturnsReadModel>(detailUrl('/api/shareholder-returns', ticker, analysisDate))
+
+  const growth = financial?.performanceAndGrowth
+  const currentFy = financial?.forecasts.currentFy
+  const nextFy = financial?.forecasts.nextFy
+  const overviewReturns = financial?.shareholderReturns
+  const pending = loading && !financial
+
+  // ---- 成長 ----
+  const growthReference = availableNumber(growth?.revenueCagr3y) != null ? growth?.revenueCagr3y : growth?.revenueCagr5y
+  const growthReferenceLabel = availableNumber(growth?.revenueCagr3y) != null ? '3年CAGR' : '5年CAGR'
+  const growthReads: Reading[] = [
+    ...compareReading('pace', growth?.ltmRevenueGrowth, growthReference, 0.1, '直近1年の売上成長', growthReferenceLabel),
+    ...compareReading('rev-forecast', currentFy?.revenue, growth?.ltmRevenue, 1e7, '今期会社予想の売上高', 'LTM'),
+  ]
+  const profitReads: Reading[] = compareReading('op-forecast', currentFy?.operatingProfit, growth?.ltmOperatingProfit, 1e7, '今期会社予想の営業利益', 'LTM')
+
+  // ---- 財務安全性 ----
+  const safetyModel = detail.status === 'ready' ? detail.data : null
+  const health = safetyModel?.summary.financialHealth
+  const cashFlow = safetyModel?.summary.cashFlow
+  const safetyReads: Reading[] = []
+  if (cashFlow) {
+    const operating = directionOfSigned(cashFlow.operatingCashFlow.value)
+    if (operating) safetyReads.push({ key: 'ocf', direction: operating, text: `営業CFは${operating === 'higher' ? 'プラス' : operating === 'lower' ? 'マイナス' : 'ゼロ'}` })
+    const fcf = directionOfSigned(cashFlow.simpleFcf.value)
+    if (fcf) safetyReads.push({ key: 'fcf', direction: fcf, text: `簡易FCFは${fcf === 'higher' ? 'プラス' : fcf === 'lower' ? 'マイナス' : 'ゼロ'}` })
+  }
+
+  // ---- 株価の位置 ----
+  const valuationModel = valuation.status === 'ready' ? valuation.data : null
+  const { history, stats, peer } = valuationPosition(valuationModel)
+  const historyDirection = stats ? directionFromMedianComparison(stats.medianComparison) : null
+  const peerDirection = peer && peer.displayable ? directionFromMedianComparison(peer.medianComparison) : null
+  const valuationReads: Reading[] = []
+  if (history && stats && historyDirection) {
+    valuationReads.push({ key: 'own', direction: historyDirection, text: `${history.label}は自社過去5年の中央値${medianWord(historyDirection)}` })
+  }
+  if (history && peer && peerDirection) {
+    valuationReads.push({ key: 'peer', direction: peerDirection, text: `${history.label}は33業種の中央値${medianWord(peerDirection)}` })
+  }
+
+  // ---- 株主還元 ----
+  const returnsModel = returns.status === 'ready' ? returns.data : null
+  const cuts = returnsModel?.direction.cutsLast5Years
+  const returnReads: Reading[] = compareReading('dps', overviewReturns?.currentForecastDps, overviewReturns?.actualDps, 0.1, '今期予想DPS', '実績')
+  if (cuts && cuts.value != null) {
+    returnReads.push({
+      key: 'cuts',
+      direction: cuts.value === 0 ? 'same' : 'lower',
+      text: cuts.value === 0 ? '直近5年に減配なし' : `直近5年の減配は${cuts.value.toFixed(0)}回`,
+    })
+  }
+
+  const glance = buildFundamentalGlance({ financial, pending, detail, valuation })
 
   const jump = (id: AxisId) => {
     document.getElementById(`fundamental-axis-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -300,7 +355,7 @@ export function FundamentalSummaryBoard({
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-px border-b border-[var(--color-border-soft)] bg-[var(--color-border-soft)] sm:grid-cols-5" aria-label="5軸の現在地">
+      {showGlance && <div className="grid grid-cols-2 gap-px border-b border-[var(--color-border-soft)] bg-[var(--color-border-soft)] sm:grid-cols-5" aria-label="5軸の現在地">
         {glance.map((item, index) => (
           <button
             key={item.id}
@@ -316,7 +371,7 @@ export function FundamentalSummaryBoard({
             <span className="text-[11px] font-medium leading-4 text-[var(--color-text-tertiary)]">{item.sub}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       <div className="grid gap-px bg-[var(--color-border-soft)] lg:grid-cols-2">
         <AxisPanel

@@ -26,7 +26,7 @@ import type {
 } from '@/lib/server/financial-overview-read-model'
 import type { StockQuote } from '@/types/stock'
 import { BoundedMeter, MetricLadder, RankStrip, ScoreRuler, type LadderRow } from '@/components/stock/StockAnalysisVisuals'
-import { FundamentalSummaryBoard } from '@/components/stock/fundamentals/FundamentalSummaryBoard'
+import { FundamentalSummaryBoard, type FundamentalBoardOptions } from '@/components/stock/fundamentals/FundamentalSummaryBoard'
 import type { FundamentalTabId } from '@/components/stock/fundamentals/format'
 
 interface StockDecisionSummaryProps {
@@ -38,6 +38,8 @@ interface StockDecisionSummaryProps {
   physicalMomentum?: StockDecisionPhysicalMomentum | null
   /** variant="fundamental" のときだけ使う。5軸サマリーから各サブタブへ移動する。 */
   onSelectFundamentalTab?: (tab: FundamentalTabId) => void
+  /** variant="fundamental" のときだけ。財務のタブが要点のために読んだ値と、5軸の段を出すか（既定は今のまま） */
+  fundamentalBoard?: FundamentalBoardOptions
 }
 
 interface PhysicalMomentumRow {
@@ -168,6 +170,7 @@ export function StockDecisionSummary({
   variant = 'overview',
   physicalMomentum,
   onSelectFundamentalTab,
+  fundamentalBoard,
 }: StockDecisionSummaryProps) {
   const [data, setData] = useState<SummaryState>({
     financial: null,
@@ -394,6 +397,7 @@ export function StockDecisionSummary({
         failed={financialError}
         financialAsOf={financialAsOf}
         onSelectTab={onSelectFundamentalTab}
+        {...fundamentalBoard}
       />
     )
   }
