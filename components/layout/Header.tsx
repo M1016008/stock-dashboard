@@ -826,7 +826,7 @@ export function Header() {
   if (fixtureOnlyPreview) return null
 
   return (
-    <header className="relative z-30 border-b border-[var(--color-border-strong)] bg-white shadow-[0_1px_3px_rgba(16,32,52,0.12)]">
+    <header className="relative z-30 border-b border-[var(--color-border-default)] bg-white">
       <div className="border-b border-[var(--color-border-soft)] bg-white">
         <div className="header-top-row page-wide flex min-h-10 flex-wrap items-center justify-between gap-1.5 py-0.5 sm:gap-2 sm:py-1.5">
           <Link
