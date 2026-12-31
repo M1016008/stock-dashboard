@@ -3,7 +3,7 @@
 //
 // The diagrams are those of the 149 kept filings (fixtures/edinet-money-flow/flow-facts-149.json.gz, described in
 // scripts/test-money-flow-diagrams.ts), made by the API's own functions, and laid out as the screen does: 860px and 1300px wide (1440 less the page's
-// sides) with the desktop sizes, 358px (a 390 phone) with the phone's.
+// sides) with the desktop sizes, 304px (a 390 phone: what the page gives the diagram) with the phone's.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -129,7 +129,7 @@ const curve = (a: number, b: number, c: number, d: number, t: number) => {
 }
 const meets = (a: Box, b: Box) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3]
 const apart = (a: Box, b: Box) => Math.hypot(Math.max(0, b[0] - a[1], a[0] - b[1]), Math.max(0, b[2] - a[3], a[2] - b[3]))
-for (const width of [860, 1300, 358]) {
+for (const width of [860, 1300, 304]) {
   const count = (counts[width] = { diagrams: 0, names: 0, overBand: 0, circles: 0, listed: 0 })
   for (const row of rows) {
     const period = periodOf(row)
@@ -182,16 +182,16 @@ assert.deepEqual(problems.slice(0, 20), [])
 assert.ok(counts[860].diagrams > 500)
 // Owner 12/31: no more names off the diagram (circles and the listed) than #247 had, 447 of 10,385 (#247 drew 860px
 // at every width; the 1440 screen draws 1300px now). At 860 (a narrow window) more, the rule above for names over
-// bands: the owner's call (PR body). 390 draws 358px, numbers and the list (owner 12/31, ⑤'s question 3).
+// bands: the owner's call (PR body). 390 draws 304px, numbers and the list (owner 12/31, ⑤'s question 3).
 assert.ok(counts[1300].circles + counts[1300].listed <= 447, JSON.stringify(counts[1300]))
 assert.equal(counts[860].names + counts[860].circles + counts[860].listed, 10_385)
 // 4005 C/F at 390 (owner 12/31): その他の現金の増減 stood between the gold bar and a hatched one (#247 drew 860px and
-// scrolled). At 358px it is a circle, or a name clear of the other columns' bars.
+// scrolled). At 304px it is a circle, or a name clear of the other columns' bars.
 {
   const row = rows.filter((one) => one.ticker === '4005').sort((a, b) => b.docID.localeCompare(a.docID))[0]
   const period = periodOf(row)
   const diagram = DIAGRAMS.cf(period) as DrawnDiagram
-  const { layout, spots } = screen(diagram, baseOf(period, 'cf'), 358)
+  const { layout, spots } = screen(diagram, baseOf(period, 'cf'), 304)
   const other = layout.nodes.find((placed) => placed.node.label.startsWith('その他の現金の増減'))
   assert.ok(other, layout.nodes.map((placed) => placed.node.label).join(','))
   // A circle, or a name with no other column's bar over or under it within 24px.

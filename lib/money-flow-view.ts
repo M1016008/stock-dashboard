@@ -81,7 +81,7 @@ export const MONEY_FLOW_LOOK = {
   ink: { name: '#1C2430', amount: '#4A5565', small: '#5F6B7A', rule: '#E3E8EE', leader: '#AEB8C4', selected: '#1A4FA0', halo: '#FFFFFF' },
   /** The chosen bar: a dark outline (the link blue is for the chosen item's panel and the tabs only). */
   chosen: { outline: '#1C2430', width: 1.5 },
-  // Sizes (chapter 1). The phone's diagram fits its width (358px at 390), never scrolled sideways (owner 12/31).
+  // Sizes (chapter 1). The phone's diagram fits its width (304px at 390), never scrolled sideways (owner 12/31).
   desktop: { bar: 10, gap: 34, flowHeight: 440, nameFont: 13, nameWeight: 700, amountFont: 12, smallFont: 11.5,
     twoLineMinHeight: 26, labelPad: 6, leaderMax: 56, sideMarginMax: 230 },
   phone: { bar: 8, gap: 34, flowHeight: 460, nameFont: 12, nameWeight: 700, amountFont: 11, smallFont: 11,

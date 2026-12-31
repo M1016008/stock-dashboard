@@ -37,7 +37,7 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
     return () => observer.disconnect()
   }, [box])
   const hatch = `hatch-${useId().replace(/:/g, '')}`
-  // A phone's sizes below 640px (⑤'s phone column). The diagram fits the box (358px at 390, owner 12/31: names that
+  // A phone's sizes below 640px (⑤'s phone column). The diagram fits the box (304px at 390, owner 12/31: names that
   // find no place become numbered circles and the list below), unless a least width is asked for.
   const SIZE = boxWidth < 640 ? MONEY_FLOW_LOOK.phone : MONEY_FLOW_LOOK.desktop
   const least = minWidth ?? 0
