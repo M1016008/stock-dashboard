@@ -72,7 +72,7 @@ export async function IndexBreakdownSection({ date }: { date: string | null }) {
         </p>
         <p className="mt-1 text-[12px] tabular-nums text-[var(--color-text-secondary)]">
           値上がり {breadth.up}・値下がり {breadth.down}・変わらず {breadth.flat}
-          {s1 !== null && s4 !== null && <>｜日足 A のステージ 1 {s1.toFixed(1)}%・ステージ 4 {s4.toFixed(1)}%（差 {(s1 - s4 > 0 ? '+' : '')}{(s1 - s4).toFixed(1)} pt）</>}
+          {s1 !== null && s4 !== null && <>｜日足 A のステージ 1 {s1.toFixed(1)}%・ステージ 4 {s4.toFixed(1)}%（差 {yen(s1 - s4, 1)} pt）</>}
         </p>
       </div>
       <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -84,9 +84,10 @@ export async function IndexBreakdownSection({ date }: { date: string | null }) {
       <div className="grid gap-1">
         {sources.stale && <Caution>係数が古い見込みです（係数 {sources.factorsAsOf ?? 'なし'}）。</Caution>}
         {difference && <Caution>{difference}</Caution>}
-        {quality.pendingReview && <Caution>係数の一覧が定期見直しの日でもないのに変わりました（要確認、まだ反映していません）。</Caution>}
+        {quality.pendingReview !== null && <Caution>係数の一覧が定期見直しの日でもないのに変わりました（要確認、まだ反映していません）。{quality.pendingReview.match(/足す [^、]*、外す [^、]*/)?.[0] ?? ''}</Caution>}
         <p className="text-[11px] tabular-nums text-[var(--color-text-tertiary)]">
-          株価 {sources.pricesAsOf}・係数 {sources.factorsAsOf ?? '—'}・構成銘柄 {sources.constituentsAsOf ?? '—'}・6 ステージ {sources.stagesAsOf ?? '—'}・公式の終値 {sources.officialAsOf ?? '—'}
+          {([['株価', sources.pricesAsOf], ['係数', sources.factorsAsOf], ['構成銘柄', sources.constituentsAsOf], ['6 ステージ', sources.stagesAsOf], ['公式の終値', sources.officialAsOf]] as const)
+            .map(([label, value], index) => <span key={label}>{index > 0 && <>・<wbr /></>}<span className="whitespace-nowrap">{label} {value ?? '—'}</span></span>)}
         </p>
         <p className="text-[11px] text-[var(--color-text-tertiary)]">{INDEX_BREAKDOWN_NOTICE.rights}{INDEX_BREAKDOWN_NOTICE.disclaimer}</p>
       </div>

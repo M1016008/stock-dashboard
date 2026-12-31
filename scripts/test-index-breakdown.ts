@@ -226,8 +226,10 @@ async function dbChecks(): Promise<void> {
   // 前の日（12/25）の公式があるので 12/28 は古い期間で計算する。12/28 の公式はまだ → 差は null
   assert.equal(Number((await execGet<{ n: number }>(`SELECT COUNT(*) AS n FROM index_constituent_daily WHERE date = '2026-12-28'`))?.n), 220)
   const pendingSummary = await getIndexBreakdownSummary(null)
-  assert.ok(pendingSummary.status === 'ok' && pendingSummary.official === null && pendingSummary.calc.diffFromOfficial === null && pendingSummary.quality.pendingReview)
-  assert.match(renderToStaticMarkup(await IndexBreakdownSection({ date: null })), /公式の終値はまだ/)
+  assert.ok(pendingSummary.status === 'ok' && pendingSummary.official === null && pendingSummary.calc.diffFromOfficial === null && pendingSummary.quality.pendingReview?.includes('足す 9999'))
+  const pendingHtml = renderToStaticMarkup(await IndexBreakdownSection({ date: null }))
+  assert.match(pendingHtml, /公式の終値はまだ/)
+  assert.match(pendingHtml, /要確認、まだ反映していません）。足す 9999、外す /)
   // 過去の日の表示は、その日の値
   const past = await getIndexBreakdownSummary('2026-12-25')
   assert.ok(past.status === 'ok' && past.date === '2026-12-25')

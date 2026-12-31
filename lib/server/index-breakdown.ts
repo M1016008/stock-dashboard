@@ -22,7 +22,7 @@ export type IndexBreakdownSummary =
     sectors: { top: SectorPoints[]; bottom: SectorPoints[] }
     stage: { axis: 'DA'; counts: StageCounts; previousDay: StageCounts | null }
     stageChanges: null // 良くなった・悪くなったの決まり（1-4）が決まるまで出さない
-    quality: { members: number; carried: number; noBase: number; provisionalFactors: number; fixedListDifference: ListDifference; pendingReview: boolean }
+    quality: { members: number; carried: number; noBase: number; provisionalFactors: number; fixedListDifference: ListDifference; pendingReview: string | null }
     sources: {
       pricesAsOf: string; stagesAsOf: string | null; constituentsAsOf: string | null; factorsAsOf: string | null; officialAsOf: string | null
       lastFetch: { status: string; at: number } | null; stale: boolean
@@ -94,8 +94,8 @@ export async function getIndexBreakdownSummary(date: string | null): Promise<Ind
 
   const periods = await execAll<{ ticker: string; valid_from: string; factor_basis: string }>(`SELECT ticker, valid_from, factor_basis
     FROM index_constituent_periods WHERE index_id = ? AND valid_from <= ? AND (valid_to IS NULL OR ? < valid_to)`, [ID, day, day])
-  const fetches = await execAll<{ source_kind: string; status: string; requested_at: number; data_as_of: string | null }>(
-    `SELECT source_kind, status, requested_at, data_as_of FROM index_source_fetches WHERE index_id = ? ORDER BY id DESC LIMIT 200`, [ID])
+  const fetches = await execAll<{ source_kind: string; status: string; requested_at: number; data_as_of: string | null; error: string | null }>(
+    `SELECT source_kind, status, requested_at, data_as_of, error FROM index_source_fetches WHERE index_id = ? ORDER BY id DESC LIMIT 200`, [ID])
   const factorsAsOf = fetches.find((row) => row.source_kind.includes('factor') && ['success', 'unchanged'].includes(row.status))?.data_as_of ?? null
   const lastFactorFetch = fetches.find((row) => row.source_kind === 'factor_csv' || row.source_kind.startsWith('manual_'))
   const officialAsOf = (await execGet<{ date: string | null }>('SELECT MAX(date) AS date FROM index_official_daily WHERE index_id = ?', [ID]))?.date ?? null
@@ -124,7 +124,8 @@ export async function getIndexBreakdownSummary(date: string | null): Promise<Ind
       members: rows.length, carried: rows.filter((row) => row.price_status === 'carried').length,
       noBase: rows.length - priced.length, provisionalFactors: periods.filter((row) => row.factor_basis === 'split_provisional').length,
       fixedListDifference: listDifference(periods.map((row) => row.ticker)),
-      pendingReview: lastFactorFetch?.status === 'pending_review',
+      // 要確認の係数の CSV（定期見直しの日でも分割でもない変更）。足す・外す銘柄は取り込みの記録の文から
+      pendingReview: lastFactorFetch?.status === 'pending_review' ? (lastFactorFetch.error ?? '') : null,
     },
     sources: {
       pricesAsOf: day, stagesAsOf, constituentsAsOf: periods.map((row) => row.valid_from).sort().at(-1) ?? null, factorsAsOf, officialAsOf,
