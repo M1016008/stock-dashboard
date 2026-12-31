@@ -318,6 +318,10 @@ async function main() {
     } else {
       const optionalScripts: Array<[string, string, EnvOverrides]> = [
         ['indices', 'scripts/batch-indices.ts', {}],
+        // 日経平均の内訳（scripts/batch-index-breakdown.ts）。本番に入れるのは別の承認なので、INDEX_BREAKDOWN_ENABLED=1 のときだけ
+        ...(process.env.INDEX_BREAKDOWN_ENABLED === '1'
+          ? [['index-breakdown', 'scripts/batch-index-breakdown.ts', { INDEX_BREAKDOWN_SKIP_LOCK: '1' }] as [string, string, EnvOverrides]]
+          : []),
         ['earnings-calendar', 'scripts/batch-earnings.ts', {}],
         ['earnings-times', 'scripts/batch-earnings-times.ts', {}],
         ['earnings-history', 'scripts/batch-earnings-history.ts', { EARNINGS_HISTORY_LIMIT: process.env.EARNINGS_HISTORY_LIMIT ?? '40' }],

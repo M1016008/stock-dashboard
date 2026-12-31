@@ -844,6 +844,37 @@ export const stageDistributionDaily = sqliteTable(
   }),
 )
 
+// 日経平均の内訳（設計書 5 章）。表を作る文は lib/index-breakdown/ddl.ts（道具と migrate が同じ文を使う）。
+export const indexConstituentPeriods = sqliteTable('index_constituent_periods', {
+  indexId: text('index_id').notNull(), ticker: text('ticker').notNull(), validFrom: text('valid_from').notNull(), validTo: text('valid_to'),
+  priceFactor: real('price_factor').notNull(), capRatio: real('cap_ratio'), effectiveFactor: real('effective_factor').notNull(),
+  factorBasis: text('factor_basis').notNull(), dateBasis: text('date_basis').notNull(), sourceName: text('source_name'),
+  sourceFetchId: integer('source_fetch_id'), note: text('note'),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.indexId, t.ticker, t.validFrom] }),
+  fromIdx: index('index_constituent_periods_from_idx').on(t.indexId, t.validFrom),
+  toIdx: index('index_constituent_periods_to_idx').on(t.indexId, t.validTo),
+}))
+export const indexSourceFetches = sqliteTable('index_source_fetches', {
+  id: integer('id').primaryKey({ autoIncrement: true }), indexId: text('index_id').notNull(), sourceKind: text('source_kind').notNull(),
+  url: text('url'), requestedAt: integer('requested_at').notNull(), finishedAt: integer('finished_at'), httpStatus: integer('http_status'),
+  contentType: text('content_type'), lastModified: text('last_modified'), bytes: integer('bytes'), sha256: text('sha256'),
+  dataAsOf: text('data_as_of'), rows: integer('rows'), status: text('status').notNull(), error: text('error'),
+}, (t) => ({ kindIdx: index('index_source_fetches_kind_idx').on(t.indexId, t.sourceKind, t.requestedAt) }))
+export const indexOfficialDaily = sqliteTable('index_official_daily', {
+  indexId: text('index_id').notNull(), date: text('date').notNull(), open: real('open'), high: real('high'), low: real('low'),
+  close: real('close').notNull(), sourceFetchId: integer('source_fetch_id'),
+}, (t) => ({ pk: primaryKey({ columns: [t.indexId, t.date] }) }))
+export const indexConstituentDaily = sqliteTable('index_constituent_daily', {
+  indexId: text('index_id').notNull(), date: text('date').notNull(), ticker: text('ticker').notNull(), price: real('price'),
+  basePrice: real('base_price'), adjFactor: real('adj_factor'), priceStatus: text('price_status').notNull(), factor: real('factor'),
+  contributionPoints: real('contribution_points'), divisor: real('divisor'), basis: text('basis').notNull(),
+  computedAt: integer('computed_at').notNull().default(sql`(unixepoch())`),
+}, (t) => ({
+  pk: primaryKey({ columns: [t.indexId, t.date, t.ticker] }),
+  tickerIdx: index('index_constituent_daily_ticker_idx').on(t.indexId, t.ticker, t.date),
+}))
+
 // 旧25M互換テーブル。新規処理はmonthly_ma_monitor_*へ統合済み。
 export const ma25mMonitorDaily = sqliteTable(
   'ma25m_monitor_daily',
