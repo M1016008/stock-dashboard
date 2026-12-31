@@ -75,12 +75,12 @@ export function StockSummaryCard({
   useEffect(() => {
     const element = cardRef.current
     if (!element || !onOutOfViewChange || typeof IntersectionObserver === 'undefined') return
-    // 上のサイトの帯（131px）の下に入ったら「見えない」
+    // 上のサイトの帯（123px）の下に入ったら「見えない」
     const observer = new IntersectionObserver((entries) => {
       // 溜まったときは一番新しい entry で決める
       const entry = entries[entries.length - 1]
       if (entry) onOutOfViewChange(!entry.isIntersecting && entry.boundingClientRect.top < 0)
-    }, { rootMargin: '-131px 0px 0px 0px' })
+    }, { rootMargin: '-123px 0px 0px 0px' })
     observer.observe(element)
     return () => observer.disconnect()
   }, [onOutOfViewChange])

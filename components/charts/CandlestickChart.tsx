@@ -18,6 +18,7 @@ import {
   type IChartApi,
   type ISeriesApi,
   type Logical,
+  type Time,
   type UTCTimestamp,
 } from 'lightweight-charts'
 import type { OHLCV } from '@/types/stock'
@@ -37,7 +38,7 @@ import {
   type ChartIntervalCode,
 } from '@/lib/timeframes'
 import { movingAverageColor } from '@/lib/chart-colors'
-import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
+import { STAGE_BORDER_COLORS, STAGE_CHIP_COLORS, STAGE_INK } from '@/lib/stage-colors'
 import {
   aggregateTwentyFourMonthCandles,
   standardizedRisingCloseAngleDeg,
@@ -53,9 +54,11 @@ import {
 import { TwoYearLineSettings, useTwoYearLineDisplaySettings } from '@/components/charts/TwoYearLineSettings'
 import {
   buildTwoYearLineRegistry,
-  projectRisingCloseLineToDates,
   type TwoYearLineRegistry,
 } from '@/lib/two-year-line-registry'
+import { projectRisingCloseLineToBars } from '@/lib/two-year-line-chart-points'
+import { buildTwoYearOverlayBoxes, twoYearTickLabel, TWO_YEAR_OVERLAY_CANDLE_MIN_SPACING_PX } from '@/lib/two-year-overlay'
+import { TwoYearOverlayPrimitive } from '@/components/charts/TwoYearOverlayPrimitive'
 
 export type TvInterval = ChartIntervalCode
 
@@ -115,6 +118,16 @@ interface CandlestickChartProps {
 const PRIMARY_TIMEFRAMES: TvInterval[] = ['D', 'W', 'M', 'Y']
 
 const TWO_YEAR_LINE_HALO_COLOR = 'rgba(255, 255, 255, 0.72)'
+
+// ローソク足の色（日本式: 陽=赤、陰=青）と、2 年足の箱・終値の線に替えるときの透明
+const CANDLE_SHOWN = {
+  upColor: '#c62828', downColor: '#1565c0', borderUpColor: '#c62828',
+  borderDownColor: '#1565c0', wickUpColor: '#c62828', wickDownColor: '#1565c0',
+}
+const CANDLE_HIDDEN = {
+  upColor: 'transparent', downColor: 'transparent', borderUpColor: 'transparent',
+  borderDownColor: 'transparent', wickUpColor: 'transparent', wickDownColor: 'transparent',
+}
 
 // 取得期間 (interval 別に必要 OHLCV 日数の目安)
 const PERIOD_BY_INTERVAL: Record<TvInterval, string> = {
@@ -199,6 +212,12 @@ export function CandlestickChart({
   const twoYearDisplaysRef = useRef<ReadonlyMap<string, ResolvedTwoYearLineDisplay>>(new Map())
   const twoYearSeriesEntriesRef = useRef<TwoYearSeriesEntry[]>([])
   const [priceScaleMode, setPriceScaleMode] = useState<'normal' | 'logarithmic'>('normal')
+  // 2 年足を重ねる・高値安値の枠（どちらも初めは切。画面だけの表示で、計算の値は変えない）
+  const [twoYearOverlay, setTwoYearOverlay] = useState(false)
+  const [twoYearRange, setTwoYearRange] = useState(false)
+  const twoYearRangeRef = useRef(twoYearRange)
+  twoYearRangeRef.current = twoYearRange
+  const twoYearOverlayPrimitiveRef = useRef<TwoYearOverlayPrimitive | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [activeInterval, setActiveInterval] = useState<TvInterval>(interval)
@@ -207,7 +226,11 @@ export function CandlestickChart({
   const [selectedMAs, setSelectedMAs] = useState<number[]>(maLines)
   const [rangeDragEnabled, setRangeDragEnabled] = useState(false)
   const maLinesKey = effectiveMaLines.join(',')
-  const fetchPeriod = fullHistory ? 'all' : historyPeriod ?? PERIOD_BY_INTERVAL[effectiveInterval] ?? defaultPeriodForInterval(effectiveInterval)
+  // 重ねるのは 2 年より短い足だけ（3 年足・5 年足は足 1 本が 2 年足をまたぐので出さない）
+  const canOverlayTwoYear = !compact && showTwoYearLines && !['2Y', '3Y', '5Y'].includes(effectiveInterval)
+  const overlayActive = canOverlayTwoYear && twoYearOverlay
+  // 重ねる表示は過去 6 年から見るので、全期間を取る（同じ API・同じ値）
+  const fetchPeriod = fullHistory || overlayActive ? 'all' : historyPeriod ?? PERIOD_BY_INTERVAL[effectiveInterval] ?? defaultPeriodForInterval(effectiveInterval)
   const effectiveSpec = intervalToSpec(effectiveInterval)
   const needsMarketCalendar = effectiveInterval === '2Y' || requiresTradingSessionCalendar(effectiveSpec)
   // 足の日付はその足の最後の日なので、受け取った足をもう一度 resampleOhlcv しても変わらない。
@@ -395,27 +418,14 @@ export function CandlestickChart({
         : grouped.filter((row) => row.date <= analysisDate).at(-1)?.date ?? null
       : null
 
-    const twoYearByDate = new Map(twoYearCandles.map((candle) => [candle.date, candle]))
-    const candles = grouped.map(d => {
-      const twoYear = twoYearByDate.get(d.date)
-      const incomplete = twoYear?.status === 'incomplete'
-      const forming = twoYear?.status === 'forming'
-      return {
-        time: dateToTime(d.date),
-        open: d.open,
-        high: d.high,
-        low: d.low,
-        close: d.close,
-        ...(incomplete ? {
-          color: 'rgba(148, 163, 184, 0.38)',
-          borderColor: '#94a3b8',
-          wickColor: '#94a3b8',
-        } : forming ? {
-          borderColor: '#d97706',
-          wickColor: '#d97706',
-        } : {}),
-      }
-    })
+    // 2 年足の表示の色（形成中・不完全）は TwoYearOverlayPrimitive が描く
+    const candles = grouped.map(d => ({
+      time: dateToTime(d.date),
+      open: d.open,
+      high: d.high,
+      low: d.low,
+      close: d.close,
+    }))
 
     // MA 計算 (SMA、各期間ぶん)
     const mas: Record<number, { time: UTCTimestamp; value: number }[]> = {}
@@ -436,7 +446,7 @@ export function CandlestickChart({
       ? twoYearRegistry?.lines ?? []
       : []
     const projectedRisingCloseLines = risingCloseLines
-      .map((line) => ({ line, points: projectRisingCloseLineToDates(line, grouped.map((row) => row.date)) }))
+      .map((line) => ({ line, points: projectRisingCloseLineToBars(line, grouped.map((row) => row.date)) }))
       .filter((entry) => entry.points.length >= 2)
 
     return { grouped, candles, mas, resolvedAnalysisDate, twoYearCandles, risingCloseLines, projectedRisingCloseLines }
@@ -474,6 +484,11 @@ export function CandlestickChart({
   }, [twoYearLineDisplays])
 
   const candleDates = useMemo(() => grouped.map((row) => row.date), [grouped])
+  const twoYearBoxes = useMemo(() => {
+    if (effectiveInterval === '2Y') return buildTwoYearOverlayBoxes(twoYearCandles, candleDates, 'two-year')
+    if (!overlayActive || twoYearRegistryStatus !== 'ready' || !twoYearRegistry) return []
+    return buildTwoYearOverlayBoxes(twoYearRegistry.candles, candleDates, 'overlay')
+  }, [candleDates, effectiveInterval, overlayActive, twoYearCandles, twoYearRegistry, twoYearRegistryStatus])
   const timeframeSummary = useMemo(
     () => buildTimeframeSummary(grouped, effectiveInterval, selectedMAs),
     [grouped, effectiveInterval, selectedMAs],
@@ -506,6 +521,8 @@ export function CandlestickChart({
         borderColor: 'rgba(0,0,0,0.10)',
         timeVisible: false,
         rightOffset: showTwoYearLines && projectedRisingCloseLines.length > 0 ? 6 : 0,
+        // 重ねる表示は狭い幅（スマホ）でも過去 6 年の日足が入るよう、足の間隔をもっと詰められるようにする
+        ...(overlayActive ? { minBarSpacing: 0.05 } : {}),
       },
       rightPriceScale: {
         borderColor: 'rgba(0,0,0,0.10)',
@@ -524,6 +541,48 @@ export function CandlestickChart({
       wickDownColor:  '#1565c0',
     })
     candleSeries.setData(candles)
+    // 2 年足だけの表示は隙間なしの箱で描くので、ローソク足そのものは透明にする（目盛り・十字線のため残す）
+    if (effectiveInterval === '2Y') candleSeries.applyOptions({ ...CANDLE_HIDDEN, priceLineColor: '#475569' })
+    const twoYearStartYearByTime = new Map(twoYearCandles.map((candle) => [Number(dateToTime(candle.date)), candle.startYear]))
+    if (effectiveInterval === '2Y') {
+      chart.applyOptions({ timeScale: { tickMarkFormatter: (time: Time) => {
+        const startYear = twoYearStartYearByTime.get(Number(time))
+        return startYear === undefined ? null : twoYearTickLabel(startYear)
+      } } })
+    }
+    let twoYearOverlayPrimitive: TwoYearOverlayPrimitive | null = null
+    if (twoYearBoxes.length > 0) {
+      twoYearOverlayPrimitive = new TwoYearOverlayPrimitive(twoYearBoxes, {
+        mode: effectiveInterval === '2Y' ? 'two-year' : 'overlay',
+        showRange: twoYearRangeRef.current,
+      })
+      candleSeries.attachPrimitive(twoYearOverlayPrimitive)
+    }
+    twoYearOverlayPrimitiveRef.current = twoYearOverlayPrimitive
+    // 重ねる表示で足 1 本の幅が 4px 未満のときは、足を終値の線にする（4px 以上でローソク足に戻す）
+    const closeLineSeries = overlayActive
+      ? chart.addSeries(LineSeries, {
+          color: '#334155',
+          lineWidth: 1,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+          visible: false,
+        })
+      : null
+    closeLineSeries?.setData(grouped.map((row) => ({ time: dateToTime(row.date), value: row.close })))
+    let closeLineShown = false
+    const applyOverlayBarStyle = () => {
+      if (!closeLineSeries) return
+      const first = chart.timeScale().logicalToCoordinate(0 as Logical)
+      const second = chart.timeScale().logicalToCoordinate(1 as Logical)
+      if (first === null || second === null) return
+      const asLine = Number(second) - Number(first) < TWO_YEAR_OVERLAY_CANDLE_MIN_SPACING_PX
+      if (asLine === closeLineShown) return
+      closeLineShown = asLine
+      closeLineSeries.applyOptions({ visible: asLine, lastValueVisible: asLine })
+      candleSeries.applyOptions(asLine ? { ...CANDLE_HIDDEN, lastValueVisible: false } : { ...CANDLE_SHOWN, lastValueVisible: true })
+    }
     if (resolvedAnalysisDate) {
       createSeriesMarkers(candleSeries, [{
         time: dateToTime(resolvedAnalysisDate),
@@ -617,26 +676,25 @@ export function CandlestickChart({
           .map((point) => ({
             x: chart.timeScale().timeToCoordinate(dateToTime(point.time)),
             y: entry.series.priceToCoordinate(point.value),
+            value: point.value,
           }))
           .flatMap((point) => point.x === null || point.y === null
             ? []
-            : [{ x: Number(point.x), y: Number(point.y) }])
+            : [{ x: Number(point.x), y: Number(point.y), value: point.value }])
         const end = coordinates.at(-1)
         const previous = [...coordinates].reverse().find((point) => end && Math.abs(point.x - end.x) > 0.5)
         if (!end || !previous) continue
         const rightEdge = plotWidth - 1
         if (end.x >= rightEdge) continue
-        const slope = (end.y - previous.y) / (end.x - previous.x)
-        if (!Number.isFinite(slope)) continue
+        // 値の上の直線のまま右へ延ばす（対数の目盛りでは線と同じく少し曲がる）
+        const valuePerPx = (end.value - previous.value) / (end.x - previous.x)
         const startX = Math.max(0, end.x)
-        const startY = end.y + slope * (startX - end.x)
-        const endY = end.y + slope * (rightEdge - end.x)
-        if (![startY, endY].every(Number.isFinite)) continue
+        const points = Array.from({ length: Math.ceil((rightEdge - startX) / 8) + 1 }, (_, step) => Math.min(rightEdge, startX + step * 8))
+          .map((x) => [x, entry.series.priceToCoordinate(end.value + valuePerPx * (x - end.x))] as const)
+          .flatMap(([x, y]) => y === null || !Number.isFinite(Number(y)) ? [] : [`${x},${Number(y)}`]).join(' ')
+        if (!points.includes(' ')) continue
         appendTwoYearExtensionLine(layer, {
-          x1: startX,
-          y1: startY,
-          x2: rightEdge,
-          y2: endY,
+          points,
           color: TWO_YEAR_LINE_HALO_COLOR,
           width: 4,
           dashArray: entry.dashArray,
@@ -645,10 +703,7 @@ export function CandlestickChart({
           halo: true,
         })
         appendTwoYearExtensionLine(layer, {
-          x1: startX,
-          y1: startY,
-          x2: rightEdge,
-          y2: endY,
+          points,
           color: entry.mainColor,
           width: entry.mainWidth,
           dashArray: entry.dashArray,
@@ -731,7 +786,10 @@ export function CandlestickChart({
       lastEmittedRangeKeyRef.current = key
       onVisibleRangeChangeRef.current(visibleRange, effectiveInterval)
     }
-    const repaintTwoYearLineExtensions = () => scheduleTwoYearLineExtensionPaint()
+    const repaintTwoYearLineExtensions = () => {
+      applyOverlayBarStyle()
+      scheduleTwoYearLineExtensionPaint()
+    }
 
     applyingRangeRef.current = true
     readyForVisibleEventsRef.current = false
@@ -743,6 +801,17 @@ export function CandlestickChart({
     if (initialRange) {
       setVisibleDateRange(chart, initialRange, candleDates)
     }
+    if (overlayActive && !(syncSelectedRange && selectedRangeRef.current) && candleDates.length > 1) {
+      // 重ねる表示の最初は過去 6 年と、形成中の箱の終わりまでの右の余白
+      const lastIndex = candleDates.length - 1
+      const startDate = new Date(`${candleDates[lastIndex]}T00:00:00Z`)
+      startDate.setUTCFullYear(startDate.getUTCFullYear() - 6)
+      const startIso = startDate.toISOString().slice(0, 10)
+      const startIndex = Math.max(0, candleDates.findIndex((date) => date >= startIso))
+      const boxEnd = Math.max(lastIndex, ...twoYearBoxes.map((box) => box.toLogical))
+      chart.timeScale().setVisibleLogicalRange({ from: startIndex, to: Math.min(boxEnd + 2, lastIndex + 600) })
+    }
+    applyOverlayBarStyle()
     paintSelectedRange()
     paintTwoYearLineExtensions()
     // 足の位置を知らせるのは、onTimeScaleLayoutChange を渡されたときだけ（ほかの画面の動きは変えない）
@@ -789,6 +858,7 @@ export function CandlestickChart({
       if (reportsLayout) chart.timeScale().unsubscribeSizeChange(repaintTwoYearLineExtensions)
       paintTwoYearLineExtensionsRef.current = () => {}
       twoYearSeriesEntriesRef.current = []
+      twoYearOverlayPrimitiveRef.current = null
       twoYearLineExtensionRef.current?.replaceChildren()
       if (chartRef.current) {
         chartRef.current.remove()
@@ -803,13 +873,20 @@ export function CandlestickChart({
     grouped,
     height,
     mas,
+    overlayActive,
     resolvedAnalysisDate,
     revealAfterAnalysis,
     projectedRisingCloseLines,
+    twoYearBoxes,
+    twoYearCandles,
     selectedMAs,
     syncSelectedRange,
     visiblePeriod,
   ])
+
+  useEffect(() => {
+    twoYearOverlayPrimitiveRef.current?.setOptions({ showRange: twoYearRange })
+  }, [twoYearRange])
 
   useEffect(() => {
     chartRef.current?.priceScale('right').applyOptions({
@@ -1077,6 +1154,30 @@ export function CandlestickChart({
           </div>
         )}
         {!compact && showTwoYearLines && (
+          <div role="group" aria-label="2年足の表示" style={{ ...priceScaleToggleStyle, marginLeft: 0 }}>
+            {canOverlayTwoYear && (
+              <button
+                type="button"
+                onClick={() => setTwoYearOverlay((value) => !value)}
+                aria-pressed={twoYearOverlay}
+                style={priceScaleButtonStyle(twoYearOverlay)}
+              >
+                2年足を重ねる
+              </button>
+            )}
+            {(effectiveInterval === '2Y' || overlayActive) && (
+              <button
+                type="button"
+                onClick={() => setTwoYearRange((value) => !value)}
+                aria-pressed={twoYearRange}
+                style={priceScaleButtonStyle(twoYearRange)}
+              >
+                高値・安値の枠
+              </button>
+            )}
+          </div>
+        )}
+        {!compact && showTwoYearLines && (
           <TwoYearLineSettings
             settings={twoYearDisplaySettings}
             displays={twoYearSlotDisplays}
@@ -1168,10 +1269,7 @@ function lightweightLineStyle(style: ResolvedTwoYearLineDisplay['style']): LineS
 function appendTwoYearExtensionLine(
   layer: SVGSVGElement,
   options: Readonly<{
-    x1: number
-    y1: number
-    x2: number
-    y2: number
+    points: string
     color: string
     width: number
     dashArray: string | null
@@ -1180,11 +1278,9 @@ function appendTwoYearExtensionLine(
     halo: boolean
   }>,
 ) {
-  const line = document.createElementNS('http://www.w3.org/2000/svg', 'line')
-  line.setAttribute('x1', String(options.x1))
-  line.setAttribute('y1', String(options.y1))
-  line.setAttribute('x2', String(options.x2))
-  line.setAttribute('y2', String(options.y2))
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline')
+  line.setAttribute('points', options.points)
+  line.setAttribute('fill', 'none')
   line.setAttribute('stroke', options.color)
   line.setAttribute('stroke-width', String(options.width))
   line.setAttribute('stroke-linecap', 'round')
@@ -1517,7 +1613,7 @@ function TimeframeSummaryBar({ summary }: { summary: TimeframeSummary | null }) 
   return (
     <div style={summaryBarStyle}>
       <div style={summaryHeaderStyle}>
-        <span style={summaryBadgeStyle(stageTone)}>{summary.intervalLabel} {summary.stageText}</span>
+        <span style={summaryBadgeStyle(stageTone, (summary.stage != null && STAGE_INK[summary.stage]) || stageTone)}>{summary.intervalLabel} {summary.stageText}</span>
         <strong style={summaryHeadlineStyle(toneColor)}>{summary.headline}</strong>
         <span style={summaryObservationStyle}>{summary.observation}</span>
       </div>
@@ -1982,8 +2078,8 @@ function summaryStripStageMarkStyle(stage: number): React.CSSProperties {
     height: '18px',
     padding: '0 4px',
     borderRadius: '3px',
-    background: STAGE_BORDER_COLORS[stage] ?? 'var(--text-muted)',
-    color: '#fff',
+    background: STAGE_CHIP_COLORS[stage]?.bg ?? 'var(--text-muted)',
+    color: STAGE_CHIP_COLORS[stage]?.text ?? '#fff',
     fontFamily: 'var(--font-mono)',
     fontSize: '11px',
     fontWeight: 700,
@@ -2124,13 +2220,13 @@ const summaryChipSubStyle: React.CSSProperties = {
   lineHeight: 1.3,
 }
 
-function summaryBadgeStyle(color: string): React.CSSProperties {
+function summaryBadgeStyle(color: string, ink = color): React.CSSProperties {
   return {
     display: 'inline-flex',
     alignItems: 'center',
     border: `1px solid ${color}`,
     borderRadius: '999px',
-    color,
+    color: ink,
     background: 'rgba(255,255,255,0.72)',
     fontFamily: 'var(--font-mono)',
     fontSize: '11px',

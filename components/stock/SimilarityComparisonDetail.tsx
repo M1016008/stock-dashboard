@@ -43,6 +43,19 @@ import { StageCode } from '@/components/ui/StageCode'
 interface SimilarityComparisonDetailProps {
   ticker: string
   analysisDate?: string | null
+  /** 要約の段の数（P75 超・P25 未満・業種並み・母集団・充足・類似候補）を出すか。類似局面のタブは要点に出すので false */
+  showSummaryCounts?: boolean
+  onSummary?: (summary: SimilarityComparisonSummary) => void
+}
+
+/** 類似局面のタブの要点に出す数（読み込み中・読めない時は model が null） */
+export interface SimilarityComparisonSummary {
+  loading: boolean
+  error: string | null
+  sectorName: string | null
+  /** 33業種の分布と比べた位置の数（P75 超・P25 未満・業種並み＝P25〜P75・比較できた指標） */
+  position: { above: number; below: number; typical: number; total: number } | null
+  coverage: { sectorPeers: number; metricPercent: number; candidates: number } | null
 }
 
 type MetricFormat = 'currency' | 'percent' | 'multiple' | 'score'
@@ -270,7 +283,7 @@ function DistributionCell({ distribution, format }: { distribution: ComparisonDi
   )
 }
 
-export function SimilarityComparisonDetail({ ticker, analysisDate = null }: SimilarityComparisonDetailProps) {
+export function SimilarityComparisonDetail({ ticker, analysisDate = null, showSummaryCounts = true, onSummary }: SimilarityComparisonDetailProps) {
   const [model, setModel] = useState<SimilarityComparisonReadModel | null>(null)
   const [selected, setSelected] = useState<string[]>([])
   const [activeKind, setActiveKind] = useState<SimilarityCandidateKind>('sector33')
@@ -384,6 +397,24 @@ export function SimilarityComparisonDetail({ ticker, analysisDate = null }: Simi
     ?? model?.candidateGroups.find((group) => group.candidates.length > 0)
     ?? null
   const closestPeers = closestGroup?.candidates.slice(0, 3) ?? []
+  const fewCandidates = (closestGroup?.candidates.length ?? 0) > 0 && (closestGroup?.candidates.length ?? 0) <= 2
+  useEffect(() => {
+    if (!onSummary) return
+    const rows = bandSections.flatMap((section) => section.rows)
+    const above = rows.filter((row) => row.zone === 'above').length
+    const below = rows.filter((row) => row.zone === 'below').length
+    onSummary({
+      loading,
+      error,
+      sectorName: model?.sectorDistribution.groupName ?? null,
+      position: model ? { above, below, typical: rows.length - above - below, total: rows.length } : null,
+      coverage: model ? {
+        sectorPeers: model.coverage.sectorPeers,
+        metricPercent: model.coverage.baseFinancialMetricCoveragePercent,
+        candidates: closestGroup?.candidates.length ?? 0,
+      } : null,
+    })
+  }, [bandSections, closestGroup, error, loading, model, onSummary])
   const stageMatchByTicker = new Map((model?.companies ?? []).flatMap((company) => {
     if (company.isBase) return []
     const match = stageMatch(baseCompany?.stageCode, company.stageCode)
@@ -427,16 +458,16 @@ export function SimilarityComparisonDetail({ ticker, analysisDate = null }: Simi
 
       {model && (
         <>
-          <section className="border-b border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] px-3 py-3 sm:px-4" aria-labelledby="similarity-summary-title">
-            <h3 id="similarity-summary-title" className="mb-2 text-[11px] font-black text-[var(--color-text-primary)]">
+          <section className="border-b border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] px-3 py-3 sm:px-4" aria-labelledby={showSummaryCounts ? 'similarity-summary-title' : 'similarity-closest-title'}>
+            <h3 id="similarity-summary-title" hidden={!showSummaryCounts} className="mb-2 text-[11px] font-black text-[var(--color-text-primary)]">
               要約 <span className="font-semibold text-[var(--color-text-tertiary)]">業種分布(P25・中央値・P75)に対する対象の位置 ・ 比較できた指標 {positionSummary.total}</span>
             </h3>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              <SummaryList title="業種内で高い側(P75超)" tone="var(--color-brand-700)" rows={positionSummary.high} empty="P75を超える指標はありません" />
-              <SummaryList title="業種内で低い側(P25未満)" tone="var(--color-text-secondary)" rows={positionSummary.low} empty="P25を下回る指標はありません" />
-              <SummaryList title="業種並み(中央値に近い順)" tone="var(--color-border-default)" rows={positionSummary.typical} empty="P25–P75内の指標はありません" />
+            <div className={showSummaryCounts ? 'grid gap-2 sm:grid-cols-2 xl:grid-cols-4' : 'grid gap-2'}>
+              {showSummaryCounts && <SummaryList title="業種内で高い側(P75超)" tone="var(--color-brand-700)" rows={positionSummary.high} empty="P75を超える指標はありません" />}
+              {showSummaryCounts && <SummaryList title="業種内で低い側(P25未満)" tone="var(--color-text-secondary)" rows={positionSummary.low} empty="P25を下回る指標はありません" />}
+              {showSummaryCounts && <SummaryList title="業種並み(中央値に近い順)" tone="var(--color-border-default)" rows={positionSummary.typical} empty="P25–P75内の指標はありません" />}
               <div className="min-w-0 border-t-2 border-[var(--color-brand-800)] bg-white px-2.5 py-2">
-                <div className="text-[10px] font-black text-[var(--color-text-secondary)]">近い銘柄 <span className="font-semibold text-[var(--color-text-tertiary)]">{closestGroup?.label ?? ''}</span></div>
+                <div id="similarity-closest-title" className="text-[10px] font-black text-[var(--color-text-secondary)]">近い銘柄 <span className="font-semibold text-[var(--color-text-tertiary)]">{closestGroup?.label ?? ''}</span></div>
                 {closestPeers.length === 0 ? (
                   <div className="mt-1 text-[10px] font-semibold text-[var(--color-text-tertiary)]">候補はありません</div>
                 ) : (
@@ -460,11 +491,11 @@ export function SimilarityComparisonDetail({ ticker, analysisDate = null }: Simi
                 )}
               </div>
             </div>
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-[var(--color-border-soft)] pt-2 text-[9px] font-bold text-[var(--color-text-secondary)]">
-              <span>類似候補 <b className="font-mono text-[var(--color-text-primary)]">{closestGroup?.candidates.length ?? 0}件</b></span>
-              <span>33業種母集団 <b className="font-mono text-[var(--color-text-primary)]">{model.coverage.sectorPeers}社</b></span>
-              <span>対象指標の充足 <b className="font-mono text-[var(--color-text-primary)]">{model.coverage.baseFinancialMetricCoveragePercent.toFixed(0)}%</b></span>
-              {(closestGroup?.candidates.length ?? 0) > 0 && (closestGroup?.candidates.length ?? 0) <= 2 && <span className="border border-amber-300 bg-amber-50 px-1.5 text-amber-800">比較候補が少ないため参考値</span>}
+            <div hidden={!showSummaryCounts && !fewCandidates} className="mt-2 flex flex-wrap gap-x-4 gap-y-1 border-t border-[var(--color-border-soft)] pt-2 text-[9px] font-bold text-[var(--color-text-secondary)]">
+              {showSummaryCounts && <span>類似候補 <b className="font-mono text-[var(--color-text-primary)]">{closestGroup?.candidates.length ?? 0}件</b></span>}
+              {showSummaryCounts && <span>33業種母集団 <b className="font-mono text-[var(--color-text-primary)]">{model.coverage.sectorPeers}社</b></span>}
+              {showSummaryCounts && <span>対象指標の充足 <b className="font-mono text-[var(--color-text-primary)]">{model.coverage.baseFinancialMetricCoveragePercent.toFixed(0)}%</b></span>}
+              {fewCandidates && <span className="border border-amber-300 bg-amber-50 px-1.5 text-amber-800">比較候補が少ないため参考値</span>}
             </div>
             <p className="m-0 mt-1 text-[8px] font-medium text-[var(--color-text-tertiary)]">{model.sectorDistribution.definition}</p>
           </section>
@@ -589,7 +620,7 @@ export function SimilarityComparisonDetail({ ticker, analysisDate = null }: Simi
                   {model.companies.map((company) => (
                     <th key={company.ticker} className={`min-w-36 border-b border-r border-[var(--color-border-default)] px-3 py-2 text-center ${company.isBase ? 'border-t-[3px] border-t-[var(--color-brand-800)] bg-[var(--color-brand-50)]' : 'bg-white'}`}>
                       {company.isBase && <span className="mb-0.5 inline-block bg-[var(--color-brand-800)] px-1 text-[8px] font-black text-white">対象</span>}
-                      <Link href={`/stock/${company.ticker}${analysisDate ? `?date=${encodeURIComponent(analysisDate)}` : ''}#ml`} className="font-mono text-[11px] font-black text-[var(--color-brand-800)] hover:underline">
+                      <Link href={`/stock/${company.ticker}${analysisDate ? `?date=${encodeURIComponent(analysisDate)}` : ''}#similar`} className="font-mono text-[11px] font-black text-[var(--color-brand-800)] hover:underline">
                         {company.ticker} <ChevronRight size={10} className="inline" />
                       </Link>
                       <div className="mt-0.5 max-w-32 truncate text-[9px] font-bold text-[var(--color-text-primary)]">{company.name}</div>

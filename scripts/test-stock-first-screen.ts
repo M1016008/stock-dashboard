@@ -149,11 +149,15 @@ assert.match(chart, /const notify = onTimeScaleLayoutChangeRef\.current\n\s+if \
 assert.match(chart, /if \(reportsLayout\) chart\.timeScale\(\)\.subscribeSizeChange/, '幅の購読も渡したときだけ')
 assert.doesNotMatch(read('components/us/stock-detail/UsChartWorkspace.tsx'), /onTimeScaleLayoutChange/)
 // 帯：色は lib/stage-colors.ts、呼び名は STAGE_LABELS
-assert.match(bandSource, /fill=\{STAGE_BORDER_COLORS\[segment\.stage\]\}/)
+// 帯と凡例はチップの地（オーナー 12/31、案 D）
+assert.match(bandSource, /fill=\{STAGE_CHIP_COLORS\[segment\.stage\]\?\.bg\}/)
 assert.match(bandSource, /aria-label="ステージの帯（日足A）"/)
 assert.match(panels, /<span className=\{LABEL\}>ステージの帯（日足A）<\/span>/, '凡例の字は見本と同じ')
-assert.match(panels, /background: 'var\(--color-surface-subtle\)' \}\} \/>\n\s+灰色＝記録なし・未判定/, '帯の灰色の意味を凡例に（決まり 2.4）')
-assert.match(panels, /background: STAGE_BORDER_COLORS\[stage\]/, '帯の凡例は帯と同じ色')
+// 記録なしは白い地に薄い斜線。ステージ 5 の灰色と見分ける（オーナー 12/31）。帯と凡例で同じ形
+assert.match(panels, /className="stage-none [^"]*" \/>\n\s+斜線＝記録なし・未判定/, '帯の斜線の意味を凡例に')
+assert.match(bandSource, /fill=\{`url\(#\$\{noneId\}\)`\}/, '帯の地は斜線')
+assert.doesNotMatch(bandSource, /color-surface-subtle/, '記録なしを灰色にしない')
+assert.match(panels, /background: STAGE_CHIP_COLORS\[stage\]\.bg/, '帯の凡例は帯と同じ色')
 for (const source of [panels, bandSource]) {
   assert.doesNotMatch(source, /#[0-9a-fA-F]{6}\b/, '色を新しく作らない')
   assert.doesNotMatch(source, /上昇の終わり|下降の入口|上昇の入口|下降の終わり/, '見本の呼び名は使わない')

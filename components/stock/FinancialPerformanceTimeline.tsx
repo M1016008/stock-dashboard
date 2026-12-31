@@ -24,7 +24,17 @@ import { useFundamentalReadModel } from '@/components/stock/fundamentals/useFund
 interface FinancialPerformanceTimelineProps {
   ticker: string
   analysisDate: string | null
+  /** 直近の予想修正を渡す（決算・材料のタブの要点。前はこの部品の「直近の予想修正」の行） */
+  onRevisions?: (state: ForecastRevisionState) => void
 }
+
+export interface ForecastRevision {
+  period: string
+  metric: string
+  ratePercent: number | null
+  publishedAt: string
+}
+export type ForecastRevisionState = { status: 'loading' | 'error' | 'ready'; revisions: ForecastRevision[]; compared: number }
 
 type TimelineRange = '3' | '5' | '10' | 'all'
 
@@ -120,7 +130,31 @@ function pointTypeLabel(period: FinancialTimelinePeriod): string {
   return '実績'
 }
 
-export function FinancialPerformanceTimeline({ ticker, analysisDate }: FinancialPerformanceTimelineProps) {
+/** 会社予想の直近の修正（FY の当期・翌期の予想）。据え置き（小数 2 桁で 0.00%）は数えず、公表日の新しい順に最大 3 件。選んだ期間種別・年数によらない */
+export function latestForecastRevisions(model: FinancialPerformanceTimelineReadModel | null): ForecastRevision[] {
+  return (model?.modes.FY.periods ?? [])
+    .filter((period) => period.pointType !== 'actual')
+    .flatMap((period) => FINANCIAL_TIMELINE_METRICS.flatMap((metric) => {
+      const value = period.metrics[metric]
+      const rate = value?.revision?.ratePercent
+      return value && rate != null && Math.abs(rate).toFixed(2) !== '0.00' ? [{
+        period: period.label.replace(' 会社予想', '').replace(' 翌期予想', ''),
+        metric: METRIC_LABELS[metric],
+        ratePercent: rate,
+        publishedAt: value.publishedAt,
+      }] : []
+    }))
+    .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+    .slice(0, 3)
+}
+
+/** 前の予想と比べられた会社予想の項目の数（0 なら「修正なし」とは言えない） */
+export function comparedForecastMetrics(model: FinancialPerformanceTimelineReadModel | null): number {
+  return (model?.modes.FY.periods ?? []).filter((period) => period.pointType !== 'actual')
+    .reduce((count, period) => count + FINANCIAL_TIMELINE_METRICS.filter((metric) => period.metrics[metric]?.revision?.ratePercent != null).length, 0)
+}
+
+export function FinancialPerformanceTimeline({ ticker, analysisDate, onRevisions }: FinancialPerformanceTimelineProps) {
   const { model, loading, error } = useFundamentalReadModel<FinancialPerformanceTimelineReadModel>(
     '/api/financial-performance-timeline/', ticker, analysisDate,
   )
@@ -130,12 +164,11 @@ export function FinancialPerformanceTimeline({ ticker, analysisDate }: Financial
 
   const series = model?.modes[mode] ?? null
   const periods = useMemo(() => visiblePeriods(series?.periods ?? [], range), [range, series?.periods])
-  const revisions = useMemo(() => periods
-    .filter((period) => period.pointType !== 'actual')
-    .flatMap((period) => FINANCIAL_TIMELINE_METRICS.flatMap((metric) => {
-      const revision = period.metrics[metric]?.revision
-      return revision ? [{ period, metric, revision }] : []
-    })), [periods])
+  useEffect(() => {
+    onRevisions?.(loading ? { status: 'loading', revisions: [], compared: 0 }
+      : error || !model ? { status: 'error', revisions: [], compared: 0 }
+        : { status: 'ready', revisions: latestForecastRevisions(model), compared: comparedForecastMetrics(model) })
+  }, [error, loading, model, onRevisions])
 
   return (
     <section className="overflow-hidden border border-[var(--color-border-default)] bg-white" aria-labelledby="financial-timeline-title">
@@ -224,18 +257,6 @@ export function FinancialPerformanceTimeline({ ticker, analysisDate }: Financial
             </div>
             <MetricChart metric={mobileMetric} periods={periods} showXAxis />
           </div>
-
-          {revisions.length > 0 && mode === 'FY' && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--color-border-soft)] bg-[var(--color-surface-subtle)] px-3 py-2 text-[9px] sm:px-4">
-              <span className="font-black text-[var(--color-brand-900)]">直近の予想修正</span>
-              {revisions.slice(-3).map(({ period, metric, revision }) => (
-                <span key={`${period.key}:${metric}`} className="font-semibold text-[var(--color-text-secondary)]" title={`前回 ${revision.previousValue.toLocaleString('ja-JP')} / ${revision.previousPublishedAt.slice(0, 10)}`}>
-                  {period.label.replace(' 会社予想', '').replace(' 翌期予想', '')} {METRIC_LABELS[metric]}
-                  {' '}<b className="font-mono text-[var(--color-text-primary)]">{signedPercent(revision.ratePercent)}</b>
-                </span>
-              ))}
-            </div>
-          )}
 
           <TimelineTable periods={periods} />
         </>

@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { STAGE_LABELS } from '@/lib/hex-stage'
-import { STAGE_BORDER_COLORS } from '@/lib/stage-colors'
+import { STAGE_CHIP_COLORS } from '@/lib/stage-colors'
 import type { MarketCode } from '@/lib/markets'
 import {
   DEFAULT_STAGE_TIMELINE_DISPLAY_COUNTS,
@@ -589,7 +589,7 @@ export function StageTimeline({
                   </span>
                   <div
                     ref={laneIndex === 0 ? trackRef : undefined}
-                    className="relative col-span-2 row-start-2 flex h-6 min-w-0 overflow-hidden bg-[var(--color-surface-subtle)] sm:col-span-1 sm:col-start-2 sm:row-start-1"
+                    className="stage-none relative col-span-2 row-start-2 flex h-6 min-w-0 overflow-hidden sm:col-span-1 sm:col-start-2 sm:row-start-1"
                   >
                     {runs.map((run) => {
                       const truncated = run.startIndex === 0
@@ -598,7 +598,8 @@ export function StageTimeline({
                       const style: React.CSSProperties = {
                         flex: `${run.length} 1 0`,
                         minWidth: 3,
-                        background: run.stage ? STAGE_BORDER_COLORS[run.stage] : 'transparent',
+                        background: run.stage ? STAGE_CHIP_COLORS[run.stage]?.bg ?? 'transparent' : 'transparent',
+                        color: run.stage ? STAGE_CHIP_COLORS[run.stage]?.text : undefined,
                         boxShadow: truncated ? undefined : 'inset 2px 0 0 #fff',
                       }
                       const tier = run.stage ? classifyRunLabel(runPx(run)) : 'none'
@@ -607,7 +608,7 @@ export function StageTimeline({
                         : tier === 'stage' ? `S${run.stage}`
                         : tier === 'digit' ? `${run.stage}`
                         : ''
-                      const className = 'flex items-center justify-center overflow-hidden whitespace-nowrap p-0 font-mono text-[11px] font-bold text-white'
+                      const className = 'flex items-center justify-center overflow-hidden whitespace-nowrap p-0 font-mono text-[11px] font-bold'
                       return run.stage && onStageRangeSelect ? (
                         <button
                           key={run.startIndex}
@@ -616,7 +617,7 @@ export function StageTimeline({
                           title={title}
                           aria-label={title}
                           style={style}
-                          className={`${className} cursor-pointer hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-brand-900)]`}
+                          className={`${className} cursor-pointer hover:brightness-95 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-brand-900)]`}
                         >{label}</button>
                       ) : (
                         <span key={run.startIndex} title={title} style={style} className={className}>{label}</span>
@@ -775,8 +776,8 @@ function stageButtonStyle(stage: number, clickable: boolean): React.CSSPropertie
     width: '20px',
     height: '20px',
     borderRadius: '3px',
-    background: STAGE_BORDER_COLORS[stage],
-    color: '#fff',
+    background: STAGE_CHIP_COLORS[stage]?.bg,
+    color: STAGE_CHIP_COLORS[stage]?.text,
     fontWeight: 700,
     fontSize: '11px',
     fontFamily: 'var(--font-mono)',
