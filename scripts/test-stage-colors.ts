@@ -177,6 +177,8 @@ const header = fs.readFileSync('components/layout/Header.tsx', 'utf8')
 assert.doesNotMatch(header, /color-market-red/)
 // 上のメニューは白い地に字だけ。選んでいる所は紺の字と 2px の下線（見本 06、オーナー 12/31）
 assert.match(header, /active \? 'text-\[var\(--color-brand-700\)\]' : 'text-\[var\(--color-text-tertiary\)\]'/, 'ナビのアイコン')
+assert.match(header, /function NavIcon[^]*?className=\{`inline-flex h-\[22px\] w-\[22px\] shrink-0 items-center justify-center sm:hidden /, '2 段目のアイコンは PC の幅で消し、スマホの幅で残す')
+assert.match(header, /<header className="relative z-30 border-b border-\[var\(--color-border-default\)\] bg-white">/, 'header の下の線は薄い 1px、影なし（見本 06）')
 assert.match(header, /border-b-2 px-1[^`]*\n\s+\? 'border-\[var\(--color-brand-700\)\] text-\[var\(--color-brand-700\)\]'\n\s+: 'border-transparent text-\[var\(--color-text-secondary\)\]/, 'ナビの項目')
 assert.doesNotMatch(header, /#075aa7|#2a71b8|bg-\[var\(--color-brand-800\)\]/, '紺の地・紺の箱・紺の塗りのボタンとロゴの四角は使わない（上の段も見本 06 の新しい形）')
 assert.match(header, /link\.active\n\s+\? 'border-\[var\(--color-brand-700\)\] text-\[var\(--color-brand-700\)\]'/, '日本株｜米国株｜商品は紺の字と下線')
