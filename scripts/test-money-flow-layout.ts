@@ -215,16 +215,26 @@ assert.equal(counts[860].names + counts[860].circles + counts[860].listed, 10_38
   assert.ok(spot.kind === 'circle' || (spot.kind === 'name' && !layout.nodes.some((bar) => bar.column !== other.column
     && bar.x < spot.box[1] && spot.box[0] < bar.x + layout.nodeWidth && bar.y < spot.box[3] + 24 && spot.box[2] < bar.y + bar.height + 24)), JSON.stringify(spot))
 }
-// 端数: one line for a diagram, however many (owner 12/31).
+// 端数: one line for a diagram, however many, the amounts only and none of 0 (owner 12/31: 「端数（四捨五入の差）：100万・
+// −100万・300万」); no line when every one is 0.
 {
-  const many = rows.map(periodOf).flatMap((period) => (Object.keys(DIAGRAMS) as Statement[]).map((statement) => DIAGRAMS[statement](period)))
-    .filter((diagram): diagram is DrawnDiagram => diagram.ok && diagram.rests.filter((rest) => rest.reason === 'rounding').length >= 2)
-  assert.ok(many.length > 0)
-  for (const diagram of many) {
+  const drawnAll = rows.map(periodOf).flatMap((period) => (Object.keys(DIAGRAMS) as Statement[]).map((statement) => DIAGRAMS[statement](period)))
+    .filter((diagram): diagram is DrawnDiagram => diagram.ok)
+  const amounts = (diagram: DrawnDiagram) => diagram.rests.filter((rest) => rest.reason === 'rounding')
+    .map((rest) => { const node = diagram.nodes.find((one) => one.id === rest.id); return node?.value?.value ?? node?.flow ?? null })
+  let several = 0
+  for (const diagram of drawnAll) {
+    const shown = amounts(diagram).filter((value): value is number => value != null && value !== 0)
     const lines = restNotes(diagram).filter((note) => note.text.startsWith('端数'))
-    assert.equal(lines.length, 1)
-    assert.equal(lines[0].text.split('、').length, diagram.rests.filter((rest) => rest.reason === 'rounding').length)
+    if (shown.length === 0) { assert.deepEqual(lines, []); continue }
+    if (shown.length >= 2) several += 1
+    assert.deepEqual(lines.map((note) => note.text), [`端数（四捨五入の差）：${shown.map((value) => formatYen(value)).join('・')}`])
   }
+  assert.ok(several > 0)
+  // A 0 of 端数 is not written; with only 0s there is no line.
+  const one = drawnAll.find((diagram) => amounts(diagram).length > 0)!
+  const zeroed = { ...one, nodes: one.nodes.map((node) => (one.rests.some((rest) => rest.id === node.id && rest.reason === 'rounding') ? { ...node, value: node.value ? { ...node.value, value: 0 } : null, flow: 0 } : node)) }
+  assert.deepEqual(restNotes(zeroed).filter((note) => note.text.startsWith('端数')), [])
 }
 // 2. The cases the owner looks at first (2026-12-28).
 const of = (ticker: string, statement: Statement) => {

@@ -248,10 +248,11 @@ export function itemName(key: FlowItemKey, standard: 'ifrs' | 'japan'): string {
  */
 export function restNotes(diagram: Extract<FlowDiagram, { ok: true }>, standard: 'ifrs' | 'japan' = 'japan', format: AmountFormat = formatYen): Array<{ text: string; caution: boolean }> {
   const names = (keys: FlowItemKey[]) => keys.map((key) => itemName(key, standard)).join('・')
-  // 端数 in one line for the diagram (owner 12/31), the others as before.
-  const rounding = diagram.rests.filter((rest) => rest.reason === 'rounding').map((rest) => {
+  // 端数 in one line for the diagram, the amounts only, none of 0 (owner 12/31: 「端数（四捨五入の差）：100万・−100万・300万」).
+  const rounding = diagram.rests.filter((rest) => rest.reason === 'rounding').flatMap((rest) => {
     const node = diagram.nodes.find((candidate) => candidate.id === rest.id)
-    return `${format(node?.value?.value ?? node?.flow ?? null)}（${node?.label ?? '差し引き'}）`
+    const value = node?.value?.value ?? node?.flow ?? null
+    return value == null || value === 0 ? [] : [format(value)]
   })
   return [...diagram.rests.filter((rest) => rest.reason !== 'rounding').flatMap((rest) => {
     const node = diagram.nodes.find((candidate) => candidate.id === rest.id)
@@ -263,5 +264,5 @@ export function restNotes(diagram: Extract<FlowDiagram, { ok: true }>, standard:
       rest.unread.length > 0 ? { text: `本表に行はあるが、読めていない：${names(rest.unread)}。0 ではありません。読めていない分は「${label}」に入っています。`, caution: true } : null,
       rest.note ? { text: rest.note, caution: false } : null,
     ].filter((line): line is { text: string; caution: boolean } => line != null)
-  }), ...(rounding.length > 0 ? [{ text: `端数 ${rounding.join('、')}`, caution: false }] : [])]
+  }), ...(rounding.length > 0 ? [{ text: `端数（四捨五入の差）：${rounding.join('・')}`, caution: false }] : [])]
 }
