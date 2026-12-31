@@ -54,7 +54,7 @@ export function StageOutlookSection({ code, asOf, analysisDate = null }: { code:
 
   let body: React.ReactNode
   if (!code) body = <Message>今の 6 桁のコードを読み込み中…</Message>
-  else if (beforeEnd) body = <Message>{STAGE_OUTLOOK_END} より前の日の画面では出しません（数えた場面にこの日より後の値動きが入るため）。</Message>
+  else if (beforeEnd) body = <Message>{STAGE_OUTLOOK_END} 以前の日の画面では出しません（数えた場面にこの日より後の値動きが入るため）。</Message>
   else if (code.includes('-')) body = <Message>今のコードに決まらない桁（-）があるので、見通しは出せません（決まらない桁がある日は場面に数えていません）。</Message>
   else if (!current) body = <Message>過去の同じ 6 桁の場面を読み込み中…</Message>
   else if (current.failed || !current.data) body = <Message>見通しを読み込めませんでした。</Message>
