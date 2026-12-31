@@ -1,11 +1,14 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ArrowRightLeft } from 'lucide-react'
+import { ArrowRightLeft, ListChecks, TrendingUp } from 'lucide-react'
 import { ErrorBlock, LoadingBlock, PanelSection, Segmented, UnavailableNote } from '@/components/stock/fundamentals/primitives'
 import { useFundamentalReadModel } from '@/components/stock/fundamentals/useFundamentalReadModel'
 import { MoneyFlowSankey } from '@/components/stock/money-flow/MoneyFlowSankey'
 import { DiagramNotes, SelectedFlowItem } from '@/components/stock/money-flow/MoneyFlowNotes'
+import { MoneyFlowChecks, MoneyFlowIndicators } from '@/components/stock/money-flow/MoneyFlowTables'
+import { MoneyFlowTrend } from '@/components/stock/money-flow/MoneyFlowTrend'
+import type { TablePeriod } from '@/lib/money-flow-tables'
 import type { FlowDiagram, FlowPeriod } from '@/lib/money-flow-diagrams'
 import type { MoneyFlowPeriod, MoneyFlowReadModel } from '@/lib/server/money-flow-read-model'
 import {
@@ -42,6 +45,15 @@ export function MoneyFlowView({ ticker, analysisDate }: { ticker: string; analys
   const standard = flow?.standard ?? (period.accountingStandard === 'IFRS' ? 'ifrs' : 'japan')
   const marks = periodMarks(period)
   const choose = (end: string) => { setChosenEnd(end); setSelected(null) }
+  // The report before this one, for a change of standard (owner 12/31: not compared across it, though this report restates).
+  const older = model.periods[model.periods.indexOf(period) + 1]
+  const olderStandard = older ? older.flow.current?.standard ?? (older.accountingStandard === 'IFRS' ? 'ifrs' : 'japan') : null
+  const current: TablePeriod = {
+    periodEnd: period.periodEnd, flow, months: period.months.current, scope: period.scope,
+    changedFrom: period.standardChanged ? olderStandard : null,
+  }
+  const prior: TablePeriod | null = period.flow.prior
+    ? { periodEnd: period.flow.prior.periodEnd, flow: period.flow.prior, months: period.months.prior, scope: period.scope } : null
 
   return (
     <div className="space-y-4">
@@ -53,6 +65,8 @@ export function MoneyFlowView({ ticker, analysisDate }: { ticker: string; analys
           {marks.map((mark) => <span key={mark} className="ml-2 border border-[var(--color-border-default)] px-1.5 py-0.5 font-bold text-[var(--color-text-secondary)]">{mark}</span>)}
         </p>
       </div>
+
+      {flow && <MoneyFlowIndicators current={current} prior={prior} />}
 
       {SCREEN_STATEMENTS.map(({ id, title, base: baseName }) => {
         const diagram: FlowDiagram | null = period.diagrams?.[id] ?? null
@@ -79,6 +93,15 @@ export function MoneyFlowView({ ticker, analysisDate }: { ticker: string; analys
           </PanelSection>
         )
       })}
+
+      {flow && (
+        <PanelSection id="money-flow-checks" icon={ListChecks} title="照合と確認したい点">
+          <MoneyFlowChecks current={current} prior={prior} checks={period.crossChecks} />
+        </PanelSection>
+      )}
+      <PanelSection id="money-flow-trend" icon={TrendingUp} title={model.periods.length > 1 ? '5 期の推移' : '主な指標'}>
+        <MoneyFlowTrend periods={model.periods.map((one) => ({ periodEnd: one.periodEnd, flow: one.flow.current, months: one.months.current, scope: one.scope }))} />
+      </PanelSection>
     </div>
   )
 }

@@ -6,6 +6,7 @@ import {
   type InventoryTotal, type StatementCheckResult, type TradeTurnover,
 } from '@/lib/money-flow-statement-check'
 import { TRADE_PARTS, type TradeSide } from '@/lib/money-flow-trade-totals'
+import { periodMonths } from '@/lib/money-flow-tables'
 import {
   bsDiagram, cfDiagram, crossChecks, filingScope, flowPeriods, MONEY_FLOW_DIAGRAM_METRICS, plDiagram, turnoverDiagram,
   type FlowCrossCheck, type FlowDiagram, type FlowPeriod,
@@ -83,6 +84,8 @@ export interface MoneyFlowPeriod {
    * null without a statement check of the current version.
    */
   flow: { current: FlowPeriod | null; prior: FlowPeriod | null }
+  /** How many months the period and the year before cover (from the P/L's dates); null when no P/L line gives them. */
+  months: { current: number | null; prior: number | null }
   /** The diagrams of the period (each drawn or not on its own, with the reason). */
   diagrams: { pl: FlowDiagram; cf: FlowDiagram; bs: FlowDiagram; turnover: ReturnType<typeof turnoverDiagram> } | null
   /** 3表のつながりの照合 against the year before in the same report. */
@@ -226,6 +229,13 @@ export function moneyFlowPeriod(
   const priorEnd = [...new Set(own.map((fact) => fact.periodEnd))].sort().reverse().find((end) => end < document.periodEnd) ?? null
   const pick = <T extends { periodEnd: string }>(items: T[], end: string | null) => (end ? items.find((item) => item.periodEnd === end) ?? null : null)
   const revenue = own.find((fact) => fact.consolidationScope === scope && fact.periodEnd === document.periodEnd && fact.metric === 'filed_revenue')
+  // From the P/L and C/F totals of the period only (Codex TBL-r1: a note's line of another length came first); two
+  // starts for one end give no length (the period is then not compared, as one not 12 months long would not be).
+  const months = (end: string | null) => {
+    const starts = new Set(own.filter((one) => one.consolidationScope === scope && one.periodEnd === end && one.periodStart != null
+      && PERIOD_LENGTH_METRICS.has(one.metric)).map((one) => one.periodStart!))
+    return end && starts.size === 1 ? periodMonths([...starts][0], end) : null
+  }
   const flows = flowPeriods({ documentId: document.id, publishedAt: document.publishedAt, scope, facts: own, check })
   const current = flows.find((period) => period.periodEnd === document.periodEnd) ?? null
   const prior = flows.find((period) => period.periodEnd < document.periodEnd) ?? null
@@ -246,10 +256,13 @@ export function moneyFlowPeriod(
     },
     inventories: { current: pick(inventory, document.periodEnd), prior: pick(inventory, priorEnd) },
     flow: { current, prior },
+    months: { current: months(document.periodEnd), prior: months(prior?.periodEnd ?? priorEnd) },
     diagrams: current ? { pl: plDiagram(current), cf: cfDiagram(current), bs: bsDiagram(current), turnover: turnoverDiagram(current) } : null,
     crossChecks: current ? crossChecks(current, prior) : [],
   }
 }
+
+const PERIOD_LENGTH_METRICS = new Set<DetailedFinancialMetric>(['filed_revenue', 'profit_loss', 'operating_cash_flow'])
 
 async function comparisonCandidates(ticker: string): Promise<MoneyFlowReadModel['candidates']> {
   const rivals = (await client.execute({ sql: MONEY_FLOW_QUERIES.rivals, args: [ticker] })).rows
