@@ -326,5 +326,25 @@ for (const [source, count, label] of [[notebook, 3, 'TradeScenarioNotebook'], [m
   assert.doesNotMatch(chartSource, /'pointerdown'|'touchstart'/)
   assert.match(chartSource, /removeEventListener\(name, markMoved\)/)
 }
+// オーナー 12/31：日本株の新しい画面は使わない AI の説明文を頼まない（llm=0）。米国株は今のまま。API は変えない
+{
+  const effect = slice(projection, 'const params = new URLSearchParams({', '}, [ticker, activeTab')
+  assert.match(effect, /^\s+if \(!showSummaryPanels\) params\.set\('llm', '0'\)$/m, '行の頭から（// で外していない）')
+  assert.match(projection, /^\s+showSummaryPanels = true,$/m, '既定は今のまま（米国株は AI に頼む）')
+  assert.match(projection, /\}, \[ticker, activeTab, analysisDate, showActual, market, refreshNonce, showSummaryPanels\]\)/)
+  assert.match(slice(client, '<ScenarioProjectionChart', '/>'), /showSummaryPanels=\{false\}/, '日本株の新しい画面だけ')
+  assert.doesNotMatch(slice(usClient, '<ScenarioProjectionChart', '/>'), /showSummaryPanels/, '米国株は AI に頼むまま')
+  // 見た目は変わらない：説明文は画面に描かず、使うのは米国株のメモの 1 か所だけ
+  assert.equal((projection.match(/\bnarrative\b/g) ?? []).length, 2, '型の 1 か所と米国株のメモの 1 か所だけ（分割代入でも読まない）')
+  assert.match(projection, /showSummaryPanels \? scenario\.narrative : scenario\.thesis,/)
+  // シナリオの数字は変わらない：API は llm=0 なら頼まずにそのまま返し、頼む時も説明文だけを置きかえる
+  const route = read('app/api/stock-scenario-projections/[ticker]/route.ts')
+  assert.match(route, /&& request\.nextUrl\.searchParams\.get\('llm'\) !== '0'/)
+  assert.equal((route.match(/\bllmEnabled\b/g) ?? []).length, 2, 'llm の値は説明文を頼むかだけに使う（数字を作る側へ渡さない）')
+  assert.match(route, /if \(!enabled\) \{\n\s+return \{ projection, status: \{ attempted: false, used: false, model: config\.model, reason: 'disabled_by_query' \} \}/)
+  assert.match(route, /scenarios: projection\.scenarios\.map\(\(scenario\) => \(\{\n\s+\.\.\.scenario,\n\s+narrative: narratives\[scenario\.id\] \?\? scenario\.narrative,\n\s+\}\)\),/)
+  // 帯の字は API の答えどおり（頼まなければ「ルールベース説明」）
+  assert.match(projection, /data\.llmNarrative\?\.used \? `AI説明 \$\{data\.llmNarrative\.model\}` : 'ルールベース説明',/)
+}
 
 console.log('stock tabs ML / 類似局面 / シナリオ tests passed')
