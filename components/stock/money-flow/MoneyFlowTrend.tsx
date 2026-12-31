@@ -43,7 +43,7 @@ export function MoneyFlowTrend({ periods }: { periods: TablePeriod[] }) {
           </tbody>
         </table>
       </div>
-      {(data.breaks.length > 0 || notes.length > 0) && (
+      {(data.breaks.length > 0 || notes.length > 0 || data.columns.some((column) => column.mark)) && (
         <ul className="mt-2 space-y-0.5 text-[11px] text-[var(--color-text-secondary)]">
           {data.columns.flatMap((column) => (column.mark ? [<li key={`mark-${column.label}`} className="sm:hidden">▲ {column.label}：{column.mark}</li>] : []))}
           {data.breaks.map((one) => <li key={one.at}>▲ {data.columns[one.at - 1].label} と {data.columns[one.at].label} の間：{one.reason}。線をつながない。</li>)}
