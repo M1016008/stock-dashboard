@@ -235,6 +235,13 @@ assert.equal(counts[860].names + counts[860].circles + counts[860].listed, 10_38
   const one = drawnAll.find((diagram) => amounts(diagram).length > 0)!
   const zeroed = { ...one, nodes: one.nodes.map((node) => (one.rests.some((rest) => rest.id === node.id && rest.reason === 'rounding') ? { ...node, value: node.value ? { ...node.value, value: 0 } : null, flow: 0 } : node)) }
   assert.deepEqual(restNotes(zeroed).filter((note) => note.text.startsWith('端数')), [])
+  // 0 among others (Codex PRC2-c3): only the others are written.
+  const two = drawnAll.find((diagram) => amounts(diagram).filter((value) => value != null && value !== 0).length >= 2)!
+  const first = two.rests.find((rest) => rest.reason === 'rounding')!.id
+  const mixed = { ...two, nodes: two.nodes.map((node) => (node.id === first ? { ...node, value: node.value ? { ...node.value, value: 0 } : null, flow: 0 } : node)) }
+  const left = amounts(mixed).filter((value): value is number => value != null && value !== 0)
+  assert.ok(left.length >= 1 && left.length === amounts(two).filter((value) => value != null && value !== 0).length - 1)
+  assert.deepEqual(restNotes(mixed).filter((note) => note.text.startsWith('端数')).map((note) => note.text), [`端数（四捨五入の差）：${left.map((value) => formatYen(value)).join('・')}`])
 }
 // 2. The cases the owner looks at first (2026-12-28).
 const of = (ticker: string, statement: Statement) => {
