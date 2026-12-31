@@ -1,0 +1,117 @@
+import { compareFlows, type FlowComparison } from '@/lib/money-flow-diagrams'
+import { breakBetween, type TablePeriod } from '@/lib/money-flow-tables'
+import { itemName, periodLabel } from '@/lib/money-flow-view'
+
+/**
+ * お金の流れの 2 期・2 社の比較 (PR-C 3 本目): whom to compare with, what is said, and when not to give differences.
+ * The shares and indicators are compareFlows' (main), unchanged. Browser-safe: no DB, no React. The owner's rules of
+ * 12/31 carry over: two periods of one company across another standard, scope or length give values, not differences.
+ */
+
+export interface CompareCandidate { ticker: string | null; name: string | null; hasFigures: boolean }
+
+export interface TargetOption {
+  /** 「p:2025-03-31」 for a period of this company, 「c:7203」 for another company; null when it cannot be chosen. */
+  value: string | null
+  label: string
+  /** Why it cannot be chosen (数値なし, コードが無い). */
+  note: string | null
+  group: 'period' | 'rival' | 'category'
+}
+
+/** The periods before the chosen one (前期, 2 期前 …), then 会社四季報の比較会社, then the same 60-way category. */
+export function compareTargets(periodEnds: string[], chosen: string, candidates: { rivals: CompareCandidate[]; sameCategory: CompareCandidate[] }): TargetOption[] {
+  const older = periodEnds.slice(periodEnds.indexOf(chosen) + 1)
+  const company = (group: 'rival' | 'category') => (candidate: CompareCandidate): TargetOption => {
+    const label = candidate.name && candidate.ticker ? `${candidate.name}（${candidate.ticker}）` : candidate.name ?? candidate.ticker ?? '—'
+    if (!candidate.ticker) return { value: null, label, note: 'コードが無い', group }
+    return candidate.hasFigures ? { value: `c:${candidate.ticker}`, label, note: null, group } : { value: null, label, note: '数値なし', group }
+  }
+  return [
+    ...older.map((end, index) => ({ value: `p:${end}`, label: `${index === 0 ? '前期' : `${index + 1} 期前`}（${periodLabel(end)}）`, note: null, group: 'period' as const })),
+    ...candidates.rivals.map(company('rival')),
+    ...candidates.sameCategory.map(company('category')),
+  ]
+}
+
+/** The other company's period nearest to this one's end (its own latest when none is near). */
+export function nearestPeriod<T extends { periodEnd: string }>(periods: T[], end: string): T | null {
+  const time = (date: string) => Date.parse(`${date}T00:00:00Z`)
+  return [...periods].sort((a, b) => Math.abs(time(a.periodEnd) - time(end)) - Math.abs(time(b.periodEnd) - time(end)))[0] ?? null
+}
+
+export interface Side extends TablePeriod { label: string }
+
+export interface ComparePolicy {
+  /** Two periods of one company not compared (another standard, scope or length): values shown, no differences. */
+  stop: string | null
+  /** Shown above the comparison (two companies on other standards or scopes). */
+  warnings: string[]
+  /** The turnover and the days are not compared (a period not 12 months long, or of unknown length). */
+  noTurnover: string | null
+}
+
+const STANDARD_WARNING = '日本基準ではのれんを償却し、IFRS では償却しません。営業利益に含める項目も違うため、利益率の差には基準の違いが混ざります。'
+
+/** When the differences are given, and what is said about them. a is the chosen period; b the one compared with. */
+export function comparePolicy(a: Side, b: Side, sameCompany: boolean): ComparePolicy {
+  if (sameCompany) return { stop: breakBetween({ ...a, changedFrom: null }, b), warnings: [], noTurnover: null }
+  const warnings: string[] = []
+  if (a.flow && b.flow && a.flow.standard !== b.flow.standard) {
+    warnings.push(`会計基準が違います（${a.label}：${name(a)}、${b.label}：${name(b)}）。${STANDARD_WARNING}`)
+  }
+  if (a.scope && b.scope && a.scope !== b.scope) warnings.push(`連結と単体を比べています（${a.label}：${scope(a)}、${b.label}：${scope(b)}）。`)
+  const odd = [a, b].find((side) => side.months !== 12)
+  const noTurnover = odd
+    ? `${odd.label}は${odd.months == null ? '決算の月数が分からない' : ` ${odd.months} か月の決算な`}ので、総資産回転率と現金化の日数の差は出さない`
+    : null
+  return { stop: null, warnings, noTurnover }
+}
+const name = (side: Side) => (side.flow?.standard === 'ifrs' ? 'IFRS' : '日本基準')
+const scope = (side: Side) => (side.scope === 'standalone' ? '単体' : '連結')
+
+const TURNOVER = new Set(['asset_turnover', 'cash_conversion_days'])
+
+/** A difference as written: 「+1.2pt」「−0.05回」「+3日」, or 「—」 when not given. */
+export function differenceText(a: number | null, b: number | null, unit: '%' | '回' | '日' | 'pt'): string {
+  if (a == null || b == null) return '—'
+  const digits = unit === '回' ? 2 : unit === '日' ? 0 : 1
+  const text = Math.abs(a - b).toFixed(digits)
+  const sign = Number(text) === 0 ? '' : a > b ? '+' : '−'
+  return `${sign}${text}${unit === '%' ? 'pt' : unit}`
+}
+
+/** A value as written: 「17.0%」「0.32回」「255日」, or 「—」. */
+export function valueText(value: number | null, unit: '%' | '回' | '日'): string {
+  if (value == null) return '—'
+  const text = value.toFixed(unit === '回' ? 2 : unit === '日' ? 0 : 1)
+  return `${text.replace('-', '−')}${unit}`
+}
+
+export interface CompareView {
+  comparison: FlowComparison
+  rows: Array<{ key: string; label: string; a: string; b: string; difference: string; aValue: number | null; bValue: number | null; other: boolean }>
+  indicators: Array<{ key: string; label: string; a: string; b: string; difference: string; aValue: number | null; bValue: number | null }>
+  /** The one line above the comparison. */
+  summary: string
+}
+
+/** The comparison as the screen writes it. */
+export function compareView(a: Side, b: Side, statement: 'pl' | 'cf' | 'bs', policy: ComparePolicy): CompareView | null {
+  if (!a.flow || !b.flow) return null
+  const comparison = compareFlows(a.flow, b.flow, statement)
+  const given = (key: string) => !policy.stop && !(policy.noTurnover && TURNOVER.has(key))
+  const rows = comparison.rows.map((row) => ({
+    key: row.key, label: itemName(row.key, a.flow!.standard), a: valueText(row.a, '%'), b: valueText(row.b, '%'),
+    difference: policy.stop ? '—' : differenceText(row.a, row.b, '%'), aValue: row.a, bValue: row.b, other: row.includesOther.a || row.includesOther.b,
+  }))
+  const indicators = comparison.indicators.map((one) => ({
+    key: one.key, label: one.label, a: valueText(one.a, one.unit), b: valueText(one.b, one.unit),
+    difference: given(one.key) ? differenceText(one.a, one.b, one.unit) : '—', aValue: one.a, bValue: one.b,
+  }))
+  const margin = indicators.find((one) => one.key === 'operating_margin')!
+  const parts = [margin.aValue != null && margin.bValue != null ? `営業利益率は ${margin.a} 対 ${margin.b}（${a.label} 対 ${b.label}）` : null]
+  const big = rows.find((row) => row.aValue != null && row.bValue != null)
+  if (!policy.stop && big) parts.push(`この表で差が一番大きいのは「${big.label}」で ${big.a} 対 ${big.b}`)
+  return { comparison, rows, indicators, summary: parts.filter(Boolean).join('。') || `${a.label} と ${b.label} を比べる` }
+}

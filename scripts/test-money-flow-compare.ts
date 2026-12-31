@@ -1,0 +1,127 @@
+// お金の流れ PR-C 3 本目: 2 期・2 社の比較 (lib/money-flow-compare.ts) on the 149 kept filings (fixtures/edinet-money-flow/flow-facts-149.json.gz) as the API reads them. No database.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
+
+import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
+import type { ConsolidationScope } from '@/lib/financial-foundation'
+import { flowPeriods } from '@/lib/money-flow-diagrams'
+import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
+import { compareTargets, comparePolicy, compareView, differenceText, nearestPeriod, valueText, type Side } from '@/lib/money-flow-compare'
+import { periodMonths, type TablePeriod } from '@/lib/money-flow-tables'
+
+type Row = {
+  docID: string
+  ticker: string
+  scope: ConsolidationScope
+  facts: Array<[DetailedFinancialMetric, number, string, string | null, string, string | null]>
+  check: StatementCheckResult
+}
+const rows: Row[] = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(process.cwd(), 'fixtures/edinet-money-flow/flow-facts-149.json.gz'))).toString('utf8'))
+// As the read model: the period and the year before from one report, months from a P/L line's dates.
+const periodsOf = (row: Row): { current: TablePeriod; prior: TablePeriod | null } => {
+  const facts = row.facts.map(([metric, value, sourceConcept, periodStart, periodEnd, derivationMethod]) => ({
+    metric, value, sourceConcept, periodStart, periodEnd, derivationMethod, consolidationScope: row.scope,
+  }))
+  const flows = flowPeriods({ documentId: row.docID, publishedAt: '2026-06-30T00:00:00', scope: row.scope, check: row.check, facts })
+  const months = (end: string) => {
+    const starts = new Set(facts.filter((one) => one.periodEnd === end && one.periodStart != null
+      && ['filed_revenue', 'profit_loss', 'operating_cash_flow'].includes(one.metric)).map((one) => one.periodStart!))
+    return starts.size === 1 ? periodMonths([...starts][0], end) : null
+  }
+  const [current, prior] = flows
+  return {
+    current: { periodEnd: current.periodEnd, flow: current, months: months(current.periodEnd) },
+    prior: prior ? { periodEnd: prior.periodEnd, flow: prior, months: months(prior.periodEnd) } : null,
+  }
+}
+// The kept facts give each report's own period only; the year before is the same company's report of a year earlier
+// (what the read model takes from the report itself), when the fixture has it.
+const own = rows.map((row) => ({ row, ...periodsOf(row) }))
+const all = own.map((one) => {
+  const year = Number(one.current.periodEnd.slice(0, 4)) - 1
+  const before = own.find((other) => other.row.ticker === one.row.ticker && other.current.periodEnd.startsWith(`${year}-`) && other.row.scope === one.row.scope)
+  return { ...one, prior: one.prior ?? before?.current ?? null }
+})
+
+const side = (period: TablePeriod, label: string): Side => ({ ...period, label })
+
+// 1. Whom to compare with: earlier periods, then the rivals (no code, no figures: not chosen), then the category.
+const targets = compareTargets(['2026-03-31', '2025-03-31', '2024-03-31'], '2026-03-31', {
+  rivals: [{ ticker: '7203', name: 'トヨタ', hasFigures: true }, { ticker: '7267', name: 'ホンダ', hasFigures: false }, { ticker: null, name: '海外の会社', hasFigures: false }],
+  sameCategory: [{ ticker: '7201', name: null, hasFigures: true }],
+})
+assert.deepEqual(targets.map((one) => [one.value, one.label, one.note]), [
+  ['p:2025-03-31', '前期（2025年3月期）', null], ['p:2024-03-31', '2 期前（2024年3月期）', null],
+  ['c:7203', 'トヨタ（7203）', null], [null, 'ホンダ（7267）', '数値なし'], [null, '海外の会社', 'コードが無い'], ['c:7201', '7201', null],
+])
+assert.deepEqual(compareTargets(['2026-03-31', '2025-03-31'], '2025-03-31', { rivals: [], sameCategory: [] }), [])
+// Another company's period nearest to this one's end.
+assert.equal(nearestPeriod([{ periodEnd: '2026-03-31' }, { periodEnd: '2025-03-31' }], '2025-12-31')?.periodEnd, '2026-03-31')
+assert.equal(nearestPeriod([], '2025-12-31'), null)
+
+// 2. Writing: differences in pt, 回, 日; 「—」 when one side is missing; 0 with no sign.
+assert.equal(differenceText(51.04, 3.1, '%'), '+47.9pt')
+assert.equal(differenceText(0.32, 0.7, '回'), '−0.38回')
+assert.equal(differenceText(255, 255.4, '日'), '0日')
+assert.equal(differenceText(null, 3, '%'), '—')
+assert.equal(valueText(-2.45, '%'), '−2.5%')
+assert.equal(valueText(null, '日'), '—')
+
+// 3. Every filing against the year before (same company) and against another company, on the three statements.
+let pairs = 0
+let stopped = 0
+for (const { current, prior, row } of all) {
+  const other = all.find((one) => one.row.ticker !== row.ticker)!
+  for (const statement of ['pl', 'cf', 'bs'] as const) {
+    if (prior) {
+      const a = side(current, 'a')
+      const b = side(prior, 'b')
+      const policy = comparePolicy(a, b, true)
+      const view = compareView(a, b, statement, policy)!
+      if (policy.stop) {
+        stopped += 1
+        assert.ok([...view.rows, ...view.indicators].every((one) => one.difference === '—'), 'no difference across a break')
+        assert.ok(!/差が一番大きい/.test(view.summary))
+      }
+      pairs += 1
+    }
+    const a = side(current, 'a')
+    const b = side(other.current, 'b')
+    const policy = comparePolicy(a, b, false)
+    const view = compareView(a, b, statement, policy)!
+    assert.equal(policy.stop, null, 'two companies are compared')
+    assert.equal(policy.warnings.some((one) => one.startsWith('会計基準が違います')), a.flow!.standard !== b.flow!.standard)
+    // A share is 「—」 when the statement lacks the line, never 0 in its place.
+    for (const one of view.rows) {
+      assert.equal(one.a === '—', one.aValue == null)
+      if (one.aValue == null || one.bValue == null) assert.equal(one.difference, '—')
+    }
+    assert.equal(view.rows.length > 0, true)
+  }
+}
+assert.ok(pairs > 0)
+console.log(`pairs ${pairs / 3}, stopped ${stopped / 3}`)
+
+// 4. One company across another standard: values, no differences, why (owner 12/31). Two companies: a warning.
+const base = all.find(({ prior, current }) => prior && current.flow!.standard === 'japan' && current.months === 12 && prior.months === 12)!
+const ifrs: TablePeriod = { ...base.current, flow: { ...base.current.flow!, standard: 'ifrs' } }
+const across = comparePolicy(side(ifrs, '今期'), side(base.prior!, '前期'), true)
+assert.match(across.stop ?? '', /会計基準が違う（日本基準 → IFRS）/)
+const two = comparePolicy(side(ifrs, 'A社'), side(base.prior!, 'B社'), false)
+assert.equal(two.stop, null)
+assert.match(two.warnings[0], /^会計基準が違います（A社：IFRS、B社：日本基準）。日本基準ではのれんを償却し/)
+// 9 months on one side: turnover and days are not compared, the rest is.
+const nine = comparePolicy(side({ ...base.current, months: 9 }, 'A社'), side(base.prior!, 'B社'), false)
+assert.match(nine.noTurnover ?? '', /A社は 9 か月の決算なので、総資産回転率と現金化の日数の差は出さない/)
+const nineView = compareView(side({ ...base.current, months: 9 }, 'A社'), side(base.prior!, 'B社'), 'pl', nine)!
+assert.equal(nineView.indicators.find((one) => one.key === 'asset_turnover')!.difference, '—')
+assert.equal(nineView.indicators.find((one) => one.key === 'cash_conversion_days')!.difference, '—')
+assert.notEqual(nineView.indicators.find((one) => one.key === 'operating_margin')!.difference, '—')
+// 連結 and 単体 of two companies: said.
+assert.match(comparePolicy(side({ ...base.current, scope: 'consolidated' }, 'A社'), side({ ...base.prior!, scope: 'standalone' }, 'B社'), false).warnings.join(''), /連結と単体を比べています/)
+// The summary names the operating margins and the item that differs most.
+const same = compareView(side(base.current, '2026年3月期'), side(base.prior!, '2025年3月期'), 'pl', comparePolicy(side(base.current, 'x'), side(base.prior!, 'y'), true))!
+assert.match(same.summary, /差が一番大きいのは「/)
+console.log('money-flow compare: ok')
