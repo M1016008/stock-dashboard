@@ -70,7 +70,7 @@
   --color-text-secondary: #4a5565;
   --color-text-tertiary:  #5f6b7a;  /* 白背景比 5.4:1 / surface-subtle 比 5.1:1 — WCAG AA 準拠 */
   --color-text-muted:     #5f6b7a;
-  --color-text-placeholder: #8a95a3;
+  --color-text-placeholder: #5f6b7a;
   --color-text-on-brand:  #ffffff;
 
   /* === 6 ステージの数字チップ (決まり design-rules 12/26。旧 HEX-app 配色から 12/28 オーナー決定で替えた) === */
@@ -188,7 +188,7 @@
 
 html { min-height: 100%; }
 body { min-height: 100vh; }
-html { scroll-padding-top: 126px; }
+html { scroll-padding-top: 118px; }
 
 body {
   background: var(--bg-void);
@@ -376,13 +376,13 @@ body[data-density='compact'] table td {
 }
 
 @media (max-width: 1439px) {
-  html { scroll-padding-top: 142px; }
+  html { scroll-padding-top: 134px; }
 }
 
 @media (min-width: 1440px) {
   .stock-detail-sticky {
     position: sticky;
-    top: 131px;
+    top: 123px; /* 上のメニューの段が 48px から 40px になった分（見本 06） */
   }
 }
 
