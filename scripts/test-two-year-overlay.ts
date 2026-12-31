@@ -68,6 +68,7 @@ assert.match(chart, /const \[twoYearOverlay, setTwoYearOverlay\] = useState\(fal
 assert.match(chart, /const \[twoYearRange, setTwoYearRange\] = useState\(false\)/)
 assert.match(chart, /candleSeries\.attachPrimitive\(twoYearOverlayPrimitive\)/)
 assert.match(chart, /< TWO_YEAR_OVERLAY_CANDLE_MIN_SPACING_PX/)
+assert.match(chart, /overlayActive \? \{ minBarSpacing: 0\.05 \}/)
 assert.match(primitive, /zOrder: \(\) => 'bottom'/)
 // 重ねるのは 2 年より短い足だけ。2 年足の表示は最新値の札を残す
 assert.match(chart, /!\['2Y', '3Y', '5Y'\]\.includes\(effectiveInterval\)/)

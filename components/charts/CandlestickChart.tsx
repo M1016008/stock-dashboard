@@ -521,6 +521,8 @@ export function CandlestickChart({
         borderColor: 'rgba(0,0,0,0.10)',
         timeVisible: false,
         rightOffset: showTwoYearLines && projectedRisingCloseLines.length > 0 ? 6 : 0,
+        // 重ねる表示は狭い幅（スマホ）でも過去 6 年の日足が入るよう、足の間隔をもっと詰められるようにする
+        ...(overlayActive ? { minBarSpacing: 0.05 } : {}),
       },
       rightPriceScale: {
         borderColor: 'rgba(0,0,0,0.10)',
