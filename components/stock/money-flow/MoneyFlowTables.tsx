@@ -2,30 +2,32 @@
 
 import type { FlowCrossCheck } from '@/lib/money-flow-diagrams'
 import { bigChanges, checkRows, indicators, summaryLine, watchPoints, type TablePeriod } from '@/lib/money-flow-tables'
-import { formatYen, MONEY_FLOW_LOOK } from '@/lib/money-flow-view'
+import { formatYen } from '@/lib/money-flow-view'
 
 /** お金の流れのくわしい表 (PR-C 2 本目): the six indicators and the line above the diagrams, the checks below them. */
-
-// The mock's mismatch color (caution text, no fill); watch points are plain lines with a rule.
-const CAUTION = { color: MONEY_FLOW_LOOK.caution.text }
 
 /** The six indicators, each with its change from the year before or why there is none. */
 export function MoneyFlowIndicators({ current, prior }: { current: TablePeriod; prior: TablePeriod | null }) {
   const summary = summaryLine(current)
+  const items = indicators(current, prior)
+  // Owner 12/31: one reason for all six (another standard, no year before) is written once under the boxes.
+  const reasons = new Set(items.map((item) => ('reason' in item.change ? item.change.reason : null)))
+  const shared = reasons.size === 1 && [...reasons][0] !== '前期と比べられない' ? [...reasons][0] : null
   return (
     <div className="space-y-2 px-4 sm:px-5">
       <dl className="grid grid-cols-2 gap-px border border-[var(--color-border-soft)] bg-[var(--color-border-soft)] sm:grid-cols-3 xl:grid-cols-6">
-        {indicators(current, prior).map((item) => (
+        {items.map((item) => (
           <div key={item.label} className="bg-white px-3 py-2">
             <dt className="text-[11px] text-[var(--color-text-tertiary)]">{item.label}</dt>
             <dd className="text-[16px] font-bold tabular-nums text-[var(--color-text-primary)]">{item.text}</dd>
             {item.reason && <dd className="text-[11px] text-[var(--color-text-secondary)]">{item.reason}</dd>}
             <dd className="text-[11px] tabular-nums text-[var(--color-text-secondary)]">
-              {'text' in item.change ? <>前期から {item.change.text}</> : item.reason && item.change.reason === '前期と比べられない' ? null : `前期比：${item.change.reason}`}
+              {'text' in item.change ? <>前期から {item.change.text}</> : shared || (item.reason && item.change.reason === '前期と比べられない') ? null : `前期比：${item.change.reason}`}
             </dd>
           </div>
         ))}
       </dl>
+      {shared && <p className="text-[11px] text-[var(--color-text-secondary)]">前期比：{shared}</p>}
       {summary && <p className="text-[13px] text-[var(--color-text-primary)]">{summary}</p>}
     </div>
   )
@@ -50,7 +52,7 @@ export function MoneyFlowChecks({ current, prior, checks }: { current: TablePeri
                 <li key={row.label} className="border-t border-[var(--color-border-soft)] py-1.5">
                   <p className="text-[var(--color-text-primary)]">{row.label}</p>
                   <p className="mt-0.5 text-[11px] text-[var(--color-text-secondary)]">
-                    計算 {row.computed}　B/S {row.balanceSheet}　{row.matches === false ? <span className="font-bold" style={CAUTION}>差 {row.difference}</span> : row.difference}
+                    計算 {row.computed}　B/S {row.balanceSheet}　{row.difference}
                   </p>
                 </li>
               ))}
@@ -66,12 +68,13 @@ export function MoneyFlowChecks({ current, prior, checks }: { current: TablePeri
                       <td className="py-1.5 pr-3 text-[var(--color-text-primary)]">{row.label}</td>
                       <td className="text-right">{row.computed}</td>
                       <td className="text-right">{row.balanceSheet}</td>
-                      <td className="text-right">{row.matches === false ? <span className="font-bold" style={CAUTION}>差 {row.difference}</span> : row.difference}</td>
+                      <td className="text-right">{row.difference}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            <p className="mt-1 text-[11px] text-[var(--color-text-tertiary)]">買収・売却・為替などでも差が出るので、一致しないことが間違いとは限りません。</p>
             </>
           )}
         </div>

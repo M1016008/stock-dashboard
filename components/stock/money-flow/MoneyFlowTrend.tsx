@@ -11,6 +11,8 @@ export function MoneyFlowTrend({ periods }: { periods: TablePeriod[] }) {
   const data = trend(periods)
   const broken = new Set(data.breaks.map((one) => one.at))
   const notes = [...new Set(data.rows.flatMap((row) => (row.note ? [row.note] : [])))]
+  // Owner 12/31: one period has no 推移 to draw.
+  const spark = data.columns.length > 1
   return (
     <div className="px-4 py-3 sm:px-5">
       <p className="text-[11px] text-[var(--color-text-tertiary)]">日数は期末残高で計算。期ごとに別の有報の値。</p>
@@ -27,7 +29,7 @@ export function MoneyFlowTrend({ periods }: { periods: TablePeriod[] }) {
                   {column.mark && <span className="mt-0.5 block font-bold text-[var(--color-text-secondary)]">▲<span className="hidden sm:inline"> {column.mark}</span></span>}
                 </th>
               ))}
-              <th className="hidden w-[96px] px-2 text-left font-medium sm:table-cell">推移</th>
+              {spark && <th className="hidden w-[96px] px-2 text-left font-medium sm:table-cell">推移</th>}
             </tr>
           </thead>
           <tbody>
@@ -37,7 +39,7 @@ export function MoneyFlowTrend({ periods }: { periods: TablePeriod[] }) {
                 {row.cells.map((cell, index) => (
                   <td key={data.columns[index].label} className={`px-1 text-right sm:px-2 ${broken.has(index) ? 'border-l-2 border-[var(--color-border-strong)]' : ''}`}>{cell.text}</td>
                 ))}
-                <td className="hidden px-2 sm:table-cell"><Spark values={row.cells.map((cell) => cell.value)} broken={broken} /></td>
+                {spark && <td className="hidden px-2 sm:table-cell"><Spark values={row.cells.map((cell) => cell.value)} broken={broken} /></td>}
               </tr>
             ))}
           </tbody>

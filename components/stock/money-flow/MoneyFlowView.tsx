@@ -99,7 +99,7 @@ export function MoneyFlowView({ ticker, analysisDate }: { ticker: string; analys
           <MoneyFlowChecks current={current} prior={prior} checks={period.crossChecks} />
         </PanelSection>
       )}
-      <PanelSection id="money-flow-trend" icon={TrendingUp} title="5 期の推移">
+      <PanelSection id="money-flow-trend" icon={TrendingUp} title={model.periods.length > 1 ? '5 期の推移' : '主な指標'}>
         <MoneyFlowTrend periods={model.periods.map((one) => ({ periodEnd: one.periodEnd, flow: one.flow.current, months: one.months.current, scope: one.scope }))} />
       </PanelSection>
     </div>

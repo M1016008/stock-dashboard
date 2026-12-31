@@ -187,15 +187,41 @@ export function bigChanges(current: TablePeriod, prior: TablePeriod | null): { r
   return { rows, reason: null }
 }
 
-/** 3表のつながりの照合: one row each, the difference never hidden. */
+/**
+ * 3表のつながりの照合: one row each, the difference never hidden. Owner 12/31: plain text, 「端数 −100万」 when it is
+ * no more than rounding (the diagrams' 端数 range), 「差 295億」 otherwise.
+ */
 export function checkRows(checks: FlowCrossCheck[]): Array<{ label: string; computed: string; balanceSheet: string; difference: string; matches: boolean | null }> {
-  return checks.map((check) => ({
-    label: check.label,
-    computed: formatYen(check.computed),
-    balanceSheet: formatYen(check.balanceSheet),
-    difference: check.difference == null ? '—' : check.difference === 0 ? '一致' : formatYen(check.difference),
-    matches: check.difference == null ? null : check.difference === 0,
-  }))
+  return checks.map((check) => {
+    const d = check.difference
+    return {
+      label: check.label,
+      computed: formatYen(check.computed),
+      balanceSheet: formatYen(check.balanceSheet),
+      difference: d == null ? '—' : d === 0 ? '一致' : `${Math.abs(d) <= check.rounding ? '端数' : '差'} ${formatYen(d)}`,
+      matches: d == null ? null : Math.abs(d) <= check.rounding,
+    }
+  })
+}
+
+/** 「増」「減」「変わらず」 of a change written to 0.1% (owner 12/31: a fall is not written 「−21.5% 増」). */
+function moved(g: number): { text: string; sign: -1 | 0 | 1 } {
+  const text = Math.abs(g * 100).toFixed(1)
+  if (Number(text) === 0) return { text: '変わらず', sign: 0 }
+  return g > 0 ? { text: `${text}% 増`, sign: 1 } : { text: `${text}% 減`, sign: -1 }
+}
+
+/**
+ * An item that grew more than 5pt faster than sales (or fell less), in words for each way they moved:
+ * 「売上債権は 18.5% 増。売上高の 10.4% 増を上回る」「営業債権は 2.5% 増。売上高は 10.7% 減」
+ * 「売上債権は 21.5% 減。売上高の 29.6% 減より小さい」「売上債権は変わらず。売上高は 10.7% 減」.
+ */
+export function growthLine(name: string, g: number, sales: number): string {
+  const item = moved(g)
+  const base = moved(sales)
+  if (item.sign > 0 && base.sign > 0) return `${name}は ${item.text}。売上高の ${base.text}を上回る`
+  if (item.sign < 0 && base.sign < 0) return `${name}は ${item.text}。売上高の ${base.text}より小さい`
+  return `${name}は${item.sign === 0 ? '' : ' '}${item.text}。売上高は${base.sign === 0 ? '' : ' '}${base.text}`
 }
 
 /** 確認したい点 (the mock's six conditions): facts seen, not signs to buy or sell. */
@@ -213,7 +239,7 @@ export function watchPoints(current: TablePeriod, prior: TablePeriod | null): st
     const sales = growth('sales')
     for (const key of ['receivables', 'inventories'] as const) {
       const g = growth(key)
-      if (sales != null && g != null && g - sales > 0.05) points.push(`${itemName(key, flow.standard)}が ${percent(g)} 増。売上高の伸び ${percent(sales)} を上回る`)
+      if (sales != null && g != null && g - sales > 0.05) points.push(growthLine(itemName(key, flow.standard), g, sales))
     }
   }
   const profit = v('profit')

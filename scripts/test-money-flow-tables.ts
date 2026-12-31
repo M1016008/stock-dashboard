@@ -10,7 +10,7 @@ import type { ConsolidationScope } from '@/lib/financial-foundation'
 import { crossChecks, flowPeriods, type FlowPeriod } from '@/lib/money-flow-diagrams'
 import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
 import {
-  bigChanges, breakBetween, checkRows, indicators, periodMark, periodMonths, summaryLine, trend, watchPoints, type TablePeriod,
+  bigChanges, breakBetween, checkRows, growthLine, indicators, periodMark, periodMonths, summaryLine, trend, watchPoints, type TablePeriod,
 } from '@/lib/money-flow-tables'
 
 type Row = {
@@ -112,7 +112,9 @@ for (const changed of [asIfrs, nine]) {
   assert.ok(indicators(changed, sample.prior).every((item) => 'reason' in item.change))
   assert.equal(bigChanges(changed, sample.prior).rows.length, 0)
   assert.ok(bigChanges(changed, sample.prior).reason)
-  assert.ok(watchPoints(changed, sample.prior).every((point) => !/売上高の伸び/.test(point)))
+  assert.ok(watchPoints(changed, sample.prior).every((point) => !/売上高(の|は)/.test(point)))
+  // One reason for all six, written once under the boxes (owner 12/31).
+  assert.equal(new Set(indicators(changed, sample.prior).map((item) => ('reason' in item.change ? item.change.reason : ''))).size, 1)
 }
 // The year before restated in the new standard (same report) is still not compared across the change (owner 12/31).
 const restated: TablePeriod = { ...asIfrs, changedFrom: 'japan' }
@@ -148,6 +150,8 @@ assert.deepEqual(trend(three).breaks.map((one) => one.at), [1, 2])
 assert.equal(trend(three).columns[1].mark, '9 か月の決算')
 
 // 4. The summary line, the checks and the watch points.
+let rounded = 0
+let differing = 0
 for (const { current, prior } of all) {
   const flow = current.flow!
   const line = summaryLine(current)
@@ -158,11 +162,15 @@ for (const { current, prior } of all) {
     const equity = v(flow, 'total_equity')
     if (equity != null && equity < 0) assert.match(line!, /債務超過/)
   } else assert.match(line!, /純利益/)
-  const checks = checkRows(crossChecks(flow, prior?.flow ?? null))
-  for (const check of checks) {
+  const raw = crossChecks(flow, prior?.flow ?? null)
+  const checks = checkRows(raw)
+  checks.forEach((check, index) => {
+    const d = raw[index].difference
+    assert.match(check.difference, /^(一致|—|端数 |差 )/)
     if (check.difference === '一致') assert.equal(check.matches, true)
-    if (check.matches === false) assert.notEqual(check.difference, '一致')
-  }
+    if (check.difference.startsWith('端数')) { assert.ok(Math.abs(d!) <= raw[index].rounding); assert.equal(check.matches, true); rounded += 1 }
+    if (check.difference.startsWith('差')) { assert.ok(Math.abs(d!) > raw[index].rounding); assert.equal(check.matches, false); differing += 1 }
+  })
   const points = watchPoints(current, prior)
   const op = v(flow, 'operating_income')
   assert.equal(points.some((point) => point.startsWith('営業損失')), op != null && op < 0)
@@ -171,5 +179,19 @@ for (const { current, prior } of all) {
 }
 const red = all.filter(({ current }) => (v(current.flow!, 'profit') ?? 0) < 0).length
 const insolvent = all.filter(({ current }) => (v(current.flow!, 'total_equity') ?? 0) < 0).map(({ row }) => row.ticker)
-console.log(`summary: loss ${red}, 債務超過 ${JSON.stringify(insolvent)}`)
+console.log(`summary: loss ${red}, 債務超過 ${JSON.stringify(insolvent)}; checks 端数 ${rounded}, 差 ${differing}`)
+assert.ok(rounded > 0 && differing > 0, 'both kinds of difference are seen')
+
+// 5. 確認したい点 says 増 or 減 as they moved (owner 12/31: never 「−21.5% 増」).
+assert.equal(growthLine('売上債権', 0.185, 0.104), '売上債権は 18.5% 増。売上高の 10.4% 増を上回る')
+assert.equal(growthLine('営業債権', 0.025, -0.107), '営業債権は 2.5% 増。売上高は 10.7% 減')
+assert.equal(growthLine('売上債権', -0.215, -0.296), '売上債権は 21.5% 減。売上高の 29.6% 減より小さい')
+assert.equal(growthLine('売上債権', 0.0001, -0.107), '売上債権は変わらず。売上高は 10.7% 減')
+assert.equal(growthLine('棚卸資産', 0.08, -0.0004), '棚卸資産は 8.0% 増。売上高は変わらず')
+for (const { current, prior } of all) for (const point of watchPoints(current, prior)) assert.ok(!/−[\d.]+% 増/.test(point), point)
+
+// 6. A check's difference within rounding is 端数, beyond it 差 (the diagrams' range).
+const fake = (difference: number | null, rounding: number) => ({ key: 'cash' as const, label: 'x', computed: 0, balanceSheet: 0, difference, rounding })
+assert.deepEqual(checkRows([fake(0, 3e6), fake(-1e6, 3e6), fake(3e6, 3e6), fake(4e6, 3e6), fake(null, 3e6)]).map((row) => row.difference),
+  ['一致', '端数 −100万', '端数 300万', '差 400万', '—'])
 console.log('money-flow tables: ok')

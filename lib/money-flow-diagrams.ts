@@ -658,6 +658,11 @@ export interface FlowCrossCheck {
   /** The movement on the balance sheet (this period's end less the period before, same filing). */
   balanceSheet: number | null
   difference: number | null
+  /**
+   * The most the difference can be from rounding alone (owner 12/31: written 「端数」): the period's unit times the
+   * lines filed on both sides, the diagrams' 端数 rule.
+   */
+  rounding: number
 }
 
 /** The mock's 3表のつながりの照合: the differences are shown, never hidden. */
@@ -666,8 +671,12 @@ export function crossChecks(period: FlowPeriod, before: FlowPeriod | null): Flow
   const all = (...values: Array<number | null>) => values.every((value) => value != null)
   const move = (key: FlowItemKey) => (all(v(key), v(key, before)) ? v(key)! - v(key, before)! : null)
   const add = (...values: Array<number | null>) => (all(...values) ? values.reduce<number>((sum, value) => sum + value!, 0) : null)
-  const row = (key: FlowCrossCheck['key'], label: string, computed: number | null, balanceSheet: number | null): FlowCrossCheck => ({
-    key, label, computed, balanceSheet, difference: computed != null && balanceSheet != null ? balanceSheet - computed : null,
+  const unit = unitOf(period)
+  // Lines filed: a movement counts its two ends.
+  const filed = (now: FlowItemKey[], moved: FlowItemKey[] = []) =>
+    now.filter((key) => v(key) != null).length + moved.reduce((sum, key) => sum + (v(key) != null ? 1 : 0) + (v(key, before) != null ? 1 : 0), 0)
+  const row = (key: FlowCrossCheck['key'], label: string, computed: number | null, balanceSheet: number | null, lines = 0): FlowCrossCheck => ({
+    key, label, computed, balanceSheet, difference: computed != null && balanceSheet != null ? balanceSheet - computed : null, rounding: unit * lines,
   })
   const debt = (from: FlowPeriod | null) => (from ? add(from.items.short_debt.value, from.items.long_debt.value) : null)
   const debtNow = debt(period)
@@ -675,15 +684,18 @@ export function crossChecks(period: FlowPeriod, before: FlowPeriod | null): Flow
   // Standalone figures have no 親会社株主・非支配 lines: the whole profit is the company's own.
   const ownersProfit = v('owners_profit') ?? (v('nci_profit') == null ? v('profit') : null)
   return [
-    row('retained', '親会社株主に帰属する当期純利益 ＋ 配当の支払い ＝ 利益剰余金の増減', add(ownersProfit, v('dividends')), move('retained_earnings')),
+    row('retained', '親会社株主に帰属する当期純利益 ＋ 配当の支払い ＝ 利益剰余金の増減', add(ownersProfit, v('dividends')), move('retained_earnings'), filed(['dividends'], ['retained_earnings']) + 1),
     row('cash', '営業CF ＋ 投資CF ＋ 財務CF ＋ 為替の影響など ＝ 現金の増減',
       add(v('operating_cf'), v('investing_cf'), v('financing_cf'), v('fx') ?? 0, v('other_cash_changes') ?? 0),
-      all(v('cash_end'), v('cash_begin')) ? v('cash_end')! - v('cash_begin')! : null),
+      all(v('cash_end'), v('cash_begin')) ? v('cash_end')! - v('cash_begin')! : null,
+      filed(['operating_cf', 'investing_cf', 'financing_cf', 'fx', 'other_cash_changes', 'cash_end', 'cash_begin'])),
     row('fixed_assets', '設備投資 − 減価償却費 ＝ 有形・無形固定資産の増減', all(v('capex'), v('depreciation')) ? -v('capex')! - v('depreciation')! : null,
-      add(move('ppe'), move('intangible'))),
-    row('debt', '借入の増減 ＝ 借入金など（流動・固定）の増減', v('borrowings'), debtNow != null && debtBefore != null ? debtNow - debtBefore : null),
+      add(move('ppe'), move('intangible')), filed(['capex', 'depreciation'], ['ppe', 'intangible'])),
+    row('debt', '借入の増減 ＝ 借入金など（流動・固定）の増減', v('borrowings'), debtNow != null && debtBefore != null ? debtNow - debtBefore : null,
+      filed(['borrowings'], ['short_debt', 'long_debt'])),
     row('working_capital', '運転資本の増減（C/F）＝ 債権・在庫・仕入債務の動き', add(v('change_receivables'), v('change_inventories'), v('change_payables')),
-      all(move('receivables'), move('inventories'), move('payables')) ? -move('receivables')! - move('inventories')! + move('payables')! : null),
+      all(move('receivables'), move('inventories'), move('payables')) ? -move('receivables')! - move('inventories')! + move('payables')! : null,
+      filed(['change_receivables', 'change_inventories', 'change_payables'], ['receivables', 'inventories', 'payables'])),
   ]
 }
 
