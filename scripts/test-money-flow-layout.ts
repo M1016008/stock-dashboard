@@ -2,7 +2,8 @@
 // written (lib/money-flow-view.ts). No database, no browser.
 //
 // The diagrams are those of the 149 kept filings (fixtures/edinet-money-flow/flow-facts-149.json.gz, described in
-// scripts/test-money-flow-diagrams.ts), made by the API's own functions, and laid out as the screen does (860px wide).
+// scripts/test-money-flow-diagrams.ts), made by the API's own functions, and laid out as the screen does: 860px and 1300px wide (1440 less the page's
+// sides) with the desktop sizes, 304px (a 390 phone: what the page gives the diagram) with the phone's.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -11,10 +12,10 @@ import zlib from 'node:zlib'
 import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
 import type { ConsolidationScope } from '@/lib/financial-foundation'
 import { bsDiagram, cfDiagram, flowPeriods, plDiagram, turnoverDiagram, type FlowDiagram, type FlowPeriod } from '@/lib/money-flow-diagrams'
-import { layoutSankey, layoutWithLabels, placeLabels, type DrawnDiagram, type SankeyLayout } from '@/lib/money-flow-layout'
+import { layoutNamed, layoutSankey, type Box, type DrawnDiagram, type NameSpot, type SankeyLayout } from '@/lib/money-flow-layout'
 import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
 import {
-  bandLook, diagramBase, diagramProblem, formatShare, formatYen, labelLines, labelWidth, moneyFlowScreen, MONEY_FLOW_LOOK, nodeLooks,
+  bandLook, diagramBase, diagramProblem, formatShare, formatYen, labelLines, moneyFlowScreen, MONEY_FLOW_LOOK, nameWidth, nodeLooks,
   periodLabel, periodMarks, restNotes, screenOrder,
 } from '@/lib/money-flow-view'
 
@@ -38,10 +39,14 @@ const baseOf = (period: FlowPeriod, statement: Statement) => diagramBase(period,
 
 /** As the screen lays a diagram out (使えた現金 first, lib/money-flow-view.ts screenOrder). */
 function screen(diagram: DrawnDiagram, base: number | null, width = 860) {
+  const size = width < 640 ? MONEY_FLOW_LOOK.phone : MONEY_FLOW_LOOK.desktop
   const quiet = new Set(diagram.rests.filter((rest) => rest.reason === 'rounding').map((rest) => rest.id))
-  const layout = layoutWithLabels(screenOrder(diagram), { width, height: 440, nodeWidth: MONEY_FLOW_LOOK.desktop.bar, quiet, widthOf: (node) => labelWidth(labelLines(node, base)) })
-  assert.ok(layout)
-  return { layout, spots: placeLabels(layout.nodes, layout.nodeWidth, (placed) => labelWidth(labelLines(placed.node, base))) }
+  const named = layoutNamed(screenOrder(diagram), {
+    width, height: size.flowHeight, nodeWidth: size.bar, gap: size.gap, quiet, sizes: size, sideMax: size.sideMarginMax,
+    widthOf: (node, two) => nameWidth(node, two, size, base),
+  })
+  assert.ok(named)
+  return { ...named, quiet }
 }
 const at = (layout: SankeyLayout, id: string) => layout.nodes.find((placed) => placed.node.id === id)!
 
@@ -110,54 +115,134 @@ function checkColors(diagram: DrawnDiagram, where: string) {
 assert.ok(![...Object.values(MONEY_FLOW_LOOK.color), ...Object.values(MONEY_FLOW_LOOK.band), ...Object.values(MONEY_FLOW_LOOK.hatch.bandLine)]
   .some((color) => ['#C62828', '#1565C0'].includes(color.toUpperCase())))
 
-// 1. The 149 filings: every drawn diagram is laid out, and keeps the above; the labels cover no other label or box.
-const placedCount = { diagrams: 0, moved: 0, labels: 0, listed: 0 }
-const covered: string[] = []
-let lowest = 0
-for (const row of rows) {
-  const period = periodOf(row)
-  for (const statement of Object.keys(DIAGRAMS) as Statement[]) {
-    const diagram: FlowDiagram = DIAGRAMS[statement](period)
-    if (!diagram.ok) continue
-    const base = baseOf(period, statement)
-    const { layout, spots } = screen(diagram, base)
-    const where = `${row.docID} ${statement}`
-    checkLayout(screenOrder(diagram), layout, where)
-    checkColors(diagram, where)
-    placedCount.diagrams += 1
-    const boxes = layout.nodes.flatMap((placed) => {
-      const spot = spots.get(placed.node.id)
-      if (!spot) return []
-      if (spot.listed) { placedCount.listed += 1; return [] }
-      const width = labelWidth(labelLines(placed.node, base))
-      const left = spot.anchor === 'end' ? spot.x - width : spot.anchor === 'middle' ? spot.x - width / 2 : spot.x
-      placedCount.labels += 1
-      // Owner 12/31 (4005・6861 C/F): a label moved down never passes another box on its way.
-      if (spot.leader) {
-        const passed = layout.nodes.find((other) => other !== placed && other.x < left + width && left < other.x + layout.nodeWidth
-          && ((other.y + other.height > placed.y + placed.height + 0.5 && other.y + other.height <= spot.top - 11 + 0.5)
-            || (other.y < placed.y - 0.5 && other.y >= spot.top + 17 - 0.5)))
-        assert.ok(!passed, `${where} ${placed.node.id} passes ${passed?.node.id}`)
+// 1. The 149 filings at the three widths: every drawn diagram is laid out, and keeps the above. Each name and circle,
+// checked here apart from lib/money-flow-layout.ts (the bands' curves in 200 steps by de Casteljau, the bars as drawn):
+// covers no bar, no band, no other name or circle, stays inside the picture, and has its own bar nearest to it unless
+// a thin line leads back (owner 12/31: a name between two bars must not read as the other's, 4005 C/F at 390).
+// Circles are never forced in: an item with no free place is listed only. 端数 has no name; every other item has one.
+const counts: Record<number, { diagrams: number; names: number; overBand: number; circles: number; listed: number }> = {}
+const problems: string[] = []
+const curve = (a: number, b: number, c: number, d: number, t: number) => {
+  const [ab, bc, cd] = [a + (b - a) * t, b + (c - b) * t, c + (d - c) * t]
+  const [abc, bcd] = [ab + (bc - ab) * t, bc + (cd - bc) * t]
+  return abc + (bcd - abc) * t
+}
+const meets = (a: Box, b: Box) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3]
+const apart = (a: Box, b: Box) => Math.hypot(Math.max(0, b[0] - a[1], a[0] - b[1]), Math.max(0, b[2] - a[3], a[2] - b[3]))
+for (const width of [860, 1300, 304]) {
+  const count = (counts[width] = { diagrams: 0, names: 0, overBand: 0, circles: 0, listed: 0 })
+  for (const row of rows) {
+    const period = periodOf(row)
+    for (const statement of Object.keys(DIAGRAMS) as Statement[]) {
+      const diagram: FlowDiagram = DIAGRAMS[statement](period)
+      if (!diagram.ok) continue
+      const base = baseOf(period, statement)
+      const { layout, spots, quiet } = screen(diagram, base, width)
+      const where = `${width} ${row.docID} ${row.ticker} ${statement}`
+      checkLayout(screenOrder(diagram), layout, where)
+      if (width === 860) checkColors(diagram, where)
+      count.diagrams += 1
+      const bars = layout.nodes.map((placed) => ({ id: placed.node.id, box: [placed.x, placed.x + layout.nodeWidth, placed.y, placed.y + placed.height] as Box }))
+      const curves = layout.links.map((band) => Array.from({ length: 201 }, (_, step) => {
+        const t = step / 200, middle = (band.x0 + band.x1) / 2
+        const top = curve(band.y0, band.y0, band.y1, band.y1, t)
+        return [curve(band.x0, middle, middle, band.x1, t), top, top + band.width] as const
+      }))
+      const drawn: Array<{ id: string; box: Box }> = []
+      const numbers: number[] = []
+      for (const placed of layout.nodes) {
+        const id = placed.node.id
+        const spot: NameSpot | undefined = spots.get(id)
+        if (quiet.has(id)) { if (spot) problems.push(`${where} ${id}: 端数 has a name`); continue }
+        if (!spot) { problems.push(`${where} ${id}: no name`); continue }
+        if (spot.kind === 'listed') { count.listed += 1; continue }
+        if (spot.kind === 'circle') { count.circles += 1; numbers.push(spot.number) } else count.names += 1
+        const box = spot.box
+        if (box[0] < 0 || box[1] > layout.width + 1e-6 || box[2] < 0) problems.push(`${where} ${id}: outside`)
+        const bar = bars.find((other) => meets(box, other.box))
+        if (bar) problems.push(`${where} ${id}: covers the bar ${bar.id}`)
+        // Over a band: a circle never; a name only when no place off the bands was free (counted).
+        if (curves.some((points) => points.some(([x, top, bottom]) => x > box[0] && x < box[1] && bottom > box[2] && top < box[3]))) {
+          if (spot.kind === 'circle') problems.push(`${where} ${id}: a circle covers a band`)
+          else count.overBand += 1
+        }
+        const own = bars.find((other) => other.id === id)!.box
+        const nearer = bars.find((other) => other.id !== id && apart(box, other.box) < apart(box, own) - 0.5)
+        if (nearer && !spot.leader) problems.push(`${where} ${id}: nearer to ${nearer.id}`)
+        // A thin line back crosses no other bar (Codex PRC2-r1).
+        const line = spot.leader
+        if (line) {
+          const crossed = bars.find((other) => other.id !== id && Array.from({ length: 101 }, (_, step) => [line[0] + (line[2] - line[0]) * step / 100, line[1] + (line[3] - line[1]) * step / 100])
+            .some(([px, py]) => px > other.box[0] && px < other.box[1] && py > other.box[2] && py < other.box[3]))
+          if (crossed) problems.push(`${where} ${id}: its line crosses ${crossed.id}`)
+        }
+        drawn.push({ id, box })
       }
-      // Above the top or past the bottom, the screen makes the picture taller; nothing is cut off at the top.
-      assert.ok(spot.top - 11 >= 0, `${where} ${placed.node.id}`)
-      lowest = Math.max(lowest, spot.top + 17)
-      if (spot.leader) placedCount.moved += 1
-      return [{ id: placed.node.id, box: [left, left + width, spot.top - 11, spot.top + 17] }]
-    })
-    const overlaps = (a: number[], b: number[]) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3]
-    for (const [index, label] of boxes.entries()) {
-      for (const other of boxes.slice(index + 1)) if (overlaps(label.box, other.box)) covered.push(`${where} ${label.id} / ${other.id}`)
+      // No name or circle covers another's thin line (Codex PRC2-r2).
+      for (const placed of layout.nodes) {
+        const line = (spots.get(placed.node.id) as { leader?: Box } | undefined)?.leader
+        if (!line) continue
+        const over = drawn.find((other) => other.id !== placed.node.id && Array.from({ length: 101 }, (_, step) => [line[0] + (line[2] - line[0]) * step / 100, line[1] + (line[3] - line[1]) * step / 100])
+          .some(([px, py]) => px > other.box[0] && px < other.box[1] && py > other.box[2] && py < other.box[3]))
+        if (over) problems.push(`${where} ${placed.node.id}: its line is under ${over.id}`)
+      }
+      for (const [index, one] of drawn.entries()) {
+        for (const other of drawn.slice(index + 1)) if (meets(one.box, other.box)) problems.push(`${where} ${one.id} / ${other.id}`)
+      }
+      assert.deepEqual(numbers.sort((a, b) => a - b), numbers.map((_, index) => index + 1), where)
     }
-    // 端数 has no label; every other box has one.
-    const quiet = new Set(diagram.rests.filter((rest) => rest.reason === 'rounding').map((rest) => rest.id))
-    assert.deepEqual(layout.nodes.filter((placed) => !spots.has(placed.node.id)).map((placed) => placed.node.id), [...quiet].filter((id) => layout.nodes.some((placed) => placed.node.id === id)), where)
   }
 }
-console.log('money-flow layout:', JSON.stringify(placedCount), 'lowest label', Math.round(lowest))
-assert.deepEqual(covered, [])
-assert.ok(placedCount.diagrams > 500)
-
+console.log('money-flow names:', JSON.stringify(counts))
+assert.deepEqual(problems.slice(0, 20), [])
+assert.ok(counts[860].diagrams > 500)
+// Owner 12/31: no more names off the diagram (circles and the listed) than #247 had, 447 of 10,385 (#247 drew 860px
+// at every width; the 1440 screen draws 1300px now). At 860 (a narrow window) more, the rule above for names over
+// bands: the owner's call (PR body). 390 draws 304px, numbers and the list (owner 12/31, ⑤'s question 3).
+assert.ok(counts[1300].circles + counts[1300].listed <= 447, JSON.stringify(counts[1300]))
+assert.equal(counts[860].names + counts[860].circles + counts[860].listed, 10_385)
+// 4005 C/F at 390 (owner 12/31): その他の現金の増減 stood between the gold bar and a hatched one (#247 drew 860px and
+// scrolled). At 304px it is a circle, or a name clear of the other columns' bars.
+{
+  const row = rows.filter((one) => one.ticker === '4005').sort((a, b) => b.docID.localeCompare(a.docID))[0]
+  const period = periodOf(row)
+  const diagram = DIAGRAMS.cf(period) as DrawnDiagram
+  const { layout, spots } = screen(diagram, baseOf(period, 'cf'), 304)
+  const other = layout.nodes.find((placed) => placed.node.label.startsWith('その他の現金の増減'))
+  assert.ok(other, layout.nodes.map((placed) => placed.node.label).join(','))
+  // A circle, or a name with no other column's bar over or under it within 24px.
+  const spot = spots.get(other.node.id)!
+  assert.ok(spot.kind === 'circle' || (spot.kind === 'name' && !layout.nodes.some((bar) => bar.column !== other.column
+    && bar.x < spot.box[1] && spot.box[0] < bar.x + layout.nodeWidth && bar.y < spot.box[3] + 24 && spot.box[2] < bar.y + bar.height + 24)), JSON.stringify(spot))
+}
+// 端数: one line for a diagram, however many, the amounts only and none of 0 (owner 12/31: 「端数（四捨五入の差）：100万・
+// −100万・300万」); no line when every one is 0.
+{
+  const drawnAll = rows.map(periodOf).flatMap((period) => (Object.keys(DIAGRAMS) as Statement[]).map((statement) => DIAGRAMS[statement](period)))
+    .filter((diagram): diagram is DrawnDiagram => diagram.ok)
+  const amounts = (diagram: DrawnDiagram) => diagram.rests.filter((rest) => rest.reason === 'rounding')
+    .map((rest) => { const node = diagram.nodes.find((one) => one.id === rest.id); return node?.value?.value ?? node?.flow ?? null })
+  let several = 0
+  for (const diagram of drawnAll) {
+    const shown = amounts(diagram).filter((value): value is number => value != null && value !== 0)
+    const lines = restNotes(diagram).filter((note) => note.text.startsWith('端数'))
+    if (shown.length === 0) { assert.deepEqual(lines, []); continue }
+    if (shown.length >= 2) several += 1
+    assert.deepEqual(lines.map((note) => note.text), [`端数（四捨五入の差）：${shown.map((value) => formatYen(value)).join('・')}`])
+  }
+  assert.ok(several > 0)
+  // A 0 of 端数 is not written; with only 0s there is no line.
+  const one = drawnAll.find((diagram) => amounts(diagram).length > 0)!
+  const zeroed = { ...one, nodes: one.nodes.map((node) => (one.rests.some((rest) => rest.id === node.id && rest.reason === 'rounding') ? { ...node, value: node.value ? { ...node.value, value: 0 } : null, flow: 0 } : node)) }
+  assert.deepEqual(restNotes(zeroed).filter((note) => note.text.startsWith('端数')), [])
+  // 0 among others (Codex PRC2-c3): only the others are written.
+  const two = drawnAll.find((diagram) => amounts(diagram).filter((value) => value != null && value !== 0).length >= 2)!
+  const first = two.rests.find((rest) => rest.reason === 'rounding')!.id
+  const mixed = { ...two, nodes: two.nodes.map((node) => (node.id === first ? { ...node, value: node.value ? { ...node.value, value: 0 } : null, flow: 0 } : node)) }
+  const left = amounts(mixed).filter((value): value is number => value != null && value !== 0)
+  assert.ok(left.length >= 1 && left.length === amounts(two).filter((value) => value != null && value !== 0).length - 1)
+  assert.deepEqual(restNotes(mixed).filter((note) => note.text.startsWith('端数')).map((note) => note.text), [`端数（四捨五入の差）：${left.map((value) => formatYen(value)).join('・')}`])
+}
 // 2. The cases the owner looks at first (2026-12-28).
 const of = (ticker: string, statement: Statement) => {
   const period = periodOf(rows.filter((row) => row.ticker === ticker).sort((a, b) => b.docID.localeCompare(a.docID))[0])
@@ -190,10 +275,9 @@ const of = (ticker: string, statement: Statement) => {
   assert.ok(deficit.node.opposite && Math.abs(deficit.y - (assets.y + assets.height)) < 1e-6)
   assert.equal(liabilities.y, assets.y)
   assert.ok(liabilities.height >= assets.height + deficit.height - 1e-6)
-  // Its label stays by it (the balance sheet's two sides choose their labels first): at 860px, just below it, its
-  // first line 16px down (a box of 株主資本（マイナス） stands where it would go), with the thin line back to it.
+  // Its name stays by it: a name or a circle within 60px of its bar, or a thin line leads back.
   const spot = spots.get('total_equity')!
-  assert.ok(spot.anchor === 'end' && spot.x <= deficit.x && spot.top - 11 - (deficit.y + deficit.height) < 24, JSON.stringify(spot))
+  assert.ok(spot.kind !== 'listed' && (spot.leader != null || apart(spot.box, [deficit.x, deficit.x + layout.nodeWidth, deficit.y, deficit.y + deficit.height]) < 60), JSON.stringify(spot))
   // 資本金など → 累積損失 stand under the liabilities, in the columns right of them (as in the mock).
   const [current, payables, stock, surplus, earnings] = ['current_liabilities', 'payables', 'capital_stock', 'capital_surplus', 'retained_earnings'].map((id) => at(layout, id))
   assert.deepEqual([stock.column, surplus.column, earnings.column], [current.column, current.column, payables.column])
