@@ -226,7 +226,9 @@ export function CandlestickChart({
   const [selectedMAs, setSelectedMAs] = useState<number[]>(maLines)
   const [rangeDragEnabled, setRangeDragEnabled] = useState(false)
   const maLinesKey = effectiveMaLines.join(',')
-  const overlayActive = !compact && showTwoYearLines && twoYearOverlay && effectiveInterval !== '2Y'
+  // 重ねるのは 2 年より短い足だけ（3 年足・5 年足は足 1 本が 2 年足をまたぐので出さない）
+  const canOverlayTwoYear = !compact && showTwoYearLines && !['2Y', '3Y', '5Y'].includes(effectiveInterval)
+  const overlayActive = canOverlayTwoYear && twoYearOverlay
   // 重ねる表示は過去 6 年から見るので、全期間を取る（同じ API・同じ値）
   const fetchPeriod = fullHistory || overlayActive ? 'all' : historyPeriod ?? PERIOD_BY_INTERVAL[effectiveInterval] ?? defaultPeriodForInterval(effectiveInterval)
   const effectiveSpec = intervalToSpec(effectiveInterval)
@@ -538,7 +540,7 @@ export function CandlestickChart({
     })
     candleSeries.setData(candles)
     // 2 年足だけの表示は隙間なしの箱で描くので、ローソク足そのものは透明にする（目盛り・十字線のため残す）
-    if (effectiveInterval === '2Y') candleSeries.applyOptions({ ...CANDLE_HIDDEN, lastValueVisible: false, priceLineVisible: false })
+    if (effectiveInterval === '2Y') candleSeries.applyOptions({ ...CANDLE_HIDDEN, priceLineColor: '#475569' })
     const twoYearStartYearByTime = new Map(twoYearCandles.map((candle) => [Number(dateToTime(candle.date)), candle.startYear]))
     if (effectiveInterval === '2Y') {
       chart.applyOptions({ timeScale: { tickMarkFormatter: (time: Time) => {
@@ -1151,7 +1153,7 @@ export function CandlestickChart({
         )}
         {!compact && showTwoYearLines && (
           <div role="group" aria-label="2年足の表示" style={{ ...priceScaleToggleStyle, marginLeft: 0 }}>
-            {effectiveInterval !== '2Y' && (
+            {canOverlayTwoYear && (
               <button
                 type="button"
                 onClick={() => setTwoYearOverlay((value) => !value)}
@@ -1161,7 +1163,7 @@ export function CandlestickChart({
                 2年足を重ねる
               </button>
             )}
-            {(effectiveInterval === '2Y' || twoYearOverlay) && (
+            {(effectiveInterval === '2Y' || overlayActive) && (
               <button
                 type="button"
                 onClick={() => setTwoYearRange((value) => !value)}
