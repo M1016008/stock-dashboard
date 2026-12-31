@@ -101,19 +101,16 @@ function JpMarket({ load }: { load: JpLoad }) {
 }
 
 function UsMarket({ load }: { load: UsLoad }) {
-  const report = load.status === 'ok' && load.report.status === 'ready' ? load.report : null
+  const loaded = load.status === 'ok' ? load.report : null
+  const report = loaded?.status === 'ready' ? loaded : null
+  // 指数は個別の銘柄と別に読む。銘柄の行が空（empty）でも、値のある指数は出す（Codex M1 1 周目）
+  const indices = loaded && loaded.benchmarks.some((row) => row.price != null) ? loaded : null
   const missing = load.status === 'failed' ? '日々の値が読めなかった' : 'その日の値がまだ無い'
   return (
     <>
       <MarketSection id="market-overview" title="概況">
-        {report ? (
-          <>
-            <MarketUsIndices report={report} />
-            <MarketUsBreadth report={report} />
-          </>
-        ) : (
-          <MarketPending label="指数・値上がり・値下がり" reason={missing} />
-        )}
+        {indices ? <MarketUsIndices report={indices} /> : <MarketPending label="指数" reason={missing} />}
+        {report ? <MarketUsBreadth report={report} /> : <MarketPending label="値上がり・値下がり" reason={missing} />}
         <MarketLinkLine href="/today?area=us">ステージが変わった銘柄は「今日」で見る</MarketLinkLine>
       </MarketSection>
       <MarketSection id="market-stages" title="市場の6ステージ" note="日足A だけ">
