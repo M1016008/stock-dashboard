@@ -166,6 +166,8 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
         {layout.nodes.map((placed) => (
           <g key={`name-${placed.node.id}`} opacity={kept && !kept.has(placed.node.id) ? DIM.bar : 1} style={{ cursor: 'pointer' }}
             onClick={() => choose(placed.node.id)}>
+            {/* The whole name's box is pressed, its gaps too (Codex PRC2-r2). */}
+            {(() => { const spot = spots.get(placed.node.id); return spot && spot.kind !== 'listed' && <rect x={spot.box[0]} y={spot.box[2]} width={spot.box[1] - spot.box[0]} height={spot.box[3] - spot.box[2]} fill="transparent" /> })()}
             {text(placed)}
           </g>
         ))}

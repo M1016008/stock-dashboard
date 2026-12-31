@@ -259,7 +259,9 @@ export function placeNames(layout: SankeyLayout, sizes: NameSizes, widthOf: (nod
   const bars: Box[] = layout.nodes.map((placed) => [placed.x - 2, placed.x + nw + 2, placed.y - 2, placed.y + placed.height + 2])
   const bands = layout.links.map(bandPoints)
   const taken: Box[] = []
-  const clear = (box: Box) => box[0] >= 0 && box[1] <= layout.width && box[2] >= 0 && box[3] <= layout.height + 14
+  // The thin lines drawn so far: a name or circle placed later covers none (Codex PRC2-r2).
+  const lines: Box[] = []
+  const clear = (box: Box) => lines.every((line) => !hits(line, box)) && box[0] >= 0 && box[1] <= layout.width && box[2] >= 0 && box[3] <= layout.height + 14
     && !bars.some((bar) => box[0] < bar[1] && bar[0] < box[1] && box[2] < bar[3] && bar[2] < box[3])
     && !taken.some((other) => box[0] < other[1] + 4 && other[0] < box[1] + 4 && box[2] < other[3] + 2 && other[2] < box[3] + 2)
   const offBands = (box: Box) => !bands.some((points) => points.some(([x, top, bottom]) => x >= box[0] - 1 && x <= box[1] + 1 && bottom + 1 > box[2] && top - 1 < box[3]))
@@ -327,6 +329,7 @@ export function placeNames(layout: SankeyLayout, sizes: NameSizes, widthOf: (nod
     if (found) {
       spots.set(node.id, { kind: 'name', ...found })
       taken.push(found.box)
+      if (found.leader) lines.push(found.leader)
       continue
     }
     const circle = (left: number, top: number): Box => [left, left + CIRCLE, top, top + CIRCLE]
@@ -357,7 +360,9 @@ export function placeNames(layout: SankeyLayout, sizes: NameSizes, widthOf: (nod
     if (!spot) { spots.set(node.id, { kind: 'listed' }); continue }
     number += 1
     taken.push(spot)
-    spots.set(node.id, { kind: 'circle', box: spot, number, leader: leaderOf(spot) })
+    const line = leaderOf(spot)
+    if (line) lines.push(line)
+    spots.set(node.id, { kind: 'circle', box: spot, number, leader: line })
   }
   return spots
 }

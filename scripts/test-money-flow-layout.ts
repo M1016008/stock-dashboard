@@ -178,6 +178,14 @@ for (const width of [860, 1300, 304]) {
         }
         drawn.push({ id, box })
       }
+      // No name or circle covers another's thin line (Codex PRC2-r2).
+      for (const placed of layout.nodes) {
+        const line = (spots.get(placed.node.id) as { leader?: Box } | undefined)?.leader
+        if (!line) continue
+        const over = drawn.find((other) => other.id !== placed.node.id && Array.from({ length: 101 }, (_, step) => [line[0] + (line[2] - line[0]) * step / 100, line[1] + (line[3] - line[1]) * step / 100])
+          .some(([px, py]) => px > other.box[0] && px < other.box[1] && py > other.box[2] && py < other.box[3]))
+        if (over) problems.push(`${where} ${placed.node.id}: its line is under ${over.id}`)
+      }
       for (const [index, one] of drawn.entries()) {
         for (const other of drawn.slice(index + 1)) if (meets(one.box, other.box)) problems.push(`${where} ${one.id} / ${other.id}`)
       }
