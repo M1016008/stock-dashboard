@@ -53,13 +53,22 @@ const officialUrl = (value: string | null) => value?.startsWith('https://disclos
 export type StockLargeHolderSummary = Pick<StockHoldersResponse,
   'currentState' | 'certificationAsOf' | 'activityWindowEnd' | 'totalObservedHolders' | 'holderCountByClass' | 'activityCounts'>
 
+/** 読めない時の言葉（下の欄と要点の段で同じにする） */
+export function stockLargeHolderFailureMessage(state: StockLargeHolderAvailability | null): string {
+  return state === 'REFRESHING' ? '最新の認定状態を確認しています…'
+    : state === 'STALE' ? '最新の認定データを待っています。30秒ごとに自動で再確認します。'
+      : state === 'NOT_CONFIGURED' ? '大口保有データはまだ設定されていません。設定後に再試行してください。'
+        : state === 'NO_DATA' ? '大口保有データはまだありません。時間をおいて再試行してください。'
+          : '大口保有を読み込めませんでした。時間をおいて再試行してください。'
+}
+
 /**
  * showCounts: 数の 2 行（人・社と種別、直近 90 日）を出すか（既定は出す。個別銘柄の大口投資家のタブは要点に出すので false）。
- * onData: 読めた数を渡す。読み込み中・失敗・再試行の間・過去の日は null（古い数を出し続けない）。同じ関数を渡す
+ * onData: 読めた数を渡す。読み込み中・失敗・再試行の間・過去の日は null（古い数を出し続けない）。読めなかった時は 2 つ目に状態。同じ関数を渡す
  */
 export function StockLargeHolders({ ticker, analysisDate, analysisParamsReady, showCounts = true, onData }: {
   ticker: string; analysisDate: string | null; analysisParamsReady: boolean
-  showCounts?: boolean; onData?: (summary: StockLargeHolderSummary | null) => void }) {
+  showCounts?: boolean; onData?: (summary: StockLargeHolderSummary | null, failure: StockLargeHolderAvailability | null) => void }) {
   const section = useRef<HTMLElement>(null)
   const [visible, setVisible] = useState(false)
   const [result, setResult] = useState<HolderResult | null>(null)
@@ -82,7 +91,8 @@ export function StockLargeHolders({ ticker, analysisDate, analysisParamsReady, s
     loadRef.current?.(background)
   }, [])
 
-  useEffect(() => { onData?.(shownData) }, [onData, shownData])
+  const shownFailure = analysisParamsReady && !analysisDate && current?.kind === 'failure' ? state : null
+  useEffect(() => { onData?.(shownData, shownFailure) }, [onData, shownData, shownFailure])
 
   useEffect(() => {
     if (!analysisParamsReady || analysisDate) return
@@ -159,11 +169,7 @@ export function StockLargeHolders({ ticker, analysisDate, analysisParamsReady, s
         <p className="mt-3 text-sm text-[var(--color-text-secondary)]">現在の大量保有開示は過去時点分析に表示していません。</p>
       ) : current?.kind === 'failure' ? (
         <div role="status" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-[var(--color-text-secondary)]" data-holder-state={state}>
-          <p>{state === 'REFRESHING' ? '最新の認定状態を確認しています…'
-            : current.state === 'STALE' ? '最新の認定データを待っています。30秒ごとに自動で再確認します。'
-              : current.state === 'NOT_CONFIGURED' ? '大口保有データはまだ設定されていません。設定後に再試行してください。'
-                : current.state === 'NO_DATA' ? '大口保有データはまだありません。時間をおいて再試行してください。'
-                  : '大口保有を読み込めませんでした。時間をおいて再試行してください。'}</p>
+          <p>{stockLargeHolderFailureMessage(state === 'REFRESHING' ? state : current.state)}</p>
           <button type="button" onClick={retry} disabled={state === 'REFRESHING'} className="inline-flex items-center gap-1.5 border border-[var(--border-subtle)] px-2.5 py-1 text-xs font-semibold text-[var(--color-text-primary)] hover:bg-slate-50 disabled:opacity-50">
             <RefreshCw size={12} className={state === 'REFRESHING' ? 'animate-spin' : undefined} aria-hidden="true" />再試行
           </button>
