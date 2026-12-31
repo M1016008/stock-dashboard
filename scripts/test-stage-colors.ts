@@ -122,7 +122,8 @@ for (const reason of reasons) assert.match(reason, /bg-\[var\(--color-surface-su
 // ⑤-31 シナリオは過去の値動きから作る数を出すので、決まり 3 の文を方向の帯の上に 1 つ置く
 assert.match(scenario, /import \{ HistoricalPriceNote \} from '@\/components\/ui\/HistoricalPriceNote'/)
 assert.equal(scenario.match(/<HistoricalPriceNote market=\{market\} \/>/g)?.length, 1)
-assert.match(scenario, /<div style=\{loadedStackStyle\}>\n\s+<HistoricalPriceNote market=\{market\} \/>\n\s+<DirectionSummaryPanel data=\{data\} \/>/)
+// S4d：日本株の新しい画面では方向の帯を出さない（showSummaryPanels）。決まり 3 の文はどちらでもチャートの上に残す
+assert.match(scenario, /<div style=\{loadedStackStyle\}>\n\s+<HistoricalPriceNote market=\{market\} \/>\n\s+\{showSummaryPanels && <DirectionSummaryPanel data=\{data\} \/>\}/)
 // A2 横ばいは決まりの灰色系（帯と凡例 #64748b、箱の見出し #334155）。「見直し」の線と「再計算」の注の橙は横ばいでないので見ない
 const part = (start: string, end: string) => {
   const from = scenario.indexOf(start)

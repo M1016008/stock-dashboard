@@ -3,24 +3,17 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { ScoreThresholdBar } from '@/components/stock/ScoreThresholdBar'
 import {
-  buildMaFieldInsight,
   EMPTY_MOMENTUM_SNAPSHOT,
   fmtScore,
   formatDelta,
   PHYSICAL_BOUNDARIES,
-  PHYSICAL_FORCE_THRESHOLD,
-  PHYSICAL_STRONG_PMS,
   physicalToneColor,
-  previousMomentumRow,
   scoreLevelLabel,
-  scoreTone,
   trendArrow,
   trendLabelFromDelta,
   trendText,
-  type MaFieldInsight,
   type TechnicalMomentumSnapshot,
 } from '@/components/stock/technical-view'
-import { selectPhysicalMomentumScoreRow } from '@/lib/stock-decision-summary'
 import { buildPhysicalMomentumView, buildPhysicalRawMetricView } from '@/lib/physical-momentum-view'
 import type { PhysicalMomentumApiRow, PhysicalMomentumResponse, PhysicalMomentumTimeframeView } from '@/components/stock/tabs/types'
 import { technicalMomentumSnapshotFromResponse, type StockTabLoad } from '@/components/stock/tabs/useStockTabData'
@@ -76,20 +69,11 @@ function PhysicalMomentumSection({
     padding: '10px 12px',
     marginBottom: '10px',
   }
-  const fieldInsight = latest ? buildMaFieldInsight(latest, previousMomentumRow(data)) : null
-  const scoreRow = latest && data
-    ? selectPhysicalMomentumScoreRow({
-      latest,
-      history: data.history ?? [],
-      latestScoredDate: data.latestScoredDate,
-      isScoreFresh: data.isScoreFresh,
-    }).scoreRow
-    : null
   const velocityMetric = buildPhysicalRawMetricView('velocity', latest?.velocity)
   const accelerationMetric = buildPhysicalRawMetricView('acceleration', latest?.acceleration)
   const forceMetric = buildPhysicalRawMetricView('force', latest?.force)
 
-  // 読み順: 運動状態(結論) → 時間軸比較 → PMS推移・内訳（観察プランは ML予測のタブ）
+  // 読み順: 時間軸比較 → PMS推移・内訳（運動状態と整合のまとめは要点、観察プランは ML予測のタブ）
   return (
     <section className="card p-3 sm:p-4" aria-labelledby="physical-momentum-title">
       <header className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
@@ -129,17 +113,6 @@ function PhysicalMomentumSection({
               </span>
             </div>
           )}
-          {!isMomentumCoverageSparse && (
-            <PhysicalStateSummary
-              scoreRow={scoreRow}
-              history={data?.history ?? []}
-              rank={data?.rank ?? null}
-              total={data?.totalRanked ?? 0}
-              trend={data?.trend ?? null}
-              field={fieldInsight}
-            />
-          )}
-
           <PhysicalTimeframeConclusionPanel views={data?.timeframeViews ?? []} />
 
           <PhysicalMomentumSparkline
@@ -151,9 +124,9 @@ function PhysicalMomentumSection({
                   <span className="text-[11px] font-medium text-[var(--color-text-tertiary)]">日足の生の運動量(市場内の強弱はPMS/PFS/PES)</span>
                 </div>
                 <div className="divide-y divide-[var(--color-border-soft)]">
-                  <PhysicalBreakdown label={velocityMetric.label} help={velocityMetric.detail} value={velocityMetric.value} tone={latest.velocity} />
-                  <PhysicalBreakdown label={accelerationMetric.label} help={accelerationMetric.detail} value={accelerationMetric.value} tone={latest.acceleration} />
-                  <PhysicalBreakdown label={forceMetric.label} help={forceMetric.detail} value={forceMetric.value} tone={latest.force} />
+                  <PhysicalBreakdown label={velocityMetric.label} help={velocityMetric.detail} value={velocityMetric.value} tone={velocityMetric.tone === 'up' ? 1 : velocityMetric.tone === 'down' ? -1 : 0} />
+                  <PhysicalBreakdown label={accelerationMetric.label} help={accelerationMetric.detail} value={accelerationMetric.value} tone={accelerationMetric.tone === 'up' ? 1 : accelerationMetric.tone === 'down' ? -1 : 0} />
+                  <PhysicalBreakdown label={forceMetric.label} help={forceMetric.detail} value={forceMetric.value} tone={forceMetric.tone === 'up' ? 1 : forceMetric.tone === 'down' ? -1 : 0} />
                 </div>
               </div>
             )}
@@ -164,111 +137,13 @@ function PhysicalMomentumSection({
   )
 }
 
-/** 日足の結論 → 根拠 → 変化点 を3行で示す。数値はAPI値と既存の判定関数の出力のみ。 */
-function PhysicalStateSummary({
-  scoreRow,
-  history,
-  rank,
-  total,
-  trend,
-  field,
-}: {
-  scoreRow: PhysicalMomentumApiRow | null
-  history: PhysicalMomentumApiRow[]
-  rank: number | null
-  total: number
-  trend: PhysicalMomentumResponse['trend']
-  field: MaFieldInsight | null
-}) {
-  const view = buildPhysicalMomentumView({
-    pms: scoreRow?.physicalMomentumScore,
-    pfs: scoreRow?.physicalForceScore,
-    pes: scoreRow?.physicalEnergyScore,
-    trend,
-    rank,
-    total,
-    fieldLabel: field?.label,
-  })
-  const color = physicalToneColor(view.tone)
-  // PMS推移チャートの「20日変化」と同じ取り方(スコアのある行の20本前との差)
-  const scored = history.filter((row) => row.physicalMomentumScore != null && Number.isFinite(row.physicalMomentumScore))
-  const last = scored.at(-1)?.physicalMomentumScore ?? null
-  const before20 = scored.length >= 21 ? scored[scored.length - 21].physicalMomentumScore : null
-  const delta20 = last != null && before20 != null ? last - before20 : null
-  // 算出窓が違う2つの向き(APIの「直近の向き」と、スコアの20本前との差)が食い違うときは、どちらかを選ばず相反として並べる
-  const trendDisagrees = delta20 != null && ((trend === 'rising' && delta20 < 0) || (trend === 'falling' && delta20 > 0))
-  const details: Array<{ label: string; value: ReactNode; title?: string }> = [
-    ...(rank && total
-      ? [{ label: 'PMS 市場内', value: <>{rank.toLocaleString('ja-JP')}/{total.toLocaleString('ja-JP')}位</> }]
-      : []),
-    {
-      label: '直近の向き',
-      title: 'APIが判定するPMSの直近の向き',
-      value: <>{trendArrow(trend)} {trendText(trend)}</>,
-    },
-    ...(delta20 != null
-      ? [{
-        label: '20日変化',
-        title: 'PMSの20本前との差(PMS推移グラフと同じ取り方)',
-        value: <span style={{ color: scoreTone(delta20) }}>{formatDelta(delta20)}</span>,
-      }]
-      : []),
-  ]
-  return (
-    <section
-      className="mb-3 grid gap-x-5 gap-y-1.5 rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white px-3 py-2 md:grid-cols-[minmax(260px,1.3fr)_minmax(0,1fr)]"
-      aria-label="日足の運動状態"
-      data-physical-state
-    >
-      <div className="min-w-0">
-        <div className="text-[11px] font-bold text-[var(--color-text-tertiary)]">運動状態(日足・20営業日)</div>
-        <strong className="mt-0.5 block text-[15px] font-bold leading-tight [text-wrap:pretty]" style={{ color }}>{view.label}</strong>
-        <p className="m-0 mt-1 text-[12px] font-medium leading-5 text-[var(--color-text-secondary)] [text-wrap:pretty]">{view.summary}</p>
-      </div>
-      <dl className="m-0 flex min-w-0 flex-wrap content-start items-baseline gap-x-5 gap-y-1">
-        {details.map((item) => (
-          <div key={item.label} className="flex items-baseline gap-1.5" title={item.title}>
-            <dt className="text-[11px] font-medium text-[var(--color-text-tertiary)]">{item.label}</dt>
-            <dd className="m-0 font-mono text-[13px] font-bold tabular-nums text-[var(--color-text-primary)]">{item.value}</dd>
-          </div>
-        ))}
-        {trendDisagrees && (
-          <div className="flex items-baseline">
-            <dt className="sr-only">注意</dt>
-            <dd
-              className="m-0 border border-dashed border-[var(--color-text-secondary)] px-1 text-[11px] font-bold leading-4 text-[var(--color-text-primary)]"
-              title="直近の向き(API判定)と20日変化(20本前との差)は算出窓が異なり、向きが食い違っています"
-            >相反(窓が異なる)</dd>
-          </div>
-        )}
-      </dl>
-    </section>
-  )
-}
-
+/** 足ごとの表。まとめの言葉と ▲▼・強弱の数は要点（SmaKeyPoints の summarizeTimeframeAlignment） */
 function PhysicalTimeframeConclusionPanel({ views }: { views: PhysicalMomentumTimeframeView[] }) {
   if (views.length === 0) return null
-  const forceUp = views.filter((view) => (view.physicalForceScore ?? 0) >= PHYSICAL_FORCE_THRESHOLD).length
-  const forceDown = views.filter((view) => (view.physicalForceScore ?? 0) <= -PHYSICAL_FORCE_THRESHOLD).length
-  const strong = views.filter((view) => (view.physicalMomentumScore ?? 0) >= PHYSICAL_STRONG_PMS).length
-  const weak = views.filter((view) => (view.physicalMomentumScore ?? 0) <= -PHYSICAL_STRONG_PMS).length
-  const alignment = forceUp === views.length
-    ? 'すべての時間軸で上向き'
-    : forceDown === views.length
-      ? 'すべての時間軸で下向き'
-      : forceUp > 0 && forceDown > 0
-        ? '時間軸で向きが分かれる'
-        : forceUp > 0 || forceDown > 0
-          ? '一部の時間軸だけに向き'
-          : 'どの時間軸も向きは中立'
-
   return (
     <section className="mb-3 min-w-0 overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white" aria-labelledby="physical-timeframe-title">
       <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-[var(--color-border-soft)] px-3 py-2">
-        <h3 id="physical-timeframe-title" className="m-0 text-[12px] font-bold text-[var(--color-text-primary)]">時間軸の整合 <span className="font-medium text-[var(--color-text-secondary)]">{alignment}</span></h3>
-        <span className="font-mono text-[11px] font-medium text-[var(--color-text-tertiary)]">
-          方向PFS ▲{forceUp} ▼{forceDown} ・ 強さPMS 強{strong} 弱{weak} / {views.length}
-        </span>
+        <h3 id="physical-timeframe-title" className="m-0 text-[12px] font-bold text-[var(--color-text-primary)]">時間軸の整合 <span className="font-medium text-[var(--color-text-secondary)]">足ごと</span></h3>
       </header>
       <div className="hidden grid-cols-[6rem_minmax(8rem,1.2fr)_repeat(3,minmax(0,1fr))] gap-x-3 border-b border-[var(--color-border-soft)] px-3 py-1 text-[11px] font-bold text-[var(--color-text-tertiary)] sm:grid">
         <span>時間軸</span>
@@ -335,8 +210,15 @@ function PhysicalTimeframeConclusionCard({ view }: { view: PhysicalMomentumTimef
   )
 }
 
-function PhysicalBreakdown({ label, help, value, tone }: { label: string; help: string; value: string; tone?: number | null }) {
-  const color = tone == null || !Number.isFinite(tone) ? 'var(--text-primary)' : tone >= 0 ? 'var(--price-up)' : 'var(--price-down)'
+/** 上＝赤・下＝青。上でも下でもない（0・横ばい・変化が小さい・市場平均付近）は普通の字の色（オーナー 12/30） */
+function directionColor(direction: number | null | undefined): string {
+  if (direction == null || !Number.isFinite(direction) || direction === 0) return 'var(--color-text-primary)'
+  return direction > 0 ? 'var(--price-up)' : 'var(--price-down)'
+}
+
+/** tone は判定の向き（1・−1・0）。内訳は値の符号ではなく、下の行に書いた判定（ほぼ横ばい・力の変化は小さい など）で色を付ける */
+function PhysicalBreakdown({ label, help, value, tone }: { label: string; help: string; value: string; tone: number }) {
+  const color = directionColor(tone)
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5">
       <span className="text-[12px] font-bold text-[var(--color-text-secondary)]">{label}</span>
@@ -433,6 +315,8 @@ function PhysicalMomentumSparkline({ history, breakdown }: { history: PhysicalMo
   const directionDelta = chart.delta20 ?? chart.delta60 ?? chart.deltaAll
   const trendLabel = trendLabelFromDelta(directionDelta)
   const latestTone = chart.latestScore >= 0 ? 'var(--price-up)' : 'var(--price-down)'
+  // 言葉（scoreLevelLabel）の色は言葉の向きで。±0.35 未満は「市場平均付近」
+  const levelColor = directionColor(Math.abs(chart.latestScore) >= 0.35 ? chart.latestScore : 0)
   const latestLabelX = chart.latestX > chart.width - 96 ? chart.latestX - 92 : chart.latestX + 8
   const latestLabelAnchor = chart.latestX > chart.width - 96 ? 'end' : 'start'
 
@@ -450,7 +334,7 @@ function PhysicalMomentumSparkline({ history, breakdown }: { history: PhysicalMo
       {sparse ? (
         <div style={physicalSparseTrendStyle}>
           <div style={physicalSparseTrendMainStyle}>
-            <strong style={{ color: latestTone }}>{scoreLevelLabel(chart.latestScore)}</strong>
+            <strong style={{ color: levelColor }}>{scoreLevelLabel(chart.latestScore)}</strong>
             <span>
               PMS履歴が{chart.points.length}営業日分だけなので、推移チャートとしてはまだ弱いです。
               最新値と直近変化を中心に見てください。
@@ -551,13 +435,13 @@ function PhysicalMomentumSparkline({ history, breakdown }: { history: PhysicalMo
       </div>
       </div>
       <div className="min-w-0 space-y-2">
-        {/* 最新値はグラフ末尾の数値、20日変化は運動状態の行にあるため、ここには推移だけを置く */}
+        {/* 最新値はグラフ末尾の数値、20日変化は要点（運動状態）にあるため、ここには推移だけを置く */}
         <dl className="m-0 divide-y divide-[var(--color-border-soft)] border-y border-[var(--color-border-soft)]">
           <PhysicalTrendChip label="全期間" value={formatDelta(chart.deltaAll)} tone={chart.deltaAll} />
           <PhysicalTrendChip
             label="直近方向"
             value={trendLabel}
-            tone={directionDelta}
+            tone={trendLabel === '改善' ? 1 : trendLabel === '悪化' ? -1 : 0}
             note={`${chart.delta20 != null ? '20日変化' : chart.delta60 != null ? '60日変化' : '全期間'}が±0.35を超えるかで判定`}
           />
         </dl>
@@ -569,7 +453,7 @@ function PhysicalMomentumSparkline({ history, breakdown }: { history: PhysicalMo
 }
 
 function PhysicalTrendChip({ label, value, tone, note }: { label: string; value: string; tone: number | null | undefined; note?: string }) {
-  const color = tone == null || !Number.isFinite(tone) ? 'var(--text-primary)' : tone >= 0 ? 'var(--price-up)' : 'var(--price-down)'
+  const color = directionColor(tone)
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 py-1.5" title={note}>
       <dt className="text-[12px] font-bold text-[var(--color-text-secondary)]">{label}</dt>
@@ -672,4 +556,4 @@ const summaryEmptyStyle: CSSProperties = {
   fontSize: '11px',
 }
 
-export { PhysicalMomentumSection }
+export { PhysicalMomentumSection, PhysicalMomentumSparkline, PhysicalBreakdown }

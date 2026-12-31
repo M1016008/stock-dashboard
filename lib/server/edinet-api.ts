@@ -172,9 +172,11 @@ export function tickerFromEdinetSecurityCode(secCode?: string | null): string | 
   return value.endsWith('0') ? value.slice(0, -1) : value
 }
 
+// withdrawalStatus (取下区分, EDINET API spec v2, 3-1 書類一覧API, item 32): '1' is a withdrawal notice (取下書), '2' a
+// withdrawn filing, '0' any other. The spec's daily update also empties a withdrawn filing's codes, so '2' is a guard.
 export function isAnnualSecuritiesReport(document: EdinetDocumentIndexRow): boolean {
   return ['120', '130'].includes(document.docTypeCode ?? '')
-    && document.withdrawalStatus !== '1'
+    && !['1', '2'].includes(document.withdrawalStatus ?? '')
     && document.xbrlFlag === '1'
     && tickerFromEdinetSecurityCode(document.secCode) != null
 }

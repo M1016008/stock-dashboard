@@ -150,10 +150,13 @@ export function StockMovePeriods({
   ticker,
   market = 'JP',
   analysisDate = null,
+  onCount,
 }: {
   ticker: string
   market?: 'JP' | 'US'
   analysisDate?: string | null
+  /** 上昇・下落の局面の数（日本株のシナリオのタブの要点へ。読み込み中は null） */
+  onCount?: (count: { up: number; down: number } | null) => void
 }) {
   const [moves, setMoves] = useState<Move[]>([])
   const [openKey, setOpenKey] = useState('')
@@ -175,6 +178,13 @@ export function StockMovePeriods({
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [analysisDate, ticker, market])
+
+  useEffect(() => {
+    onCount?.(loading ? null : {
+      up: moves.filter((move) => move.direction === 'up').length,
+      down: moves.filter((move) => move.direction === 'down').length,
+    })
+  }, [loading, moves, onCount])
 
   if (loading) {
     return <div className="card stock-move-card">過去の上昇・下落局面を読込中...</div>
