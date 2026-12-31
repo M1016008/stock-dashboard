@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
-import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_INK, TRANSITION_DIRECTION_COLORS } from '../lib/stage-colors'
+import { STAGE_BG_COLORS, STAGE_BORDER_COLORS, STAGE_CHIP_COLORS, STAGE_INK, TRANSITION_DIRECTION_COLORS } from '../lib/stage-colors'
 
 const css = fs.readFileSync('app/globals.css', 'utf8')
 const token = (name: string) => {
@@ -12,11 +12,13 @@ const token = (name: string) => {
   return match[1].toLowerCase()
 }
 
-// 決まりの値（design-3screens の design-rules.md と見本の SC）
+// チップ・帯・凡例は案 D、線・枠は案 E（オーナー 12/31、⑤の 06-look-colors-for-3.md）
 const CHIP: Record<number, [string, string]> = {
-  1: ['#c62828', '#ffffff'], 2: ['#f6d0a8', '#5a3410'], 3: ['#a9c9ee', '#0d2f66'],
-  4: ['#1565c0', '#ffffff'], 5: ['#c9d1db', '#2b3542'], 6: ['#f29a9a', '#5c1010'],
+  1: ['#c24a42', '#ffffff'], 2: ['#f4d3a6', '#5a3410'], 3: ['#aecbea', '#0d2f66'],
+  4: ['#2f6db0', '#ffffff'], 5: ['#cdd4dd', '#2b3542'], 6: ['#f2b0b4', '#5c1010'],
 }
+const LINE: Record<number, string> = { 1: '#c24a42', 2: '#a98521', 3: '#4e92b4', 4: '#2f6db0', 5: '#707070', 6: '#be6390' }
+// ごく薄い地（STAGE_BG_COLORS）と STAGE_INK は変えない。前の濃い色から作った値のまま
 const STRONG: Record<number, [number, number, number]> = {
   1: [198, 40, 40], 2: [214, 120, 30], 3: [60, 130, 205], 4: [21, 101, 192], 5: [96, 112, 134], 6: [214, 80, 100],
 }
@@ -43,11 +45,12 @@ for (const stage of [1, 2, 3, 4, 5, 6]) {
   assert.equal(token(`color-stage-${stage}-text`), chipText, `チップの字 ${stage}`)
   assert.ok(contrast(chipBg, chipText) >= 4.5, `チップ ${stage} の字が薄い`)
 
-  const strong = hex(STRONG[stage])
-  assert.equal(token(`stage-${stage}`), strong, `--stage-${stage}`)
+  assert.deepEqual([STAGE_CHIP_COLORS[stage].bg.toLowerCase(), STAGE_CHIP_COLORS[stage].text.toLowerCase()], [chipBg, chipText], `STAGE_CHIP_COLORS ${stage}`)
+  assert.equal(token(`stage-${stage}`), LINE[stage], `--stage-${stage}`)
   // 後ろに透明度の 2 桁を足す所があるので #RRGGBB のまま
   for (const map of [STAGE_BORDER_COLORS, STAGE_BG_COLORS, STAGE_INK]) assert.match(map[stage], /^#[0-9A-F]{6}$/)
-  assert.equal(STAGE_BORDER_COLORS[stage].toLowerCase(), strong)
+  assert.equal(STAGE_BORDER_COLORS[stage].toLowerCase(), LINE[stage])
+  assert.ok(contrast(LINE[stage], '#ffffff') >= 3, `線 ${stage} が白の上で薄い`)
   // 薄い色 = 濃い色を白に 16% 重ねた色
   assert.equal(STAGE_BG_COLORS[stage].toLowerCase(), hex(STRONG[stage].map((v) => 255 - 0.16 * (255 - v))))
   // 薄い色の上の字 = 1・4 は濃い色を 0.89 倍、ほかはチップの字
@@ -182,5 +185,25 @@ assert.match(header, /link\.active\n\s+\? 'border-\[var\(--color-brand-700\)\] t
 assert.match(fs.readFileSync('app/globals.css', 'utf8'), /--color-text-placeholder: #5f6b7a;/, '入力欄の「例」の字')
 assert.equal(header.match(/activeUniverse === 'nikkei225'\n\s+\? 'border-\[var\(--color-brand-700\)\] bg-white text-\[var\(--color-brand-700\)\]/g)?.length, 2, '日経225 の切り替え（広い・狭い）')
 assert.match(header, /itemActive\n\s+\? 'border-\[var\(--color-brand-700\)\] bg-\[var\(--color-surface-subtle\)\] text-\[var\(--color-brand-900\)\]'/, 'メニューの今の頁')
+
+// 字が乗る 5 か所は線の色を字や字の地に使わない（チップの地と字か STAGE_INK）
+const chart = fs.readFileSync('components/charts/CandlestickChart.tsx', 'utf8')
+assert.match(chart, /summaryBadgeStyle\(stageTone, \(summary\.stage != null && STAGE_INK\[summary\.stage\]\) \|\| stageTone\)/, '1 札の字')
+assert.match(chart, /background: STAGE_CHIP_COLORS\[stage\]\?\.bg[^\n]*\n\s+color: STAGE_CHIP_COLORS\[stage\]\?\.text/, '2 塗りと字')
+assert.match(fs.readFileSync('components/hex/HexStageMapView.tsx', 'utf8'), /color: STAGE_INK\[s\] \}\}>\{s\}/, '5 凡例の数字')
+const timeline = fs.readFileSync('components/stock/StageTimeline.tsx', 'utf8')
+assert.match(timeline, /background: run\.stage \? STAGE_CHIP_COLORS\[run\.stage\]\?\.bg[^\n]*\n\s+color: run\.stage \? STAGE_CHIP_COLORS\[run\.stage\]\?\.text/, '14 帯と字')
+assert.doesNotMatch(timeline, /font-bold text-white'/, '14 帯の字を白に決めない')
+assert.match(timeline, /background: STAGE_CHIP_COLORS\[stage\]\?\.bg,\n\s+color: STAGE_CHIP_COLORS\[stage\]\?\.text,/, '15 四角と字')
+// 帯の hover は少し暗くする（明るくすると 1 の白い字が 4.5 を割る）。CSS の brightness は色の値をそのまま掛ける
+assert.match(timeline, /cursor-pointer hover:brightness-95 /, '14 帯の hover')
+assert.match(timeline, /className="stage-none relative/, '14 帯の記録なしは斜線')
+for (const stage of [1, 2, 3, 4, 5, 6]) {
+  const dim = (value: string) => hex(rgbOf(value).map((v) => v * 0.95))
+  assert.ok(contrast(dim(STAGE_CHIP_COLORS[stage].bg), dim(STAGE_CHIP_COLORS[stage].text)) >= 4.5, `帯 ${stage} の hover の字が薄い`)
+}
+// 帯と凡例（13・16）はチップの地
+assert.match(fs.readFileSync('components/stock/DailyStageBand.tsx', 'utf8'), /fill=\{STAGE_CHIP_COLORS\[segment\.stage\]\?\.bg\}/, '13 日足の帯')
+assert.match(fs.readFileSync('components/stock/StockChartStagePanels.tsx', 'utf8'), /background: STAGE_CHIP_COLORS\[stage\]\.bg/, '16 帯の凡例')
 
 console.log('stage-colors tests passed')

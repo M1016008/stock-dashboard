@@ -74,12 +74,12 @@
   --color-text-on-brand:  #ffffff;
 
   /* === 6 ステージの数字チップ (決まり design-rules 12/26。旧 HEX-app 配色から 12/28 オーナー決定で替えた) === */
-  --color-stage-1-bg:   #c62828;  --color-stage-1-text: #ffffff;
-  --color-stage-2-bg:   #f6d0a8;  --color-stage-2-text: #5a3410;
-  --color-stage-3-bg:   #a9c9ee;  --color-stage-3-text: #0d2f66;
-  --color-stage-4-bg:   #1565c0;  --color-stage-4-text: #ffffff;
-  --color-stage-5-bg:   #c9d1db;  --color-stage-5-text: #2b3542;
-  --color-stage-6-bg:   #f29a9a;  --color-stage-6-text: #5c1010;
+  --color-stage-1-bg:   #c24a42;  --color-stage-1-text: #ffffff;
+  --color-stage-2-bg:   #f4d3a6;  --color-stage-2-text: #5a3410;
+  --color-stage-3-bg:   #aecbea;  --color-stage-3-text: #0d2f66;
+  --color-stage-4-bg:   #2f6db0;  --color-stage-4-text: #ffffff;
+  --color-stage-5-bg:   #cdd4dd;  --color-stage-5-text: #2b3542;
+  --color-stage-6-bg:   #f2b0b4;  --color-stage-6-text: #5c1010;
 
   /* === 角丸 (カードは最大 8px) === */
   --radius-card:  6px;
@@ -141,12 +141,13 @@
   --spacing-card-y: 14px;
 
   /* ステージの濃い色 (線・帯・字。決まりの「濃淡の帯の濃い色」) */
-  --stage-1: #c62828;
-  --stage-2: #d6781e;
-  --stage-3: #3c82cd;
-  --stage-4: #1565c0;
-  --stage-5: #607086;
-  --stage-6: #d65064;
+  --stage-1: #c24a42;
+  --stage-2: #a98521;
+  --stage-3: #4e92b4;
+  --stage-4: #2f6db0;
+  --stage-5: #707070;
+  --stage-6: #be6390;
+  --stage-none-line: #d5dbe3; /* 記録なし・未判定の斜線 */
 
   --font-display: var(--font-sans);
 
@@ -182,6 +183,12 @@
 
   --shadow-card:     none;
   --shadow-elevated: 0 14px 34px rgba(16,32,52,0.16);
+}
+
+/* 帯の「記録なし・未判定」：白い地に薄い斜線（ステージ 5 の灰色と見分ける、オーナー 12/31） */
+.stage-none {
+  background-color: #ffffff;
+  background-image: repeating-linear-gradient(135deg, transparent 0 3px, var(--stage-none-line) 3px 4px);
 }
 
 * { box-sizing: border-box; }

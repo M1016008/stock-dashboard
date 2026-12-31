@@ -3,15 +3,25 @@
 // lib/hex-stage.ts は定期処理からも読まれる（変えると軽い配置にならない）ので、色はここに分けた。
 // lib/hex-stage.ts に残る古い STAGE_BG_COLORS・STAGE_BORDER_COLORS は画面から読まない（試験で止める）。次の FULL の配置で消す。
 
-// 数字チップは globals.css の --color-stage-N-bg / -text。
-// 濃い色: 決まりの「濃淡の帯の濃い色」。線・帯・枠・字に使う。#RRGGBB（後ろに透明度の 2 桁を足す所がある）
+// 線・枠の色（案 E、中くらいの濃さ、オーナー 12/31）。白との比 3.4 以上なので字には使わない（字は STAGE_CHIP_COLORS か STAGE_INK）。
+// globals.css の --stage-N と同じ値。#RRGGBB（後ろに透明度の 2 桁を足す所がある）
 export const STAGE_BORDER_COLORS: Record<number, string> = {
-  1: '#C62828',
-  2: '#D6781E',
-  3: '#3C82CD',
-  4: '#1565C0',
-  5: '#607086',
-  6: '#D65064',
+  1: '#C24A42',
+  2: '#A98521',
+  3: '#4E92B4',
+  4: '#2F6DB0',
+  5: '#707070',
+  6: '#BE6390',
+}
+
+// チップ・帯・凡例の地と字（案 D、オーナー 12/31、字と地の比 4.5 以上）。globals.css の --color-stage-N-bg / -text と同じ値
+export const STAGE_CHIP_COLORS: Record<number, { bg: string; text: string }> = {
+  1: { bg: '#C24A42', text: '#FFFFFF' },
+  2: { bg: '#F4D3A6', text: '#5A3410' },
+  3: { bg: '#AECBEA', text: '#0D2F66' },
+  4: { bg: '#2F6DB0', text: '#FFFFFF' },
+  5: { bg: '#CDD4DD', text: '#2B3542' },
+  6: { bg: '#F2B0B4', text: '#5C1010' },
 }
 
 // 薄い色: 濃い色を白に 16% 重ねた色（決まりの濃淡の帯の薄い側）。濃い色の字・枠と組む背景
