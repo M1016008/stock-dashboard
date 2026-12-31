@@ -32,6 +32,7 @@ export interface RunContext {
   fetchRows: FetchRows
   log: (line: string) => void
   manualDir: string
+  heartbeat?: () => Promise<void> // 手で流すときのロックを延ばす（親のロックで動く夜の回は親が延ばす）
 }
 
 export const jstToday = (ms = Date.now()) => new Date(ms + 9 * 3_600_000).toISOString().slice(0, 10)
@@ -64,7 +65,7 @@ async function rebuild(context: RunContext, from: string | null, limit: number |
     warn(context, `${from} から ${days} 営業日の作り直しが残っています。日次の時間帯を外して --rebuild-from ${from} を流してください`)
     return
   }
-  const { statuses, complete } = await rebuildFrom(from, context.today, context.fetchRows, context.now())
+  const { statuses, complete } = await rebuildFrom(from, context.today, context.fetchRows, context.now(), context.heartbeat)
   context.log(`index-breakdown rebuilt from ${from}: ${[...statuses].map(([date, status]) => `${date} ${status}`).join(', ')}`)
   if (!complete) warn(context, `${from} からの作り直しが終わっていません（前の行は残した）。次の回で続けます`)
 }
@@ -168,6 +169,7 @@ async function main(argv: string[]): Promise<void> {
   const context: RunContext = {
     today: jstToday(), now: () => Math.floor(Date.now() / 1000), fetchImpl: fetch,
     fetchRows: memoRows(fetchJQuantsDailyBarsRawByDate), log: console.log, manualDir: MANUAL_DIR,
+    heartbeat: lock ? () => lock.heartbeat() : undefined,
   }
   try {
     if (argv.length === 0) await runDaily(context)

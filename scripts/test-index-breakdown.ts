@@ -310,8 +310,46 @@ async function dbChecks(): Promise<void> {
   assert.equal((await pendingRecentDates('2026-12-29')).includes('2026-12-28'), false)
   await execRun(`UPDATE index_constituent_daily SET price_status = 'no_base' WHERE date = '2026-12-28' AND ticker = ?`, [swapped[3]])
   assert.equal((await pendingRecentDates('2026-12-29')).includes('2026-12-28'), true)
-  assert.match(renderToStaticMarkup(await IndexBreakdownSection({ date: '2026-12-28' })), /前の日の株価が無い 1 銘柄を外して/)
+  assert.match(renderToStaticMarkup(await IndexBreakdownSection({ date: '2026-12-28' })), /前の日の株価が無い 1 銘柄を外して計算しています（直近 5 営業日のうちは/)
   await execRun(`UPDATE index_constituent_daily SET price_status = 'trade' WHERE date = '2026-12-28' AND ticker = ?`, [swapped[3]])
+
+  // 2 周目（Codex NKA-r2）
+  // P1-1: 途中で切った期間は元の終わりを保つ（外れていた間に銘柄が戻らない）。後の日が計算済みなら作り直しを頼む（P2-1）
+  const gap = swapped[7]
+  await execRun(`UPDATE index_constituent_periods SET valid_to = '2026-12-29' WHERE ticker = ? AND valid_to IS NULL`, [gap])
+  await execRun(`INSERT INTO index_constituent_periods (index_id, ticker, valid_from, price_factor, effective_factor, factor_basis, date_basis)
+    VALUES ('nk225', ?, '2027-01-05', 7, 7, 'csv', 'announcement_cli')`, [gap])
+  const gapRows28 = (await fakeJQuants({ d: 'default' }).fetchRows('d')).map((row) => (row.Code === `${gap}0` ? { ...row, AdjFactor: 0.5 } : row))
+  let beats = 0
+  await rebuildFrom('2026-12-28', '2026-12-28', fakeJQuants({ '2026-12-28': gapRows28 }).fetchRows, 3, async () => { beats += 1 })
+  assert.equal(beats, 1) // P1-4: 1 日ごとにロックを延ばす
+  assert.deepEqual((await execAll<{ valid_from: string; valid_to: string | null }>(`SELECT valid_from, valid_to FROM index_constituent_periods
+    WHERE ticker = ? ORDER BY valid_from`, [gap])).map((row) => `${row.valid_from}..${row.valid_to}`),
+  ['2026-12-25..2026-12-28', '2026-12-28..2026-12-29', '2027-01-05..null'])
+  assert.equal((await execGet<{ d: string }>(`SELECT data_as_of AS d FROM index_source_fetches WHERE source_kind = 'rebuild_request' AND status = 'pending_review'`))?.d, '2026-12-28')
+  await execRun(`UPDATE index_source_fetches SET status = 'success' WHERE source_kind = 'rebuild_request'`)
+  // P1-4: ロックを失えば（heartbeat が投げれば）、その日は書かない
+  const before28 = await execAll(`SELECT * FROM index_constituent_daily WHERE date = '2026-12-28' ORDER BY ticker`)
+  await assert.rejects(rebuildFrom('2026-12-28', '2026-12-28', fakeJQuants({ '2026-12-28': 'default' }).fetchRows, 4, async () => { throw new Error('update_lock_lost') }), /update_lock_lost/)
+  assert.deepEqual(await execAll(`SELECT * FROM index_constituent_daily WHERE date = '2026-12-28' ORDER BY ticker`), before28)
+  // P1-3: 1 日も計算できない作り直しは、済みにしない
+  await execRun(`INSERT INTO index_source_fetches (index_id, source_kind, requested_at, status, data_as_of) VALUES ('nk225', 'rebuild_request', 1, 'pending_review', '2027-01-04')`)
+  assert.equal((await rebuildFrom('2027-01-04', '2027-01-05', fakeJQuants({}).fetchRows, 5)).complete, false)
+  assert.equal((await execGet<{ s: string }>(`SELECT status AS s FROM index_source_fetches WHERE data_as_of = '2027-01-04'`))?.s, 'pending_review')
+  await execRun(`UPDATE index_source_fetches SET status = 'success' WHERE source_kind = 'rebuild_request'`)
+  // P1-2: 後で外した銘柄（閉じた期間）を、古い CSV の「足す」で戻さない
+  const olderMembersFile = path.join(manualDir, 'older-members.csv')
+  writeFileSync(olderMembersFile, factorCsv('2026-12-25', MEMBERS, (_ticker, index) => factorOf(index)))
+  await runManual(context('2026-12-29', fakeNikkei({}).fetchImpl, fakeJQuants({}).fetchRows, manualDir, []), ['--factors-file', olderMembersFile, '--effective-date', '2026-12-25'])
+  assert.equal(Number((await execGet<{ n: number }>(`SELECT COUNT(*) AS n FROM index_constituent_periods WHERE ticker = ? AND (valid_to IS NULL OR valid_to > '2026-12-28')`, [MEMBERS[0]]))?.n), 0)
+  // P2-3: 作り直しの警告は、取り込みの記録の件数に関係なく出る
+  for (let index = 0; index < 205; index += 1) await execRun(`INSERT INTO index_source_fetches (index_id, source_kind, requested_at, status) VALUES ('nk225', 'manual_official_csv', 9, 'success')`)
+  await execRun(`INSERT INTO index_source_fetches (index_id, source_kind, requested_at, status, data_as_of) VALUES ('nk225', 'rebuild_request', 1, 'pending_review', '2026-11-02')`)
+  for (let index = 0; index < 205; index += 1) await execRun(`INSERT INTO index_source_fetches (index_id, source_kind, requested_at, status) VALUES ('nk225', 'manual_official_csv', 9, 'success')`)
+  const many = await getIndexBreakdownSummary(null)
+  assert.ok(many.status === 'ok' && many.quality.rebuildPendingFrom === '2026-11-02')
+  await execRun(`UPDATE index_source_fetches SET status = 'success' WHERE source_kind = 'rebuild_request'`)
+  await execRun(`DELETE FROM index_source_fetches WHERE source_kind = 'manual_official_csv' AND requested_at = 9`)
 
   // 1 日 1 回の記録は 1 つの文で作る。同じ日の 2 回目は作らない、番号は作った行のもの（Codex NKA-r1 の 1）
   const first = await startFetchRecord('daily_close_csv', null, Math.floor(Date.parse('2027-01-04T21:10:00+09:00') / 1000), '2027-01-04')

@@ -98,6 +98,8 @@ export async function getIndexBreakdownSummary(date: string | null): Promise<Ind
     `SELECT source_kind, status, requested_at, data_as_of, error FROM index_source_fetches WHERE index_id = ? ORDER BY id DESC LIMIT 200`, [ID])
   const factorsAsOf = fetches.find((row) => row.source_kind.includes('factor') && ['success', 'unchanged'].includes(row.status))?.data_as_of ?? null
   const lastFactorFetch = fetches.find((row) => row.source_kind === 'factor_csv' || row.source_kind === 'manual_factor_csv' || row.source_kind === 'manual_effective_date')
+  const rebuildPendingFrom = (await execGet<{ d: string | null }>(`SELECT MIN(data_as_of) AS d FROM index_source_fetches
+    WHERE index_id = ? AND source_kind = 'rebuild_request' AND status = 'pending_review'`, [ID]))?.d ?? null
   const officialAsOf = (await execGet<{ date: string | null }>('SELECT MAX(date) AS date FROM index_official_daily WHERE index_id = ?', [ID]))?.date ?? null
   const stagesAsOf = (await execGet<{ date: string | null }>('SELECT MAX(date) AS date FROM daily_snapshots WHERE date <= ?', [day]))?.date ?? null
   const current = await stageCounts(day, tickers, sector33)
@@ -126,8 +128,7 @@ export async function getIndexBreakdownSummary(date: string | null): Promise<Ind
       fixedListDifference: listDifference(periods.map((row) => row.ticker)),
       // 要確認の係数の CSV（定期見直しの日でも分割でもない変更）。足す・外す銘柄は取り込みの記録の文から
       pendingReview: lastFactorFetch?.status === 'pending_review' ? (lastFactorFetch.error ?? '') : null,
-      rebuildPendingFrom: fetches.filter((row) => row.source_kind === 'rebuild_request' && row.status === 'pending_review')
-        .map((row) => row.data_as_of ?? '').sort()[0] ?? null,
+      rebuildPendingFrom, // 取り込みの記録の件数の上限とは別に読む
     },
     sources: {
       pricesAsOf: day, stagesAsOf, constituentsAsOf: periods.map((row) => row.valid_from).sort().at(-1) ?? null, factorsAsOf, officialAsOf,

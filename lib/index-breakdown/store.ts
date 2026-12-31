@@ -119,17 +119,21 @@ async function openPeriods(): Promise<PeriodRow[]> {
  */
 function switchPeriodStatements(ticker: string, from: string, factor: number | null, factorBasis: string, dateBasis: string,
   name: string | null, fetchId: number | null, note: string | null): Statement[] {
-  const next = `(SELECT MIN(valid_from) FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from > ?)`
+  // 新しい期間の終わり = 「from を含む期間の元の終わり」と「from より後に始まる期間の始まり」の早いほう（無ければ空）。
+  // 切る前に入れるので、元の終わりが読める（SQLite の MIN は NULL を飛ばす）。
+  const end = `(SELECT MIN(boundary) FROM (
+      SELECT valid_to AS boundary FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from < ? AND valid_to > ?
+      UNION ALL SELECT valid_from FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from > ?))`
   const statements: Statement[] = [
     { sql: 'DELETE FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from = ?', args: [ID, ticker, from] },
-    { sql: `UPDATE index_constituent_periods SET valid_to = ? WHERE index_id = ? AND ticker = ? AND valid_from < ?
-      AND (valid_to IS NULL OR valid_to > ?)`, args: [from, ID, ticker, from, from] },
   ]
   if (factor !== null) {
     statements.push({ sql: `INSERT INTO index_constituent_periods (index_id, ticker, valid_from, valid_to, price_factor, cap_ratio,
-      effective_factor, factor_basis, date_basis, source_name, source_fetch_id, note) VALUES (?, ?, ?, ${next}, ?, NULL, ?, ?, ?, ?, ?, ?)`,
-    args: [ID, ticker, from, ID, ticker, from, factor, factor, factorBasis, dateBasis, name, fetchId, note] })
+      effective_factor, factor_basis, date_basis, source_name, source_fetch_id, note) VALUES (?, ?, ?, ${end}, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+    args: [ID, ticker, from, ID, ticker, from, from, ID, ticker, from, factor, factor, factorBasis, dateBasis, name, fetchId, note] })
   }
+  statements.push({ sql: `UPDATE index_constituent_periods SET valid_to = ? WHERE index_id = ? AND ticker = ? AND valid_from < ?
+    AND (valid_to IS NULL OR valid_to > ?)`, args: [from, ID, ticker, from, from] })
   return statements
 }
 
@@ -176,10 +180,13 @@ export async function importFactors(table: FactorTable, fetchId: number, end: Fe
   }
 
   // 今の期間が CSV の対象日付より後に始まる銘柄（後の分割の仮の係数・後で確定した変更）は、古い CSV と比べない
-  const tooOld = new Set(current.filter((row) => row.valid_from > table.asOf).map((row) => row.ticker))
+  // 外した後・足した後の銘柄（閉じた期間を含め、対象日付より後に区切りがある銘柄）も同じ。古い CSV で後の区切りを取り消さない
+  const tooOld = new Set((await execAll<{ ticker: string }>(`SELECT DISTINCT ticker FROM index_constituent_periods WHERE index_id = ?
+    AND (valid_from > ? OR valid_to > ?)`, [ID, table.asOf, table.asOf])).map((row) => row.ticker))
   change.factorChanged = change.factorChanged.filter((ticker) => !tooOld.has(ticker))
   change.removed = change.removed.filter((ticker) => !tooOld.has(ticker))
-  Object.assign(result, { factorChanged: change.factorChanged, removed: change.removed })
+  change.added = change.added.filter((ticker) => !tooOld.has(ticker))
+  Object.assign(result, { factorChanged: change.factorChanged, removed: change.removed, added: change.added })
   const provisional = new Map(current.filter((row) => row.factor_basis === 'split_provisional' && !tooOld.has(row.ticker)).map((row) => [row.ticker, row]))
   for (const [ticker, row] of provisional) {
     if (!table.factors.has(ticker)) continue
@@ -263,6 +270,7 @@ export async function computeAndStoreDay(date: string, fetchRows: FetchRows, now
 
   const statements: Statement[] = []
   const factors = new Map<string, number>()
+  const laterStored = await execGet<{ n: number }>('SELECT COUNT(*) AS n FROM index_constituent_daily WHERE index_id = ? AND date > ?', [ID, date])
   for (const period of periods) {
     const adjustment = today.get(period.ticker)?.adjFactor
     let factor = Number(period.effective_factor)
@@ -270,6 +278,10 @@ export async function computeAndStoreDay(date: string, fetchRows: FetchRows, now
       factor /= adjustment
       statements.push(...switchPeriodStatements(period.ticker, date, factor, 'split_provisional', 'split_ex_date', period.source_name, null,
         `前の係数 ÷ AdjFactor ${adjustment}`))
+      // 後の日がもう計算済みなら（遅れて分割が分かった）、その日からの作り直しを同じ取引で頼む
+      if (Number(laterStored?.n) > 0 && !statements.some((item) => item.sql.includes("'rebuild_request'"))) {
+        statements.push(rebuildRequestStatement(date, nowSeconds))
+      }
     }
     factors.set(period.ticker, factor)
   }
@@ -308,16 +320,20 @@ export async function pendingRecentDates(today: string, count = 5): Promise<stri
  * from から today まで作り直す。計算できない日も、前の行は消さない（失敗しても前の値を残す決まり）。
  * 全部の日が計算できた（まだ J-Quants の行が無い新しい端の日を除く）ときだけ、作り直しの頼みを済みにする。
  */
-export async function rebuildFrom(from: string, today: string, fetchRows: FetchRows, nowSeconds: number):
-  Promise<{ statuses: Map<string, DayStatus>; complete: boolean }> {
+export async function rebuildFrom(from: string, today: string, fetchRows: FetchRows, nowSeconds: number,
+  heartbeat: () => Promise<void> = async () => {}): Promise<{ statuses: Map<string, DayStatus>; complete: boolean }> {
   const statuses = new Map<string, DayStatus>()
-  for (const date of getJpTradingDates(from, today)) statuses.set(date, await computeAndStoreDay(date, fetchRows, nowSeconds))
+  for (const date of getJpTradingDates(from, today)) {
+    await heartbeat() // 長い作り直しでもロックを延ばす。ロックを失えば投げて、以後は書かない
+    statuses.set(date, await computeAndStoreDay(date, fetchRows, nowSeconds))
+  }
   // 新しい端の「まだ」の日は、前の行が無いときだけ済みに数える（前の行が残る日は、古い期間の値なので作り直しを続ける）
   const stored = new Set((await execAll<{ date: string }>('SELECT DISTINCT date FROM index_constituent_daily WHERE index_id = ? AND date >= ?',
     [ID, from])).map((row) => row.date))
   const entries = [...statuses]
   while (entries.length > 0 && ['not_yet', 'no_previous_official'].includes(entries.at(-1)![1]) && !stored.has(entries.at(-1)![0])) entries.pop()
-  const complete = entries.every(([, status]) => status === 'computed' || status === 'no_periods')
+  const complete = entries.some(([, status]) => status === 'computed') // 1 日も計算できなければ、頼みは残す
+    && entries.every(([, status]) => status === 'computed' || status === 'no_periods')
   if (complete) await finishRebuildRequests(from, nowSeconds)
   return { statuses, complete }
 }
