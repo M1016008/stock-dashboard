@@ -188,10 +188,11 @@ function MarketSwitch({ links }: { links: readonly MarketSwitchLink[] }) {
   )
 }
 
+// 2 段目のアイコンはスマホの幅だけ。PC の幅（sm 以上、字が全部出る幅）では字だけ（見本 06）
 function NavIcon({ icon: Icon, active }: { icon: LucideIcon; active: boolean }) {
   return (
     <span
-      className={`inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center ${
+      className={`inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center sm:hidden ${
         active ? 'text-[var(--color-brand-700)]' : 'text-[var(--color-text-tertiary)]'
       }`}
     >
