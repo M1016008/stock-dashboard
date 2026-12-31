@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import type { TwoYearCandle } from '../lib/two-year-candles'
-import { buildTwoYearOverlayBoxes, estimateBarsAhead, twoYearTickLabel } from '../lib/two-year-overlay'
+import { buildTwoYearOverlayBoxes, estimateBarsAhead, twoYearRangeAutoscale, twoYearTickLabel } from '../lib/two-year-overlay'
 
 const candle = (startYear: number, open: number, close: number, status: TwoYearCandle['status'] = 'confirmed'): TwoYearCandle => ({
   date: `${startYear + 1}-12-30`,
@@ -38,6 +38,14 @@ assert.equal(overlay[2].midLogical, (overlay[2].fromLogical + overlay[2].toLogic
 const ended = buildTwoYearOverlayBoxes([candle(2026, 100, 110, 'incomplete')], months, 'overlay')
 assert.deepEqual([ended[0].toLogical, ended[0].label], [47.5, '2026〜2027（不完全）'])
 
+// 高値・安値の枠：見えている範囲にかかる箱の高値・安値を価格の軸に入れる（境目にかかる箱も入る）
+assert.deepEqual(twoYearRangeAutoscale(overlay, 40, 47), { priceRange: { minValue: overlay[2].low, maxValue: overlay[2].high } })
+assert.deepEqual(twoYearRangeAutoscale(overlay, 30, 40), {
+  priceRange: { minValue: Math.min(overlay[1].low, overlay[2].low), maxValue: Math.max(overlay[1].high, overlay[2].high) },
+})
+assert.equal(twoYearRangeAutoscale(overlay, 200, 300), null)
+assert.equal(twoYearRangeAutoscale([], 0, 10), null)
+
 // 足が 1 本も入らない期間（データより前）は出さない。足が無ければ空
 assert.equal(buildTwoYearOverlayBoxes([candle(2010, 1, 2)], months, 'overlay').length, 0)
 assert.deepEqual(buildTwoYearOverlayBoxes(candles, [], 'overlay'), [])
@@ -65,5 +73,7 @@ assert.match(primitive, /zOrder: \(\) => 'bottom'/)
 assert.match(chart, /!\['2Y', '3Y', '5Y'\]\.includes\(effectiveInterval\)/)
 assert.match(chart, /CANDLE_HIDDEN, priceLineColor: '#475569'/)
 assert.match(primitive, /setLineDash\(\[4, 3\]\)/)
+// 枠が切なら価格の軸に何も足さない
+assert.match(primitive, /if \(!this\.options\.showRange\) return null/)
 
 console.log('two-year overlay tests passed')

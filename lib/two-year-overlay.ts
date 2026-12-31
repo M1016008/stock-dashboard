@@ -61,6 +61,22 @@ export function buildTwoYearOverlayBoxes(
   return boxes
 }
 
+/** 足の番号の範囲 [start, end] にかかる箱の高値・安値（無ければ null）。価格の軸に入れる */
+export function twoYearRangeAutoscale(
+  boxes: readonly TwoYearOverlayBox[],
+  start: number,
+  end: number,
+): { priceRange: { minValue: number; maxValue: number } } | null {
+  const visible = boxes.filter((box) => box.toLogical > start && box.fromLogical < end)
+  if (visible.length === 0) return null
+  return {
+    priceRange: {
+      minValue: Math.min(...visible.map((box) => box.low)),
+      maxValue: Math.max(...visible.map((box) => box.high)),
+    },
+  }
+}
+
 /** 最後の足から endDate までに来る足の数の見込み（最近の最大 60 本の平均の間隔で割る） */
 export function estimateBarsAhead(barDates: readonly string[], endDate: string): number {
   const lastDate = barDates.at(-1)

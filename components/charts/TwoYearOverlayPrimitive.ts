@@ -1,4 +1,5 @@
 import type {
+  AutoscaleInfo,
   IChartApi,
   IPrimitivePaneRenderer,
   IPrimitivePaneView,
@@ -9,7 +10,7 @@ import type {
   SeriesType,
   Time,
 } from 'lightweight-charts'
-import type { TwoYearOverlayBox } from '@/lib/two-year-overlay'
+import { twoYearRangeAutoscale, type TwoYearOverlayBox } from '@/lib/two-year-overlay'
 
 interface MediaScope {
   context: CanvasRenderingContext2D
@@ -59,6 +60,15 @@ export class TwoYearOverlayPrimitive implements ISeriesPrimitive<Time> {
 
   paneViews(): readonly IPrimitivePaneView[] {
     return [this.view]
+  }
+
+  /**
+   * 高値・安値の枠を入れているときだけ、見えている足の範囲にかかる箱の高値・安値を価格の軸に入れる
+   * （軸が広がる）。枠が切なら何も足さない（今の自動の範囲のまま）。
+   */
+  autoscaleInfo(startTimePoint: Logical, endTimePoint: Logical): AutoscaleInfo | null {
+    if (!this.options.showRange) return null
+    return twoYearRangeAutoscale(this.boxes, startTimePoint, endTimePoint)
   }
 
   setOptions(options: Partial<TwoYearOverlayOptions>): void {
