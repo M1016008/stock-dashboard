@@ -123,30 +123,29 @@ assert.match(signalDisclosure, /<ConditionList conditions=\{shortTerm\.condition
   for (const text of ['短期チェック：根拠と条件', '変わる条件', '見方が変わる条件', '短期と中期']) assert.ok(part.includes(text), text)
   // 3 つの値がどれも無い時は「中立」と言わず「—」と理由（Codex・見直し 12/30）
   assert.equal(view.noInputs, true)
-  assert.equal(mlKeyPoints(view, null)[1].reason, '6ステージ・Physical Momentum・近い銘柄の値をどれも読めなかった')
+  assert.equal(mlKeyPoints(view, null)[0].reason, '6ステージ・Physical Momentum・近い銘柄の値をどれも読めなかった')
   const points = html(mlKeyPoints({ ...view, noInputs: false }, null))
   assert.ok(points.includes(`<dd class="m-0 text-[15px] font-bold text-[var(--color-text-primary)]">${view.decision.label}</dd>`), '短期チェックの判定は要点')
   assert.ok(points.includes('決まりの点（学習したモデルではない）'))
   const loadingView = buildShortTermView({ quote: null, physicalRead: { ...idle, loading: true }, similarsRead: idle, latestStage: null, stageLoading: false })
-  assert.equal(mlKeyPoints(loadingView, null)[1].reason, '読み込み中')
+  assert.equal(mlKeyPoints(loadingView, null)[0].reason, '読み込み中')
 }
 
-// 要点：次の 6 ステージはいつも「—」、観察プランの的中率などは「—」と理由、値動きの近い銘柄は部品が読んだ値
+// 要点：次の 6 ステージは上の見通しに出すので要点に無い（オーナー 1/1）、観察プランの的中率などは「—」と理由、値動きの近い銘柄は部品が読んだ値
 {
   const idle = { loading: false, data: null, error: '' }
   const view = buildShortTermView({ quote: null, physicalRead: idle, similarsRead: idle, latestStage: null, stageLoading: false })
   const base: StockMlSummary = { featureDate: '2026-11-10', modelDate: '2026-11-08', unavailable: null, reading: '類似形状は上方向寄り', up: 6, down: 2, reference: 16, similarCount: 24, topSimilarity: 0.91 }
   const ready = mlKeyPoints(view, base)
-  assert.deepEqual(ready.map((item) => item.label), ['次の 6 ステージ', '短期チェック', '値動きの近い銘柄', '観察プランの的中率・基準率・Lift'])
-  assert.deepEqual([ready[0].value, ready[0].reason], [null, '次の 6 ステージの見込みは準備中'])
-  assert.deepEqual([ready[3].value, ready[3].reason], [null, `${HIDDEN}（「信頼」「統計」の印も同じ）`])
-  assert.equal(ready[2].value, '類似形状は上方向寄り')
-  assert.equal(ready[2].sub, '上昇寄り 6・下落寄り 2・参考類似 16（類似候補 24 件・最高 91%）')
+  assert.deepEqual(ready.map((item) => item.label), ['短期チェック', '値動きの近い銘柄', '観察プランの的中率・基準率・Lift'])
+  assert.deepEqual([ready[2].value, ready[2].reason], [null, `${HIDDEN}（「信頼」「統計」の印も同じ）`])
+  assert.equal(ready[1].value, '類似形状は上方向寄り')
+  assert.equal(ready[1].sub, '上昇寄り 6・下落寄り 2・参考類似 16（類似候補 24 件・最高 91%）')
   const rendered = html(ready)
-  assert.ok(rendered.includes('次の 6 ステージの見込みは準備中') && rendered.includes('—'))
-  assert.equal(mlKeyPoints(view, null)[2].reason, '読み込み中')
-  assert.equal(mlKeyPoints(view, { ...base, reading: null, up: 0, down: 0 })[2].reason, '該当する銘柄はありません(特徴量が未生成、または十分に近いMA形状がないため)')
-  assert.equal(mlKeyPoints(view, { ...base, unavailable: '当時利用可能なモデルなし' })[2].reason, '当時利用可能なモデルなし')
+  assert.ok(!rendered.includes('次の 6 ステージ') && rendered.includes('—'))
+  assert.equal(mlKeyPoints(view, null)[1].reason, '読み込み中')
+  assert.equal(mlKeyPoints(view, { ...base, reading: null, up: 0, down: 0 })[1].reason, '該当する銘柄はありません(特徴量が未生成、または十分に近いMA形状がないため)')
+  assert.equal(mlKeyPoints(view, { ...base, unavailable: '当時利用可能なモデルなし' })[1].reason, '当時利用可能なモデルなし')
 }
 
 // 観察プラン：/api/stock-physical-plan は ML予測のタブだけが 1 回読む。的中率・基準率・Lift と「信頼」は出さない
