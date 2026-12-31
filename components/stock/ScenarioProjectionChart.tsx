@@ -124,7 +124,7 @@ interface ScenarioProjectionChartProps {
   showActual?: boolean
   market?: MarketCode
   onUseLatest?: () => void
-  /** 方向の割合と「過去検証（保存値）」の欄を出すか。日本株のシナリオのタブは false（要点へ。ATR は図の下の 1 行。オーナー B5）。米国株は今のまま */
+  /** 方向の割合と「過去検証（保存値）」の欄を出すか。日本株のシナリオのタブは false（要点へ。ATR は図の下の 1 行。オーナー B5。AI の説明文も頼まない、オーナー 12/31）。米国株は今のまま */
   showSummaryPanels?: boolean
   /** 選んだ期間の方向の割合と検証日（タブの要点へ） */
   onDirectionSummary?: (summary: ScenarioDirectionSummary) => void
@@ -451,6 +451,8 @@ export function ScenarioProjectionChart({
     })
     if (requestDate) params.set('date', requestDate)
     if (requestDate && showActual) params.set('actual', '1')
+    // 日本株の新しい画面は説明文をどこにも出さない（メモも決まった一文）ので、AI に頼まない（オーナー 12/31）
+    if (!showSummaryPanels) params.set('llm', '0')
     if (!requestDate || isManualRefresh) params.set('_ts', String(Date.now()))
     fetch(`/api/stock-scenario-projections/${encodeURIComponent(ticker)}?${params.toString()}`, { cache: 'no-store' })
       .then((res) => res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`)))
@@ -472,7 +474,7 @@ export function ScenarioProjectionChart({
         if (!cancelled) setLoading(false)
       })
     return () => { cancelled = true }
-  }, [ticker, activeTab, analysisDate, showActual, market, refreshNonce])
+  }, [ticker, activeTab, analysisDate, showActual, market, refreshNonce, showSummaryPanels])
 
   function regenerateLatest() {
     refreshSourceRef.current = 'manual'
