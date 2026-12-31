@@ -139,7 +139,8 @@ for (const width of [860, 1300, 304]) {
       const base = baseOf(period, statement)
       const { layout, spots, quiet } = screen(diagram, base, width)
       const where = `${width} ${row.docID} ${row.ticker} ${statement}`
-      if (width === 860) { checkLayout(screenOrder(diagram), layout, where); checkColors(diagram, where) }
+      checkLayout(screenOrder(diagram), layout, where)
+      if (width === 860) checkColors(diagram, where)
       count.diagrams += 1
       const bars = layout.nodes.map((placed) => ({ id: placed.node.id, box: [placed.x, placed.x + layout.nodeWidth, placed.y, placed.y + placed.height] as Box }))
       const curves = layout.links.map((band) => Array.from({ length: 201 }, (_, step) => {
@@ -168,6 +169,13 @@ for (const width of [860, 1300, 304]) {
         const own = bars.find((other) => other.id === id)!.box
         const nearer = bars.find((other) => other.id !== id && apart(box, other.box) < apart(box, own) - 0.5)
         if (nearer && !spot.leader) problems.push(`${where} ${id}: nearer to ${nearer.id}`)
+        // A thin line back crosses no other bar (Codex PRC2-r1).
+        const line = spot.leader
+        if (line) {
+          const crossed = bars.find((other) => other.id !== id && Array.from({ length: 101 }, (_, step) => [line[0] + (line[2] - line[0]) * step / 100, line[1] + (line[3] - line[1]) * step / 100])
+            .some(([px, py]) => px > other.box[0] && px < other.box[1] && py > other.box[2] && py < other.box[3]))
+          if (crossed) problems.push(`${where} ${id}: its line crosses ${crossed.id}`)
+        }
         drawn.push({ id, box })
       }
       for (const [index, one] of drawn.entries()) {
@@ -242,9 +250,9 @@ const of = (ticker: string, statement: Statement) => {
   assert.ok(deficit.node.opposite && Math.abs(deficit.y - (assets.y + assets.height)) < 1e-6)
   assert.equal(liabilities.y, assets.y)
   assert.ok(liabilities.height >= assets.height + deficit.height - 1e-6)
-  // Its name stays by it: a name or a circle within 60px of its bar.
+  // Its name stays by it: a name or a circle within 60px of its bar, or a thin line leads back.
   const spot = spots.get('total_equity')!
-  assert.ok(spot.kind !== 'listed' && apart(spot.box, [deficit.x, deficit.x + layout.nodeWidth, deficit.y, deficit.y + deficit.height]) < 60, JSON.stringify(spot))
+  assert.ok(spot.kind !== 'listed' && (spot.leader != null || apart(spot.box, [deficit.x, deficit.x + layout.nodeWidth, deficit.y, deficit.y + deficit.height]) < 60), JSON.stringify(spot))
   // 資本金など → 累積損失 stand under the liabilities, in the columns right of them (as in the mock).
   const [current, payables, stock, surplus, earnings] = ['current_liabilities', 'payables', 'capital_stock', 'capital_surplus', 'retained_earnings'].map((id) => at(layout, id))
   assert.deepEqual([stock.column, surplus.column, earnings.column], [current.column, current.column, payables.column])

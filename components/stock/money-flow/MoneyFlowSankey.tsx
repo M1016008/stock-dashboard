@@ -159,10 +159,16 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
               <rect x={placed.x - 6} y={placed.y - 4} width={nw + 12} height={placed.height + 8} fill="transparent" />
               <rect x={placed.x} y={placed.y} width={nw} height={placed.height} fill={fill(placed)} stroke={stroke(placed)}
                 strokeWidth={selected === placed.node.id ? CHOSEN.width : HATCH.barOutline} />
-              {text(placed)}
             </g>
           )
         })}
+        {/* Names and circles above every bar's wider press area, so pressing one picks its own item (Codex PRC2-r1). */}
+        {layout.nodes.map((placed) => (
+          <g key={`name-${placed.node.id}`} opacity={kept && !kept.has(placed.node.id) ? DIM.bar : 1} style={{ cursor: 'pointer' }}
+            onClick={() => choose(placed.node.id)}>
+            {text(placed)}
+          </g>
+        ))}
       </svg>
       {circled.length > 0 && (
         <div className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.small }}>

@@ -116,8 +116,17 @@ export function layoutSankey(diagram: Pick<DrawnDiagram, 'nodes' | 'links'>, opt
   const xs: number[] = []
   for (let at = 0; at < columns; at += 1) xs.push(at === 0 ? margin.left : xs[at - 1] + nodeWidth + (attached.has(at) ? 0 : step))
 
+  // A column of deductions only (自己株式 right of 利益剰余金) starts level with what gives to its first node.
+  const takersOf = (list: number[]) => list.length > 0 && list.every((index) => ins[index].length > 0 && ins[index].every((link) => links[link].deduction))
+  // Room for a name: never on the balance sheet's two sides (they stand against each other, Codex PRC2-r1), nor above
+  // the first node of a column set level with another.
+  const roomAt = (at: number, place: number) => {
+    const index = members[at][place]
+    if (tight.has(index)) return 0
+    return place > 0 || !((attached.has(at) && at > 0) || takersOf(members[at])) ? room(index) : 0
+  }
   const tallest = options.height - margin.top - margin.bottom
-  const spaces = members.map((list) => list.slice(1).reduce((sum, index, at) => sum + space(list[at], index), 0) + list.reduce((sum, index) => sum + room(index), 0))
+  const spaces = members.map((list, at) => list.slice(1).reduce((sum, index, place) => sum + space(list[place], index), 0) + list.reduce((sum, _, place) => sum + roomAt(at, place), 0))
   const sums = members.map((list) => list.reduce((sum, index) => sum + nodes[index].flow, 0))
   const scale = Math.min(...sums.map((sum, at) => (sum > 0 ? Math.max(tallest - spaces[at], tallest / 3) / sum : Infinity)))
   if (!Number.isFinite(scale) || scale <= 0) return null
@@ -127,9 +136,8 @@ export function layoutSankey(diagram: Pick<DrawnDiagram, 'nodes' | 'links'>, opt
     const list = members[at]
     const total = list.reduce((sum, index) => sum + height[index], 0) + spaces[at]
     const anchor = attached.has(at) && at > 0 ? (members[at - 1].find((index) => tight.has(index) && list.some((other) => tight.has(other))) ?? members[at - 1][0]) : null
-    // A column of deductions only (自己株式 right of 利益剰余金) starts level with what gives to its first node. A column
-    // taller than the room starts at the top; the picture grows downward (its labels are not cut off above).
-    const takers = list.length > 0 && list.every((index) => ins[index].length > 0 && ins[index].every((link) => links[link].deduction))
+    // A column taller than the room starts at the top; the picture grows downward (its labels are not cut off above).
+    const takers = takersOf(list)
     // Not below the room, nor below what the columns before it reach (room given to names makes those taller).
     const reach = Math.max(margin.top + tallest, ...members.slice(0, at).flat().map((index) => y[index] + height[index]))
     const lowest = Math.max(margin.top, reach - total)
@@ -138,8 +146,7 @@ export function layoutSankey(diagram: Pick<DrawnDiagram, 'nodes' | 'links'>, opt
         : margin.top + Math.max(0, (tallest - total) / 2)
     list.forEach((index, place) => {
       if (place > 0) top += space(list[place - 1], index)
-      // Room for a name above the first node only in a column of its own (not one set level with another).
-      if (place > 0 || (anchor == null && !takers)) top += room(index)
+      top += roomAt(at, place)
       y[index] = top
       top += height[index]
     })
@@ -205,6 +212,19 @@ export type NameSpot =
   | { kind: 'circle'; box: Box; number: number; leader?: Box }
   | { kind: 'listed' }
 export const CIRCLE = 17
+/** Whether a line (x1, y1, x2, y2) meets a box (left, right, top, bottom): Liang–Barsky clipping. */
+function hits(line: Box, box: Box): boolean {
+  const [x1, y1, x2, y2] = line
+  let low = 0, high = 1
+  for (const [p, q] of [[x1 - x2, x1 - box[0]], [x2 - x1, box[1] - x1], [y1 - y2, y1 - box[2]], [y2 - y1, box[3] - y1]]) {
+    if (p === 0) { if (q < 0) return false; continue }
+    const t = q / p
+    if (p < 0) low = Math.max(low, t)
+    else high = Math.min(high, t)
+    if (low > high) return false
+  }
+  return true
+}
 /** How far apart two boxes are (0 when they touch or meet). */
 const apart = (a: Box, b: Box) => Math.hypot(Math.max(0, b[0] - a[1], a[0] - b[1]), Math.max(0, b[2] - a[3], a[2] - b[3]))
 export const nameHeight = (sizes: NameSizes, two: boolean) => (two ? sizes.nameFont + sizes.amountFont + 7 : sizes.smallFont + 5)
@@ -294,7 +314,10 @@ export function placeNames(layout: SankeyLayout, sizes: NameSizes, widthOf: (nod
     const nearest = (box: Box) => layout.nodes.every((other) => other === placed || apart(box, [other.x, other.x + nw, other.y, other.y + other.height]) >= apart(box, own))
     // First a place off the bands (the mock's rule); else a place over a band, the name on its white halo, before a
     // circle (owner 12/31: no more names off the diagram than #247's 447 of 10,385 at 860px; off the bands only, 2,039).
-    const fits = (candidate: Try) => candidate.leader != null || nearest(candidate.box)
+    // A thin line back crosses no other bar and no name placed before (Codex PRC2-r1: it would point to another).
+    const crossesNothing = (line: Box) => layout.nodes.every((other) => other === placed || !hits(line, [other.x - 0.5, other.x + nw + 0.5, other.y - 0.5, other.y + other.height + 0.5]))
+      && taken.every((box) => !hits(line, box))
+    const fits = (candidate: Try) => (candidate.leader != null ? crossesNothing(candidate.leader) : nearest(candidate.box))
     // Over a band, a name never reaches over or under another column's bar within 24px (owner 12/31, 4005 C/F at 390:
     // between two bars it reads as theirs); that one becomes a circle.
     const inLane = (box: Box) => layout.nodes.every((other) => other.column === placed.column || box[1] <= other.x || other.x + nw <= box[0]
@@ -312,14 +335,21 @@ export function placeNames(layout: SankeyLayout, sizes: NameSizes, widthOf: (nod
       near.push(circle(x + nw + 3, middle - CIRCLE / 2 + dy), circle(x - 3 - CIRCLE, middle - CIRCLE / 2 + dy))
     }
     near.push(circle(x + nw / 2 - CIRCLE / 2, y - 20), circle(x + nw / 2 - CIRCLE / 2, y + height + 3))
-    let spot = near.find(free)
+    const leaderOf = (spot: Box): Box | undefined => {
+      const centre: [number, number] = [(spot[0] + spot[1]) / 2, (spot[2] + spot[3]) / 2]
+      const touches = spot[0] <= x + nw + 4 && spot[1] >= x - 4 && spot[2] <= y + height + 4 && spot[3] >= y - 4 && nearest(spot)
+      const edge = centre[0] < x ? x - 1 : centre[0] > x + nw ? x + nw + 1 : x + nw / 2
+      return touches ? undefined : [edge, Math.max(y, Math.min(y + height, centre[1])), centre[0], centre[1]]
+    }
+    const usable = (spot: Box) => { if (!free(spot)) return false; const line = leaderOf(spot); return !line || crossesNothing(line) }
+    let spot = near.find(usable)
     if (!spot) {
       let best: { box: Box; far: number } | null = null
       for (let dx = -120; dx <= 120; dx += 4) {
         for (let dy = -120; dy <= 120; dy += 4) {
           const box = circle(x + nw / 2 - CIRCLE / 2 + dx, middle - CIRCLE / 2 + dy)
           const far = dx * dx + dy * dy
-          if ((!best || far < best.far) && free(box)) best = { box, far }
+          if ((!best || far < best.far) && usable(box)) best = { box, far }
         }
       }
       spot = best?.box
@@ -327,11 +357,7 @@ export function placeNames(layout: SankeyLayout, sizes: NameSizes, widthOf: (nod
     if (!spot) { spots.set(node.id, { kind: 'listed' }); continue }
     number += 1
     taken.push(spot)
-    const centre: [number, number] = [(spot[0] + spot[1]) / 2, (spot[2] + spot[3]) / 2]
-    const touches = spot[0] <= x + nw + 4 && spot[1] >= x - 4 && spot[2] <= y + height + 4 && spot[3] >= y - 4 && nearest(spot)
-    const edge = centre[0] < x ? x - 1 : centre[0] > x + nw ? x + nw + 1 : x + nw / 2
-    spots.set(node.id, { kind: 'circle', box: spot, number,
-      leader: touches ? undefined : [edge, Math.max(y, Math.min(y + height, centre[1])), centre[0], centre[1]] })
+    spots.set(node.id, { kind: 'circle', box: spot, number, leader: leaderOf(spot) })
   }
   return spots
 }
