@@ -12,7 +12,7 @@ export function MoneyFlowIndicators({ current, prior }: { current: TablePeriod; 
   const items = indicators(current, prior)
   // Owner 12/31: one reason for all six (another standard, no year before) is written once under the boxes.
   const reasons = new Set(items.map((item) => ('reason' in item.change ? item.change.reason : null)))
-  const shared = reasons.size === 1 && [...reasons][0] !== '前期と比べられない' ? [...reasons][0] : null
+  const shared = reasons.size === 1 ? [...reasons][0] : null
   return (
     <div className="space-y-2 px-4 sm:px-5">
       <dl className="grid grid-cols-2 gap-px border border-[var(--color-border-soft)] bg-[var(--color-border-soft)] sm:grid-cols-3 xl:grid-cols-6">
