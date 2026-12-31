@@ -1,0 +1,132 @@
+// lib/server/market-today.ts
+// 「日本株の今日の数」（計画 05 の M2）の読み出し。今ある表（daily_snapshots・ohlcv_daily・ticker_universe・historical_universe）
+// だけを読む。新しい表・書き込み・定期処理は無い。数え方は lib/market-today.ts。
+// 読む行：その日・前の日・21 営業日前の daily_snapshots（date の索引）と同じ日の終値（主キー）、前の 52 週の高値・安値（date の索引の範囲）。
+
+import { execAll } from '@/lib/db/client'
+import {
+  buildMarketToday,
+  MARKET_TODAY_MA_KEYS,
+  type MarketTodayExtremeRow,
+  type MarketTodayResult,
+  type MarketTodayRow,
+} from '@/lib/market-today'
+import { isStageDistributionExcluded, type TickerClassification } from '@/lib/stage-distribution'
+
+/** 21 営業日前（今日を 0 として 21 番目の日） */
+export const MARKET_TODAY_BASE_OFFSET = 21
+
+type SnapshotRow = {
+  ticker: string
+  close: number | null
+  ma_5: number | null; ma_25: number | null; ma_75: number | null; ma_150: number | null; ma_300: number | null
+  daily_a_stage: number | null; daily_b_stage: number | null; weekly_a_stage: number | null
+  weekly_b_stage: number | null; monthly_a_stage: number | null; monthly_b_stage: number | null
+}
+
+const STAGE_COLUMNS = ['daily_a_stage', 'daily_b_stage', 'weekly_a_stage', 'weekly_b_stage', 'monthly_a_stage', 'monthly_b_stage'] as const
+
+function stageCode(row: SnapshotRow): string | null {
+  const digits = STAGE_COLUMNS.map((column) => row[column])
+  return digits.every((value) => value != null && Number.isInteger(value) && value >= 1 && value <= 6) ? digits.join('') : null
+}
+
+async function loadClassifications(): Promise<Map<string, TickerClassification>> {
+  // 6 ステージの分布の作り方（scripts/batch-stage-distribution.ts）と同じ：ticker_universe を先に、無い銘柄は historical_universe
+  const rows = await execAll<{ ticker: string; sector33: string | null }>(`
+    WITH tickers AS (SELECT ticker FROM ticker_universe UNION SELECT ticker FROM historical_universe)
+    SELECT t.ticker AS ticker, COALESCE(tu.sector33_code, hu.sector33_code) AS sector33
+    FROM tickers AS t
+    LEFT JOIN ticker_universe AS tu ON tu.ticker = t.ticker
+    LEFT JOIN historical_universe AS hu ON hu.ticker = t.ticker
+  `)
+  return new Map(rows.map((row) => [row.ticker, { sector33: row.sector33, class60: null }]))
+}
+
+async function loadDay(date: string): Promise<SnapshotRow[]> {
+  return execAll<SnapshotRow>(
+    `SELECT snap.ticker, px.close, ${MARKET_TODAY_MA_KEYS.map((key) => `snap.${key}`).join(', ')}, ${STAGE_COLUMNS.map((column) => `snap.${column}`).join(', ')}
+       FROM daily_snapshots AS snap
+       LEFT JOIN ohlcv_daily AS px ON px.ticker = snap.ticker AND px.date = snap.date
+      WHERE snap.date = ?`,
+    [date],
+  )
+}
+
+function toRow(row: SnapshotRow): MarketTodayRow {
+  return {
+    ticker: row.ticker,
+    close: row.close == null ? null : Number(row.close),
+    code: stageCode(row),
+    ma: Object.fromEntries(MARKET_TODAY_MA_KEYS.map((key) => [key, row[key] == null ? null : Number(row[key])])) as MarketTodayRow['ma'],
+  }
+}
+
+/** 52 週前の日（暦で 364 日前）。日付の字だけで計算する */
+export function marketToday52wStart(date: string): string {
+  const day = new Date(`${date}T00:00:00Z`)
+  day.setUTCDate(day.getUTCDate() - 364)
+  return day.toISOString().slice(0, 10)
+}
+
+async function loadExtremes(date: string, tickers: ReadonlySet<string>): Promise<MarketTodayExtremeRow[]> {
+  const [today, prior] = await Promise.all([
+    execAll<{ ticker: string; high: number | null; low: number | null }>(`SELECT ticker, high, low FROM ohlcv_daily WHERE date = ?`, [date]),
+    execAll<{ ticker: string; prior_high: number | null; prior_low: number | null; sessions: number }>(
+      `SELECT ticker, MAX(high) AS prior_high, MIN(low) AS prior_low, COUNT(*) AS sessions
+         FROM ohlcv_daily
+        WHERE date >= ? AND date < ?
+        GROUP BY ticker`,
+      [marketToday52wStart(date), date],
+    ),
+  ])
+  const priorMap = new Map(prior.map((row) => [row.ticker, row]))
+  return today
+    .filter((row) => tickers.has(row.ticker))
+    .map((row) => {
+      const before = priorMap.get(row.ticker)
+      return {
+        ticker: row.ticker,
+        high: row.high == null ? null : Number(row.high),
+        low: row.low == null ? null : Number(row.low),
+        priorHigh: before?.prior_high == null ? null : Number(before.prior_high),
+        priorLow: before?.prior_low == null ? null : Number(before.prior_low),
+        priorSessions: Number(before?.sessions ?? 0),
+      }
+    })
+}
+
+/**
+ * date を指定したときは、その日まででいちばん新しい daily_snapshots の日（休日は前の営業日）。null なら表のいちばん新しい日。
+ * 前の日・21 営業日前は daily_snapshots の日の並びで決める（市場全体で 1 つの日付、「今日」① と同じ）。
+ */
+export async function getMarketToday({ date }: { date: string | null }): Promise<MarketTodayResult> {
+  const dates = (await execAll<{ date: string }>(
+    `SELECT DISTINCT date FROM daily_snapshots WHERE date <= ? ORDER BY date DESC LIMIT ?`,
+    [date ?? '9999-12-31', MARKET_TODAY_BASE_OFFSET + 1],
+  )).map((row) => row.date)
+  const target = dates[0]
+  if (!target) return { status: 'no_data', market: 'JP', requestedDate: date }
+  const previousDate = dates[1] ?? null
+  const baseDate = dates[MARKET_TODAY_BASE_OFFSET] ?? null
+
+  const classifications = await loadClassifications()
+  const keep = (rows: SnapshotRow[]) => rows.filter((row) => !isStageDistributionExcluded(row.ticker, classifications.get(row.ticker)))
+  const [todayRaw, previousRaw, baseRaw] = await Promise.all([
+    loadDay(target),
+    previousDate ? loadDay(previousDate) : Promise.resolve(null),
+    baseDate ? loadDay(baseDate) : Promise.resolve(null),
+  ])
+  const today = keep(todayRaw).map(toRow)
+  const extremes = await loadExtremes(target, new Set(today.map((row) => row.ticker)))
+  return buildMarketToday({
+    date: target,
+    previousDate,
+    baseDate,
+    excluded: todayRaw.length - today.length,
+    today,
+    previous: previousRaw ? keep(previousRaw).map(toRow) : null,
+    base: baseRaw ? keep(baseRaw).map(toRow) : null,
+    extremes,
+  })
+}

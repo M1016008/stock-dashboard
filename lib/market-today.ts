@@ -1,0 +1,173 @@
+// lib/market-today.ts
+// マーケットの画面の「日本株の今日の数」（計画 05 の M2）の数え方。DB を読まない（読み出しは lib/server/market-today.ts）。
+// 対象は 6 ステージの分布と同じ：33 業種の「その他」・業種の無い銘柄・分割の補正が合わない 19 銘柄を除く（isStageDistributionExcluded）。
+// 値はその日の観測で、売買のサインではない（オーナー 1/1）。
+
+import { getStageTransitionDirection, getStageTransitionTone } from '@/lib/hex-stage'
+import { changedStageCodeAxes, isStageCode } from '@/lib/stage-transition-scanner'
+
+export const MARKET_TODAY_MA_KEYS = ['ma_5', 'ma_25', 'ma_75', 'ma_150', 'ma_300'] as const
+export type MarketTodayMaKey = (typeof MARKET_TODAY_MA_KEYS)[number]
+/** 6 桁の並びの上位の数（計画 05 の 1-3） */
+export const MARKET_TODAY_TOP_CODES = 14
+/** 52 週の高値・安値を比べるのに要る、前の 52 週の中の最少の取引日（上場して間もない銘柄は数えない） */
+export const MARKET_TODAY_MIN_52W_SESSIONS = 200
+
+/** その日の 1 銘柄（除く銘柄はもう外してある） */
+export type MarketTodayRow = {
+  ticker: string
+  close: number | null
+  /** ステージの 6 桁（日A 日B 週A 週B 月A 月B）。どれかが無ければ null */
+  code: string | null
+  ma: Record<MarketTodayMaKey, number | null>
+}
+
+export type MarketTodayExtremeRow = {
+  ticker: string
+  high: number | null
+  low: number | null
+  /** 前の 52 週（その日を含まない）の高値・安値と取引日の数 */
+  priorHigh: number | null
+  priorLow: number | null
+  priorSessions: number
+}
+
+export type MarketMaShare = { above: number; counted: number; share: number | null }
+
+export type MarketTodayBody = {
+  status: 'ok'
+  market: 'JP'
+  date: string
+  previousDate: string | null
+  /** 21 営業日前（移動平均線より上の割合の比べる日） */
+  baseDate: string | null
+  /** 数えた銘柄（除いた銘柄は入らない） */
+  universe: number
+  excluded: number
+  breadth: { advances: number; declines: number; unchanged: number; unobserved: number }
+  aboveMa: Record<MarketTodayMaKey, { today: MarketMaShare; previousDay: MarketMaShare | null; base: MarketMaShare | null }>
+  highsLows: { newHighs: number; newLows: number; counted: number }
+  stageChanges: { improved: number; worsened: number; mixed: number; unchanged: number; uncounted: number }
+  topCodes: Array<{ code: string; count: number; previousCount: number | null }>
+}
+
+export type MarketTodayResult =
+  | MarketTodayBody
+  | { status: 'no_data'; market: 'JP'; requestedDate: string | null }
+
+const finite = (value: number | null | undefined): number | null => (value != null && Number.isFinite(value) ? value : null)
+
+/** 値上がり・値下がり・変わらず。前の日の終値が無い銘柄は unobserved */
+export function countBreadth(today: readonly MarketTodayRow[], previous: ReadonlyMap<string, MarketTodayRow>): MarketTodayBody['breadth'] {
+  const result = { advances: 0, declines: 0, unchanged: 0, unobserved: 0 }
+  for (const row of today) {
+    const close = finite(row.close)
+    const before = finite(previous.get(row.ticker)?.close)
+    if (close == null || before == null || before <= 0) result.unobserved += 1
+    else if (close > before) result.advances += 1
+    else if (close < before) result.declines += 1
+    else result.unchanged += 1
+  }
+  return result
+}
+
+/** 終値が移動平均線より上の割合。分母は終値と線の両方がある銘柄。線と同じ値は「上」に入れない */
+export function maShare(rows: readonly MarketTodayRow[], key: MarketTodayMaKey): MarketMaShare {
+  let above = 0
+  let counted = 0
+  for (const row of rows) {
+    const close = finite(row.close)
+    const ma = finite(row.ma[key])
+    if (close == null || ma == null || ma <= 0) continue
+    counted += 1
+    if (close > ma) above += 1
+  }
+  return { above, counted, share: counted > 0 ? above / counted : null }
+}
+
+/** 52 週の新高値・新安値。その日の高値が前の 52 週の高値を超えた（安値は下回った）銘柄。前の取引日が少ない銘柄は数えない */
+export function countHighsLows(rows: readonly MarketTodayExtremeRow[]): MarketTodayBody['highsLows'] {
+  const result = { newHighs: 0, newLows: 0, counted: 0 }
+  for (const row of rows) {
+    const high = finite(row.high)
+    const low = finite(row.low)
+    const priorHigh = finite(row.priorHigh)
+    const priorLow = finite(row.priorLow)
+    if (row.priorSessions < MARKET_TODAY_MIN_52W_SESSIONS || high == null || low == null || priorHigh == null || priorLow == null) continue
+    result.counted += 1
+    if (high > priorHigh) result.newHighs += 1
+    if (low < priorLow) result.newLows += 1
+  }
+  return result
+}
+
+/**
+ * 6 桁の変わり方：改善・悪化・混在。決め方は「今日」① と同じ（lib/today-stage-changes.ts の summarizeTodayStageChanges：
+ * 良くなった線と悪くなった線の両方があれば混在、良くなった線だけなら改善、ほかは悪化）。売買代金の下限はかけない。
+ */
+export function classifyStageChange(fromCode: string, toCode: string): 'improved' | 'worsened' | 'mixed' | 'unchanged' | null {
+  if (!isStageCode(fromCode) || !isStageCode(toCode)) return null
+  const axes = changedStageCodeAxes(fromCode, toCode)
+  if (axes.length === 0) return 'unchanged'
+  const better = axes.filter((axis) => getStageTransitionTone(getStageTransitionDirection(axis.from, axis.to)) === 'up').length
+  if (better > 0 && better < axes.length) return 'mixed'
+  return better > 0 ? 'improved' : 'worsened'
+}
+
+export function countStageChanges(today: readonly MarketTodayRow[], previous: ReadonlyMap<string, MarketTodayRow>): MarketTodayBody['stageChanges'] {
+  const result = { improved: 0, worsened: 0, mixed: 0, unchanged: 0, uncounted: 0 }
+  for (const row of today) {
+    const before = previous.get(row.ticker)?.code
+    const kind = row.code && before ? classifyStageChange(before, row.code) : null
+    if (kind == null) result.uncounted += 1
+    else result[kind] += 1
+  }
+  return result
+}
+
+/** 6 桁の並びの上位（数の多い順、同じ数は並びの字の順）。前の日の数も付ける */
+export function topStageCodes(today: readonly MarketTodayRow[], previous: readonly MarketTodayRow[] | null, limit = MARKET_TODAY_TOP_CODES): MarketTodayBody['topCodes'] {
+  const tally = (rows: readonly MarketTodayRow[]) => {
+    const map = new Map<string, number>()
+    for (const row of rows) if (row.code) map.set(row.code, (map.get(row.code) ?? 0) + 1)
+    return map
+  }
+  const now = tally(today)
+  const before = previous ? tally(previous) : null
+  return [...now.entries()]
+    .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .slice(0, limit)
+    .map(([code, count]) => ({ code, count, previousCount: before ? before.get(code) ?? 0 : null }))
+}
+
+export function buildMarketToday(input: {
+  date: string
+  previousDate: string | null
+  baseDate: string | null
+  excluded: number
+  today: readonly MarketTodayRow[]
+  previous: readonly MarketTodayRow[] | null
+  base: readonly MarketTodayRow[] | null
+  extremes: readonly MarketTodayExtremeRow[]
+}): MarketTodayBody {
+  const previousMap = new Map((input.previous ?? []).map((row) => [row.ticker, row]))
+  const aboveMa = Object.fromEntries(MARKET_TODAY_MA_KEYS.map((key) => [key, {
+    today: maShare(input.today, key),
+    previousDay: input.previous ? maShare(input.previous, key) : null,
+    base: input.base ? maShare(input.base, key) : null,
+  }])) as MarketTodayBody['aboveMa']
+  return {
+    status: 'ok',
+    market: 'JP',
+    date: input.date,
+    previousDate: input.previousDate,
+    baseDate: input.baseDate,
+    universe: input.today.length,
+    excluded: input.excluded,
+    breadth: countBreadth(input.today, previousMap),
+    aboveMa,
+    highsLows: countHighsLows(input.extremes),
+    stageChanges: countStageChanges(input.today, previousMap),
+    topCodes: topStageCodes(input.today, input.previous),
+  }
+}
