@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MarketPending } from '@/components/market/MarketSection'
 import { MarketStageAxes, MarketStageBand } from '@/components/market/MarketStageAxes'
 import { MarketUsBreadth, MarketUsIndices, MarketUsMovers, MarketUsStageBand } from '@/components/market/MarketUsBlocks'
-import { marketJpMoverUrl } from '@/components/market/MarketJpMovers'
+import { marketJpMoverDateText, marketJpMoverUrl, pickRows } from '@/components/market/MarketJpMovers'
 import {
   formatPoint, formatShare, MARKET_PENDING, marketAxisRows, marketHref, parseMarketArea, stageDistributionUnavailableText, stageShares,
 } from '@/lib/market-page'
@@ -88,6 +88,7 @@ const tickerRow = (ticker: string, dailyReturn: number): UsDailyCloseTickerRow =
 const report = {
   status: 'ready',
   asOfDate: '2026-12-29',
+  snapshotDate: '2026-12-29',
   market: { advances: 2100, declines: 1800, unchanged: 90, unobserved: 12, adjustedTurnoverUsd: 1e11, stageDistribution: [1, 2, 3, 4, 5, 6].map((stage) => ({ stage, count: stage * 100 })) },
   benchmarks: [
     { ticker: 'SPY', label: 'S&P 500', price: 612.3, changePct: 0.42 },
@@ -110,13 +111,28 @@ const breadthHtml = html(createElement(MarketUsBreadth, { report }))
 assert.match(breadthHtml, /2,100/)
 assert.match(breadthHtml, /値が無い 12/)
 assert.match(html(createElement(MarketUsStageBand, { report })), /日足Aの内訳/)
+assert.doesNotMatch(html(createElement(MarketUsStageBand, { report })), /株価の日と違う/)
+// 6 ステージの日が株価の日と違えば、その日を書く。全部が決まらなければ理由を出す（Codex M1 1 周目）
+assert.match(html(createElement(MarketUsStageBand, { report: { ...report, snapshotDate: '2026-12-26' } })), /6 ステージは 12\/26（土）.*株価の日と違う/)
+const noStage = { ...report, market: { ...report.market, stageDistribution: [1, 2, 3, 4, 5, 6].map((stage) => ({ stage, count: 0 })) } }
+assert.match(html(createElement(MarketUsStageBand, { report: noStage })), /ステージが決まった銘柄が無い/)
+assert.match(indicesHtml, /12\/29（火） までのいちばん新しい終値/)
 const moversHtml = html(createElement(MarketUsMovers, { report }))
 assert.equal((moversHtml.match(/<li/g) ?? []).length, 6) // 上位は 5 件まで、下位は 1 件
 assert.doesNotMatch(moversHtml, /FFF/)
 assert.match(moversHtml, /\/us\/stock\/ZZZ/)
+assert.match(html(createElement(MarketUsMovers, { report: { ...report, leaders: { ...report.leaders, decliners: [] } } })), /前日比が出せる銘柄が無い/)
 
 // 日本株の上位は、今ある /api/screener の並べ替えを読むだけ
 assert.equal(marketJpMoverUrl('desc'), '/api/screener?sort=changePercent&dir=desc&limit=5')
 assert.equal(marketJpMoverUrl('asc'), '/api/screener?sort=changePercent&dir=asc&limit=5')
+
+// 上位の返事：形の違う行は外し、読める行は残す。前日比の無い行も外す
+assert.deepEqual(pickRows({ date: '2026-12-29', results: [null, 3, { ticker: '7203.T', name: 'A', changePercent: 1.5 }, { ticker: 'X', name: 'B', changePercent: null }] }),
+  { date: '2026-12-29', rows: [{ ticker: '7203.T', name: 'A', changePercent: 1.5 }] })
+assert.deepEqual(pickRows(null), { date: null, rows: [] })
+// 2 つの一覧の日が違えば両方を書く
+assert.match(marketJpMoverDateText('2026-12-29', '2026-12-29'), /^2026-12-29 の終値/)
+assert.match(marketJpMoverDateText('2026-12-30', '2026-12-29'), /値上がりは 2026-12-30、値下がりは 2026-12-29/)
 
 console.log('test-market-page: ok')

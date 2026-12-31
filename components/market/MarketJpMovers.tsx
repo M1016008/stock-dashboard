@@ -12,19 +12,28 @@ const MUTED = 'text-[11px] text-[var(--color-text-tertiary)]'
 const COUNT = 5
 
 type MoverRow = { ticker: string; name: string; changePercent: number | null }
-type MoverState = { status: 'loading' } | { status: 'failed' } | { status: 'ok'; date: string | null; up: MoverRow[]; down: MoverRow[] }
+type MoverState = { status: 'loading' } | { status: 'failed' } | { status: 'ok'; upDate: string | null; downDate: string | null; up: MoverRow[]; down: MoverRow[] }
 
 export function marketJpMoverUrl(dir: 'asc' | 'desc'): string {
   return `/api/screener?sort=changePercent&dir=${dir}&limit=${COUNT}`
 }
 
-function pickRows(body: unknown): { date: string | null; rows: MoverRow[] } {
-  const value = body as { date?: unknown; results?: unknown }
+/** 2 つの一覧の日。読む間に日が替わって違う日になったら、両方を書く（Codex M1 1 周目） */
+export function marketJpMoverDateText(upDate: string | null, downDate: string | null): string {
+  const tail = '全銘柄から（売買代金の下限なし）'
+  if (upDate && downDate && upDate !== downDate) return `値上がりは ${upDate}、値下がりは ${downDate} の終値（読む間に日が替わった）。${tail}`
+  const date = upDate ?? downDate
+  return date ? `${date} の終値。${tail}` : tail
+}
+
+export function pickRows(body: unknown): { date: string | null; rows: MoverRow[] } {
+  const value = (typeof body === 'object' && body !== null ? body : {}) as { date?: unknown; results?: unknown }
   const rows = Array.isArray(value.results) ? value.results : []
   return {
     date: typeof value.date === 'string' ? value.date : null,
     rows: rows
-      .map((row) => row as Partial<MoverRow>)
+      // 形の違う行（null など）は外し、読める行は残す（Codex M1 1 周目）
+      .filter((row): row is Partial<MoverRow> => typeof row === 'object' && row !== null)
       .filter((row): row is MoverRow => typeof row.ticker === 'string' && typeof row.name === 'string')
       .map((row) => ({ ticker: row.ticker, name: row.name, changePercent: typeof row.changePercent === 'number' ? row.changePercent : null }))
       .filter((row) => row.changePercent != null)
@@ -37,7 +46,7 @@ function List({ title, rows }: { title: string; rows: readonly MoverRow[] }) {
     <div className="flex min-w-0 flex-col gap-1">
       <h3 className="m-0 text-[13px] font-normal text-[var(--color-text-secondary)]">{title}</h3>
       {rows.length === 0 ? (
-        <span className={MUTED}>—</span>
+        <span className={MUTED}>— 前日比が出せる銘柄が無い</span>
       ) : (
         <ol className="m-0 flex list-none flex-col p-0">
           {rows.map((row) => (
@@ -65,7 +74,7 @@ export function MarketJpMovers() {
       return pickRows(await response.json())
     }
     Promise.all([read('desc'), read('asc')])
-      .then(([up, down]) => setState({ status: 'ok', date: up.date ?? down.date, up: up.rows, down: down.rows }))
+      .then(([up, down]) => setState({ status: 'ok', upDate: up.date, downDate: down.date, up: up.rows, down: down.rows }))
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         console.error('[market] JP movers read failed', error)
@@ -82,7 +91,7 @@ export function MarketJpMovers() {
         <List title="値上がり率の上位" rows={state.up} />
         <List title="値下がり率の上位" rows={state.down} />
       </div>
-      {state.date && <span className={MUTED}>{state.date} の終値。全銘柄から（売買代金の下限なし）</span>}
+      <span className={MUTED}>{marketJpMoverDateText(state.upDate, state.downDate)}</span>
     </div>
   )
 }
