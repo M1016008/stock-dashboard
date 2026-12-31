@@ -151,11 +151,12 @@ export async function runManual(context: RunContext, argv: string[]): Promise<vo
       adjustments: effectiveDate ? undefined : await adjustmentsOn(context, table.asOf), effectiveDate,
     })
     reportFactorResult(context, table, result)
-    await rebuild(context, await oldestRebuildRequest(), null)
   } catch (error) {
     await execFinish(id, { ...end, status: 'rejected', error: error instanceof Error ? error.message : String(error) }, context.now())
     throw error
   }
+  // 作り直しは取り込みの外（取り込みは済んで記録も書いた。ロックを失って止まっても、取り込みの記録は書きかえない）
+  await rebuild(context, await oldestRebuildRequest(), null)
 }
 
 async function main(argv: string[]): Promise<void> {

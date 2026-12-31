@@ -117,20 +117,23 @@ async function openPeriods(): Promise<PeriodRow[]> {
  * 入れ替えるのは from を含む期間だけ。from より後に始まる期間（後で確定した変更）は消さず、新しい期間はその手前で終わる。
  * from から始まる期間がすでにあれば、それを入れ替える。
  */
-function switchPeriodStatements(ticker: string, from: string, factor: number | null, factorBasis: string, dateBasis: string,
+export function switchPeriodStatements(ticker: string, from: string, factor: number | null, factorBasis: string, dateBasis: string,
   name: string | null, fetchId: number | null, note: string | null): Statement[] {
-  // 新しい期間の終わり = 「from を含む期間の元の終わり」と「from より後に始まる期間の始まり」の早いほう（無ければ空）。
-  // 切る前に入れるので、元の終わりが読める（SQLite の MIN は NULL を飛ばす）。
+  // 新しい期間の終わり = 「from を含む期間（from から始まる期間も）の元の終わり」と「from より後に始まる期間の始まり」の早いほう
+  // （無ければ空。SQLite の MIN は NULL を飛ばす）。from から始まる期間は消さずに上書きするので、その元の終わりも読める。
   const end = `(SELECT MIN(boundary) FROM (
-      SELECT valid_to AS boundary FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from < ? AND valid_to > ?
+      SELECT valid_to AS boundary FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from <= ? AND valid_to > ?
       UNION ALL SELECT valid_from FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from > ?))`
-  const statements: Statement[] = [
-    { sql: 'DELETE FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from = ?', args: [ID, ticker, from] },
-  ]
+  const statements: Statement[] = []
   if (factor !== null) {
     statements.push({ sql: `INSERT INTO index_constituent_periods (index_id, ticker, valid_from, valid_to, price_factor, cap_ratio,
-      effective_factor, factor_basis, date_basis, source_name, source_fetch_id, note) VALUES (?, ?, ?, ${end}, ?, NULL, ?, ?, ?, ?, ?, ?)`,
+      effective_factor, factor_basis, date_basis, source_name, source_fetch_id, note) VALUES (?, ?, ?, ${end}, ?, NULL, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(index_id, ticker, valid_from) DO UPDATE SET valid_to = excluded.valid_to, price_factor = excluded.price_factor,
+      cap_ratio = NULL, effective_factor = excluded.effective_factor, factor_basis = excluded.factor_basis, date_basis = excluded.date_basis,
+      source_name = excluded.source_name, source_fetch_id = excluded.source_fetch_id, note = excluded.note`,
     args: [ID, ticker, from, ID, ticker, from, from, ID, ticker, from, factor, factor, factorBasis, dateBasis, name, fetchId, note] })
+  } else {
+    statements.push({ sql: 'DELETE FROM index_constituent_periods WHERE index_id = ? AND ticker = ? AND valid_from = ?', args: [ID, ticker, from] })
   }
   statements.push({ sql: `UPDATE index_constituent_periods SET valid_to = ? WHERE index_id = ? AND ticker = ? AND valid_from < ?
     AND (valid_to IS NULL OR valid_to > ?)`, args: [from, ID, ticker, from, from] })

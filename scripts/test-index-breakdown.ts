@@ -12,13 +12,13 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeF
 import os from 'node:os'
 import path from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { execAll, execGet, execRun } from '@/lib/db/client'
+import { execAll, execBatch, execGet, execRun } from '@/lib/db/client'
 import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { NIKKEI225_TICKERS } from '@/lib/market-universe'
 import { NIKKEI_HOST, NIKKEI_SOURCES, SOURCE_FETCH_USER_AGENT, fetchSourceFile, type FetchLike } from '@/lib/index-breakdown/fetch-source'
 import { compareFactorTables, fixedListDifferenceLine, isPeriodicReviewDate, listDifference } from '@/lib/index-breakdown/membership'
 import { INDEX_BREAKDOWN_NOTICE } from '@/lib/index-breakdown/notice'
-import { ensureIndexBreakdownTables, pendingRecentDates, rebuildFrom, startFetchRecord } from '@/lib/index-breakdown/store'
+import { ensureIndexBreakdownTables, pendingRecentDates, rebuildFrom, startFetchRecord, switchPeriodStatements } from '@/lib/index-breakdown/store'
 import { getIndexBreakdownSummary } from '@/lib/server/index-breakdown'
 import { IndexBreakdownSection } from '@/components/dashboard/IndexBreakdownSection'
 import { memoRows, runDaily, runManual, type RunContext } from './batch-index-breakdown'
@@ -327,6 +327,18 @@ async function dbChecks(): Promise<void> {
     WHERE ticker = ? ORDER BY valid_from`, [gap])).map((row) => `${row.valid_from}..${row.valid_to}`),
   ['2026-12-25..2026-12-28', '2026-12-28..2026-12-29', '2027-01-05..null'])
   assert.equal((await execGet<{ d: string }>(`SELECT data_as_of AS d FROM index_source_fetches WHERE source_kind = 'rebuild_request' AND status = 'pending_review'`))?.d, '2026-12-28')
+  await execRun(`UPDATE index_source_fetches SET status = 'success' WHERE source_kind = 'rebuild_request'`)
+  // 確かめの Codex P1: 同じ日から始まる期間を上書きしても、その元の終わり（12/29）を保つ
+  await execBatch(switchPeriodStatements(gap, '2026-12-28', 3, 'manual', 'announcement_cli', null, null, null))
+  assert.deepEqual((await execAll<{ valid_from: string; valid_to: string | null; f: number }>(`SELECT valid_from, valid_to, effective_factor AS f
+    FROM index_constituent_periods WHERE ticker = ? ORDER BY valid_from`, [gap])).map((row) => `${row.valid_from}..${row.valid_to} ${row.f}`),
+  [`2026-12-25..2026-12-28 ${(await execGet<{ f: number }>(`SELECT effective_factor AS f FROM index_constituent_periods WHERE ticker = ? AND valid_from = '2026-12-25'`, [gap]))!.f}`,
+    '2026-12-28..2026-12-29 3', '2027-01-05..null 7'])
+  // 確かめの Codex P1: 手の取り込みの後の作り直しでロックを失っても、取り込みの記録は書きかえない
+  await execRun(`INSERT INTO index_source_fetches (index_id, source_kind, requested_at, status, data_as_of) VALUES ('nk225', 'rebuild_request', 1, 'pending_review', '2026-12-28')`)
+  const lost = { ...context('2026-12-29', fakeNikkei({}).fetchImpl, fakeJQuants({}).fetchRows, manualDir, []), heartbeat: async () => { throw new Error('update_lock_lost') } }
+  await assert.rejects(runManual(lost, ['--factors-file', olderFile]), /update_lock_lost/)
+  assert.equal((await execGet<{ s: string }>(`SELECT status AS s FROM index_source_fetches WHERE source_kind = 'manual_factor_csv' ORDER BY id DESC LIMIT 1`))?.s, 'unchanged')
   await execRun(`UPDATE index_source_fetches SET status = 'success' WHERE source_kind = 'rebuild_request'`)
   // P1-4: ロックを失えば（heartbeat が投げれば）、その日は書かない
   const before28 = await execAll(`SELECT * FROM index_constituent_daily WHERE date = '2026-12-28' ORDER BY ticker`)
