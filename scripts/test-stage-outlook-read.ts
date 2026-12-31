@@ -79,8 +79,8 @@ async function readChecks(): Promise<void> {
   assert.deepEqual(await getStageOutlook('211111'), { status: 'not_ready', code: '211111' })
   await execRun(
     `INSERT INTO stage_code_outlook_summary (definition, code, horizon_days, n_up, n_down, n_flat, n_tickers_up, n_tickers_down, n_dates, n_excluded)
-     VALUES (?, '211111', 10, 60, 40, 3, 25, 18, 70, 2), (?, '211111', 20, 55, 45, 1, 24, 21, 68, 4), ('old-definition', '211111', 10, 1, 1, 1, 1, 1, 1, 1)`,
-    [STAGE_OUTLOOK_DEFINITION, STAGE_OUTLOOK_DEFINITION],
+     VALUES (?, '211111', 10, 60, 40, 3, 25, 18, 70, 2), (?, '211111', 20, 55, 45, 1, 24, 21, 68, 4), (?, '111111', 10, 300, 200, 5, 90, 80, 400, 0), ('old-definition', '211111', 10, 1, 1, 1, 1, 1, 1, 1)`,
+    [STAGE_OUTLOOK_DEFINITION, STAGE_OUTLOOK_DEFINITION, STAGE_OUTLOOK_DEFINITION],
   )
   await execRun(
     `INSERT INTO stage_code_outlook_next (definition, code, horizon_days, direction, next_code, n, n_tickers)
@@ -93,8 +93,8 @@ async function readChecks(): Promise<void> {
   // 同じ版・同じコードの行だけ（古い版・ほかのコードは入らない）
   assert.deepEqual(ready.summary.map((row) => [row.horizonDays, row.nUp, row.nTickersDown, row.nExcluded]), [[10, 60, 18, 2], [20, 55, 21, 4]])
   assert.deepEqual(ready.next.map((row) => [row.direction, row.nextCode, row.n]).sort(), [['down', '321111', 40], ['up', '111111', 40]])
-  // 比べる基準は同じ版の全部のコードの合計（古い版は入らない）
-  assert.deepEqual(ready.baseline, [{ horizonDays: 10, nUp: 60, nDown: 40 }, { horizonDays: 20, nUp: 55, nDown: 45 }])
+  // 比べる基準は同じ版の全部のコードの合計（ほかのコードも足す、古い版は入らない）
+  assert.deepEqual(ready.baseline, [{ horizonDays: 10, nUp: 360, nDown: 240 }, { horizonDays: 20, nUp: 55, nDown: 45 }])
   // 場面の無いコードは ready で空（画面は「場面はありません」）
   const none = await getStageOutlook('444444')
   assert.deepEqual(none.status === 'ready' ? [none.summary.length, none.next.length] : none, [0, 0])
