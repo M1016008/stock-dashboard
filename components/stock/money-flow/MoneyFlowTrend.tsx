@@ -15,27 +15,29 @@ export function MoneyFlowTrend({ periods }: { periods: TablePeriod[] }) {
     <div className="px-4 py-3 sm:px-5">
       <p className="text-[11px] text-[var(--color-text-tertiary)]">日数は期末残高で計算。期ごとに別の有報の値。</p>
       <div className="mt-1 overflow-x-auto">
-        <table className="w-full min-w-[640px] text-[12px] tabular-nums">
+        <table className="w-full text-[11px] tabular-nums sm:min-w-[640px] sm:text-[12px]">
           <thead className="text-[11px] text-[var(--color-text-tertiary)]">
             <tr>
               <th className="py-1 text-left font-medium">指標</th>
               {data.columns.map((column, index) => (
                 <th key={column.label} className={`px-2 text-right font-medium ${broken.has(index) ? 'border-l-2 border-[var(--color-border-strong)]' : ''}`}>
-                  {column.label}
-                  {column.mark && <span className="mt-0.5 block font-bold text-[var(--color-text-secondary)]">▲ {column.mark}</span>}
+                  <span className="hidden sm:inline">{column.label}</span>
+                  {/* A phone: 「23/3」 so that five periods fit beside the names. */}
+                  <span className="sm:hidden">{column.label.replace(/^\d\d(\d\d)年(\d+)月期$/, '$1/$2')}</span>
+                  {column.mark && <span className="mt-0.5 block font-bold text-[var(--color-text-secondary)]">▲<span className="hidden sm:inline"> {column.mark}</span></span>}
                 </th>
               ))}
-              <th className="w-[96px] px-2 text-left font-medium">推移</th>
+              <th className="hidden w-[96px] px-2 text-left font-medium sm:table-cell">推移</th>
             </tr>
           </thead>
           <tbody>
             {data.rows.map((row) => (
               <tr key={row.label} className="border-t border-[var(--color-border-soft)]">
-                <td className="py-1.5 pr-3 text-[var(--color-text-primary)]">{row.label}</td>
+                <td className="py-1.5 pr-2 text-[var(--color-text-primary)]">{row.label}</td>
                 {row.cells.map((cell, index) => (
-                  <td key={data.columns[index].label} className={`px-2 text-right ${broken.has(index) ? 'border-l-2 border-[var(--color-border-strong)]' : ''}`}>{cell.text}</td>
+                  <td key={data.columns[index].label} className={`px-1 text-right sm:px-2 ${broken.has(index) ? 'border-l-2 border-[var(--color-border-strong)]' : ''}`}>{cell.text}</td>
                 ))}
-                <td className="px-2"><Spark values={row.cells.map((cell) => cell.value)} broken={broken} /></td>
+                <td className="hidden px-2 sm:table-cell"><Spark values={row.cells.map((cell) => cell.value)} broken={broken} /></td>
               </tr>
             ))}
           </tbody>
@@ -43,6 +45,7 @@ export function MoneyFlowTrend({ periods }: { periods: TablePeriod[] }) {
       </div>
       {(data.breaks.length > 0 || notes.length > 0) && (
         <ul className="mt-2 space-y-0.5 text-[11px] text-[var(--color-text-secondary)]">
+          {data.columns.flatMap((column) => (column.mark ? [<li key={`mark-${column.label}`} className="sm:hidden">▲ {column.label}：{column.mark}</li>] : []))}
           {data.breaks.map((one) => <li key={one.at}>▲ {data.columns[one.at - 1].label} と {data.columns[one.at].label} の間：{one.reason}。線をつながない。</li>)}
           {notes.map((note) => <li key={note}>{note}</li>)}
         </ul>

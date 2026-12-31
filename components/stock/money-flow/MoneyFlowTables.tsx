@@ -43,7 +43,19 @@ export function MoneyFlowChecks({ current, prior, checks }: { current: TablePeri
           <h4 className="text-[13px] font-bold text-[var(--color-text-primary)]">3表のつながりの照合</h4>
           <p className="text-[11px] text-[var(--color-text-tertiary)]">同じ有報の前期の数字と比べる。差額は隠さずに出す。</p>
           {rows.length === 0 ? <p className="mt-1 text-[12px] text-[var(--color-text-secondary)]">前期の値が無いので照合できない</p> : (
-            <div className="mt-1 overflow-x-auto">
+            <>
+            {/* A phone (390): one block per row, the three numbers under the label (the table would hide them off the side). */}
+            <ul className="mt-1 text-[12px] tabular-nums sm:hidden">
+              {rows.map((row) => (
+                <li key={row.label} className="border-t border-[var(--color-border-soft)] py-1.5">
+                  <p className="text-[var(--color-text-primary)]">{row.label}</p>
+                  <p className="mt-0.5 text-[11px] text-[var(--color-text-secondary)]">
+                    計算 {row.computed}　B/S {row.balanceSheet}　{row.matches === false ? <span className="font-bold" style={CAUTION}>差 {row.difference}</span> : row.difference}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-1 hidden overflow-x-auto sm:block">
               <table className="w-full min-w-[520px] text-[12px] tabular-nums">
                 <thead className="text-left text-[11px] text-[var(--color-text-tertiary)]">
                   <tr><th className="py-1 font-medium">つながり</th><th className="text-right font-medium">計算した値</th><th className="text-right font-medium">B/S の動き</th><th className="text-right font-medium">差額</th></tr>
@@ -60,6 +72,7 @@ export function MoneyFlowChecks({ current, prior, checks }: { current: TablePeri
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </div>
         <div>
