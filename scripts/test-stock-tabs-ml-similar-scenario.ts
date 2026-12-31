@@ -321,7 +321,9 @@ for (const [source, count, label] of [[notebook, 3, 'TradeScenarioNotebook'], [m
 {
   const chartSource = readFileSync('components/stock/ScenarioProjectionChart.tsx', 'utf8')
   assert.match(chartSource, /applyOptions\(\{ width: containerRef\.current\.clientWidth \}\)\n\s+if \(!userMoved\) chartRef\.current\.timeScale\(\)\.fitContent\(\)/)
-  assert.match(chartSource, /\['pointerdown', 'wheel', 'touchstart'\] as const/)
+  assert.match(chartSource, /\['wheel', 'pointermove', 'touchmove'\] as const/, 'クリック・タップだけでは数えない')
+  assert.match(chartSource, /event instanceof PointerEvent\) \|\| event\.buttons !== 0\) userMoved = true/, 'ボタンを押していない pointermove は数えない')
+  assert.doesNotMatch(chartSource, /'pointerdown'|'touchstart'/)
   assert.match(chartSource, /removeEventListener\(name, markMoved\)/)
 }
 

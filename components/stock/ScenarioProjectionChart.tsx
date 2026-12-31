@@ -342,8 +342,9 @@ function ScenarioCanvas({ data, market }: { data: ProjectionResponse; market: Ma
     // 幅が変わったら全体を合わせ直す。利用者が自分で拡大・移動した後は、その表示を残す
     const container = containerRef.current
     let userMoved = false
-    const markMoved = () => { userMoved = true }
-    const moveEvents = ['pointerdown', 'wheel', 'touchstart'] as const
+    // 押しただけ（クリック・タップ）は数えない。ホイール・押したまま動かす・指で動かす時だけ
+    const markMoved = (event: Event) => { if (!(event instanceof PointerEvent) || event.buttons !== 0) userMoved = true }
+    const moveEvents = ['wheel', 'pointermove', 'touchmove'] as const
     for (const name of moveEvents) container.addEventListener(name, markMoved, { passive: true })
     const resize = () => {
       if (containerRef.current && chartRef.current) {
