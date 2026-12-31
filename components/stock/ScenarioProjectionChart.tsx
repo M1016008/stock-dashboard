@@ -18,6 +18,7 @@ import type { MarketCode } from '@/lib/markets'
 import type { ChartIntervalCode } from '@/lib/timeframes'
 import { ScoreRuler, StackedShareBar } from '@/components/stock/StockAnalysisVisuals'
 import { HistoricalPriceNote } from '@/components/ui/HistoricalPriceNote'
+import { HIT_RATE_HIDDEN_REASON } from '@/components/stock/tabs/ml/key-points'
 
 type ScenarioInterval = ChartIntervalCode
 type ProjectionDirection = 'up' | 'down' | 'range'
@@ -123,7 +124,23 @@ interface ScenarioProjectionChartProps {
   showActual?: boolean
   market?: MarketCode
   onUseLatest?: () => void
+  /** 方向の割合と「過去検証（保存値）」の欄を出すか。日本株のシナリオのタブは false（要点へ。ATR は図の下の 1 行。オーナー B5）。米国株は今のまま */
+  showSummaryPanels?: boolean
+  /** 選んだ期間の方向の割合と検証日（タブの要点へ） */
+  onDirectionSummary?: (summary: ScenarioDirectionSummary) => void
 }
+
+export interface ScenarioDirectionSummary {
+  /** 例「週足 20営業日」。message は error・empty の時の部品の文 */
+  periodLabel: string
+  status: 'loading' | 'error' | 'empty' | 'ready'
+  message: string | null
+  primary: SummaryDirection | null
+  totals: Record<ProjectionDirection, number> | null
+  calibrationDate: string | null
+}
+
+const NO_SCENARIO_MESSAGE = '価格データが不足しているため、シナリオを表示できません。'
 
 const TABS: Array<{ interval: ScenarioInterval; label: string; horizonDays: number; note: string }> = [
   { interval: 'D', label: '日足', horizonDays: 5, note: '5営業日' },
@@ -380,6 +397,8 @@ export function ScenarioProjectionChart({
   showActual = false,
   market = 'JP',
   onUseLatest,
+  showSummaryPanels = true,
+  onDirectionSummary,
 }: ScenarioProjectionChartProps) {
   const [activeTab, setActiveTab] = useState(TABS[0])
   const [data, setData] = useState<ProjectionResponse | null>(null)
@@ -465,6 +484,19 @@ export function ScenarioProjectionChart({
 
   const scenarios = Array.isArray(data?.scenarios) ? data.scenarios : []
   const topScenario = scenarios[0] ?? null
+  useEffect(() => {
+    if (!onDirectionSummary) return
+    const status = loading ? 'loading' : error ? 'error' : !data || !Array.isArray(data.scenarios) || data.scenarios.length === 0 ? 'empty' : 'ready'
+    const direction = status === 'ready' && data ? buildDirectionSummary(data) : null
+    onDirectionSummary({
+      periodLabel: `${activeTab.label} ${activeTab.note}`,
+      status,
+      message: status === 'error' ? `シナリオを取得できませんでした(${error})` : status === 'empty' ? data?.message ?? NO_SCENARIO_MESSAGE : null,
+      primary: direction?.primary ?? null,
+      totals: direction?.totals ?? null,
+      calibrationDate: data?.sourceDates?.calibration ?? null,
+    })
+  }, [activeTab, data, error, loading, onDirectionSummary])
   const realizedDirection: ProjectionDirection | null = data?.realized?.returnPct == null
     ? null
     : data.realized.returnPct > 1
@@ -509,8 +541,10 @@ export function ScenarioProjectionChart({
         stopLossPrice: scenario.stopPrice,
         thesis: [
           `自動生成: ${scenario.label}`,
-          scenario.narrative,
-          `根拠: ${scenario.evidence.join(' / ')}`,
+          // 説明文（ルールの文・AI の文）は過去検証の値を入力にするので、日本株の新しい画面では検証値を含まない決まった一文にする（Codex 12/30）
+          showSummaryPanels ? scenario.narrative : scenario.thesis,
+          // 日本株の新しい画面では、新しく作るメモの本文に過去検証の的中率・lift を入れない（オーナー 12/30。前のメモは変えない）
+          `根拠: ${(showSummaryPanels ? scenario.evidence : withoutValidation(scenario.evidence)).join(' / ')}`,
         ].join('\n'),
         invalidation: scenario.invalidation,
         sourceRangeLabel: `シナリオチャート ${activeTab.label} ${activeTab.note}`,
@@ -579,11 +613,11 @@ export function ScenarioProjectionChart({
       ) : error ? (
         <div style={{ ...emptyStyle, color: 'var(--price-down)' }}>シナリオを取得できませんでした({error})</div>
       ) : !data || scenarios.length === 0 ? (
-        <div style={emptyStyle}>{data?.message ?? '価格データが不足しているため、シナリオを表示できません。'}</div>
+        <div style={emptyStyle}>{data?.message ?? NO_SCENARIO_MESSAGE}</div>
       ) : (
         <div style={loadedStackStyle}>
           <HistoricalPriceNote market={market} />
-          <DirectionSummaryPanel data={data} />
+          {showSummaryPanels && <DirectionSummaryPanel data={data} />}
           <div style={chartPanelStyle}>
               <div style={summaryBarStyle}>
                 <strong>{data.statusLabel}</strong>
@@ -623,13 +657,17 @@ export function ScenarioProjectionChart({
                 {data.realized?.points.length ? <span><i style={{ ...legendMarkStyle, background: '#047857' }} />事後実績</span> : null}
                 <span>#n = 下のシナリオ順位</span>
               </div>
+              {!showSummaryPanels && data.stats.atrPct != null && (
+                <p style={noteStyle}>ATR {data.stats.atrPct.toFixed(2)}%（値動きから計算）</p>
+              )}
               <p style={noteStyle}>{data.note}</p>
           </div>
-          <CalibrationStrip stats={data.stats} calibrationDate={data.sourceDates.calibration} />
+          {showSummaryPanels && <CalibrationStrip stats={data.stats} calibrationDate={data.sourceDates.calibration} />}
           {message && <div style={messageStyle}>{message}</div>}
           {topScenario && (
             <LeadScenarioMatrix
               scenario={topScenario}
+              hideValidation={!showSummaryPanels}
               data={data}
               market={market}
               saved={savedIds.has(topScenario.id)}
@@ -731,10 +769,12 @@ function CalibrationStrip({ stats, calibrationDate }: { stats: ProjectionRespons
   )
 }
 
-function ScoreRow({ part }: { part: ScenarioScoreBreakdown }) {
+const withoutValidation = (evidence: string[]) => evidence.filter((item) => !item.startsWith('過去検証'))
+
+function ScoreRow({ part, detail }: { part: ScenarioScoreBreakdown; detail: string }) {
   if (part.availability === 'unavailable') {
     return (
-      <div className="grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-2" title={part.detail}>
+      <div className="grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-2" title={detail}>
         <span className="truncate text-[10px] font-bold text-[var(--text-secondary)]">{part.label}</span>
         <strong className="text-right text-[10px] font-black text-[var(--text-muted)]">判定不能</strong>
       </div>
@@ -743,7 +783,7 @@ function ScoreRow({ part }: { part: ScenarioScoreBreakdown }) {
   const positive = part.value >= 0
   const ratio = Math.min(1, Math.abs(part.value) / Math.max(1, part.max))
   return (
-    <div className="grid h-6 grid-cols-[minmax(0,1fr)_minmax(56px,.8fr)_56px] items-center gap-2" title={part.detail}>
+    <div className="grid h-6 grid-cols-[minmax(0,1fr)_minmax(56px,.8fr)_56px] items-center gap-2" title={detail}>
       <span className="truncate text-[10px] font-bold text-[var(--text-secondary)]">{part.label}</span>
       <span className="block h-2 bg-[var(--bg-elevated)]" aria-hidden="true">
         <span className="block h-full" style={{ width: `${ratio * 100}%`, background: positive ? 'rgba(198, 40, 40, 0.7)' : 'rgba(21, 101, 192, 0.7)' }} />
@@ -804,8 +844,11 @@ function LeadScenarioMatrix({
   saved,
   saving,
   onSave,
+  hideValidation = false,
 }: {
   scenario: ProjectionScenario
+  /** 日本株の新しい画面：過去検証の的中率・lift を根拠とスコアの説明に出さない（オーナー 12/30。見直し 12/30） */
+  hideValidation?: boolean
   data: ProjectionResponse
   market: MarketCode
   saved: boolean
@@ -813,7 +856,9 @@ function LeadScenarioMatrix({
   onSave: () => void
 }) {
   const tone = scenarioTone(scenario.direction, scenario.probabilityRank)
-  const evidence = scenario.evidence.slice(0, 4)
+  const evidence = (hideValidation ? withoutValidation(scenario.evidence) : scenario.evidence).slice(0, 4)
+  // 検証値が無い（判定不能）時はスコアに入っていないので「過去検証を含む」と書かず、元の説明のまま（見直し 12/30）
+  const hideValidationPart = (part: ScenarioScoreBreakdown) => hideValidation && part.key === 'historical_validation' && part.availability === 'available'
   return (
     <article className="border bg-white" style={{ borderColor: tone.border }} aria-label={`最上位シナリオ ${scenario.label}`}>
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b px-3 py-2" style={{ borderColor: tone.border, background: tone.bg }}>
@@ -846,9 +891,9 @@ function LeadScenarioMatrix({
           )}
         </section>
         <section className="min-w-0" aria-label="スコア寄与">
-          <h4 className="mb-1.5 text-[11px] font-black text-[var(--text-secondary)]">スコア寄与 <span className="font-semibold text-[var(--text-muted)]">値/上限</span></h4>
+          <h4 className="mb-1.5 text-[11px] font-black text-[var(--text-secondary)]">スコア寄与 <span className="font-semibold text-[var(--text-muted)]">値/上限{scenario.scoreBreakdown.some(hideValidationPart) && '・過去検証を含む'}</span></h4>
           <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
-            {scenario.scoreBreakdown.map((part) => <ScoreRow key={`${scenario.id}-${part.key}`} part={part} />)}
+            {scenario.scoreBreakdown.map((part) => <ScoreRow key={`${scenario.id}-${part.key}`} part={part} detail={hideValidationPart(part) ? HIT_RATE_HIDDEN_REASON : part.detail} />)}
           </div>
         </section>
         <section className="min-w-0" aria-label="価格水準">
