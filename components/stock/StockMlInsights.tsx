@@ -456,6 +456,9 @@ function buildMlReading(rows: SimilarInsight[], analysis: PhysicsAnalysis | null
   return {
     ...tone,
     label,
+    up,
+    down,
+    reference,
     details: [
       `強い類似 ${strong}件`,
       `参考類似 ${reference}件`,
@@ -632,12 +635,30 @@ function SimilarReasonBlock({ reason }: { reason: Record<string, string> }) {
   )
 }
 
+/** 日本株の ML予測のタブの要点と見出しに出す値（StockMlInsights の onSummary。読み込み中は null） */
+export type StockMlSummary = {
+  featureDate: string | null
+  modelDate: string | null
+  /** 過去の日に当時のモデル・結果が無いときの文（部品に出す文と同じ） */
+  unavailable: string | null
+  /** 近い銘柄の読み方（例「類似形状は上方向寄り」）。近い銘柄が無いときは null */
+  reading: string | null
+  up: number
+  down: number
+  /** 類似度 80〜90% の数（参考類似） */
+  reference: number
+  similarCount: number
+  topSimilarity: number | null
+}
+
 export function StockMlInsights({
   ticker,
   analysisDate = null,
   market = 'JP',
   showPhysicsPanel = true,
   loadSimilars,
+  showReading = true,
+  onSummary,
 }: {
   ticker: string
   analysisDate?: string | null
@@ -646,6 +667,12 @@ export function StockMlInsights({
   showPhysicsPanel?: boolean
   /** 親で 1 回だけ読んだ /api/ml/current-similars（同じ形）。渡したときは自分では読まない */
   loadSimilars?: () => Promise<unknown>
+  /**
+   * 近い銘柄の読み方の段と、信頼性チェックの特徴量基準日・モデル学習日・類似候補を出すか。
+   * 日本株の ML予測のタブは false（読み方と数は要点、日付は見出しの横）。米国株・商品は今のまま
+   */
+  showReading?: boolean
+  onSummary?: (summary: StockMlSummary | null) => void
 }) {
   const [data, setData] = useState<ApiResponse | null>(null)
   const [caseStudies, setCaseStudies] = useState<CaseStudy[]>([])
@@ -733,13 +760,31 @@ export function StockMlInsights({
     validationSamples: reliabilityBackend.validationSamples,
     healthIssueCount: reliabilityBackend.healthIssueCount,
   }) : null
-  if (analysisDate && data?.availability === 'unavailable') {
-    const noModel = data.availabilityReason === 'no_model_as_of'
+  const unavailableText = analysisDate && data?.availability === 'unavailable'
+    ? data.availabilityReason === 'no_model_as_of' ? '当時利用可能なモデルなし' : '当時利用可能なML結果を確認できません。'
+    : null
+  useEffect(() => {
+    if (!onSummary) return
+    onSummary(data ? {
+      featureDate: reliability?.featureDate ?? null,
+      modelDate: reliability?.modelDate ?? null,
+      unavailable: unavailableText,
+      reading: rows.length > 0 ? mlReading?.label ?? null : null,
+      up: mlReading?.up ?? 0,
+      down: mlReading?.down ?? 0,
+      reference: mlReading?.reference ?? 0,
+      similarCount: reliability?.similarCount ?? rows.length,
+      topSimilarity: reliability?.topSimilarity ?? null,
+    } : null)
+    // reliability・mlReading・unavailableText は data・backendStatus・analysisDate から毎回作り直す値なので、この 3 つが変わった時だけ渡す
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [analysisDate, backendStatus, data, onSummary])
+  if (unavailableText) {
     return (
       <div className="card" style={{ padding: 12 }}>
         <div className="section-header" style={{ marginBottom: 8 }}>{market === 'US' ? '値動きの近い銘柄' : '③ 値動きの近い銘柄'}</div>
         <div className="border border-amber-200 bg-amber-50 px-3 py-3 text-[12px] font-bold text-amber-900">
-          {noModel ? '当時利用可能なモデルなし' : '当時利用可能なML結果を確認できません。'}
+          {unavailableText}
           <div className="mt-1 text-[10px] font-semibold text-amber-800">
             {analysisDate}より後に作成されたモデル・検証情報・予測結果は代用表示していません。
           </div>
@@ -774,15 +819,15 @@ export function StockMlInsights({
       <p style={{ margin: '0 0 10px', fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', lineHeight: 1.6 }}>
         {analysisDate ? `${analysisDate}以前のデータで` : '最新データで'}、6桁ステージと5/25/75/200日MAの角度・距離が近い順。
         類似度は90%以上=強い類似、80〜90%=参考、80%未満=低確信。
-        {data?.featureAsOfDate ? ` 特徴量基準日 ${data.featureAsOfDate}` : data?.asOfDate ? ` 基準日 ${data.asOfDate}` : ''}
+        {showReading && (data?.featureAsOfDate ? ` 特徴量基準日 ${data.featureAsOfDate}` : data?.asOfDate ? ` 基準日 ${data.asOfDate}` : '')}
       </p>
       <div style={{ display: 'grid', gap: 8 }}>
         {!data && Array.from({ length: 3 }).map((_, index) => (
           <div key={index} style={{ minHeight: 56, border: '1px solid var(--border-subtle)', borderRadius: 8, background: 'var(--surface-muted)' }} />
         ))}
-        {reliability && <MlReliabilityStrip assessment={reliability} />}
+        {reliability && <MlReliabilityStrip assessment={reliability} showDatesAndCandidates={showReading} />}
         {showPhysicsPanel && data?.physicsAnalysis && <PhysicsAnalysisPanel analysis={data.physicsAnalysis} />}
-        {mlReading && (
+        {showReading && mlReading && (
           <div style={{
             border: `1px solid ${mlReading.border}`,
             borderRadius: 8,

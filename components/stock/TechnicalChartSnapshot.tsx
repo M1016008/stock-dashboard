@@ -65,12 +65,15 @@ export function TechnicalChartSnapshot({
   momentum,
   analysisDate,
   chart,
+  foldTechnical,
 }: {
   market: TechnicalMarket
   stage: StageTimelineSnapshot
   momentum: TechnicalMomentumSnapshot
   analysisDate: string | null
   chart: ReactNode
+  /** 渡すと、現在の技術構造(結論・MA・3スコア・6ステージ)をチャートの下に置き、この関数で包む(日本株の2年足はたたむ)。米国株は渡さない */
+  foldTechnical?: (technical: ReactNode, referenceDateLabel: string) => ReactNode
 }) {
   const stageCode = stage.stages
     ? CHART_STAGE_AXES.map(({ key }) => stage.stages?.[key] ?? '-').join('')
@@ -103,12 +106,31 @@ export function TechnicalChartSnapshot({
       ? '移動平均の角度を読み込んでいます。'
       : momentum.message ?? '移動平均の角度から状態を判定できませんでした。'
 
+  const hero = <TechnicalStateHero color={stateColor} title={stateTitle} description={stateDescription} />
+  // rail: チャートの横の1列(xl)。たたむときは広い画面も MA と3スコアを横に並べる
+  const evidence = (rail: boolean) => (
+    <div className={`grid gap-3 lg:grid-cols-2 ${rail ? 'xl:grid-cols-1' : ''}`}>
+      <TechnicalMaEvidence market={market} momentum={momentum} />
+      <TechnicalScorePanel market={market} momentum={momentum} className={`border-t border-[var(--color-border-soft)] pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0 ${rail ? 'xl:border-l-0 xl:border-t xl:pl-0 xl:pt-3' : ''}`} />
+    </div>
+  )
+  const stageMap = <TechnicalStageMap market={market} stage={stage} stageCode={stageCode} stageMessage={stageMessage} />
+
+  if (foldTechnical) {
+    return (
+      <div className="space-y-3 bg-white p-3 sm:p-4" data-section="Technical snapshot" data-stage-code={stageCode}>
+        {chart}
+        {foldTechnical(<div className="space-y-3">{hero}{evidence(false)}{stageMap}</div>, referenceDateLabel)}
+      </div>
+    )
+  }
+
   // 結論(全幅) → チャート ┬ 根拠レール(MA・3スコア) → 6ステージ(全幅の1帯)。DOM順=読み順。
   // xl のレールにはMAと3スコアだけを置き、チャート列との高さ差で余白が生まれないよう6ステージは列の外に出す。各ブロックは内容なりの高さ
   return (
     <section className="bg-white" aria-labelledby={technicalId(market, 'technical-snapshot-title')} data-section="Technical snapshot" data-stage-code={stageCode}>
       <div className="space-y-3 p-3 sm:p-4">
-        <TechnicalStateHero color={stateColor} title={stateTitle} description={stateDescription} />
+        {hero}
         <div className="grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(400px,440px)] xl:gap-x-5">
           <div className="min-w-0">{chart}</div>
           <div className="min-w-0">
@@ -116,13 +138,10 @@ export function TechnicalChartSnapshot({
               <h2 id={technicalId(market, 'technical-snapshot-title')} className="m-0 text-[14px] font-bold text-[var(--color-text-primary)]">現在の技術構造</h2>
               <span className="font-mono text-[11px] font-medium text-[var(--color-text-tertiary)]">{referenceDateLabel}</span>
             </div>
-            <div className="grid gap-3 lg:grid-cols-2 xl:grid-cols-1">
-              <TechnicalMaEvidence market={market} momentum={momentum} />
-              <TechnicalScorePanel market={market} momentum={momentum} className="border-t border-[var(--color-border-soft)] pt-3 lg:border-l lg:border-t-0 lg:pl-4 lg:pt-0 xl:border-l-0 xl:border-t xl:pl-0 xl:pt-3" />
-            </div>
+            {evidence(true)}
           </div>
         </div>
-        <TechnicalStageMap market={market} stage={stage} stageCode={stageCode} stageMessage={stageMessage} />
+        {stageMap}
       </div>
     </section>
   )

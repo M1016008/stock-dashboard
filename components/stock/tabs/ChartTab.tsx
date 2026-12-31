@@ -4,16 +4,17 @@ import { useCallback, useEffect, useState } from 'react'
 import { CandlestickChart } from '@/components/charts/CandlestickChart'
 import { StageTimeline, type StageTimelineSnapshot } from '@/components/stock/StageTimeline'
 import { TechnicalChartSnapshot, useChartHeight } from '@/components/stock/TechnicalChartSnapshot'
-import { Ma25mMonitorSummary } from '@/components/stock/Ma25mMonitorSummary'
-import { PerformanceCard } from '@/components/stock/PerformanceCard'
-import { ChartMarketRows, TechnicalSnapshotGuide } from '@/components/stock/tabs/chart/ChartParts'
-import { TabHeading, TabPart, TabParts } from '@/components/stock/tabs/StockTabFrame'
+import { Ma25mMonitorSummary, type Ma25mClusterState } from '@/components/stock/Ma25mMonitorSummary'
+import { ChartKeyPoints } from '@/components/stock/tabs/chart/ChartKeyPoints'
+import { TechnicalSnapshotGuide } from '@/components/stock/tabs/chart/ChartParts'
+import { FoldedPart, TabHeading } from '@/components/stock/tabs/StockTabFrame'
 import { momentumSnapshotFromRead, useStockTabRead } from '@/components/stock/tabs/useStockTabData'
 import type { StockTabContext } from '@/components/stock/tabs/types'
 
-/** 2年足：チャート（現在の技術構造つき）→ ステージの変遷（B2）→ 月足 MA → 52週・市場データ・騰落 → 指標の見方 */
+/** 2年足：要点 4 つ → チャート・現在の技術構造（たたむ）→ ステージの変遷（B2）→ 月足 MA → 指標の見方（⑤ の見本 02 案 A） */
 function ChartTab({ ctx }: { ctx: StockTabContext }) {
   const { ticker, analysisDate, showActual, focus, onFocused } = ctx
+  const [clusters, setClusters] = useState<Ma25mClusterState>({ status: 'loading' })
   const [stageSnapshot, setStageSnapshot] = useState<StageTimelineSnapshot>({
     status: 'loading',
     date: null,
@@ -44,13 +45,24 @@ function ChartTab({ ctx }: { ctx: StockTabContext }) {
 
   return (
     <>
-      <TabHeading tab="chart" />
+      <TabHeading tab="chart" asOf={ctx.displayedQuote?.priceDate ? `${ctx.displayedQuote.priceDate} の値` : undefined} />
+      <ChartKeyPoints
+        quote={ctx.displayedQuote}
+        quoteLoading={ctx.loading || !ctx.analysisParamsReady}
+        analysisDate={analysisDate}
+        history={ctx.firstScreen.history}
+        historyFailed={ctx.firstScreen.historyFailed}
+        clusters={clusters}
+      />
       <section className="overflow-hidden rounded-[var(--radius-card)] border border-[var(--color-border-default)] bg-white" aria-labelledby="main-chart-title" data-section="Price &amp; moving averages">
         <TechnicalChartSnapshot
           market="JP"
           stage={stageSnapshot}
           momentum={momentumSnapshot}
           analysisDate={analysisDate}
+          foldTechnical={(technical, asOf) => (
+            <FoldedPart title="現在の技術構造" summary={`MA力場・MAの傾き・3スコア・6ステージ（${asOf}）`}>{technical}</FoldedPart>
+          )}
           chart={(
             <>
               <h2 id="main-chart-title" className="m-0 mb-2 text-[14px] font-bold text-[var(--color-text-primary)]">価格と移動平均</h2>
@@ -81,13 +93,8 @@ function ChartTab({ ctx }: { ctx: StockTabContext }) {
       </div>
 
       <div id="chart-long-term" className="scroll-mt-28">
-        <Ma25mMonitorSummary ticker={ticker} analysisDate={analysisDate} />
+        <Ma25mMonitorSummary ticker={ticker} analysisDate={analysisDate} onClusters={setClusters} />
       </div>
-
-      <TabParts>
-        <TabPart><ChartMarketRows quote={ctx.displayedQuote} /></TabPart>
-        <TabPart><PerformanceCard ticker={ticker} analysisDate={analysisDate} /></TabPart>
-      </TabParts>
 
       <TechnicalSnapshotGuide momentum={momentumSnapshot} />
     </>
