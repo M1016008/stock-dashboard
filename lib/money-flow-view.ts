@@ -50,6 +50,12 @@ export function labelLines(node: FlowNode, base: number | null, format: AmountFo
   return [node.label, `${format(value)}　${formatShare(value, base)}${extra}`]
 }
 
+/** A name's width: two lines (the name bold, then amount and share), or the small one line 「名前　金額　割合」. */
+export function nameWidth(node: FlowNode, two: boolean, size: { nameFont: number; amountFont: number; smallFont: number }, base: number | null, format: AmountFormat = formatYen): number {
+  const [name, amount] = labelLines(node, base, format)
+  return Math.ceil(two ? Math.max(labelWidth([name], size.nameFont), labelWidth([amount], size.amountFont)) : labelWidth([`${name}　${amount}`], size.smallFont))
+}
+
 /** A rough width of a label's lines in pixels: at 12px, full-width characters 12.5 and the rest 7 (bold 13px by default). */
 export function labelWidth(lines: readonly string[], font: number = MONEY_FLOW_LOOK.desktop.nameFont): number {
   return Math.max(...lines.map((line) => [...line].reduce((sum, char) => sum + (char.charCodeAt(0) > 0xff ? 12.5 : 7), 0))) * (font / 12)
@@ -75,8 +81,11 @@ export const MONEY_FLOW_LOOK = {
   ink: { name: '#1C2430', amount: '#4A5565', small: '#5F6B7A', rule: '#E3E8EE', leader: '#AEB8C4', selected: '#1A4FA0', halo: '#FFFFFF' },
   /** The chosen bar: a dark outline (the link blue is for the chosen item's panel and the tabs only). */
   chosen: { outline: '#1C2430', width: 1.5 },
-  desktop: { bar: 10, gap: 34, flowHeight: 440, nameFont: 13, nameWeight: 700, amountFont: 12, line: 15, minWidth: 860 },
-  phone: { bar: 8, gap: 34, flowHeight: 460, nameFont: 12, nameWeight: 700, amountFont: 11, line: 14, minWidth: 860 },
+  // Sizes (chapter 1). The phone's diagram fits its width (358px at 390), never scrolled sideways (owner 12/31).
+  desktop: { bar: 10, gap: 34, flowHeight: 440, nameFont: 13, nameWeight: 700, amountFont: 12, smallFont: 11.5,
+    twoLineMinHeight: 26, labelPad: 6, leaderMax: 56, sideMarginMax: 230 },
+  phone: { bar: 8, gap: 34, flowHeight: 460, nameFont: 12, nameWeight: 700, amountFont: 11, smallFont: 11,
+    twoLineMinHeight: 30, labelPad: 4, leaderMax: 60, sideMarginMax: 104 },
   /** A line the statement shows but the parser did not read (the only place left for the caution colors). */
   caution: { fill: '#FEF3C7', text: '#92400E' },
 } as const
@@ -239,10 +248,14 @@ export function itemName(key: FlowItemKey, standard: 'ifrs' | 'japan'): string {
  */
 export function restNotes(diagram: Extract<FlowDiagram, { ok: true }>, standard: 'ifrs' | 'japan' = 'japan', format: AmountFormat = formatYen): Array<{ text: string; caution: boolean }> {
   const names = (keys: FlowItemKey[]) => keys.map((key) => itemName(key, standard)).join('・')
-  return diagram.rests.flatMap((rest) => {
+  // 端数 in one line for the diagram (owner 12/31), the others as before.
+  const rounding = diagram.rests.filter((rest) => rest.reason === 'rounding').map((rest) => {
+    const node = diagram.nodes.find((candidate) => candidate.id === rest.id)
+    return `${format(node?.value?.value ?? node?.flow ?? null)}（${node?.label ?? '差し引き'}）`
+  })
+  return [...diagram.rests.filter((rest) => rest.reason !== 'rounding').flatMap((rest) => {
     const node = diagram.nodes.find((candidate) => candidate.id === rest.id)
     const label = node?.label ?? '差し引き'
-    if (rest.reason === 'rounding') return [{ text: `端数 ${format(node?.value?.value ?? node?.flow ?? null)}（${label}）`, caution: false }]
     const missing = rest.standsFor.filter((key) => !rest.unread.includes(key))
     return [
       missing.length > 0 && rest.reason === 'not_filed' ? { text: `本表に記載なし：${names(missing)}（「${label}」に入っています）`, caution: false } : null,
@@ -250,5 +263,5 @@ export function restNotes(diagram: Extract<FlowDiagram, { ok: true }>, standard:
       rest.unread.length > 0 ? { text: `本表に行はあるが、読めていない：${names(rest.unread)}。0 ではありません。読めていない分は「${label}」に入っています。`, caution: true } : null,
       rest.note ? { text: rest.note, caution: false } : null,
     ].filter((line): line is { text: string; caution: boolean } => line != null)
-  })
+  }), ...(rounding.length > 0 ? [{ text: `端数 ${rounding.join('、')}`, caution: false }] : [])]
 }

@@ -1,9 +1,9 @@
 'use client'
 
 import { useId, useLayoutEffect, useMemo, useState, type KeyboardEvent } from 'react'
-import { layoutWithLabels, placeLabels, type DrawnDiagram, type PlacedNode } from '@/lib/money-flow-layout'
+import { layoutNamed, type Box, type DrawnDiagram, type PlacedNode } from '@/lib/money-flow-layout'
 import {
-  bandLook, formatYen, labelLines, labelWidth, MONEY_FLOW_LOOK, nodeLooks, screenOrder, type AmountFormat, type FlowMeaning, type NodeLook,
+  bandLook, formatYen, labelLines, MONEY_FLOW_LOOK, nameWidth, nodeLooks, screenOrder, type AmountFormat, type FlowMeaning, type NodeLook,
 } from '@/lib/money-flow-view'
 
 // Every color and size comes from MONEY_FLOW_LOOK (lib/money-flow-view.ts, ⑤'s finishing mock), the one place to change them.
@@ -27,7 +27,7 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
   // The box is held in state (a callback ref), so the width is taken whenever the box appears, and taken at once
   // before paint, not only when the ResizeObserver first answers (1440 shots of 12/31 drew 860px in a 1300px box).
   const [box, setBox] = useState<HTMLDivElement | null>(null)
-  const [boxWidth, setBoxWidth] = useState<number>(minWidth ?? MONEY_FLOW_LOOK.desktop.minWidth)
+  const [boxWidth, setBoxWidth] = useState<number>(minWidth ?? 860)
   useLayoutEffect(() => {
     if (!box) return
     setBoxWidth(Math.floor(box.clientWidth))
@@ -37,20 +37,21 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
     return () => observer.disconnect()
   }, [box])
   const hatch = `hatch-${useId().replace(/:/g, '')}`
-  // A phone's sizes below 640px (⑤'s phone column); the diagram keeps its least width and scrolls sideways.
+  // A phone's sizes below 640px (⑤'s phone column). The diagram fits the box (358px at 390, owner 12/31: names that
+  // find no place become numbered circles and the list below), unless a least width is asked for.
   const SIZE = boxWidth < 640 ? MONEY_FLOW_LOOK.phone : MONEY_FLOW_LOOK.desktop
-  const LINE = SIZE.line
-  const least = minWidth ?? SIZE.minWidth
+  const least = minWidth ?? 0
   const tallest = height ?? SIZE.flowHeight
   const width = Math.max(least, boxWidth)
-  const widthOf = (lines: readonly string[]) => labelWidth(lines, SIZE.nameFont)
 
-  const layout = useMemo(() => {
+  const named = useMemo(() => {
     const quiet = new Set(diagram.rests.filter((rest) => rest.reason === 'rounding').map((rest) => rest.id))
-    return layoutWithLabels(screenOrder(diagram), {
-      width, height: tallest, nodeWidth: SIZE.bar, gap: SIZE.gap, quiet, widthOf: (node) => labelWidth(labelLines(node, base, format), SIZE.nameFont),
+    return layoutNamed(screenOrder(diagram), {
+      width, height: tallest, nodeWidth: SIZE.bar, gap: SIZE.gap, quiet, sizes: SIZE, sideMax: SIZE.sideMarginMax,
+      widthOf: (node, two) => nameWidth(node, two, SIZE, base, format),
     })
   }, [diagram, width, tallest, base, format, SIZE])
+  const layout = named?.layout ?? null
   const looks = useMemo(() => nodeLooks(diagram), [diagram])
 
   const kept = useMemo(() => {
@@ -78,23 +79,46 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
     const look = lookOf(placed.node.id)
     return look.hatched ? COLOR[look.meaning] : 'none'
   }
-  const spots = placeLabels(layout.nodes, nw, (placed) => widthOf(labelLines(placed.node, base, format)))
-  // A label moved down past the last box makes the picture taller rather than being cut off.
-  const tall = Math.ceil(Math.max(layout.height, ...[...spots.values()].filter((spot) => !spot.listed).map((spot) => spot.top + LINE + 8)))
-  // Names that would sit past another box (lib/money-flow-layout.ts placeLabels) go to a list under the diagram.
-  const listed = layout.nodes.filter((placed) => spots.get(placed.node.id)?.listed)
+  const spots = named!.spots
+  // A name placed below the last bar makes the picture taller rather than being cut off.
+  const tall = Math.ceil(Math.max(layout.height, ...[...spots.values()].map((spot) => (spot.kind === 'listed' ? 0 : spot.box[3] + 4))))
+  // Circles (numbered in the order placed) and the names with no place at all go to the list under the diagram.
+  const circled = layout.nodes.flatMap((placed): Array<{ placed: PlacedNode; number: number | null }> => {
+    const spot = spots.get(placed.node.id)
+    return spot?.kind === 'circle' ? [{ placed, number: spot.number }] : spot?.kind === 'listed' ? [{ placed, number: null }] : []
+  }).sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity))
+  const leaderLine = (line: Box | undefined) => line && <line x1={line[0]} y1={line[1]} x2={line[2]} y2={line[3]} stroke={INK.leader} strokeWidth={1} />
   const text = (placed: PlacedNode) => {
     const spot = spots.get(placed.node.id)
-    if (!spot || spot.listed) return null
+    if (!spot || spot.kind === 'listed') return null
+    if (spot.kind === 'circle') {
+      const [cx, cy] = [(spot.box[0] + spot.box[1]) / 2, (spot.box[2] + spot.box[3]) / 2]
+      return (
+        <>
+          {leaderLine(spot.leader)}
+          <circle cx={cx} cy={cy} r={8} fill="#FFFFFF" stroke={INK.small} strokeWidth={1} />
+          <text x={cx} y={cy + 3.5} textAnchor="middle" fontSize={10} fontWeight={600} fill={INK.small}>{spot.number}</text>
+        </>
+      )
+    }
     const [name, amount] = labelLines(placed.node, base, format)
-    const { x, top, anchor, leader } = spot
+    const { box, anchor, two } = spot
+    const x = anchor === 'start' ? box[0] : anchor === 'end' ? box[1] : (box[0] + box[1]) / 2
+    const halo = { paintOrder: 'stroke' as const, stroke: INK.halo, strokeWidth: 3, strokeLinejoin: 'round' as const }
     return (
       <>
-        {leader && <line x1={leader.x} y1={leader.y} x2={x} y2={top - 12} stroke={INK.leader} strokeWidth={0.75} />}
-        <text x={x} y={top} textAnchor={anchor} fontSize={SIZE.nameFont} paintOrder="stroke" stroke={INK.halo} strokeWidth={3} strokeLinejoin="round">
-          <tspan fontWeight={SIZE.nameWeight} fill={INK.name}>{name}</tspan>
-          <tspan x={x} dy={LINE} fontSize={SIZE.amountFont} fontWeight={500} fill={INK.amount} style={{ fontVariantNumeric: 'tabular-nums' }}>{amount}</tspan>
-        </text>
+        {leaderLine(spot.leader)}
+        {two ? (
+          <text x={x} y={box[2] + SIZE.nameFont} textAnchor={anchor} fontSize={SIZE.nameFont} {...halo}>
+            <tspan fontWeight={SIZE.nameWeight} fill={INK.name}>{name}</tspan>
+            <tspan x={x} dy={SIZE.amountFont + 5} fontSize={SIZE.amountFont} fontWeight={500} fill={INK.amount} style={{ fontVariantNumeric: 'tabular-nums' }}>{amount}</tspan>
+          </text>
+        ) : (
+          <text x={x} y={box[2] + SIZE.smallFont} textAnchor={anchor} fontSize={SIZE.smallFont} {...halo}>
+            <tspan fill={INK.amount}>{name}</tspan>
+            <tspan fill={INK.small} style={{ fontVariantNumeric: 'tabular-nums' }}>{`　${amount}`}</tspan>
+          </text>
+        )}
       </>
     )
   }
@@ -140,22 +164,30 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
           )
         })}
       </svg>
-      {listed.length > 0 && (
-        <p className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.small }}>
-          名前を図に置けなかった項目（押すと図の棒が濃く残ります）：
-          {listed.map((placed, index) => {
-            const [name, amount] = labelLines(placed.node, base, format)
-            return (
-              <span key={placed.node.id}>{index > 0 ? '、' : ''}
-                <button type="button" aria-pressed={selected === placed.node.id} onClick={() => choose(placed.node.id)}
-                  className="underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2"
-                  style={selected === placed.node.id ? { color: INK.selected } : undefined}>
-                  <span style={{ color: selected === placed.node.id ? INK.selected : INK.name }}>{name}</span> <span className="tabular-nums" style={{ color: INK.amount }}>{amount}</span>
-                </button>
-              </span>
-            )
-          })}
-        </p>
+      {circled.length > 0 && (
+        <div className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.small }}>
+          <p>図の番号の項目（押すと図の棒が濃く残ります）：</p>
+          <ul className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5">
+            {circled.map(({ placed, number }) => {
+              const [name, amount] = labelLines(placed.node, base, format)
+              const look = lookOf(placed.node.id)
+              const chosen = selected === placed.node.id
+              return (
+                <li key={placed.node.id}>
+                  <button type="button" aria-pressed={chosen} onClick={() => choose(placed.node.id)}
+                    className="inline-flex items-center gap-1.5 text-left focus-visible:outline focus-visible:outline-2">
+                    <span aria-hidden className="inline-flex h-[17px] w-[17px] shrink-0 items-center justify-center rounded-full border bg-white text-[10px] font-semibold"
+                      style={{ borderColor: INK.small, visibility: number == null ? 'hidden' : undefined }}>{number}</span>
+                    <span aria-hidden className="inline-block h-[10px] w-[10px] shrink-0"
+                      style={look.hatched ? { border: `1px solid ${COLOR[look.meaning]}`, background: `repeating-linear-gradient(45deg, ${COLOR[look.meaning]} 0 1.6px, #FFFFFF 1.6px 5px)` } : { background: COLOR[look.meaning] }} />
+                    <span className="underline decoration-dotted underline-offset-2" style={{ color: chosen ? INK.selected : INK.name }}>{name}</span>
+                    <span className="tabular-nums" style={{ color: INK.amount }}>{amount}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
       {diagram.aside.length > 0 && (
         <p className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.small }}>
