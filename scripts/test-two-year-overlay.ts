@@ -34,6 +34,10 @@ assert.equal(overlay[2].fromLogical, 35.5)
 assert.ok(Math.abs(overlay[2].toLogical - (47.5 + 12)) <= 1, `forming box reaches 2027-12: ${overlay[2].toLogical}`)
 assert.equal(overlay[2].midLogical, (overlay[2].fromLogical + overlay[2].toLogical) / 2)
 
+// 履歴が途中で終わった過去の不完全な箱は延ばさず、名前に（不完全）
+const ended = buildTwoYearOverlayBoxes([candle(2026, 100, 110, 'incomplete')], months, 'overlay')
+assert.deepEqual([ended[0].toLogical, ended[0].label], [47.5, '2026〜2027（不完全）'])
+
 // 足が 1 本も入らない期間（データより前）は出さない。足が無ければ空
 assert.equal(buildTwoYearOverlayBoxes([candle(2010, 1, 2)], months, 'overlay').length, 0)
 assert.deepEqual(buildTwoYearOverlayBoxes(candles, [], 'overlay'), [])

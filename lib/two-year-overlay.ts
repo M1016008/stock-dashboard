@@ -12,7 +12,7 @@ export interface TwoYearOverlayBox {
   close: number
   rising: boolean
   status: TwoYearCandleStatus
-  /** 上に出す期間の名前（例：2024〜2025、形成中の箱は「（形成中）」つき） */
+  /** 上に出す期間の名前（例：2024〜2025、形成中・不完全の箱は「（形成中）」「（不完全）」つき） */
   label: string
 }
 
@@ -43,7 +43,7 @@ export function buildTwoYearOverlayBoxes(
       const last = lowerBound(barDates, nextDay(candle.periodEnd)) - 1
       if (first >= barDates.length || last < first) continue
       fromLogical = first - 0.5
-      toLogical = last + 0.5 + (candle.periodEnd > lastDate ? estimateBarsAhead(barDates, candle.periodEnd) : 0)
+      toLogical = last + 0.5 + (candle.status === 'forming' && candle.periodEnd > lastDate ? estimateBarsAhead(barDates, candle.periodEnd) : 0)
     }
     boxes.push({
       fromLogical,
@@ -55,7 +55,7 @@ export function buildTwoYearOverlayBoxes(
       close: candle.close,
       rising: candle.close >= candle.open,
       status: candle.status,
-      label: `${candle.startYear}〜${candle.startYear + 1}${candle.status === 'forming' ? '（形成中）' : ''}`,
+      label: `${candle.startYear}〜${candle.startYear + 1}${candle.status === 'forming' ? '（形成中）' : candle.status === 'incomplete' ? '（不完全）' : ''}`,
     })
   }
   return boxes
