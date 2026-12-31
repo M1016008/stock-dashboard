@@ -239,6 +239,7 @@
     "benchmark:search-performance": "tsx scripts/benchmark-search-performance.ts",
     "test:data-freshness": "tsx scripts/test-data-freshness.ts",
     "test:today-status": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-today-status.ts",
+    "test:market-page": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-market-page.ts",
     "test:status-health": "tsx scripts/test-status-health.ts",
     "test:ml-reliability": "tsx scripts/test-ml-reliability.ts",
     "test:ml-evaluation-window": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-ml-evaluation-window.ts",
