@@ -255,7 +255,37 @@ export function watchPoints(current: TablePeriod, prior: TablePeriod | null): st
   return points
 }
 
-export interface TrendRow { label: string; cells: Array<{ text: string; value: number | null }>; note: string | null }
+export type TrendKind = 'days' | 'pct' | 'yen'
+export interface TrendRow { label: string; kind: TrendKind; cells: Array<{ text: string; value: number | null }>; note: string | null }
+
+/**
+ * The small line of a trend row (owner 1/1 前夜): values nearly the same must not look like a steep slope. The height
+ * stands for at least 10% of the row's largest absolute value (days, yen) or 2 points (%), the values centred in it;
+ * a row whose written values are all the same is a flat line through the middle. No line across a break or a 「—」.
+ */
+export function sparkGeometry(cells: TrendRow['cells'], kind: TrendKind, broken: Set<number>, width: number, height: number, pad = 3):
+  { runs: Array<Array<[number, number]>>; dots: Array<[number, number]> } {
+  const known = cells.flatMap((cell) => (cell.value == null ? [] : [cell.value]))
+  if (known.length === 0) return { runs: [], dots: [] }
+  const low = Math.min(...known)
+  const high = Math.max(...known)
+  const floor = kind === 'pct' ? 0.02 : 0.1 * Math.max(...known.map(Math.abs))
+  const span = Math.max(high - low, floor)
+  const flat = new Set(cells.flatMap((cell) => (cell.value == null ? [] : [cell.text]))).size === 1 || span === 0
+  const top = (low + high) / 2 + span / 2
+  const x = (index: number) => (cells.length === 1 ? width / 2 : pad + (index * (width - 2 * pad)) / (cells.length - 1))
+  const y = (value: number) => (flat ? height / 2 : pad + ((top - value) * (height - 2 * pad)) / span)
+  const runs: Array<Array<[number, number]>> = []
+  const dots: Array<[number, number]> = []
+  cells.forEach((cell, index) => {
+    if (cell.value == null) { runs.push([]); return }
+    if (index === 0 || broken.has(index) || runs.length === 0) runs.push([])
+    const point: [number, number] = [x(index), y(cell.value)]
+    runs[runs.length - 1].push(point)
+    dots.push(point)
+  })
+  return { runs: runs.filter((run) => run.length > 1), dots }
+}
 export interface Trend {
   /** Oldest first. */
   columns: Array<{ label: string; mark: string | null }>
@@ -288,25 +318,25 @@ export function trend(periods: TablePeriod[]): Trend {
     const parts = [value(flow, 'short_debt'), value(flow, 'long_debt'), value(flow, 'cash')]
     return parts.every((part) => part != null) ? parts[0]! + parts[1]! - parts[2]! : null
   }
-  const rows: Array<{ label: string; cell: (flow: FlowPeriod | null) => { value: number | null; text: string }; note?: (flows: Array<FlowPeriod | null>) => string | null }> = [
-    { label: '売上債権の回収日数', cell: days((d) => d.receivables) },
-    { label: '在庫の日数', cell: days((d) => d.inventories) },
-    { label: '仕入債務の日数', cell: days((d) => d.payables) },
-    { label: '現金化にかかる日数', cell: days((d) => (d.receivables != null && d.inventories != null && d.payables != null ? d.receivables + d.inventories - d.payables : null)) },
+  const rows: Array<{ label: string; kind: TrendKind; cell: (flow: FlowPeriod | null) => { value: number | null; text: string }; note?: (flows: Array<FlowPeriod | null>) => string | null }> = [
+    { label: '売上債権の回収日数', kind: 'days', cell: days((d) => d.receivables) },
+    { label: '在庫の日数', kind: 'days', cell: days((d) => d.inventories) },
+    { label: '仕入債務の日数', kind: 'days', cell: days((d) => d.payables) },
+    { label: '現金化にかかる日数', kind: 'days', cell: days((d) => (d.receivables != null && d.inventories != null && d.payables != null ? d.receivables + d.inventories - d.payables : null)) },
     {
-      label: '営業利益率', cell: pct('operating_income', 'sales'),
+      label: '営業利益率', kind: 'pct', cell: pct('operating_income', 'sales'),
       note: (flows) => {
         const why = [...new Set(flows.flatMap((flow) => (flow && ratio(flow, 'operating_income', 'sales').value == null ? [ratio(flow, 'operating_income', 'sales').reason] : [])))]
         return why.length ? `営業利益率の「—」：${why.join('・')}` : null
       },
     },
-    { label: '純資産 ÷ 総資産', cell: pct('total_equity', 'total_assets') },
-    { label: '有利子負債 − 現金', cell: yen(debtLessCash) },
-    { label: '営業 CF − 設備投資', cell: yen((flow) => free(flow).value) },
+    { label: '純資産 ÷ 総資産', kind: 'pct', cell: pct('total_equity', 'total_assets') },
+    { label: '有利子負債 − 現金', kind: 'yen', cell: yen(debtLessCash) },
+    { label: '営業 CF − 設備投資', kind: 'yen', cell: yen((flow) => free(flow).value) },
   ]
   const flows = order.map((period) => period.flow)
   return {
     columns, breaks,
-    rows: rows.map(({ label, cell, note }) => ({ label, cells: flows.map(cell), note: note?.(flows) ?? null })),
+    rows: rows.map(({ label, kind, cell, note }) => ({ label, kind, cells: flows.map(cell), note: note?.(flows) ?? null })),
   }
 }

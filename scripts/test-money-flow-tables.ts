@@ -10,7 +10,7 @@ import type { ConsolidationScope } from '@/lib/financial-foundation'
 import { crossChecks, flowPeriods, type FlowPeriod } from '@/lib/money-flow-diagrams'
 import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
 import {
-  bigChanges, breakBetween, checkRows, growthLine, indicators, periodMark, periodMonths, summaryLine, trend, watchPoints, type TablePeriod,
+  bigChanges, breakBetween, checkRows, growthLine, indicators, sparkGeometry, periodMark, periodMonths, summaryLine, trend, watchPoints, type TablePeriod,
 } from '@/lib/money-flow-tables'
 
 type Row = {
@@ -194,4 +194,28 @@ for (const { current, prior } of all) for (const point of watchPoints(current, p
 const fake = (difference: number | null, rounding: number) => ({ key: 'cash' as const, label: 'x', computed: 0, balanceSheet: 0, difference, rounding })
 assert.deepEqual(checkRows([fake(0, 3e6), fake(-1e6, 3e6), fake(3e6, 3e6), fake(4e6, 3e6), fake(null, 3e6)]).map((row) => row.difference),
   ['一致', '端数 −100万', '端数 300万', '差 400万', '—'])
+
+// 7. The small line (owner 1/1 前夜): no steep slope for values nearly the same.
+const cellsOf = (values: Array<number | null>, text: (n: number) => string = String) => values.map((n) => ({ value: n, text: n == null ? '—' : text(n) }))
+const ys = (g: ReturnType<typeof sparkGeometry>) => g.dots.map((point) => point[1])
+const H = 22
+// All written the same: flat through the middle (157・157・157, three 94.6%).
+assert.deepEqual(ys(sparkGeometry(cellsOf([157, 157, 157]), 'days', new Set(), 88, H)), [11, 11, 11])
+assert.deepEqual(ys(sparkGeometry(cellsOf([0.9461, 0.9458, 0.9463], (n) => `${(n * 100).toFixed(1)}%`), 'pct', new Set(), 88, H)), [11, 11, 11])
+// Nearly the same (119・118・118 days): the height stands for 11.9 days, so the step is under a tenth of it, centred.
+const near = ys(sparkGeometry(cellsOf([119, 118, 118]), 'days', new Set(), 88, H))
+assert.ok(Math.abs(near[0] - near[1]) < (H - 6) * 0.1, `near ${near}`)
+assert.ok(Math.abs((near[0] + near[1]) / 2 - H / 2) < 0.01)
+// 2 points for %: 30.0% → 31.0% is half the height.
+const pts = ys(sparkGeometry(cellsOf([0.30, 0.31], (n) => `${(n * 100).toFixed(1)}%`), 'pct', new Set(), 88, H))
+assert.ok(Math.abs(pts[0] - pts[1] - (H - 6) / 2) < 1e-9, `pct ${pts}`)
+// A big move uses the whole height as before.
+assert.deepEqual(ys(sparkGeometry(cellsOf([100, 200]), 'yen', new Set(), 88, H)), [H - 3, 3])
+// Below zero: −100・50・20 spans 150 (more than 10% of 100), top to bottom.
+assert.deepEqual(ys(sparkGeometry(cellsOf([-100, 50, 20]), 'yen', new Set(), 88, H)).slice(0, 2), [H - 3, 3])
+// A break and a 「—」: no line across either.
+const cut = sparkGeometry(cellsOf([10, 20, 30, null, 40]), 'yen', new Set([2]), 88, H)
+assert.deepEqual(cut.runs.map((run) => run.length), [2])
+assert.equal(cut.dots.length, 4)
+assert.deepEqual(sparkGeometry(cellsOf([null, null]), 'yen', new Set(), 88, H), { runs: [], dots: [] })
 console.log('money-flow tables: ok')

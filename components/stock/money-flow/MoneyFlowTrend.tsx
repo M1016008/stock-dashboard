@@ -1,6 +1,6 @@
 'use client'
 
-import { trend, type TablePeriod } from '@/lib/money-flow-tables'
+import { sparkGeometry, trend, type TablePeriod, type TrendRow } from '@/lib/money-flow-tables'
 import { MONEY_FLOW_LOOK } from '@/lib/money-flow-view'
 
 /**
@@ -37,9 +37,9 @@ export function MoneyFlowTrend({ periods }: { periods: TablePeriod[] }) {
               <tr key={row.label} className="border-t border-[var(--color-border-soft)]">
                 <td className="py-1.5 pr-2 text-[var(--color-text-primary)]">{row.label}</td>
                 {row.cells.map((cell, index) => (
-                  <td key={data.columns[index].label} className={`px-1 text-right sm:px-2 ${broken.has(index) ? 'border-l-2 border-[var(--color-border-strong)]' : ''}`}>{cell.text}</td>
+                  <td key={data.columns[index].label} className={`whitespace-nowrap px-1 text-right sm:px-2 ${broken.has(index) ? 'border-l-2 border-[var(--color-border-strong)]' : ''}`}>{cell.text}</td>
                 ))}
-                {spark && <td className="hidden px-2 sm:table-cell"><Spark values={row.cells.map((cell) => cell.value)} broken={broken} /></td>}
+                {spark && <td className="hidden px-2 sm:table-cell"><Spark row={row} broken={broken} /></td>}
               </tr>
             ))}
           </tbody>
@@ -56,28 +56,18 @@ export function MoneyFlowTrend({ periods }: { periods: TablePeriod[] }) {
   )
 }
 
-/** A small line per row: a stretch per run of compared periods with values; no line across a break or a 「—」. */
-function Spark({ values, broken }: { values: Array<number | null>; broken: Set<number> }) {
+/** A small line per row (sparkGeometry: a floor on its height, flat when the written values are the same). */
+function Spark({ row, broken }: { row: TrendRow; broken: Set<number> }) {
   const width = 88
   const height = 22
-  const known = values.filter((value): value is number => value != null)
-  if (known.length === 0) return null
-  const low = Math.min(...known)
-  const high = Math.max(...known)
-  const x = (index: number) => (values.length === 1 ? width / 2 : 3 + (index * (width - 6)) / (values.length - 1))
-  const y = (value: number) => (high === low ? height / 2 : 3 + ((high - value) * (height - 6)) / (high - low))
-  const runs: Array<Array<[number, number]>> = []
-  values.forEach((value, index) => {
-    if (value == null) { runs.push([]); return }
-    if (index === 0 || broken.has(index) || runs.length === 0) runs.push([])
-    runs[runs.length - 1].push([x(index), y(value)])
-  })
+  const { runs, dots } = sparkGeometry(row.cells, row.kind, broken, width, height)
+  if (dots.length === 0) return null
   return (
     <svg width={width} height={height} aria-hidden="true" className="block">
-      {runs.filter((run) => run.length > 1).map((run) => (
+      {runs.map((run) => (
         <polyline key={run[0].join()} points={run.map((point) => point.join(',')).join(' ')} fill="none" stroke={MONEY_FLOW_LOOK.ink.small} strokeWidth={1.5} />
       ))}
-      {values.map((value, index) => value != null && <circle key={index} cx={x(index)} cy={y(value)} r={2} fill={MONEY_FLOW_LOOK.ink.amount} />)}
+      {dots.map((point) => <circle key={point.join()} cx={point[0]} cy={point[1]} r={2} fill={MONEY_FLOW_LOOK.ink.amount} />)}
     </svg>
   )
 }
