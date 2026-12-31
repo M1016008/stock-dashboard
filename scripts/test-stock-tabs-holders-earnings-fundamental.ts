@@ -10,7 +10,7 @@ import { earningsKeyPoints } from '@/components/stock/tabs/EarningsTab'
 import { ShikihoOverviewSection } from '@/components/stock/tabs/shikiho/ShikihoParts'
 import { comparedForecastMetrics, latestForecastRevisions, type ForecastRevisionState } from '@/components/stock/FinancialPerformanceTimeline'
 import { FundamentalSummaryBoard, useFundamentalGlance } from '@/components/stock/fundamentals/FundamentalSummaryBoard'
-import type { StockLargeHolderSummary } from '@/components/large-holders/StockLargeHolders'
+import { stockLargeHolderFailureMessage, type StockLargeHolderSummary } from '@/components/large-holders/StockLargeHolders'
 import type { SnapshotInfo } from '@/components/stock/tabs/earnings/earnings-summary'
 import type { ShikihoInfo, StockMarginInfo } from '@/components/stock/tabs/types'
 import type { FinancialPerformanceTimelineReadModel } from '@/lib/financial-performance-timeline'
@@ -46,13 +46,15 @@ const html = (node: ReactNode) => renderToStaticMarkup(createElement('div', null
 inOrder(holdersTab, ['<TabHeading tab="holders"', '<KeyPoints', '信用残は現在情報のため、過去の短期判断には含めていません。', 'data-margin-error', '<StockLargeHolders', 'href="#company"'], 'holders tab order')
 assert.match(holdersTab, /const marginRead = useStockTabRead\(ctx\.load, 'margin'\)/, '信用残は大口のタブだけが読む（useStockTabData は変えない）')
 assert.match(holdersTab, /: marginRead\.error && \(/, '読めなかった時（500 など）は失敗の 1 行')
-assert.match(holdersTab, /showCounts=\{false\} onData=\{setHolders\} \/>/, '数の 2 行は要点へ')
+assert.match(holdersTab, /showCounts=\{false\} onData=\{onHolderData\} \/>/, '数の 2 行は要点へ')
 assert.match(holdersTab, /財務 › 会社情報へ →<\/a>/)
 assert.doesNotMatch(holdersTab, /<MarginInfoCard/)
 // ②の部品：既定は今のまま（数の 2 行を出す）。onData は読めた数だけ渡す
 assert.match(largeHoldersSource, /showCounts = true, onData \}/)
 assert.match(largeHoldersSource, /const shownData = analysisParamsReady && !analysisDate \? data : null/)
-assert.match(largeHoldersSource, /useEffect\(\(\) => \{ onData\?\.\(shownData\) \}, \[onData, shownData\]\)/)
+assert.match(largeHoldersSource, /useEffect\(\(\) => \{ onData\?\.\(shownData, shownFailure\) \}, \[onData, shownData, shownFailure\]\)/)
+// 下の欄と要点の段は同じ言葉（stockLargeHolderFailureMessage の 1 か所）
+assert.match(largeHoldersSource, /<p>\{stockLargeHolderFailureMessage\(/)
 inOrder(slice(largeHoldersSource, '{showCounts && <>', '</>}'), ['data-holder-summary', 'data-holder-activity-summary'], 'counts rows behind showCounts')
 
 const margin: StockMarginInfo = {
@@ -95,7 +97,14 @@ const ready = { loading: false, data: margin, error: '' }
   assert.equal(past.match(/大口保有は現在情報のため/g)?.length, 2)
   const loading = render(holderKeyPoints({ analysisDate: null, margin: { loading: true, data: null, error: '' }, fallbackType: '信用', holders: null }))
   assert.match(loading, /読み込み中</)
-  assert.match(loading, /読み込み中（読めない時は下の欄に理由）/)
+  assert.equal(loading.match(/読み込み中</g)?.length, 4, '読み込み中は 4 つとも「読み込み中」')
+  // 読めない時は下の欄と同じ言葉（オーナー 12/31：設定されていない時も「読み込み中」のままだった）
+  for (const [failure, text] of [['NOT_CONFIGURED', '大口保有データはまだ設定されていません'], ['NO_DATA', '大口保有データはまだありません'], ['ERROR', '大口保有を読み込めませんでした']] as const) {
+    const out = render(holderKeyPoints({ analysisDate: null, margin: ready, fallbackType: null, holders: null, holderFailure: failure }))
+    assert.equal(out.split(text).length - 1, 2, `${failure} の言葉が大口の 2 つに出る`)
+    assert.doesNotMatch(out, /読み込み中/)
+    assert.equal(stockLargeHolderFailureMessage(failure).startsWith(text), true)
+  }
   const failed = render(holderKeyPoints({ analysisDate: null, margin: { loading: false, data: null, error: 'HTTP 500' }, fallbackType: null, holders }))
   assert.equal(failed.match(/信用残を読み込めなかった/g)?.length, 2)
   const missing = render(holderKeyPoints({ analysisDate: null, margin: { loading: false, data: null, error: '' }, fallbackType: null, holders }))
