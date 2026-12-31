@@ -19,7 +19,17 @@ function MiniMetric({ label, value }: { label: string; value: string }) {
   )
 }
 
-function PhysicsAnalysisPanel({ analysis }: { analysis: PhysicsAnalysis }) {
+/** emptyReason は analysis が無いときに「—」と並べる理由（SMA Dynamics のタブ。ML の部品は無いときに出さない） */
+function PhysicsAnalysisPanel({ analysis, emptyReason }: { analysis: PhysicsAnalysis | null; emptyReason?: string }) {
+  if (!analysis) {
+    return (
+      <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 8, background: 'var(--surface-muted)', padding: 10 }} data-physics-empty>
+        <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)' }}>物理ステータス</div>
+        <div style={{ marginTop: 3, fontSize: 16, fontWeight: 900, color: 'var(--text-primary)' }}>—</div>
+        {emptyReason && <p style={{ margin: '4px 0 0', fontSize: 12, lineHeight: 1.65, fontWeight: 700, color: 'var(--text-secondary)' }}>{emptyReason}</p>}
+      </div>
+    )
+  }
   return (
     <div style={{
       border: '1px solid var(--border-subtle)',

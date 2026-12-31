@@ -171,6 +171,15 @@
 | 2026-12-30 | `scripts/test-stock-tabs.ts:229`（S4a、シナリオメモの context） | 試験はソースに `?? undefined` があることだけを見て、保存する JSON の中身（値がある時は正しい値、無い時はキーが無い）を確かめていない（Codex S4a の直しの確かめ、低） | 前からの試験の形（ソースを読む）にそろえた。保存の形を動きで試すのは、`useStockTabData` の動きの試験と一緒に S4b〜S4d の後に決める |
 
 ## S4b（SMA Dynamics・2年足）
+| 2026-12-30 | `components/stock/tabs/chart/ChartKeyPoints.tsx`（PR S4b） | 過去の日に 52週・MACD の値が無いとき、理由は「読み込み中か、その日の値が無い」。ctx の displayedQuote は過去の日の読み（analysisReview）が読み込み中か、値が無いかを分けて渡さない（Claude Code が作る時に見つけた。Codex ではない） | 分けるには共通の型（`types.ts`）と SDC に値を 1 つ足す必要がある。S4b は共通のファイルを変えない決まりなので、S4b〜S4d の後に S4a の直しとしてまとめる |
+| 2026-12-30 | `components/stock/tabs/chart/ChartKeyPoints.tsx` の `listingOf`（PR S4b） | 「上場から」の判定は、最初の画面の 2 年の値動きの最初の行が 715 日前より新しいかで見る。上場日そのものは ctx に無いので、2 年の窓の初めに長い売買停止・データの穴がある銘柄も「上場から」と書く（Claude Code が作る時に見つけた） | 計画書 5-2 の決め（最初の行が 365 日より新しいとき）どおり。上場日を ctx で渡すなら S4a の直し。12/30 Codex の指摘で、画面の字は「上場」をやめて「値動きの最初の日」「値動きは N 営業日分」にした |
+| 2026-12-30 | `components/stock/technical-view.ts` の `fmtDeg`・`formatDelta`（PR S4b） | 負の符号が半角の `-`。S4b の要点は見本 02 に合わせて `−` に置きかえたが、たたんだ MA の表・現在の技術構造・米国株は `-` のまま（Claude Code が作る時に見つけた） | `technical-view.ts` は米国株と共通で、S4b の ● のファイルではない。符号をそろえる時に一緒に直す |
+| 2026-12-30 | `components/us/stock-detail/UsPhysicalMomentumSection.tsx:362・373・454`（S4b） | 米国株の個別銘柄の Physical Momentum でも、内訳・直近方向・市場平均付近の上でも下でもない言葉が、値の符号で赤になる（日本株は S4b で普通の字の色に直した。オーナー 12/30「上でも下でもない言葉は赤ではなく普通の字の色に」） | 米国株だけのファイルで S4b の範囲の外。米国株の画面の次の PR で同じ形に直す |
+| 2026-12-30 | `components/stock/tabs/ChartTab.tsx:17`・`components/stock/Ma25mMonitorSummary.tsx:75-77`（S4b） | 銘柄・日付を替えた直後の 1 回の描画だけ、親の集中帯が前の値のまま（次の描画で「読み込み中」）。応答の読み終わりと取り消しの間の競合も推測（Codex 1 周目） | 見えるのは 1 回の描画だけ。読み途中の取り消しは本文の読みも止まる。キーで合わせる形は、ほかの on〜 と一緒に決める |
+| 2026-12-30 | `Ma25mMonitorSummary.tsx:137-138`・要点 3 の 20日変化・`PhysicalMomentumSection.tsx:317・351-353`（S4b） | 小数を丸めると「+0.00」になる値が赤・青のまま。PMS の線と各日の値は 0.00 でも赤（別の agent の見直し） | 数字の色の決まり（丸めた後の字で色を決める）を、ほかのタブとまとめて直す |
+| 2026-12-30 | `components/stock/tabs/sma/SmaKeyPoints.tsx:108-112`・`chart/ChartKeyPoints.tsx`（S4b） | 75日線・300日線が無い理由を書かない。前の「市場データ」の欄の基準日（technicals.asOfDate）が出ない（見直し） | 小さい。画像を見てから |
+| 2026-12-30 | `scripts/test-stock-tabs-sma-chart.ts`・`scripts/test-stock-decision-summary.ts:206`（S4b） | onClusters の切り替わりと MaStateRows を描いて試していない。`indexOf('function LedgerItem')` が -1 で後ろを全部読んでいる（見直し） | 試験だけの直し。S4 の 4 本が入った後にまとめる |
+| 2026-12-30 | `components/stock/tabs/sma/SmaKeyPoints.tsx:146`（S4b） | 前の日のスコア行を使う時も、市場内の順位・直近の向き・20日変化は最新の側の値から作ることがあり、「スコアは MM/DD の値」の横に別の日の値が並び得る（Codex 2 周目、できれば） | 最新の行に PMS だけある日に限る。基準日を分けて書くかは画像を見てから |
 
 ## S4c（大口投資家・決算・材料・財務）
 
