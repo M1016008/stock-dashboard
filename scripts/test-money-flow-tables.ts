@@ -1,0 +1,153 @@
+// お金の流れ PR-C 2 本目: the indicators, the summary line, the checks and the five periods (lib/money-flow-tables.ts),
+// on the 149 kept filings (fixtures/edinet-money-flow/flow-facts-149.json.gz) as the API reads them. No database.
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import zlib from 'node:zlib'
+
+import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundation'
+import type { ConsolidationScope } from '@/lib/financial-foundation'
+import { crossChecks, flowPeriods, type FlowPeriod } from '@/lib/money-flow-diagrams'
+import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
+import {
+  bigChanges, breakBetween, checkRows, indicators, periodMark, periodMonths, summaryLine, trend, watchPoints, type TablePeriod,
+} from '@/lib/money-flow-tables'
+
+type Row = {
+  docID: string
+  ticker: string
+  scope: ConsolidationScope
+  facts: Array<[DetailedFinancialMetric, number, string, string | null, string, string | null]>
+  check: StatementCheckResult
+}
+const rows: Row[] = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(process.cwd(), 'fixtures/edinet-money-flow/flow-facts-149.json.gz'))).toString('utf8'))
+// As the read model: the period and the year before from one report, months from a P/L line's dates.
+const periodsOf = (row: Row): { current: TablePeriod; prior: TablePeriod | null } => {
+  const facts = row.facts.map(([metric, value, sourceConcept, periodStart, periodEnd, derivationMethod]) => ({
+    metric, value, sourceConcept, periodStart, periodEnd, derivationMethod, consolidationScope: row.scope,
+  }))
+  const flows = flowPeriods({ documentId: row.docID, publishedAt: '2026-06-30T00:00:00', scope: row.scope, check: row.check, facts })
+  const months = (end: string) => {
+    const fact = facts.find((one) => one.periodEnd === end && one.periodStart != null)
+    return fact ? periodMonths(fact.periodStart!, end) : null
+  }
+  const [current, prior] = flows
+  return {
+    current: { periodEnd: current.periodEnd, flow: current, months: months(current.periodEnd) },
+    prior: prior ? { periodEnd: prior.periodEnd, flow: prior, months: months(prior.periodEnd) } : null,
+  }
+}
+// The kept facts give each report's own period only; the year before is the same company's report of a year earlier
+// (what the read model takes from the report itself), when the fixture has it.
+const own = rows.map((row) => ({ row, ...periodsOf(row) }))
+const all = own.map((one) => {
+  const year = Number(one.current.periodEnd.slice(0, 4)) - 1
+  const before = own.find((other) => other.row.ticker === one.row.ticker && other.current.periodEnd.startsWith(`${year}-`) && other.row.scope === one.row.scope)
+  return { ...one, prior: one.prior ?? before?.current ?? null }
+})
+console.log(`year before: ${all.filter((one) => one.prior).length} of ${all.length}`)
+const v = (flow: FlowPeriod, key: keyof FlowPeriod['items']) => flow.items[key].value
+
+// 1. Months.
+assert.equal(periodMonths('2025-04-01', '2026-03-31'), 12)
+assert.equal(periodMonths('2025-03-21', '2026-03-20'), 12)
+assert.equal(periodMonths('2025-04-01', '2025-12-31'), 9)
+assert.equal(periodMonths('2024-01-01', '2025-03-31'), 15)
+assert.equal(periodMonths('2025-03-01', '2026-02-28'), 12)
+const odd = all.filter(({ current }) => current.months !== 12)
+console.log(`months: ${all.length - odd.length} of ${all.length} are 12; others ${JSON.stringify(odd.map(({ row, current }) => `${row.ticker} ${current.months}`))}`)
+
+// 2. The six indicators on every filing, against values computed here.
+let noOperating = 0
+let lossOrZero = 0
+for (const { row, current, prior } of all) {
+  const flow = current.flow!
+  const list = indicators(current, prior)
+  assert.deepEqual(list.map((item) => item.label), ['売上高', '営業利益率', '純資産 ÷ 総資産', '営業 CF ÷ 純利益', '営業 CF − 設備投資', '総資産回転率'])
+  const [, margin, , cash] = list
+  const op = v(flow, 'operating_income')
+  const sales = v(flow, 'sales')
+  if (op == null) {
+    noOperating += 1
+    // 「—」 with the reason; never another profit in its place.
+    assert.equal(margin.text, '—', row.docID)
+    assert.match(margin.reason ?? '', /営業.*(行が無い（ほかの利益で代えない）|読めていない)/, row.docID)
+  } else if (sales != null && sales > 0) {
+    assert.equal(margin.text, `${(op / sales * 100 < 0 && Math.abs(op / sales * 100).toFixed(1) !== '0.0' ? '−' : '')}${Math.abs(op / sales * 100).toFixed(1)}%`, row.docID)
+  }
+  const profit = v(flow, 'profit')
+  if (profit != null && profit <= 0) {
+    lossOrZero += 1
+    assert.equal(cash.text, '—', row.docID)
+    assert.equal(cash.reason, '純利益が 0 以下なので、純利益の何倍かは出さない')
+    assert.ok(!/倍/.test(cash.text))
+  } else if (profit != null && v(flow, 'operating_cf') != null) {
+    assert.ok(cash.text.endsWith('倍'), row.docID)
+  }
+  // A change is given only where the two periods are compared.
+  const stop = prior ? breakBetween(current, prior) : '前期の値が無い'
+  for (const item of list) if (stop) assert.deepEqual(item.change, { reason: stop })
+}
+assert.ok(noOperating > 0, 'some filings lack 営業利益')
+assert.ok(lossOrZero > 0, 'some filings have a loss')
+console.log(`indicators: ${all.length} filings, 営業利益 missing ${noOperating}, profit ≤ 0 ${lossOrZero}`)
+
+// 3. A period of another standard, or not 12 months long: marked, not compared, the line breaks.
+const sample = all.find(({ prior, current }) => prior && !breakBetween(current, prior) && current.flow!.standard === 'japan')!
+const asIfrs: TablePeriod = { ...sample.current, flow: { ...sample.current.flow!, standard: 'ifrs' } }
+assert.match(breakBetween(asIfrs, sample.prior!) ?? '', /会計基準が違う（日本基準 → IFRS）/)
+assert.equal(periodMark(asIfrs, sample.prior), 'この期からIFRS')
+const nine: TablePeriod = { ...sample.current, months: 9 }
+assert.match(breakBetween(nine, sample.prior!) ?? '', /9 か月の決算なので比べない/)
+assert.equal(periodMark(nine, sample.prior), '9 か月の決算')
+for (const changed of [asIfrs, nine]) {
+  assert.ok(indicators(changed, sample.prior).every((item) => 'reason' in item.change))
+  assert.equal(bigChanges(changed, sample.prior).rows.length, 0)
+  assert.ok(bigChanges(changed, sample.prior).reason)
+  assert.ok(watchPoints(changed, sample.prior).every((point) => !/売上高の伸び/.test(point)))
+}
+const compared = indicators(sample.current, sample.prior)
+assert.ok(compared.some((item) => 'text' in item.change), 'a compared pair gives changes')
+assert.ok(bigChanges(sample.current, sample.prior).rows.length > 0)
+
+// 7012: 2022 日本基準, then 2023 IFRS (two reports). The trend breaks between them and marks the IFRS one.
+const k = all.filter(({ row }) => row.docID === 'S100O7VN' || row.docID === 'S100R4RQ').map(({ current }) => current)
+  .sort((a, b) => b.periodEnd.localeCompare(a.periodEnd))
+assert.equal(k.length, 2)
+const t = trend(k)
+assert.deepEqual(t.columns.map((column) => column.label), ['2022年3月期', '2023年3月期'])
+assert.equal(t.columns[1].mark, 'この期からIFRS')
+assert.deepEqual(t.breaks.map((one) => one.at), [1])
+assert.match(t.breaks[0].reason, /会計基準が違う/)
+assert.equal(t.rows.length, 8)
+// A 9-month period in the middle breaks both sides of it.
+const three = [{ ...sample.current, periodEnd: '2026-03-31' }, { ...sample.current, periodEnd: '2025-03-31', months: 9 }, { ...sample.current, periodEnd: '2024-06-30' }]
+assert.deepEqual(trend(three).breaks.map((one) => one.at), [1, 2])
+assert.equal(trend(three).columns[1].mark, '9 か月の決算')
+
+// 4. The summary line, the checks and the watch points.
+for (const { current, prior } of all) {
+  const flow = current.flow!
+  const line = summaryLine(current)
+  const profit = v(flow, 'profit')
+  if (profit == null) assert.equal(line, null)
+  else if (profit < 0) {
+    assert.match(line!, /純損失/)
+    const equity = v(flow, 'total_equity')
+    if (equity != null && equity < 0) assert.match(line!, /債務超過/)
+  } else assert.match(line!, /純利益/)
+  const checks = checkRows(crossChecks(flow, prior?.flow ?? null))
+  for (const check of checks) {
+    if (check.difference === '一致') assert.equal(check.matches, true)
+    if (check.matches === false) assert.notEqual(check.difference, '一致')
+  }
+  const points = watchPoints(current, prior)
+  const op = v(flow, 'operating_income')
+  assert.equal(points.some((point) => point.startsWith('営業損失')), op != null && op < 0)
+  const equity = v(flow, 'total_equity')
+  assert.equal(points.some((point) => point.startsWith('債務超過')), equity != null && equity < 0)
+}
+const red = all.filter(({ current }) => (v(current.flow!, 'profit') ?? 0) < 0).length
+const insolvent = all.filter(({ current }) => (v(current.flow!, 'total_equity') ?? 0) < 0).map(({ row }) => row.ticker)
+console.log(`summary: loss ${red}, 債務超過 ${JSON.stringify(insolvent)}`)
+console.log('money-flow tables: ok')

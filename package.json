@@ -212,6 +212,7 @@
     "test:money-flow-statement-check": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-money-flow-statement-check.ts",
     "test:money-flow-diagrams": "tsx scripts/test-money-flow-diagrams.ts",
     "test:money-flow-layout": "tsx scripts/test-money-flow-layout.ts",
+    "test:money-flow-tables": "tsx scripts/test-money-flow-tables.ts",
     "check:money-flow-statements": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/check-money-flow-statements.ts",
     "verify:detailed-financial:edinet": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/verify-detailed-financial-edinet.ts",
     "test:stock-decision-summary": "tsx scripts/test-stock-decision-summary.ts",
