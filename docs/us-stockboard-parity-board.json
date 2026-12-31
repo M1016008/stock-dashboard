@@ -649,7 +649,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "de82fd7c94b77186718db7f26697390acae99756",
+      "git": "463a5a1c22f33166e433119b2a14abb778620eac",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
