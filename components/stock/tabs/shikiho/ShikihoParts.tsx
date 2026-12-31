@@ -3,18 +3,21 @@
 import { BookOpenText } from 'lucide-react'
 import type { ShikihoInfo } from '@/components/stock/tabs/types'
 
+/** 会社四季報。part は財務のタブの「四季報の数字」（metrics）か、決算・材料のタブの記事（articles）か。どちらもたたんだ中に置く */
 function ShikihoOverviewSection({
   info,
   loading,
+  part,
 }: {
   info: ShikihoInfo | null
   loading: boolean
+  part: 'metrics' | 'articles'
 }) {
   const profile = info?.profile ?? null
 
   if (!profile) {
     return (
-      <section className="flex min-h-20 items-center justify-center border-t border-[var(--color-border-soft)] px-4 text-center">
+      <section className="flex min-h-20 items-center justify-center px-4 text-center">
         <div aria-live="polite" className="flex items-center gap-3">
           <BookOpenText className="text-[var(--color-text-tertiary)]" size={18} aria-hidden="true" />
           <div className="text-left">
@@ -40,7 +43,7 @@ function ShikihoOverviewSection({
   ]
 
   return (
-    <section className="border-t border-[var(--color-border-soft)] px-3 py-2.5 sm:px-4 sm:py-4">
+    <section>
       <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 items-center gap-2">
           <BookOpenText size={14} className="shrink-0 text-[var(--color-brand-700)]" aria-hidden="true" />
@@ -62,8 +65,8 @@ function ShikihoOverviewSection({
       </header>
 
       {/* 特色（会社概要）・連結事業は、画面の上の「銘柄の概要」の 2 段目へ移した（③ S1） */}
-      <div className="mt-2.5 grid gap-3 sm:mt-4 sm:gap-5 lg:grid-cols-5 lg:gap-8">
-        <section className="lg:col-span-2" aria-labelledby="shikiho-metrics-title">
+      <div className="mt-2.5">
+        {part === 'metrics' ? <section aria-labelledby="shikiho-metrics-title">
           <div className="flex items-center justify-between gap-3">
             <h4 id="shikiho-metrics-title" className="text-[11px] font-bold text-[var(--color-text-secondary)]">四季報サマリー</h4>
             <span className="text-[9px] font-medium text-[var(--color-text-tertiary)]">現在情報</span>
@@ -76,14 +79,14 @@ function ShikihoOverviewSection({
               </div>
             ))}
           </div>
-        </section>
-        <section className="lg:col-span-3" aria-labelledby="shikiho-outlook-title">
+          <p className="mt-1.5 text-[11px] text-[var(--color-text-tertiary)]">上の要点（決算短信などから計算した値）と名前が同じで出どころが違い、値が少し違うことがある</p>
+        </section> : <section aria-labelledby="shikiho-outlook-title">
           <h4 id="shikiho-outlook-title" className="text-[11px] font-bold text-[var(--color-text-secondary)]">業績展望・注目点</h4>
           <div className="mt-1.5 border-t border-[var(--color-border-soft)]">
             <ShikihoArticle headline={profile.headline1} description={profile.description1} />
             <ShikihoArticle headline={profile.headline2} description={profile.description2} bordered />
           </div>
-        </section>
+        </section>}
       </div>
     </section>
   )

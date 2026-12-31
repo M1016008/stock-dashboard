@@ -249,7 +249,8 @@ export function buildMaFieldInsight(latest: MaAngleRow, previous: MaAngleRow | n
   } else if (spreadChangeDeg != null && spreadChangeDeg >= 5) {
     label = '力場が拡散中'
     description = 'MA角度の幅が広がっています。力が一方向へ揃うか、ねじれとして分散するかを確認します。'
-    color = positive >= negative ? 'var(--price-up)' : 'var(--price-down)'
+    // 上向きと下向きの本数が同じ時は向きが無いので普通の字の色（オーナー 12/30：上でも下でもない言葉は赤にしない）
+    color = positive > negative ? 'var(--price-up)' : positive < negative ? 'var(--price-down)' : 'var(--text-secondary)'
   } else if (spreadChangeDeg != null && spreadChangeDeg <= -5) {
     label = '力場が収縮中'
     description = 'MA角度の幅が狭まっています。方向感はいったん圧縮され、次の拡散方向を待つ局面です。'
