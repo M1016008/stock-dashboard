@@ -35,7 +35,7 @@ export function MoneyFlowTrend({ periods }: { periods: TablePeriod[] }) {
           <tbody>
             {data.rows.map((row) => (
               <tr key={row.label} className="border-t border-[var(--color-border-soft)]">
-                <td className="py-1.5 pr-2 text-[var(--color-text-primary)]">{row.label}</td>
+                <td className="min-w-[7.5em] py-1.5 pr-2 text-[var(--color-text-primary)]">{row.label}</td>
                 {row.cells.map((cell, index) => (
                   <td key={data.columns[index].label} className={`whitespace-nowrap px-1 text-right sm:px-2 ${broken.has(index) ? 'border-l-2 border-[var(--color-border-strong)]' : ''}`}>{cell.text}</td>
                 ))}
