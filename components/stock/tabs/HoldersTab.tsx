@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
-import { StockLargeHolders, type StockLargeHolderSummary } from '@/components/large-holders/StockLargeHolders'
+import { useCallback, useState } from 'react'
+import { StockLargeHolders, stockLargeHolderFailureMessage, type StockLargeHolderSummary } from '@/components/large-holders/StockLargeHolders'
+import type { StockLargeHolderAvailability } from '@/lib/large-holders/stock-overview-availability'
 import { KeyPoints, TabHeading, type KeyPoint } from '@/components/stock/tabs/StockTabFrame'
 import { CurrentOnlyDataNotice } from '@/components/stock/tabs/shared'
 import { useStockTabRead, type StockTabRead } from '@/components/stock/tabs/useStockTabData'
@@ -17,11 +18,12 @@ function signedShares(value: number | null | undefined): string {
 }
 
 /** 大口投資家の要点 4 つ（信用残は前の MarginInfoCard と同じ週次の値、大口保有は StockLargeHolders が読んだ数）。過去の日は「—」と理由 */
-function holderKeyPoints({ analysisDate, margin, fallbackType, holders }: {
+function holderKeyPoints({ analysisDate, margin, fallbackType, holders, holderFailure }: {
   analysisDate: string | null
   margin: StockTabRead<StockMarginInfo | null>
   fallbackType: string | null
   holders: StockLargeHolderSummary | null
+  holderFailure?: StockLargeHolderAvailability | null
 }): KeyPoint[] {
   const latest = margin.data?.latest ?? null
   const week = margin.data?.history?.[0] ?? null
@@ -33,7 +35,8 @@ function holderKeyPoints({ analysisDate, margin, fallbackType, holders }: {
   const shortChange = signedShares(latest?.shortChange ?? week?.shortChange)
   const noChange = (latest?.longChange ?? week?.longChange) == null && (latest?.shortChange ?? week?.shortChange) == null
   const shown = analysisDate ? null : holders
-  const holderReason = analysisDate ? '大口保有は現在情報のため' : '読み込み中（読めない時は下の欄に理由）'
+  // 読めない時は下の欄と同じ言葉（設定されていない・まだ無い・読めなかった）
+  const holderReason = analysisDate ? '大口保有は現在情報のため' : holderFailure ? stockLargeHolderFailureMessage(holderFailure) : '読み込み中'
   const counts = shown?.activityCounts
   const noActivity = shown?.totalObservedHolders === 0 && !Object.values(counts ?? {}).some(Boolean)
   const classes = shown && (['INSTITUTIONAL', 'INDIVIDUAL', 'OTHER', 'UNCLASSIFIED'] as const)
@@ -80,6 +83,11 @@ function HoldersTab({ ctx }: { ctx: StockTabContext }) {
   const { ticker, analysisDate } = ctx
   const marginRead = useStockTabRead(ctx.load, 'margin')
   const [holders, setHolders] = useState<StockLargeHolderSummary | null>(null)
+  const [holderFailure, setHolderFailure] = useState<StockLargeHolderAvailability | null>(null)
+  const onHolderData = useCallback((summary: StockLargeHolderSummary | null, failure: StockLargeHolderAvailability | null) => {
+    setHolders(summary)
+    setHolderFailure(failure)
+  }, [])
   const weekDate = marginRead.data?.latest?.asOfDate ?? marginRead.data?.history?.[0]?.date
   const asOf = analysisDate ? null
     : [weekDate && `信用残 ${monthDay(weekDate)} の週`, holders && `大口 ${monthDay(holders.certificationAsOf)} の開示まで`].filter(Boolean).join('・') || null
@@ -87,7 +95,7 @@ function HoldersTab({ ctx }: { ctx: StockTabContext }) {
   return (
     <>
       <TabHeading tab="holders" asOf={asOf} />
-      <KeyPoints items={holderKeyPoints({ analysisDate, margin: marginRead, fallbackType: ctx.marginType, holders })} />
+      <KeyPoints items={holderKeyPoints({ analysisDate, margin: marginRead, fallbackType: ctx.marginType, holders, holderFailure })} />
       {analysisDate
         ? <CurrentOnlyDataNotice label="信用残は現在情報のため、過去の短期判断には含めていません。" />
         : marginRead.error && (
@@ -96,7 +104,7 @@ function HoldersTab({ ctx }: { ctx: StockTabContext }) {
           </p>
         )}
       <StockLargeHolders ticker={ticker} analysisDate={analysisDate}
-        analysisParamsReady={ctx.analysisParamsReady} showCounts={false} onData={setHolders} />
+        analysisParamsReady={ctx.analysisParamsReady} showCounts={false} onData={onHolderData} />
       <p className="m-0 text-[12px] text-[var(--color-text-secondary)]">
         <b className="text-[var(--color-text-primary)]">大株主・政策保有（有報）</b>は、財務のタブの「会社情報」にある。
         <a href="#company" className="ml-1 font-bold text-[var(--color-brand-700)] hover:underline">財務 › 会社情報へ →</a>
