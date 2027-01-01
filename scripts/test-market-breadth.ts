@@ -112,13 +112,14 @@ async function main() {
   assert.match(refresh, /process\.env\.MARKET_BREADTH_DAILY !== '0'/)
   const updateLock = readFileSync('lib/server/update-lock.ts', 'utf8')
   assert.match(updateLock, /batch-market-breadth/)
-  // 手で流す過去分は、日次が動いている間は始めない（EXCLUSIVE に日次が入っている）。日次の側は過去分を待たない
-  // （米国株の日次はロックが取れないとその日を丸ごと飛ばすため。日次の中の 1 段は過去分の成功まで待つ。Codex T1〜T3 2 周目）
+  // 手で流す過去分と日次は互いに待つ（既存の calendar_stage_backfill_jp/us と同じ形。過去分は日次の時間を避けて流す）。
+  // 片側だけにすると、過去分が読む間に日次が元の表を書き換えて、混ざった数で成功しうる（Codex T1〜T3 2 周目の直しの確かめ）
   const listBody = (list: string) => updateLock.slice(updateLock.indexOf(`export const ${list}`), updateLock.indexOf('] as const', updateLock.indexOf(`export const ${list}`)))
-  assert.match(listBody('EXCLUSIVE_UPDATE_JOB_TYPES'), /'market_breadth'/)
-  for (const daily of ["'update_latest'", "'post_ohlcv_refresh'", "'us_update_latest'"]) assert.ok(listBody('EXCLUSIVE_UPDATE_JOB_TYPES').includes(daily))
-  assert.doesNotMatch(listBody('JP_STOCKBOARD_UPDATE_JOB_TYPES'), /'market_breadth'/)
-  assert.doesNotMatch(listBody('US_ISOLATED_UPDATE_JOB_TYPES'), /'market_breadth'/)
+  assert.match(listBody('US_ISOLATED_UPDATE_JOB_TYPES'), /'market_breadth'/)
+  for (const list of ['EXCLUSIVE_UPDATE_JOB_TYPES', 'JP_STOCKBOARD_UPDATE_JOB_TYPES']) {
+    assert.match(listBody(list), /'market_breadth'/, list)
+    assert.match(listBody(list), /'calendar_stage_backfill_jp'/, list)
+  }
   // 版を入れた job_type：版を上げると、前の版の成功では毎日の分が動かない
   assert.equal(marketBreadthJobType('backfill', 'JP'), 'market_breadth_backfill:JP:market-today-v1')
   // 表を作る文はロックを取った後、毎日の分には時間の上限
