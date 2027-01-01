@@ -1,6 +1,6 @@
 import './lib/require-isolated-test-db'
-// マーケットの推移の図の表 market_breadth_daily（設計 05-market-trend-design.md、T1）の試験。試験用の一時的な DB で確かめる。
-// 偽物の出どころ: 銘柄・値・日付は架空。表の列は lib/db/migrate.ts の daily_snapshots・ohlcv_daily・ticker_universe・batch_runs の定義のとおり。
+// マーケットの推移の図の表 market_breadth_daily（設計 05-market-trend-design.md、T1・T2）の試験。試験用の一時的な DB で確かめる。
+// 偽物の出どころ: 銘柄・値・日付は架空。表の列は lib/db/migrate.ts の daily_snapshots・ohlcv_daily・ticker_universe・batch_runs・market_* の定義のとおり。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { execAll, execRun } from '@/lib/db/client'
@@ -16,6 +16,7 @@ import { MARKET_HERO_AXES } from '@/lib/market-hero'
 import { MARKET_TODAY_MA_KEYS, type MarketTodayBody } from '@/lib/market-today'
 import { runMarketBreadthBackfill, runMarketBreadthDaily } from '@/lib/server/market-breadth'
 import { getMarketToday } from '@/lib/server/market-today'
+import { getUsMarketToday } from '@/lib/server/market-us-today'
 
 // 表の形は画面の数え方と同じ並び（migrate が読む DDL はほかの lib を import しないので、ここで突き合わせる）
 assert.deepEqual([...MARKET_BREADTH_MA_PERIODS], MARKET_TODAY_MA_KEYS.map((key) => key.slice(3)))
@@ -74,6 +75,33 @@ async function main() {
   // 最後の過去分が失敗なら、毎日の分はまた待つ（流し直しの途中の行を混ぜない）
   await execRun(`INSERT INTO batch_runs (job_type, started_at, status) VALUES (?, unixepoch(), 'failed')`, [`${MARKET_BREADTH_BACKFILL_JOB_TYPE}:JP`])
   assert.equal((await runMarketBreadthDaily('JP', 10)).status, 'waiting_for_backfill')
+
+  // 米国株（T2）：株だけ・補正後の終値で、画面（getUsMarketToday）と同じ行。日本株の行とは混ざらない
+  await execRun(`INSERT INTO market_universe (market, ticker, name, asset_type, source) VALUES ('US', 'AAPL', 'Apple', 'Stock', 'test'), ('US', 'MSFT', 'Microsoft', NULL, 'test'), ('US', 'SPY', 'SPDR', 'ETF', 'test')`)
+  const usDays = ['2026-12-23', '2026-12-24', '2026-12-28'] // 12/25 は休場
+  for (const [index, day] of usDays.entries()) {
+    for (const ticker of ['AAPL', 'MSFT', 'SPY']) {
+      const adj = ticker === 'MSFT' ? 100 - index : 100 + index
+      await execRun(`INSERT INTO market_ohlcv_daily (market, ticker, date, open, high, low, close, volume, adj_high, adj_low, adj_close, source) VALUES ('US', ?, ?, 1, ?, ?, ?, 1, ?, ?, ?, 'test')`,
+        [ticker, day, adj * 4, adj * 4, adj * 4, adj, adj, adj])
+      await execRun(`INSERT INTO market_daily_snapshots (market, ticker, date, ma_5, ma_25, ma_75, ma_150, ma_300, daily_a_stage, daily_b_stage, weekly_a_stage, weekly_b_stage, monthly_a_stage, monthly_b_stage)
+        VALUES ('US', ?, ?, 100, 100, 100, 100, 100, 1, 1, 1, 1, 1, 1)`, [ticker, day])
+    }
+  }
+  assert.equal((await runMarketBreadthDaily('US', 10)).status, 'waiting_for_backfill') // 米国株の過去分は別に数える
+  assert.deepEqual(await runMarketBreadthBackfill('US', 250), { status: 'ok', dates: 3, changed: 3, skipped: 0 })
+  const usRows = await execAll<Record<string, unknown>>(`SELECT * FROM market_breadth_daily WHERE market = 'US' ORDER BY date`)
+  assert.deepEqual(usRows.map((row) => row.date), usDays)
+  const usScreen = (await getUsMarketToday({ date: '2026-12-28' })) as MarketTodayBody
+  assert.equal(marketBreadthSignature(usRows[2]), marketBreadthSignature(marketBreadthRowOf(usScreen)))
+  assert.deepEqual([usRows[2].previous_date, usRows[2].universe, usRows[2].advances, usRows[2].declines], ['2026-12-24', 2, 1, 1]) // SPY は除く
+  assert.equal((await execAll(`SELECT * FROM market_breadth_daily WHERE market = 'JP'`)).length, 3)
+
+  // 米国株の日次の 1 段：2 年足の段の後、失敗しても止めない・やり直さない、環境変数 1 つで飛ばせる
+  const usUpdate = readFileSync('scripts/update-us-latest.ts', 'utf8')
+  assert.ok(usUpdate.indexOf("runCommand('npm', ['run', 'batch:market-breadth:us'], { MARKET_BREADTH_SKIP_LOCK: '1' }, heartbeat)") > usUpdate.indexOf("runNpm('batch:two-year-line-serving'"))
+  assert.equal(usUpdate.includes("runNpm('batch:market-breadth"), false)
+  assert.match(usUpdate, /process\.env\.MARKET_BREADTH_DAILY !== '0'/)
 
   // 日次の 1 段：6 ステージの分布の後、失敗しても止めない、環境変数 1 つで飛ばせる。日次のロックの仲間に入れる
   const refresh = readFileSync('scripts/refresh-after-ohlcv.ts', 'utf8')

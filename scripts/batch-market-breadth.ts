@@ -2,10 +2,10 @@
 //
 //   毎日の分（既定）: 直近 10 日を画面と同じ読み出しで数え直し、違う日だけ書く。過去分が済むまでは何もしない。
 //   過去分（--backfill）: 直近 MARKET_BREADTH_SESSIONS 営業日（既定 250＝1 年）を書く。流す日はオーナーの別の承認。
-//   --market JP（既定）。米国株は T2 で足す。
+//   --market JP（既定）・US。米国株は scripts/update-us-latest.ts の 2 年足の段の後に 1 段で動く（T2）。
 //
 // 日次（scripts/refresh-after-ohlcv.ts）では 6 ステージの分布の後に 1 段で動く。失敗しても後の段は止めない。
-// MARKET_BREADTH_SKIP_LOCK=1 は日次の中から呼ぶとき（日次のロックの中で動く）。
+// MARKET_BREADTH_SKIP_LOCK=1 は日次（日本株・米国株）の中から呼ぶとき（その日次のロックの中で動く）。
 
 import { db, ensureReady, execRun } from '@/lib/db/client'
 import { batchRuns } from '@/lib/db/schema'
@@ -23,7 +23,7 @@ import { runMarketBreadthBackfill, runMarketBreadthDaily, type MarketBreadthMark
 function parseMarket(argv: readonly string[]): MarketBreadthMarket {
   const index = argv.indexOf('--market')
   const value = index >= 0 ? argv[index + 1] : 'JP'
-  if (value !== 'JP') throw new Error(`market breadth: unsupported market ${value ?? '(none)'} (JP only for now)`)
+  if (value !== 'JP' && value !== 'US') throw new Error(`market breadth: unsupported market ${value ?? '(none)'}`)
   return value
 }
 
