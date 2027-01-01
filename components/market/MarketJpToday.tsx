@@ -50,7 +50,7 @@ export function MarketTopCodes({ body }: { body: MarketTodayBody }) {
           )
         })}
       </ol>
-      <span className={MUTED}>{body.previousSnapshotDate ? '右は前の日からの増減' : `右の増減は「—」：${body.previousDate ? `前の営業日（${formatTodayDate(body.previousDate)}）の 6 ステージの値が無い` : previousMissingText(body.missingPreviousDate)}`}</span>
+      <span className={MUTED}>{body.stageChanges != null ? '右は前の日からの増減' : `右の増減は「—」：${body.previousDate ? `前の営業日（${formatTodayDate(body.previousDate)}）の 6 ステージの値が無い` : previousMissingText(body.missingPreviousDate)}`}</span>
     </div>
   )
 }

@@ -100,6 +100,26 @@ assert.deepEqual(marketCompareReasons({ previousDate: '2026-12-28', missingPrevi
   { previousReason: null, breadthReason: '前の営業日（12/28（月））と比べられる終値が無い', lineReason: '前の営業日（12/28（月））の 6 ステージ・線の値が無い' })
 assert.deepEqual(marketCompareReasons({ previousDate: '2026-12-28', previousSnapshotDate: '2026-12-28', missingPreviousDate: null, breadth: { advances: 0, declines: 0, unchanged: 1, unobserved: 0 } }),
   { previousReason: null, breadthReason: null, lineReason: null })
+// 比べる日の行はあるが中身が空（分母 0）の日：差を出さず「—」と理由（④ 1/1。日次・週次が途中で止まった日）
+{
+  const empty: MarketTodayRow = { ticker: 'A', close: 100, code: null, stages: [null, null, null, null, null, null], ma: ma(null) }
+  const hollow = buildMarketToday({
+    date: '2026-12-29', previousDate: '2026-12-28', weekDate: '2026-12-22', baseDate: '2026-11-27', excluded: 0,
+    today: [row('A', 110, '111111')], previous: [empty], week: [empty], base: [empty], extremes: [], previousCloses: new Map([['A', 100]]),
+  })
+  assert.equal(hollow.stageChanges, null)
+  assert.equal(hollow.topCodes[0].previousCount, null) // 「+1」でなく「—」
+  assert.ok(hollow.stageAxes.every((axis) => axis.week === null))
+  assert.equal(hollow.aboveMa.ma_25.previousDay?.share, null) // 分母 0：割合は無い（差も出さない）
+  assert.equal(hollow.aboveMa.ma_25.base?.share, null)
+  assert.deepEqual(hollow.breadth, { advances: 1, declines: 0, unchanged: 0, unobserved: 0 }) // 終値では比べられる
+  assert.match(renderToStaticMarkup(createElement(MarketStageChanges, { body: hollow })), /前の日の 6 ステージの値が無い/)
+  assert.match(renderToStaticMarkup(createElement(MarketTopCodes, { body: hollow })), /右の増減は「—」：前の営業日（12\/28（月））の 6 ステージの値が無い/)
+  // 一部の線だけ空：日足A だけ決まった 5 営業日前は、日足A の前週だけある
+  const partWeek = stageAxesOf([row('A', 1, '111111')], [{ ...empty, stages: [4, null, null, null, null, null] }])
+  assert.deepEqual(partWeek[0].week, [0, 0, 0, 1, 0, 0])
+  assert.equal(partWeek[1].week, null)
+}
 // 前の日の 6 ステージの行が丸ごと無い日：値上がり・値下がりは終値で比べ、改善・悪化と並びの増減は「—」
 {
   const noPreviousRows = buildMarketToday({
