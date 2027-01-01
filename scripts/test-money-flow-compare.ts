@@ -8,7 +8,7 @@ import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundatio
 import type { ConsolidationScope } from '@/lib/financial-foundation'
 import { flowPeriods } from '@/lib/money-flow-diagrams'
 import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
-import { answerFor, compareTargets, comparePolicy, compareView, differenceText, monthsApart, nearestPeriod, restated, valueText, type Side } from '@/lib/money-flow-compare'
+import { answerFor, compareTargets, comparePolicy, compareView, beyondMonths, differenceText, monthsApart, nearestPeriod, restated, valueText, type Side } from '@/lib/money-flow-compare'
 import { COMPARE_ROWS } from '@/lib/money-flow-compare-flows'
 import { periodMonths, type TablePeriod } from '@/lib/money-flow-tables'
 import { drawnWidth } from '@/lib/money-flow-view'
@@ -94,7 +94,7 @@ for (const { current, prior, row } of all) {
     const policy = comparePolicy(a, b, false)
     const view = compareView(a, b, statement, policy)!
     // Two companies are compared unless their periods are over half a year apart (Codex CMP-r1).
-    const far = monthsApart(a.periodEnd, b.periodEnd, false) > 6
+    const far = beyondMonths(a.periodEnd, b.periodEnd, 6)
     assert.equal(policy.stop != null, far, 'two companies are compared when near')
     if (far) assert.ok([...view.rows, ...view.indicators].every((one) => one.difference === '—'))
     else assert.equal(policy.warnings.some((one) => one.startsWith('会計基準が違います')), a.flow!.standard !== b.flow!.standard)
@@ -178,6 +178,16 @@ assert.match(same.summary, /差が一番大きいのは「/)
 {
   assert.equal(monthsApart('2026-03-31', '2025-09-15'), 6)
   assert.ok(monthsApart('2026-03-31', '2025-09-15', false) > 6)
+  // Codex CMP-r3: six calendar months are not over six; the day after is.
+  assert.equal(beyondMonths('2026-03-31', '2026-09-30', 6), false)
+  assert.equal(beyondMonths('2026-09-30', '2026-03-31', 6), false)
+  assert.equal(beyondMonths('2025-09-30', '2026-03-31', 6), false)
+  assert.equal(beyondMonths('2026-03-31', '2026-10-01', 6), true)
+  assert.equal(beyondMonths('2025-09-15', '2026-03-15', 6), false)
+  assert.equal(beyondMonths('2025-09-15', '2026-03-16', 6), true)
+  assert.equal(beyondMonths('2025-08-31', '2026-02-28', 6), false)
+  assert.equal(beyondMonths('2025-08-31', '2026-03-01', 6), true)
+  assert.equal(comparePolicy(side({ ...base.current, periodEnd: '2026-03-31' }, 'A社'), side({ ...rival, periodEnd: '2026-09-30' }, 'B社'), false).stop, null)
   assert.match(comparePolicy(side({ ...base.current, periodEnd: '2026-03-31' }, 'A社'), side({ ...rival, periodEnd: '2025-09-15' }, 'B社'), false).stop ?? '', /離れているので比べない/)
   assert.equal(comparePolicy(side({ ...base.current, periodEnd: '2026-03-31' }, 'A社'), side({ ...rival, periodEnd: '2025-10-15' }, 'B社'), false).stop, null)
   const screen = fs.readFileSync(path.join(process.cwd(), 'components/stock/money-flow/MoneyFlowCompare.tsx'), 'utf8')
