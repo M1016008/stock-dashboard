@@ -38,6 +38,7 @@ export const JP_STOCKBOARD_UPDATE_JOB_TYPES = [
   'stage_transitions',
   'sector_structure',
   'stage_distribution',
+  'market_breadth',
   'large_holder_daily',
   'stage_outlook_build',
   'index_breakdown',
