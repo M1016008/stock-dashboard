@@ -1,4 +1,5 @@
-import { compareFlows, type FlowComparison } from '@/lib/money-flow-compare-flows'
+import { COMPARE_ROWS, compareFlows, type FlowComparison } from '@/lib/money-flow-compare-flows'
+import type { FlowPeriod } from '@/lib/money-flow-diagrams'
 import { breakBetween, type TablePeriod } from '@/lib/money-flow-tables'
 import { itemName, periodLabel } from '@/lib/money-flow-view'
 
@@ -55,8 +56,14 @@ const STANDARD_WARNING = '日本基準ではのれんを償却し、IFRS では�
 
 /** When the differences are given, and what is said about them. a is the chosen period; b the one compared with. */
 export function comparePolicy(a: Side, b: Side, sameCompany: boolean): ComparePolicy {
-  if (sameCompany) return { stop: breakBetween({ ...a, changedFrom: null }, b), warnings: [], noTurnover: null }
+  // a.changedFrom: the standard of the report before (the year before is then this report's restated one, Codex CMP-r1).
+  if (sameCompany) return { stop: breakBetween(a, b), warnings: [], noTurnover: null }
   const warnings: string[] = []
+  // The other company's nearest period may be far from this one (no newer report): a month or more is said,
+  // more than half a year gives values only (Codex CMP-r1).
+  const apart = monthsApart(a.periodEnd, b.periodEnd)
+  if (apart > 6) return { stop: `決算期が ${apart} か月離れているので比べない`, warnings: [], noTurnover: null }
+  if (apart >= 1) warnings.push(`決算期が ${apart} か月ずれています（${a.label}・${b.label}）。`)
   if (a.flow && b.flow && a.flow.standard !== b.flow.standard) {
     warnings.push(`会計基準が違います（${a.label}：${name(a)}、${b.label}：${name(b)}）。${STANDARD_WARNING}`)
   }
@@ -67,6 +74,26 @@ export function comparePolicy(a: Side, b: Side, sameCompany: boolean): ComparePo
     : null
   return { stop: null, warnings, noTurnover }
 }
+/** Whole months between two period ends (rounded). */
+export function monthsApart(one: string, other: string): number {
+  return Math.round(Math.abs(Date.parse(`${one}T00:00:00Z`) - Date.parse(`${other}T00:00:00Z`)) / (86400000 * 30.44))
+}
+
+/** This report's year before differs from that year's own report (restated): some item's value is not the same. */
+export function restated(prior: FlowPeriod | null, own: FlowPeriod | null): boolean {
+  if (!prior || !own) return false
+  return (Object.keys(prior.items) as Array<keyof FlowPeriod['items']>).some((key) => {
+    const x = prior.items[key]?.value ?? null
+    const y = own.items[key]?.value ?? null
+    return x != null && y != null && x !== y
+  })
+}
+
+/** The other company's answer is the one for this ticker and this as-of date (else still loading, Codex CMP-r1). */
+export function answerFor<T extends { ticker: string; asOf: string | null }>(loaded: T | null, ticker: string, asOf: string | null): T | null {
+  return loaded && loaded.ticker === ticker && loaded.asOf === asOf ? loaded : null
+}
+
 const name = (side: Side) => (side.flow?.standard === 'ifrs' ? 'IFRS' : '日本基準')
 const scope = (side: Side) => (side.scope === 'standalone' ? '単体' : '連結')
 
@@ -94,6 +121,8 @@ export interface CompareView {
   indicators: Array<{ key: string; label: string; a: string; b: string; difference: string; aValue: number | null; bValue: number | null }>
   /** The one line above the comparison. */
   summary: string
+  /** 「差が大きい項目（多い順）」, or 「項目」 in the fixed order when the differences are not given. */
+  rowsTitle: string
 }
 
 /** The comparison as the screen writes it. */
@@ -101,7 +130,10 @@ export function compareView(a: Side, b: Side, statement: 'pl' | 'cf' | 'bs', pol
   if (!a.flow || !b.flow) return null
   const comparison = compareFlows(a.flow, b.flow, statement)
   const given = (key: string) => !policy.stop && !(policy.noTurnover && TURNOVER.has(key))
-  const rows = comparison.rows.map((row) => ({
+  // Not compared: the fixed order, so the order does not tell the differences (Codex CMP-r1).
+  const order = COMPARE_ROWS[statement] as string[]
+  const listed = policy.stop ? [...comparison.rows].sort((p, q) => order.indexOf(p.key) - order.indexOf(q.key)) : comparison.rows
+  const rows = listed.map((row) => ({
     key: row.key, label: itemName(row.key, a.flow!.standard), a: valueText(row.a, '%'), b: valueText(row.b, '%'),
     difference: policy.stop ? '—' : differenceText(row.a, row.b, '%'), aValue: row.a, bValue: row.b, other: row.includesOther.a || row.includesOther.b,
   }))
@@ -113,5 +145,8 @@ export function compareView(a: Side, b: Side, statement: 'pl' | 'cf' | 'bs', pol
   const parts = [margin.aValue != null && margin.bValue != null ? `営業利益率は ${margin.a} 対 ${margin.b}（${a.label} 対 ${b.label}）` : null]
   const big = rows.find((row) => row.aValue != null && row.bValue != null)
   if (!policy.stop && big) parts.push(`この表で差が一番大きいのは「${big.label}」で ${big.a} 対 ${big.b}`)
-  return { comparison, rows, indicators, summary: parts.filter(Boolean).join('。') || `${a.label} と ${b.label} を比べる` }
+  return {
+    comparison, rows, indicators, summary: parts.filter(Boolean).join('。') || `${a.label} と ${b.label} を比べる`,
+    rowsTitle: policy.stop ? '項目（決まった順）' : '差が大きい項目（多い順）',
+  }
 }

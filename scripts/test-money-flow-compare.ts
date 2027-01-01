@@ -8,7 +8,8 @@ import type { DetailedFinancialMetric } from '@/lib/detailed-financial-foundatio
 import type { ConsolidationScope } from '@/lib/financial-foundation'
 import { flowPeriods } from '@/lib/money-flow-diagrams'
 import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
-import { compareTargets, comparePolicy, compareView, differenceText, nearestPeriod, valueText, type Side } from '@/lib/money-flow-compare'
+import { answerFor, compareTargets, comparePolicy, compareView, differenceText, monthsApart, nearestPeriod, restated, valueText, type Side } from '@/lib/money-flow-compare'
+import { COMPARE_ROWS } from '@/lib/money-flow-compare-flows'
 import { periodMonths, type TablePeriod } from '@/lib/money-flow-tables'
 
 type Row = {
@@ -91,8 +92,11 @@ for (const { current, prior, row } of all) {
     const b = side(other.current, 'b')
     const policy = comparePolicy(a, b, false)
     const view = compareView(a, b, statement, policy)!
-    assert.equal(policy.stop, null, 'two companies are compared')
-    assert.equal(policy.warnings.some((one) => one.startsWith('会計基準が違います')), a.flow!.standard !== b.flow!.standard)
+    // Two companies are compared unless their periods are over half a year apart (Codex CMP-r1).
+    const far = monthsApart(a.periodEnd, b.periodEnd) > 6
+    assert.equal(policy.stop != null, far, 'two companies are compared when near')
+    if (far) assert.ok([...view.rows, ...view.indicators].every((one) => one.difference === '—'))
+    else assert.equal(policy.warnings.some((one) => one.startsWith('会計基準が違います')), a.flow!.standard !== b.flow!.standard)
     // A share is 「—」 when the statement lacks the line, never 0 in its place.
     for (const one of view.rows) {
       assert.equal(one.a === '—', one.aValue == null)
@@ -107,23 +111,69 @@ console.log(`pairs ${pairs / 3}, stopped ${stopped / 3}`)
 // 4. One company across another standard: values, no differences, why (owner 12/31). Two companies: a warning.
 const base = all.find(({ prior, current }) => prior && current.flow!.standard === 'japan' && current.months === 12 && prior.months === 12)!
 const ifrs: TablePeriod = { ...base.current, flow: { ...base.current.flow!, standard: 'ifrs' } }
+// Another company's year on the same end (a year apart would be over half a year: values only).
+const rival: TablePeriod = { ...base.prior!, periodEnd: base.current.periodEnd }
 const across = comparePolicy(side(ifrs, '今期'), side(base.prior!, '前期'), true)
 assert.match(across.stop ?? '', /会計基準が違う（日本基準 → IFRS）/)
-const two = comparePolicy(side(ifrs, 'A社'), side(base.prior!, 'B社'), false)
+const two = comparePolicy(side(ifrs, 'A社'), side(rival, 'B社'), false)
 assert.equal(two.stop, null)
 assert.match(two.warnings[0], /^会計基準が違います（A社：IFRS、B社：日本基準）。日本基準ではのれんを償却し/)
 // 9 months on one side: turnover and days are not compared, the rest is.
-const nine = comparePolicy(side({ ...base.current, months: 9 }, 'A社'), side(base.prior!, 'B社'), false)
+const nine = comparePolicy(side({ ...base.current, months: 9 }, 'A社'), side(rival, 'B社'), false)
 assert.match(nine.noTurnover ?? '', /A社は 9 か月の決算なので、総資産回転率と現金化の日数の差は出さない/)
-const nineView = compareView(side({ ...base.current, months: 9 }, 'A社'), side(base.prior!, 'B社'), 'pl', nine)!
+const nineView = compareView(side({ ...base.current, months: 9 }, 'A社'), side(rival, 'B社'), 'pl', nine)!
 assert.equal(nineView.indicators.find((one) => one.key === 'asset_turnover')!.difference, '—')
 assert.equal(nineView.indicators.find((one) => one.key === 'cash_conversion_days')!.difference, '—')
 assert.notEqual(nineView.indicators.find((one) => one.key === 'operating_margin')!.difference, '—')
 // 連結 and 単体 of two companies: said.
-assert.match(comparePolicy(side({ ...base.current, scope: 'consolidated' }, 'A社'), side({ ...base.prior!, scope: 'standalone' }, 'B社'), false).warnings.join(''), /連結と単体を比べています/)
+assert.match(comparePolicy(side({ ...base.current, scope: 'consolidated' }, 'A社'), side({ ...rival, scope: 'standalone' }, 'B社'), false).warnings.join(''), /連結と単体を比べています/)
 // The summary names the operating margins and the item that differs most.
 const same = compareView(side(base.current, '2026年3月期'), side(base.prior!, '2025年3月期'), 'pl', comparePolicy(side(base.current, 'x'), side(base.prior!, 'y'), true))!
 assert.match(same.summary, /差が一番大きいのは「/)
+// Codex CMP-r1
+// 1 Not compared: the rows keep the fixed order, under a title that does not say 「差が大きい」.
+{
+  const stopped = compareView(side(ifrs, '今期'), side(base.prior!, '前期'), 'pl', across)!
+  assert.ok(across.stop)
+  assert.deepEqual(stopped.rows.map((row) => row.key), COMPARE_ROWS.pl)
+  assert.equal(stopped.rowsTitle, '項目（決まった順）')
+  assert.ok(stopped.rows.every((row) => row.difference === '—'))
+  assert.equal(compareView(side(base.current, 'a'), side(base.prior!, 'b'), 'pl', comparePolicy(side(base.current, 'a'), side(base.prior!, 'b'), true))!.rowsTitle, '差が大きい項目（多い順）')
+}
+// 2 The year before from this report (restated): the same values are not restated, one changed value is; a change of
+// standard in this report (changedFrom) still stops it though the restated year is on the new standard.
+{
+  const prior = base.prior!.flow!
+  assert.equal(restated(prior, prior), false)
+  const key = (Object.keys(prior.items) as Array<keyof typeof prior.items>).find((one) => prior.items[one].value != null)!
+  const own = { ...prior, items: { ...prior.items, [key]: { ...prior.items[key], value: prior.items[key].value! + 1 } } }
+  assert.equal(restated(prior, own), true)
+  assert.equal(restated(prior, null), false)
+  const changed = comparePolicy({ ...side(base.current, '今期'), changedFrom: base.current.flow!.standard === 'japan' ? 'ifrs' : 'japan' }, side(base.prior!, '前期'), true)
+  assert.match(changed.stop ?? '', /会計基準が違う/)
+}
+// 3 Another company's period far away: a month or more is said, over half a year gives values only.
+{
+  assert.equal(monthsApart('2026-03-31', '2025-12-31'), 3)
+  assert.equal(monthsApart('2026-03-31', '2022-12-31'), 39)
+  const near = comparePolicy(side(base.current, 'A社'), side({ ...base.prior!, periodEnd: '2025-12-31' }, 'B社'), false)
+  const far = comparePolicy(side({ ...base.current, periodEnd: '2026-03-31' }, 'A社'), side({ ...base.prior!, periodEnd: '2022-12-31' }, 'B社'), false)
+  assert.match(far.stop ?? '', /39 か月離れているので比べない/)
+  const nearA = comparePolicy(side({ ...base.current, periodEnd: '2026-03-31' }, 'A社'), side({ ...base.prior!, periodEnd: '2025-12-31' }, 'B社'), false)
+  assert.equal(nearA.stop, null)
+  assert.ok(nearA.warnings.some((one) => /決算期が 3 か月ずれています/.test(one)))
+  assert.ok(near)
+  assert.equal(compareView(side(base.current, 'A社'), side(base.prior!, 'B社'), 'pl', far)!.summary.includes('差が一番大きい'), false)
+}
+// 4 The other company's answer counts only for the same as-of date.
+{
+  const loaded = { ticker: '7203', asOf: '2026-06-30', model: null, error: false }
+  assert.equal(answerFor(loaded, '7203', '2026-06-30'), loaded)
+  assert.equal(answerFor(loaded, '7203', '2025-06-30'), null)
+  assert.equal(answerFor(loaded, '7203', null), null)
+  assert.equal(answerFor(loaded, '6758', '2026-06-30'), null)
+}
+
 // The compare screen runs in the browser: following the value imports (not `import type`) from the component,
 // no file may read a node: module (1/1: money-flow-diagrams reached node:crypto and the stock page did not build).
 {

@@ -13,7 +13,7 @@ const labelOf = (period: FlowPeriod, key: FlowItemKey, below: boolean) => {
   return period.standard === 'ifrs' && item.ifrs ? item.ifrs : item.label
 }
 
-const COMPARE_ROWS: Record<'pl' | 'cf' | 'bs', FlowItemKey[]> = {
+export const COMPARE_ROWS: Record<'pl' | 'cf' | 'bs', FlowItemKey[]> = {
   pl: ['cost_of_sales', 'sga', 'operating_income', 'non_operating_income', 'non_operating_expenses', 'finance_income', 'finance_costs', 'income_tax', 'profit'],
   cf: ['operating_cf', 'depreciation', 'change_receivables', 'change_inventories', 'change_payables', 'capex', 'investing_cf', 'borrowings', 'dividends', 'treasury_purchase', 'financing_cf'],
   bs: ['cash', 'receivables', 'inventories', 'ppe', 'intangible', 'goodwill', 'payables', 'short_debt', 'long_debt', 'total_equity'],

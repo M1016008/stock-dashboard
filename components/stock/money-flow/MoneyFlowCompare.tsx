@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Segmented, UnavailableNote } from '@/components/stock/fundamentals/primitives'
 import { MoneyFlowSankey } from '@/components/stock/money-flow/MoneyFlowSankey'
-import { compareTargets, comparePolicy, compareView, nearestPeriod, type Side } from '@/lib/money-flow-compare'
+import { answerFor, compareTargets, comparePolicy, compareView, nearestPeriod, restated, type Side } from '@/lib/money-flow-compare'
 import type { MoneyFlowPeriod, MoneyFlowReadModel } from '@/lib/server/money-flow-read-model'
 import { diagramBase, diagramProblem, periodLabel, SCREEN_STATEMENTS, type ScreenStatement } from '@/lib/money-flow-view'
 
@@ -27,7 +27,7 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
   const [statement, setStatement] = useState<ScreenStatement>('pl')
   const value = choosable.some((target) => target.value === chosen) ? chosen : choosable[0]?.value ?? null
   const other = value?.startsWith('c:') ? value.slice(2) : null
-  const [loaded, setLoaded] = useState<{ ticker: string; model: MoneyFlowReadModel | null; error: boolean } | null>(null)
+  const [loaded, setLoaded] = useState<{ ticker: string; asOf: string | null; model: MoneyFlowReadModel | null; error: boolean } | null>(null)
 
   // Another company's answer, read only when it is chosen.
   useEffect(() => {
@@ -36,23 +36,35 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
     const query = analysisDate ? `?as_of=${encodeURIComponent(analysisDate)}` : ''
     fetch(`/api/money-flow/${encodeURIComponent(other)}${query}`, { cache: 'no-store', signal: controller.signal })
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
-      .then((payload: MoneyFlowReadModel) => setLoaded({ ticker: other, model: payload, error: false }))
-      .catch(() => { if (!controller.signal.aborted) setLoaded({ ticker: other, model: null, error: true }) })
+      .then((payload: MoneyFlowReadModel) => setLoaded({ ticker: other, asOf: analysisDate, model: payload, error: false }))
+      .catch(() => { if (!controller.signal.aborted) setLoaded({ ticker: other, asOf: analysisDate, model: null, error: true }) })
     return () => controller.abort()
   }, [other, analysisDate])
 
   if (targets.length === 0) return <div className="px-4 py-3 sm:px-5"><UnavailableNote>比べる前の期も、比べる会社もありません。</UnavailableNote></div>
 
   // Two periods of this company are named by the period; against another company, 「この会社」 and its name.
-  const a = side(period, `${other ? 'この会社 ' : ''}${periodLabel(period.periodEnd)}`)
+  let a = side(period, `${other ? 'この会社 ' : ''}${periodLabel(period.periodEnd)}`)
   let b: Side | null = null
   let bPeriod: MoneyFlowPeriod | null = null
   let waiting: string | null = null
+  let restatedNote: string | null = null
   if (value?.startsWith('p:')) {
     bPeriod = model.periods.find((one) => one.periodEnd === value.slice(2)) ?? null
-    if (bPeriod) b = side(bPeriod, periodLabel(bPeriod.periodEnd))
+    const older = model.periods[model.periods.indexOf(period) + 1]
+    if (bPeriod && bPeriod === older && period.flow.prior) {
+      // The year before: this report's figures for it (restated if so), as the detailed tables do; across a change of
+      // standard not compared (owner 12/31). Its diagram is its own report's (Codex CMP-r1).
+      const olderStandard = older.flow.current?.standard ?? (older.accountingStandard === 'IFRS' ? 'ifrs' : 'japan')
+      a = { ...a, changedFrom: period.standardChanged ? olderStandard : null }
+      b = { periodEnd: period.flow.prior.periodEnd, flow: period.flow.prior, months: period.months.prior, scope: period.scope,
+        label: periodLabel(bPeriod.periodEnd), changedFrom: null }
+      if (restated(period.flow.prior, older.flow.current)) {
+        restatedNote = `${periodLabel(bPeriod.periodEnd)}の数値は、${periodLabel(period.periodEnd)}の有報で直された値（修正再表示）で比べる。図はその期の有報のまま。`
+      }
+    } else if (bPeriod) b = side(bPeriod, periodLabel(bPeriod.periodEnd))
   } else if (other) {
-    const answer = loaded?.ticker === other ? loaded : null
+    const answer = answerFor(loaded, other, analysisDate)
     const label = targets.find((target) => target.value === value)?.label ?? other
     if (!answer) waiting = `${label}の数値を読み込んでいます...`
     else if (answer.error || !answer.model || answer.model.coverage !== 'covered') waiting = `${label}の数値を読めませんでした。`
@@ -96,6 +108,7 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
       {b && !view && <UnavailableNote>どちらかの期に図の数値がありません。</UnavailableNote>}
       {b && view && policy && bPeriod && (
         <>
+          {restatedNote && <p className="border-l-2 border-[var(--color-border-strong)] pl-2 text-[12px] text-[var(--color-text-primary)]">{restatedNote}</p>}
           {policy.warnings.map((warning) => <p key={warning} className="border-l-2 border-[var(--color-border-strong)] pl-2 text-[12px] text-[var(--color-text-primary)]">{warning}</p>)}
           {policy.stop && <p className="text-[12px] text-[var(--color-text-secondary)]">差：{policy.stop}（値だけを並べる）</p>}
           {view.comparison.reason && <p className="text-[12px] text-[var(--color-text-secondary)]">{view.comparison.reason}</p>}
@@ -119,7 +132,7 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
           </div>
 
           <div className="grid gap-5 lg:grid-cols-2">
-            <Bars title="差が大きい項目（多い順）" note={`割合（%）。左が ${a.label}、右が ${b.label}`} rows={view.rows.map((row) => ({ ...row, label: row.other ? `${row.label}（その他を含む）` : row.label }))} />
+            <Bars title={view.rowsTitle} note={`割合（%）。左が ${a.label}、右が ${b.label}`} rows={view.rows.map((row) => ({ ...row, label: row.other ? `${row.label}（その他を含む）` : row.label }))} />
             <Bars title="主な指標の差" note={policy.noTurnover ?? '規模が違っても比べられる指標だけ。棒は行ごとに長さをそろえる'} rows={view.indicators} perRow />
           </div>
         </>
