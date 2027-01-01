@@ -8,6 +8,7 @@ import type { Metadata } from 'next'
 import { TodayStatusBand } from '@/components/today/TodayStatusBand'
 import { TodayNikkeiLine, TodayPendingBoxes } from '@/components/today/TodayPendingBoxes'
 import { TodayStageBox } from '@/components/today/TodayStageBox'
+import { TodayConditionsBox } from '@/components/today/TodayConditionsBox'
 import { TodayTiles } from '@/components/today/TodayTiles'
 import { todayHref, TodayToolbar } from '@/components/today/TodayToolbar'
 import { TodayUsLayout } from '@/components/today/TodayUsFoldedLine'
@@ -16,6 +17,8 @@ import { TurnoverFloorInput } from '@/components/ui/TurnoverFloorInput'
 import { getTodayStageChanges, type TodayStageChangesInput } from '@/lib/queries/stage-transition-scanner'
 import { usStageTransitionExecutor } from '@/lib/server/us-stage-transition-scanner'
 import { countUsSavedTriggers, loadUsTodayStockFilter } from '@/lib/server/us-today-stock-only'
+import { getTodayConditions } from '@/lib/server/today-conditions'
+import { todayConditionsBand } from '@/lib/today-conditions'
 import type { TodayStatusKey, TodayStatusMarket } from '@/lib/today-status'
 import { usTodayBandItems } from '@/lib/today-us-fold'
 import { parseTurnoverFloor, TURNOVER_FLOOR_PARAM } from '@/lib/turnover-floor'
@@ -75,8 +78,13 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
   }
   const floor = floors[market]
   const now = new Date()
-  const [load, savedTriggerCount] = await Promise.all([loadStageChanges(market, floor.min), market === 'US' ? loadSavedTriggerCount() : null])
-  const items = todayStatusItems(market, load, now)
+  // ② は日本株だけ読む（米国株は毎日の当てはめが無い）。読むだけで当てはめはしない
+  const [load, savedTriggerCount, conditions] = await Promise.all([
+    loadStageChanges(market, floor.min),
+    market === 'US' ? loadSavedTriggerCount() : null,
+    market === 'JP' ? getTodayConditions() : null,
+  ])
+  const items = todayStatusItems(market, load, now, market === 'JP' ? todayConditionsBand(conditions) : null)
   const item = (key: TodayStatusKey) => items.find((entry) => entry.key === key)!
 
   return (
@@ -96,11 +104,12 @@ export default async function TodayPage({ searchParams }: { searchParams: Promis
         <TodayUsLayout floor={floor} load={load} item={item('stage')} savedTriggerCount={savedTriggerCount} jpHref={todayHref('JP', { JP: floors.JP.min, US: floors.US.min })} />
       ) : (
         <>
-          <TodayTiles load={load} />
+          <TodayTiles load={load} conditions={conditions} />
           <TodayStageBox market={market} floor={floor} load={load} item={item('stage')} />
-          {/* 中身ができるまでの 1 行の箱（オーナー 12/30：大きな空白を作らない）。1024px より狭いと 3 列では「— 準備中」が折れるので縦に並べる */}
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-            <TodayPendingBoxes market={market} conditions={item('conditions')} ml={item('ml')} />
+          <TodayConditionsBox data={conditions} item={item('conditions')} />
+          {/* 中身ができるまでの 1 行の箱（オーナー 12/30：大きな空白を作らない）。1024px より狭いと 2 列では「— 準備中」が折れるので縦に並べる */}
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <TodayPendingBoxes market={market} conditions={item('conditions')} ml={item('ml')} withConditions={false} />
             <TodayNikkeiLine />
           </div>
         </>

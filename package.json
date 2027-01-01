@@ -248,6 +248,7 @@
     "test:manual-import-removal": "tsx scripts/test-manual-import-removal.ts",
     "test:layout-shell": "tsx scripts/test-layout-shell.ts",
     "test:today-page": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-today-page.ts",
+    "test:today-conditions": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-today-conditions.ts",
     "test:daily-close-report": "tsx scripts/test-daily-close-report.ts",
     "test:claude-dispatcher": "tsx scripts/test-claude-code-dispatcher.ts",
     "claude:dispatch": "tsx scripts/claude-dispatch.ts",
