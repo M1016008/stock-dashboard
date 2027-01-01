@@ -8,7 +8,7 @@ import { MarketPending } from '@/components/market/MarketSection'
 import { formatCount } from '@/components/today/today-format'
 import { StageCode } from '@/components/ui/StageCode'
 import { marketHref, type MarketArea } from '@/lib/market-page'
-import { marketMovers, turnoverRatio, type MarketTodayBody, type MarketTodayMover } from '@/lib/market-today'
+import { marketMovers, previousMissingText, turnoverRatio, type MarketTodayBody, type MarketTodayMover } from '@/lib/market-today'
 import { changeToneClass, formatChangePct, NO_VALUE } from '@/lib/table-format'
 import { formatTodayDate } from '@/lib/today-status'
 import { formatTurnover } from '@/lib/turnover-bands'
@@ -77,7 +77,7 @@ function FloorSteps({ area, floor }: { area: MarketArea; floor: TurnoverFloor })
 }
 
 export function MarketMovers({ body, area, floor }: { body: MarketTodayBody; area: MarketArea; floor: TurnoverFloor }) {
-  if (body.previousDate == null) return <MarketPending label="値上がり率・値下がり率の上位" reason="前の日の値が無い" />
+  if (body.previousDate == null) return <MarketPending label="値上がり率・値下がり率の上位" reason={previousMissingText(body.missingPreviousDate)} />
   const movers = marketMovers(body.moverPool, floor.min)
   return (
     <div className="flex flex-col gap-2" data-market-today="movers">

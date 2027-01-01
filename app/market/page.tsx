@@ -99,6 +99,7 @@ function heroData(body: MarketTodayBody, indices: MarketIndexTile[], universeNot
     highsLows: body.highsLows.counted > 0 ? body.highsLows : null,
     stageAxes: body.stageAxes,
     weekDate: body.weekDate,
+    missingPreviousDate: body.missingPreviousDate,
     aboveMa: jpHeroMaRows(body),
     baseDate: body.baseDate,
     universeNote,

@@ -6,6 +6,7 @@
 import { getStageTransitionDirection, getStageTransitionTone } from '@/lib/hex-stage'
 import { countStagesByAxis, MARKET_HERO_AXES, type MarketHeroStageAxis } from '@/lib/market-hero'
 import { changedStageCodeAxes, isStageCode } from '@/lib/stage-transition-scanner'
+import { formatTodayDate } from '@/lib/today-status'
 
 export const MARKET_TODAY_MA_KEYS = ['ma_5', 'ma_25', 'ma_75', 'ma_150', 'ma_300'] as const
 export type MarketTodayMaKey = (typeof MARKET_TODAY_MA_KEYS)[number]
@@ -48,6 +49,8 @@ export type MarketTodayBody = {
   baseDate: string | null
   /** 5 営業日前（6 ステージの内訳の前週の比べる日） */
   weekDate: string | null
+  /** 前の営業日の値が無いとき、その日（比べる日は null になる） */
+  missingPreviousDate: string | null
   /** 前の日の 6 ステージの行がある日。前の日の行が丸ごと無ければ null（改善・悪化と並びの増減は「—」にする。Codex M3〜M6 1 周目） */
   previousSnapshotDate: string | null
   /** 数えた銘柄（除いた銘柄は入らない） */
@@ -218,6 +221,40 @@ export function turnoverRatio(row: Pick<MarketTodayMover, 'turnover' | 'avgTurno
   return row.turnover != null && row.avgTurnover != null && row.avgTurnover > 0 ? row.turnover / row.avgTurnover : null
 }
 
+export type MarketComparisonDates = {
+  previousDate: string | null
+  weekDate: string | null
+  baseDate: string | null
+  /** 前の営業日の値が無いとき、その日（「前の営業日（…）の値が無い」と出す） */
+  missingPreviousDate: string | null
+}
+
+/**
+ * 比べる日（前の営業日・5 営業日前・21 営業日前）。休場を除いた暦で数え、その日の値が無ければ null（古い日と比べない。オーナー 1/1）。
+ * previousTradingDate は日本株 getPreviousJpTradingDate・米国株 getPreviousUsTradingDate。available は値のある日
+ */
+export function marketComparisonDates(
+  target: string,
+  available: Iterable<string>,
+  previousTradingDate: (date: string) => string | null,
+  offsets: { week: number; base: number },
+): MarketComparisonDates {
+  const has = new Set(available)
+  const expected: (string | null)[] = [target]
+  for (let index = 1; index <= Math.max(offsets.week, offsets.base); index += 1) {
+    const before = expected[index - 1]
+    expected.push(before ? previousTradingDate(before) : null)
+  }
+  const pick = (index: number) => (expected[index] && has.has(expected[index]!) ? expected[index]! : null)
+  const previousDate = pick(1)
+  return { previousDate, weekDate: pick(offsets.week), baseDate: pick(offsets.base), missingPreviousDate: previousDate ? null : expected[1] }
+}
+
+/** 前の日の値が無いときの理由の文 */
+export function previousMissingText(missingPreviousDate: string | null | undefined): string {
+  return missingPreviousDate ? `前の営業日（${formatTodayDate(missingPreviousDate)}）の値が無い` : '前の日の値が無い'
+}
+
 /** 6 本の線ごとのステージの数（今日と 5 営業日前） */
 export function stageAxesOf(today: readonly MarketTodayRow[], week: readonly MarketTodayRow[] | null): MarketHeroStageAxis[] {
   const now = countStagesByAxis(today.map((row) => row.stages))
@@ -230,6 +267,8 @@ export function buildMarketToday(input: {
   market?: 'JP' | 'US'
   date: string
   previousDate: string | null
+  /** 前の営業日の値が無いとき、その日 */
+  missingPreviousDate?: string | null
   baseDate: string | null
   weekDate?: string | null
   excluded: number
@@ -265,6 +304,7 @@ export function buildMarketToday(input: {
     // 5 営業日前の行が 1 つも無ければ（6 ステージの行が欠けた日）、前週は無いことにする
     weekDate: input.week?.length ? input.weekDate ?? null : null,
     previousSnapshotDate: previous ? input.previousDate : null,
+    missingPreviousDate: input.missingPreviousDate ?? null,
     universe: input.today.length,
     excluded: input.excluded,
     breadth: countBreadth(input.today, previousCloses),

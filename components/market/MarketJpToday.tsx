@@ -6,7 +6,7 @@
 import { MarketPending } from '@/components/market/MarketSection'
 import { StageCode } from '@/components/ui/StageCode'
 import { formatCount } from '@/components/today/today-format'
-import type { MarketTodayBody } from '@/lib/market-today'
+import { previousMissingText, type MarketTodayBody } from '@/lib/market-today'
 import { formatTodayDate } from '@/lib/today-status'
 import { cn } from '@/lib/util/cn'
 
@@ -15,7 +15,7 @@ const MUTED = 'text-[11px] text-[var(--color-text-tertiary)]'
 /** 6 桁の改善・悪化・混在（前の日と比べる。「今日」① と同じ決め方） */
 export function MarketStageChanges({ body }: { body: MarketTodayBody }) {
   // 比べる値が無い時は 0 と書かず「—」と理由（Codex M2 1 周目）
-  if (body.previousDate == null) return <MarketPending label="ステージの改善・悪化" reason="前の日の値が無い" />
+  if (body.previousDate == null) return <MarketPending label="ステージの改善・悪化" reason={previousMissingText(body.missingPreviousDate)} />
   if (body.previousSnapshotDate == null || body.stageChanges == null) return <MarketPending label="ステージの改善・悪化" reason="前の日の 6 ステージの値が無い" />
   const { stageChanges } = body
   return (
