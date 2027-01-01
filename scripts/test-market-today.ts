@@ -107,9 +107,9 @@ assert.doesNotMatch(noPrior, /ステージの改善 <b/)
 }
 // 前の営業日の行はあるが終値が 1 つも比べられない：0 件でなく理由を出す
 assert.deepEqual(marketCompareReasons({ previousDate: '2026-12-28', missingPreviousDate: null, breadth: { advances: 0, declines: 0, unchanged: 0, unobserved: 3 } }),
-  { previousReason: null, breadthReason: '前の営業日（12/28（月））の終値が無い' })
-assert.deepEqual(marketCompareReasons({ previousDate: '2026-12-28', missingPreviousDate: null, breadth: { advances: 0, declines: 0, unchanged: 1, unobserved: 0 } }),
-  { previousReason: null, breadthReason: null })
+  { previousReason: null, breadthReason: '前の営業日（12/28（月））と比べられる終値が無い', lineReason: '前の営業日（12/28（月））の 6 ステージ・線の値が無い' })
+assert.deepEqual(marketCompareReasons({ previousDate: '2026-12-28', previousSnapshotDate: '2026-12-28', missingPreviousDate: null, breadth: { advances: 0, declines: 0, unchanged: 1, unobserved: 0 } }),
+  { previousReason: null, breadthReason: null, lineReason: null })
 // 前の日の 6 ステージの行が丸ごと無い日：値上がり・値下がりは終値で比べ、改善・悪化と並びの増減は「—」
 {
   const noPreviousRows = buildMarketToday({
@@ -230,7 +230,7 @@ async function main() {
   assert.equal(gap.stageChanges, null)
   assert.equal(gap.aboveMa.ma_25.previousDay, null)
   assert.match(previousMissingText(gap.missingPreviousDate), /前の営業日（12\/29（火））の値が無い/)
-  assert.deepEqual(marketCompareReasons(gap), { previousReason: '前の営業日（12/29（火））の値が無い', breadthReason: '前の営業日（12/29（火））の値が無い' })
+  assert.deepEqual(marketCompareReasons(gap), { previousReason: '前の営業日（12/29（火））の値が無い', breadthReason: '前の営業日（12/29（火））の値が無い', lineReason: '前の営業日（12/29（火））の値が無い' })
   assert.match(renderToStaticMarkup(createElement(MarketTopCodes, { body: gap })), /右の増減は「—」：前の営業日（12\/29（火））の値が無い/)
   // 年末年始（12/31〜1/3 休場）：1/4 は 12/30 と比べる
   await snap('1001', '2027-01-04', 100, '211111')
@@ -311,6 +311,7 @@ async function main() {
   assert.equal(usChristmas.previousDate, '2026-12-24')
   assert.equal(usChristmas.missingPreviousDate, null)
   assert.equal(usChristmas.previousSnapshotDate, null) // 12/24 は終値だけあり 6 ステージの行が無い
+  assert.equal(marketCompareReasons(usChristmas).lineReason, '前の営業日（12/24（木））の 6 ステージ・線の値が無い')
   assert.deepEqual(usChristmas.breadth, { advances: 2, declines: 0, unchanged: 0, unobserved: 0 })
   const usGap = (await getUsMarketToday({ date: '2026-12-31' })) as MarketTodayBody
   assert.equal(usGap.date, '2026-12-31')

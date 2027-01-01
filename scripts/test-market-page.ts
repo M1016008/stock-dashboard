@@ -171,7 +171,7 @@ assert.match(jpMoversHtml, /href="\/stock\/FFF"/) // 日本株はリンク先が
 assert.match(jpMoversHtml, /下限を満たす 5 銘柄から/) // 10 億円以上は平均 9e9 の EEE〜III の 5 つ（EEE は変わらずで上位には入らない）
 assert.match(html(createElement(MarketMovers, { body: { ...usBody, previousDate: null }, area: 'US', floor: parseMarketFloor('US', undefined) })), /前の日の値が無い/)
 // 前の営業日の行はあるが終値が 1 つも比べられない：「0 銘柄から」でなく理由
-assert.match(html(createElement(MarketMovers, { body: { ...usBody, breadth: { advances: 0, declines: 0, unchanged: 0, unobserved: 5 }, moverPool: [] }, area: 'US', floor: parseMarketFloor('US', undefined) })), /の終値が無い/)
+assert.match(html(createElement(MarketMovers, { body: { ...usBody, breadth: { advances: 0, declines: 0, unchanged: 0, unobserved: 5 }, moverPool: [] }, area: 'US', floor: parseMarketFloor('US', undefined) })), /と比べられる終値が無い/)
 assert.match(html(createElement(MarketMovers, { body: { ...usBody, previousDate: null, missingPreviousDate: '2026-12-30' }, area: 'US', floor: parseMarketFloor('US', undefined) })), /前の営業日（12\/30（水））の値が無い/)
 assert.match(html(createElement(MarketMovers, { body: { ...usBody, moverPool: [] }, area: 'US', floor: parseMarketFloor('US', undefined) })), /下限を満たして値上がりした銘柄が無い/)
 
