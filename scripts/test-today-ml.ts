@@ -155,8 +155,11 @@ async function readChecks(): Promise<void> {
   await run('2027-01-05', 20, 'complete', 510)
   for (let index = 0; index < 505; index += 1) await probability('2027-01-05', `X${String(index).padStart(3, '0')}`, 20, 999, 1)
   for (const [index, ticker] of ['L1', 'L2', 'L3', 'L4', 'L5'].entries()) await probability('2027-01-05', ticker, 20, 500 - index, 1)
+  // 500 件目と 501 件目が同じ確率（999）でまたぐので、続きはコードの順で読む。同じ銘柄を 2 回数えない
   const deep = await getTodayMl(20, FLOOR)
   assert.deepEqual([deep.up.map((stock) => stock.ticker), deep.excluded.up], [['L1', 'L2', 'L3', 'L4', 'L5'], 505])
+  const source = readFileSync('lib/server/today-ml.ts', 'utf8')
+  assert.doesNotMatch(source, /LIMIT \$\{CANDIDATES\} OFFSET/, '続きは最後の行の後から読む（OFFSET は使わない）')
 }
 
 function renderChecks(data: TodayMl, item: ReturnType<typeof todayStatusItems>[number]): void {

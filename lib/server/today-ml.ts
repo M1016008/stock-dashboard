@@ -28,8 +28,9 @@ const pickSql = (column: 'up_prob_pm' | 'down_prob_pm') => `
     SELECT p.ticker, p.${column} AS prob_pm
     FROM ml_probability_daily AS p
     WHERE p.as_of_date = ? AND p.model_family = ? AND p.horizon_days = ?
+      AND (? IS NULL OR p.${column} < ? OR (p.${column} = ? AND p.ticker > ?))
     ORDER BY p.${column} DESC, p.ticker
-    LIMIT ${CANDIDATES} OFFSET ?
+    LIMIT ${CANDIDATES}
   )
   SELECT r.ticker, COALESCE(NULLIF(TRIM(u.name), ''), r.ticker) AS name, r.prob_pm, u.active,
          (SELECT AVG(recent.close * recent.volume) FROM (
@@ -68,12 +69,17 @@ const empty = (horizon: TodayMlHorizon, status: TodayMl['status'], run?: RunRow,
   up: [], down: [], excluded: { up: 0, down: 0 }, resolvedDays,
 })
 
-/** 上位から CANDIDATES 件ずつ読み、下限を満たす TODAY_ML_LIMIT 件がそろうか、行が尽きるまで続ける */
+/** 上位から CANDIDATES 件ずつ読み、下限を満たす TODAY_ML_LIMIT 件がそろうか、行が尽きるまで続ける。
+ *  次の回は前の回の最後の行（確率・コード）より後から読む（OFFSET だと、読む間に同じ日の行が足されると位置がずれて重なる。Codex 2 周目） */
 async function pickSide(side: TodayMlSide, run: RunRow, horizon: TodayMlHorizon, minTurnover: number): Promise<{ stocks: TodayMlStock[]; excluded: number }> {
   const stocks: TodayMlStock[] = []
   let excluded = 0
-  for (let offset = 0; ; offset += CANDIDATES) {
-    const rows = await execAll<PickRow>(pickSql(COLUMN[side]), [run.as_of_date, CLASSIC, horizon, offset, run.as_of_date, run.as_of_date])
+  let after: { prob: number; ticker: string } | null = null
+  for (;;) {
+    const cursor: Array<number | string | null> = after ? [after.prob, after.prob, after.prob, after.ticker] : [null, null, null, null]
+    const rows: PickRow[] = await execAll<PickRow>(pickSql(COLUMN[side]), [run.as_of_date, CLASSIC, horizon, ...cursor, run.as_of_date, run.as_of_date])
+    const last: PickRow | undefined = rows[rows.length - 1]
+    if (last) after = { prob: Number(last.prob_pm), ticker: last.ticker }
     const picked = pickTodayMlStocks(rows, minTurnover, TODAY_ML_LIMIT - stocks.length)
     stocks.push(...picked.stocks)
     excluded += picked.excluded
