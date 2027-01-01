@@ -6,11 +6,13 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/market/today/route'
-import { MarketJpAboveMa, MarketJpMovers, MarketJpTodayCounts, MarketJpTopCodes } from '@/components/market/MarketJpToday'
+import { MarketJpMovers, MarketJpStageChanges, MarketJpTopCodes } from '@/components/market/MarketJpToday'
 import { execRun } from '@/lib/db/client'
 import {
   buildMarketToday, classifyStageChange, topMovers, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
 } from '@/lib/market-today'
+import { jpHeroMaRows } from '@/lib/market-hero'
+import { loadJpIndexTiles } from '@/lib/server/market-indices'
 import { getMarketTodayCached, marketToday52wStart } from '@/lib/server/market-today'
 
 const ma = (value: number | null) => ({ ma_5: value, ma_25: value, ma_75: value, ma_150: value, ma_300: value })
@@ -56,7 +58,7 @@ const body: MarketTodayBody = buildMarketToday({
   extremes: [{ ticker: 'A', high: 111, low: 100, priorHigh: 105, priorLow: 80, priorSessions: 240 }],
 })
 assert.deepEqual(body.stageChanges, { improved: 1, worsened: 1, mixed: 0, unchanged: 0, uncounted: 0 })
-const countsHtml = renderToStaticMarkup(createElement(MarketJpTodayCounts, { body }))
+const countsHtml = renderToStaticMarkup(createElement(MarketJpStageChanges, { body }))
 
 // 値上がり率・値下がり率の上位（スクリーナーを呼ばず、今日の数の読み出しから。オーナー 1/1）
 assert.deepEqual(body.movers, { up: [{ ticker: 'A', name: null, changePercent: 10.000000000000009 }], down: [{ ticker: 'B', name: null, changePercent: -9.999999999999998 }] })
@@ -76,19 +78,25 @@ assert.match(moversHtml, /\+10\.00%/)
 assert.match(moversHtml, /12\/29（火） の終値を前の日（12\/26（土））と比べた/)
 assert.match(renderToStaticMarkup(createElement(MarketJpMovers, { body: { ...body, previousDate: null } })), /前の日の値が無い/)
 assert.match(renderToStaticMarkup(createElement(MarketJpMovers, { body: { ...body, movers: { up: [], down: [] } } })), /値上がりした銘柄が無い.*値下がりした銘柄が無い/)
-assert.match(countsHtml, /値上がり <b[^>]*>1<\/b>/)
-assert.match(countsHtml, /除いた 7/)
-const maHtml = renderToStaticMarkup(createElement(MarketJpAboveMa, { body }))
-assert.match(maHtml, /50\.0%/)
-assert.match(maHtml, /0\.0pt/) // 前の日も 1/2 が上
+assert.match(countsHtml, /ステージの改善 <b[^>]*>1<\/b>/)
 assert.match(renderToStaticMarkup(createElement(MarketJpTopCodes, { body })), /data-market-today="top-codes"/)
 // 比べる値が無い時は 0 ではなく「—」と理由（Codex M2 1 周目）
-assert.match(countsHtml, /52週 新高値 <b[^>]*>1<\/b>/)
-const noPrior = renderToStaticMarkup(createElement(MarketJpTodayCounts, { body: { ...body, previousDate: null, highsLows: { newHighs: 0, newLows: 0, counted: 0 } } }))
-assert.match(noPrior, /data-market-pending="値上がり・値下がり"/)
+const noPrior = renderToStaticMarkup(createElement(MarketJpStageChanges, { body: { ...body, previousDate: null } }))
 assert.match(noPrior, /data-market-pending="ステージの改善・悪化"/)
-assert.match(noPrior, /200 日以上ある銘柄が無い/)
-assert.doesNotMatch(noPrior, /値上がり <b/)
+assert.doesNotMatch(noPrior, /ステージの改善 <b/)
+// 線より上の割合は箱の行に（今日は A だけが線より上、前の日と 21 営業日前は終値が線と同じか下で 0）
+assert.deepEqual(jpHeroMaRows(body)[0], { label: '5 日線', today: 0.5, previousDay: 0, base: 0 })
+// 6 本の線の数：5 営業日前の行が無ければ week は null
+assert.deepEqual(body.stageAxes[0], { axis: 'DA', today: [1, 0, 0, 1, 0, 0], week: null })
+assert.equal(body.weekDate, null)
+{
+  const withWeek = buildMarketToday({
+    date: '2026-12-29', previousDate: null, baseDate: null, weekDate: '2026-12-22', excluded: 0,
+    today: [row('A', 1, '111111')], previous: null, base: null, week: [row('A', 1, '211111')], extremes: [],
+  })
+  assert.equal(withWeek.weekDate, '2026-12-22')
+  assert.deepEqual(withWeek.stageAxes[0].week, [0, 1, 0, 0, 0, 0])
+}
 
 // API：引数の決まりと、一時的な DB からの読み出し
 const request = (query: string) => GET(new NextRequest(`http://127.0.0.1/api/market/today${query}`))
@@ -151,6 +159,18 @@ async function main() {
   await px('1003', '2026-12-27', 1) // 持っている間は読み直さない
   assert.deepEqual(await getMarketTodayCached({ date: '2026-12-29' }, 1_000_000 + 9 * 60_000), first)
   assert.equal((await getMarketTodayCached({ date: '2026-11-01' }, 1_000_000)).status, 'no_data')
+  // 指数（TOPIX・グロース250）：株の日までのいちばん新しい 21 点。株の日より後の点は読まない
+  await execRun(`CREATE TABLE IF NOT EXISTS indices_daily (code TEXT NOT NULL, date TEXT NOT NULL, open REAL, high REAL, low REAL, close REAL, PRIMARY KEY (code, date))`)
+  for (let day = 1; day <= 25; day += 1) {
+    await execRun(`INSERT INTO indices_daily (code, date, close) VALUES ('0000', ?, ?)`, [`2026-12-${String(day).padStart(2, '0')}`, 2000 + day])
+  }
+  await execRun(`INSERT INTO indices_daily (code, date, close) VALUES ('0000', '2026-12-30', 9999)`)
+  const tiles = await loadJpIndexTiles('2026-12-29')
+  assert.deepEqual(tiles.map((item) => item.label), ['TOPIX', 'グロース250'])
+  assert.equal(tiles[0].series.length, 21)
+  assert.deepEqual(tiles[0].last, { date: '2026-12-25', close: 2025 })
+  assert.equal(tiles[0].series[0].date, '2026-12-05')
+  assert.equal(tiles[1].last, null)
   console.log('test-market-today: ok')
 }
 

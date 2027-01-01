@@ -4,6 +4,7 @@
 // 値はその日の観測で、売買のサインではない（オーナー 1/1）。
 
 import { getStageTransitionDirection, getStageTransitionTone } from '@/lib/hex-stage'
+import { countStagesByAxis, MARKET_HERO_AXES, type MarketHeroStageAxis } from '@/lib/market-hero'
 import { changedStageCodeAxes, isStageCode } from '@/lib/stage-transition-scanner'
 
 export const MARKET_TODAY_MA_KEYS = ['ma_5', 'ma_25', 'ma_75', 'ma_150', 'ma_300'] as const
@@ -43,6 +44,8 @@ export type MarketTodayBody = {
   previousDate: string | null
   /** 21 営業日前（移動平均線より上の割合の比べる日） */
   baseDate: string | null
+  /** 5 営業日前（6 ステージの内訳の前週の比べる日） */
+  weekDate: string | null
   /** 数えた銘柄（除いた銘柄は入らない） */
   universe: number
   excluded: number
@@ -51,6 +54,8 @@ export type MarketTodayBody = {
   highsLows: { newHighs: number; newLows: number; counted: number }
   stageChanges: { improved: number; worsened: number; mixed: number; unchanged: number; uncounted: number }
   topCodes: Array<{ code: string; count: number; previousCount: number | null }>
+  /** 6 本の線ごとのステージ 1〜6 の数（今日と 5 営業日前）。6 ステージの分布と同じ除き方で、daily_snapshots から数える */
+  stageAxes: MarketHeroStageAxis[]
   /** 前の日の終値と比べた値上がり率・値下がり率の上位（% の値）。売買代金の下限なし */
   movers: { up: MarketTodayMover[]; down: MarketTodayMover[] }
 }
@@ -170,14 +175,24 @@ export function topMovers(
   }
 }
 
+/** 6 本の線ごとのステージの数（今日と 5 営業日前） */
+export function stageAxesOf(today: readonly MarketTodayRow[], week: readonly MarketTodayRow[] | null): MarketHeroStageAxis[] {
+  const now = countStagesByAxis(today.map((row) => row.code))
+  const before = week ? countStagesByAxis(week.map((row) => row.code)) : null
+  return MARKET_HERO_AXES.map((axis, index) => ({ axis, today: now[index], week: before ? before[index] : null }))
+}
+
 export function buildMarketToday(input: {
   date: string
   previousDate: string | null
   baseDate: string | null
+  weekDate?: string | null
   excluded: number
   today: readonly MarketTodayRow[]
   previous: readonly MarketTodayRow[] | null
   base: readonly MarketTodayRow[] | null
+  /** 5 営業日前の行 */
+  week?: readonly MarketTodayRow[] | null
   extremes: readonly MarketTodayExtremeRow[]
   /** 前の日の終値（ohlcv_daily）。無ければ前の日の snapshot の行の終値を使う */
   previousCloses?: ReadonlyMap<string, number | null>
@@ -197,6 +212,7 @@ export function buildMarketToday(input: {
     date: input.date,
     previousDate: input.previousDate,
     baseDate: input.baseDate,
+    weekDate: input.week ? input.weekDate ?? null : null,
     universe: input.today.length,
     excluded: input.excluded,
     breadth: countBreadth(input.today, previousCloses),
@@ -204,6 +220,7 @@ export function buildMarketToday(input: {
     highsLows: countHighsLows(input.extremes),
     stageChanges: countStageChanges(input.today, previousMap),
     topCodes: topStageCodes(input.today, input.previous),
+    stageAxes: stageAxesOf(input.today, input.week ?? null),
     movers: input.previousDate ? topMovers(input.today, previousCloses, input.names ?? new Map()) : { up: [], down: [] },
   }
 }

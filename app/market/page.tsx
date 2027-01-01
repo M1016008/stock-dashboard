@@ -1,19 +1,22 @@
 // app/market/page.tsx
-// マーケット（計画 05-market-plan の M1 骨組み）。欄は 概況 → 市場の6ステージ → 業種の6ステージ → ブレッドス → 今日の動き。
+// マーケット（計画 05-market-plan の M1 骨組み）。日本株は「今日の市場」の箱（見本 05-market-v2、M3）→ 市場の6ステージ → 今日の動き → 準備中の 1 行。
+// 米国株は M4 で同じ箱に替える（今は M1 の欄のまま）。
 // 日本株の今日の数（M2）は getMarketTodayCached（同じ日は 10 分持つ）。今ある表と読み出しで出せる値だけを出し、ほかは「—」と理由（オーナー 1/1）。新しい表・定期処理・新しい API は作らない。
 // 市場は ?area=us（「今日」・/explore と同じ）。ナビにはまだ足さない（「今日」の /today と同じ進め方）。
 // ステージが変わった銘柄の一覧は「今日」に任せ、ここには行き先だけを置く（計画 05 の 2 章、案 A）。
 
 import type { Metadata } from 'next'
-import { MarketJpAboveMa, MarketJpMovers, MarketJpTodayCounts, MarketJpTopCodes } from '@/components/market/MarketJpToday'
+import { MarketHero, MarketPendingLine, type MarketHeroData } from '@/components/market/MarketHero'
+import { MarketJpMovers, MarketJpStageChanges, MarketJpTopCodes } from '@/components/market/MarketJpToday'
 import { MarketLinkLine, MarketPending, MarketSection } from '@/components/market/MarketSection'
-import { MarketStageAxes } from '@/components/market/MarketStageAxes'
+import { formatCount } from '@/components/today/today-format'
 import { MarketUsBreadth, MarketUsIndices, MarketUsMovers, MarketUsStageBand } from '@/components/market/MarketUsBlocks'
 import { ViewTabs } from '@/components/ui/ViewTabs'
-import { MARKET_DIVERGENCE_NOTE, MARKET_PENDING, marketHref, parseMarketArea, stageDistributionUnavailableText, type MarketArea } from '@/lib/market-page'
-import type { MarketTodayResult } from '@/lib/market-today'
+import { JP_MARKET_PENDING, jpHeroMaRows, marketIndexTile, type MarketIndexTile } from '@/lib/market-hero'
+import { MARKET_DIVERGENCE_NOTE, MARKET_PENDING, marketHref, parseMarketArea, type MarketArea } from '@/lib/market-page'
+import type { MarketTodayBody, MarketTodayResult } from '@/lib/market-today'
+import { loadJpIndexTiles, MARKET_JP_INDICES } from '@/lib/server/market-indices'
 import { getMarketTodayCached } from '@/lib/server/market-today'
-import { getStageDistributionSnapshot, type StageDistributionSnapshot } from '@/lib/server/stage-distribution'
 import { loadUsDailyCloseReport, type UsDailyCloseReport } from '@/lib/server/us-daily-close-report'
 import { formatTodayDate } from '@/lib/today-status'
 
@@ -25,18 +28,8 @@ export const metadata: Metadata = {
 export const dynamic = 'force-dynamic'
 
 type SearchParams = Record<string, string | string[] | undefined>
-type JpLoad = StageDistributionSnapshot | { status: 'failed' }
 type JpTodayLoad = MarketTodayResult | { status: 'failed' }
 type UsLoad = { status: 'ok'; report: UsDailyCloseReport } | { status: 'failed' }
-
-async function loadJp(): Promise<JpLoad> {
-  try {
-    return await getStageDistributionSnapshot({ market: 'JP', date: null })
-  } catch (error) {
-    console.error('[market] JP stage distribution read failed', error)
-    return { status: 'failed' }
-  }
-}
 
 async function loadJpToday(): Promise<JpTodayLoad> {
   try {
@@ -77,41 +70,53 @@ function Toolbar({ area, valueDate }: { area: MarketArea; valueDate: string | nu
   )
 }
 
-function JpMarket({ load, today }: { load: JpLoad; today: JpTodayLoad }) {
+function JpMarket({ today, indices }: { today: JpTodayLoad; indices: MarketIndexTile[] }) {
   const body = today.status === 'ok' ? today : null
   const todayMissing = today.status === 'failed' ? '今日の数が読めなかった' : 'その日の値がまだ無い'
   return (
     <>
-      <MarketSection id="market-overview" title="概況">
-        <MarketPending label="日経平均" reason={MARKET_PENDING.nikkei} />
-        <MarketPending label="TOPIX・グロース250" reason={MARKET_PENDING.jpIndices} />
-        {body ? <MarketJpTodayCounts body={body} /> : <MarketPending label="値上がり・値下がり・新高値・ステージの改善" reason={todayMissing} />}
-        <MarketLinkLine href="/today">ステージが変わった銘柄は「今日」で見る</MarketLinkLine>
-      </MarketSection>
+      {body ? <MarketHero data={jpHeroData(body, indices)} /> : <MarketPending label="今日の市場" reason={todayMissing} />}
       <MarketSection id="market-stages" title="市場の6ステージ" note="上昇＝ステージ 1、下降＝ステージ 4">
-        {load.status === 'ok' ? (
-          <MarketStageAxes snapshot={load} />
-        ) : (
-          <MarketPending label="6 本の線の今日の値" reason={stageDistributionUnavailableText(load)} />
-        )}
+        {body && <MarketJpStageChanges body={body} />}
         {body && <MarketJpTopCodes body={body} />}
-        <MarketPending label="2 本の線の推移" reason={MARKET_PENDING.jpStageTrend} />
-      </MarketSection>
-      <MarketSection id="market-industries" title="業種の6ステージ">
-        <MarketPending label="業種ごとの強弱" reason={MARKET_PENDING.industries} />
-        <MarketLinkLine href="/sectors?view=structure">今の業種の構造の画面で見る</MarketLinkLine>
-      </MarketSection>
-      <MarketSection id="market-breadth" title="ブレッドス" note={MARKET_DIVERGENCE_NOTE}>
-        {body ? <MarketJpAboveMa body={body} /> : <MarketPending label="移動平均線より上の割合" reason={todayMissing} />}
-        <MarketPending label="割合と騰落ラインの推移" reason={MARKET_PENDING.breadthTrend} />
+        <MarketLinkLine href="/today">ステージが変わった銘柄は「今日」で見る</MarketLinkLine>
       </MarketSection>
       <MarketSection id="market-movers" title="今日の動き">
         {/* 上位 5 は今日の数と同じ読み出しから出す（スクリーナーの作り直しを呼ばない。オーナー 1/1） */}
         {body ? <MarketJpMovers body={body} /> : <MarketPending label="値上がり率・値下がり率の上位" reason={todayMissing} />}
-        <MarketLinkLine href="/mtf-close-calendar">MTF 終値カレンダー</MarketLinkLine>
+        <div className="flex flex-wrap gap-x-4">
+          <MarketLinkLine href="/sectors?view=structure">業種の構造の画面</MarketLinkLine>
+          <MarketLinkLine href="/mtf-close-calendar">MTF 終値カレンダー</MarketLinkLine>
+        </div>
       </MarketSection>
+      <MarketPendingLine items={JP_MARKET_PENDING} />
     </>
   )
+}
+
+/** 日本株の箱の値。6 ステージの数は今日の数と同じ行（daily_snapshots）から数える（分布の作り置きの作り直しを待たない） */
+function jpHeroData(body: MarketTodayBody, indices: MarketIndexTile[]): MarketHeroData {
+  const hasPrevious = body.previousDate != null
+  return {
+    date: body.date,
+    indices,
+    breadth: hasPrevious ? body.breadth : null,
+    highsLows: body.highsLows.counted > 0 ? body.highsLows : null,
+    stageAxes: body.stageAxes,
+    weekDate: body.weekDate,
+    aboveMa: jpHeroMaRows(body),
+    baseDate: body.baseDate,
+    universeNote: `数えた ${formatCount(body.universe)} 銘柄（除いた ${formatCount(body.excluded)}：ETF・REIT など、6 ステージの分布と同じ）`,
+  }
+}
+
+async function loadJpIndices(asOf: string | null): Promise<MarketIndexTile[]> {
+  try {
+    return await loadJpIndexTiles(asOf)
+  } catch (error) {
+    console.error('[market] JP indices read failed', error)
+    return MARKET_JP_INDICES.map((index) => marketIndexTile(index.code, index.label, []))
+  }
 }
 
 function UsMarket({ load }: { load: UsLoad }) {
@@ -158,12 +163,13 @@ export default async function MarketPage({ searchParams }: { searchParams: Promi
       </div>
     )
   }
-  const [load, today] = await Promise.all([loadJp(), loadJpToday()])
+  const today = await loadJpToday()
+  const indices = await loadJpIndices(today.status === 'ok' ? today.date : null)
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
-      {/* 上の日は今日の数の日（daily_snapshots）。6 ステージの分布の表は自分の日を書く（Codex M2 1 周目） */}
-      <Toolbar area={area} valueDate={today.status === 'ok' ? today.date : load.status === 'ok' ? load.date : null} />
-      <JpMarket load={load} today={today} />
+      {/* 上の日は今日の数の日（daily_snapshots）。指数は、その日までのいちばん新しい値（違う日なら指数の箱に書く） */}
+      <Toolbar area={area} valueDate={today.status === 'ok' ? today.date : null} />
+      <JpMarket today={today} indices={indices} />
     </div>
   )
 }

@@ -15,6 +15,8 @@ import { isStageDistributionExcluded, type TickerClassification } from '@/lib/st
 
 /** 21 営業日前（今日を 0 として 21 番目の日） */
 export const MARKET_TODAY_BASE_OFFSET = 21
+/** 5 営業日前（6 ステージの内訳の前週） */
+export const MARKET_TODAY_WEEK_OFFSET = 5
 
 type SnapshotRow = {
   ticker: string
@@ -115,13 +117,15 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
   if (!target) return { status: 'no_data', market: 'JP', requestedDate: date }
   const previousDate = dates[1] ?? null
   const baseDate = dates[MARKET_TODAY_BASE_OFFSET] ?? null
+  const weekDate = dates[MARKET_TODAY_WEEK_OFFSET] ?? null
 
   const { classes: classifications, names } = await loadClassifications()
   const keep = (rows: SnapshotRow[]) => rows.filter((row) => !isStageDistributionExcluded(row.ticker, classifications.get(row.ticker)))
-  const [todayRaw, previousRaw, baseRaw] = await Promise.all([
+  const [todayRaw, previousRaw, baseRaw, weekRaw] = await Promise.all([
     loadDay(target),
     previousDate ? loadDay(previousDate) : Promise.resolve(null),
     baseDate ? loadDay(baseDate) : Promise.resolve(null),
+    weekDate ? loadDay(weekDate) : Promise.resolve(null),
   ])
   const today = keep(todayRaw).map(toRow)
   const [extremes, previousCloses] = await Promise.all([
@@ -135,10 +139,12 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
     date: target,
     previousDate,
     baseDate,
+    weekDate,
     excluded: todayRaw.length - today.length,
     today,
     previous: previousRaw ? keep(previousRaw).map(toRow) : null,
     base: baseRaw ? keep(baseRaw).map(toRow) : null,
+    week: weekRaw ? keep(weekRaw).map(toRow) : null,
     extremes,
     previousCloses: new Map(previousCloses.map((row) => [row.ticker, row.close == null ? null : Number(row.close)])),
     names,

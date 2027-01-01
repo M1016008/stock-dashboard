@@ -1,17 +1,19 @@
 // マーケットの画面（/market、計画 05 の M1）の試験。偽の値で欄を renderToStaticMarkup で描く（DB は開かない）。
-// 偽物の出どころ: 数と日付は架空。6 本の線の形は lib/server/stage-distribution.ts の StageDistributionSnapshot、
+// 偽物の出どころ: 数と日付は架空。6 本の線の形は lib/market-hero.ts の MarketHeroStageAxis、
 // 米国株の形は lib/server/us-daily-close-report.ts の UsDailyCloseReport の型のとおりに作った。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MarketPending } from '@/components/market/MarketSection'
-import { MarketStageAxes, MarketStageBand } from '@/components/market/MarketStageAxes'
+import { MarketHero, MarketPendingLine, type MarketHeroData } from '@/components/market/MarketHero'
+import { MarketStageBand } from '@/components/market/MarketStageAxes'
 import { MarketUsBreadth, MarketUsIndices, MarketUsMovers, MarketUsStageBand } from '@/components/market/MarketUsBlocks'
 import {
-  formatPoint, formatShare, MARKET_PENDING, marketAxisRows, marketHref, parseMarketArea, stageDistributionUnavailableText, stageShares,
-} from '@/lib/market-page'
-import type { StageDistributionCounts, StageDistributionSnapshot } from '@/lib/server/stage-distribution'
+  countStagesByAxis, JP_MARKET_PENDING, MARKET_HERO_AXES, marketHeroAxisRows, marketIndexTile, sparklinePath, type MarketHeroStageAxis,
+} from '@/lib/market-hero'
+import { formatPoint, formatShare, MARKET_PENDING, marketHref, parseMarketArea, stageShares } from '@/lib/market-page'
+import type { StageDistributionCounts } from '@/lib/server/stage-distribution'
 import type { UsDailyCloseReport, UsDailyCloseTickerRow } from '@/lib/server/us-daily-close-report'
 
 const html = (element: ReactElement) => renderToStaticMarkup(element)
@@ -32,51 +34,79 @@ assert.deepEqual(stageShares(counts('2026-12-29', [300, 100, 100, 200, 200, 100]
 assert.equal(stageShares(counts('2026-12-29', [0, 0, 0, 0, 0, 0])), null)
 assert.equal(stageShares(null), null)
 
-// 6 本の線：差と、差の前週比。前の週の値が無い線は前週比が「—」
-const axes = (['DA', 'DB', 'WA', 'WB', 'MA', 'MB'] as const).map((axis, index) => ({
-  axis,
-  current: counts('2026-12-29', [300, 100, 100, 200, 200, 100]),
-  previousDay: counts('2026-12-26', [290, 100, 110, 200, 200, 100]),
-  previousWeek: index === 5 ? null : counts('2026-12-26', [250, 100, 100, 250, 200, 100]),
+// 「今日の市場」の箱（M3）：6 本の線ごとの数、差と前週比。前週の値が無い線は前週比が「—」
+assert.deepEqual(countStagesByAxis(['111111', '412345', null, '11111', '711111']).map((row) => row.slice(0, 4)),
+  [[1, 0, 0, 1], [2, 0, 0, 0], [1, 1, 0, 0], [1, 0, 1, 0], [1, 0, 0, 1], [1, 0, 0, 0]])
+const heroAxes: MarketHeroStageAxis[] = MARKET_HERO_AXES.map((axis, index) => ({
+  axis, today: [300, 100, 100, 200, 200, 100], week: index === 5 ? null : [250, 100, 100, 250, 200, 100],
 }))
-const snapshot: Extract<StageDistributionSnapshot, { status: 'ok' }> = {
-  status: 'ok', market: 'JP', date: '2026-12-29', previousDayDate: '2026-12-26', previousWeekDate: '2026-12-26', axes,
-}
-const rows = marketAxisRows(snapshot)
+const rows = marketHeroAxisRows(heroAxes)
 assert.equal(rows.length, 6)
 assert.equal(rows[0].label, '日足A')
 assert.ok(Math.abs((rows[0].spread ?? 0) - 0.1) < 1e-9)
 assert.ok(Math.abs((rows[0].spreadWeekChange ?? 0) - 0.1) < 1e-9) // 前の週は 0.25 − 0.25 = 0
 assert.equal(rows[5].spreadWeekChange, null)
 
-const axesHtml = html(createElement(MarketStageAxes, { snapshot }))
-assert.match(axesHtml, /data-market-axis="DA"/)
-assert.match(axesHtml, /30\.0%/)
-assert.match(axesHtml, /\+10\.0pt/)
-assert.match(axesHtml, /除いた銘柄 120/)
-assert.match(axesHtml, /日足Aの内訳/)
-assert.equal((axesHtml.match(/data-market-axis=/g) ?? []).length, 6)
-// 帯はチップの地の色（決まりの変数）で塗る。線の色の表（STAGE_BORDER_COLORS）は使わない
-assert.match(axesHtml, /var\(--color-stage-1-bg\)/)
-assert.doesNotMatch(axesHtml, /#C24A42|#C62828/i)
+// 指数：点は日付の順に並べ、終値の無い点は外す。前日比は前の点と比べる。小さい線は 2 点から
+const tile = marketIndexTile('0000', 'TOPIX', [{ date: '2026-12-29', close: 2750 }, { date: '2026-12-26', close: 2500 }, { date: '2026-12-25', close: null }])
+assert.deepEqual(tile.last, { date: '2026-12-29', close: 2750 })
+assert.ok(Math.abs((tile.changePercent ?? 0) - 10) < 1e-9)
+assert.equal(marketIndexTile('0070', 'グロース250', []).last, null)
+assert.equal(sparklinePath([1], 96, 26), null)
+assert.equal(sparklinePath([1, 3, 2], 100, 20), 'M0.0,20.0 L50.0,0.0 L100.0,10.0')
+
+const heroData: MarketHeroData = {
+  date: '2026-12-29',
+  indices: [tile, marketIndexTile('0070', 'グロース250', [{ date: '2026-12-26', close: 700 }])],
+  breadth: { advances: 600, declines: 300, unchanged: 100 },
+  highsLows: { newHighs: 48, newLows: 12 },
+  stageAxes: heroAxes,
+  weekDate: '2026-12-22',
+  aboveMa: [{ label: '5 日線', today: 0.64, previousDay: 0.6, base: 0.51 }, { label: '25 日線', today: 0.58, previousDay: 0.59, base: 0.49 }],
+  baseDate: '2026-11-27',
+  universeNote: '数えた 1,000 銘柄',
+}
+const heroHtml = html(createElement(MarketHero, { data: heroData }))
+assert.equal((heroHtml.match(/data-market-index=/g) ?? []).length, 2)
+assert.match(heroHtml, /\+10\.00%/)
+assert.match(heroHtml, /12\/26（土） の値/) // 株の日と違う指数は指数の日を書く
+assert.match(heroHtml, /<path d="M/)
+assert.match(heroHtml, /data-market-fact="advances"[\s\S]*?60\.0%/)
+assert.match(heroHtml, /data-market-fact="ma25"[\s\S]*?58\.0%[\s\S]*?−1\.0pt/)
+assert.match(heroHtml, /48 \/ 12/)
+assert.equal((heroHtml.match(/data-market-axis=/g) ?? []).length, 6)
+assert.match(heroHtml, /日足Aの内訳/)
+// 帯はチップの地の色（決まりの変数）で塗る。狭い所（15% 未満）は帯に書かず、下の表に割合を出す
+assert.match(heroHtml, /var\(--color-stage-1-bg\)/)
+assert.doesNotMatch(heroHtml, /#C24A42|#C62828/i)
+assert.doesNotMatch(heroHtml, /2　10%/)
+assert.match(heroHtml, /1　30%/)
+assert.match(heroHtml, /data-market-hero="stage-table"[\s\S]*?上昇変化期①[\s\S]*?10\.0%/)
+// 6 ステージの前週からの増減は赤青にしない（オーナー 1/1）
+const stageTable = heroHtml.slice(heroHtml.indexOf('data-market-hero="stage-table"'), heroHtml.indexOf('data-market-hero="axis-spread"'))
+assert.match(stageTable, /−5\.0pt/)
+assert.doesNotMatch(stageTable, /price-up|price-down/)
+// 「強い・弱い」の言葉は出さない
+assert.doesNotMatch(heroHtml, /強い|弱い/)
+// 比べる値が無い時は「—」
+const heroEmpty = html(createElement(MarketHero, { data: { ...heroData, indices: [], breadth: null, highsLows: null, stageAxes: null, aboveMa: null } }))
+assert.match(heroEmpty, /前の日の値が無い/)
+assert.match(heroEmpty, /ステージが決まった銘柄が無い/)
+assert.doesNotMatch(heroEmpty, /data-market-index=/)
 // 帯の全部が 0 なら描かない
 assert.equal(html(createElement(MarketStageBand, { stages: [0, 0, 0, 0, 0, 0], label: '日足A' })), '')
 
-// 出せないときの理由（not_ready の 4 つ・no_data・読めなかった）。字は空でない
-for (const value of [
-  { status: 'not_ready', market: 'JP', reason: 'no_table' },
-  { status: 'not_ready', market: 'JP', reason: 'backfill_pending' },
-  { status: 'not_ready', market: 'JP', reason: 'basis_mismatch' },
-  { status: 'not_ready', market: 'JP', reason: 'incomplete' },
-  { status: 'no_data', market: 'JP', requestedDate: null },
-  { status: 'failed' },
-] as const) {
-  assert.ok(stageDistributionUnavailableText(value).length > 0)
-}
+// 準備中は 1 行にまとめる。日経平均だけが指数の準備中（TOPIX・グロース250 は出す。オーナー 1/1）
+const pendingLine = html(createElement(MarketPendingLine, { items: JP_MARKET_PENDING }))
+assert.match(pendingLine, /準備中 3 件/)
+assert.match(pendingLine, /<details/)
+assert.doesNotMatch(pendingLine, /TOPIX|グロース/)
+assert.equal(html(createElement(MarketPendingLine, { items: [] })), '')
+for (const item of JP_MARKET_PENDING) assert.doesNotMatch(item.reason, /PR|承認|API/)
 
 // 「—」と理由の 1 行。画面の字に開発の言葉（PR・承認）を出さない
-const pendingHtml = html(createElement(MarketPending, { label: '日経平均', reason: MARKET_PENDING.nikkei }))
-assert.match(pendingHtml, /日経平均/)
+const pendingHtml = html(createElement(MarketPending, { label: '指数', reason: MARKET_PENDING.usBreadth }))
+assert.match(pendingHtml, /指数/)
 assert.match(pendingHtml, /—/)
 for (const text of Object.values(MARKET_PENDING)) assert.doesNotMatch(text, /PR|承認|API/)
 
@@ -124,7 +154,7 @@ assert.match(moversHtml, /\/us\/stock\/ZZZ/)
 assert.match(html(createElement(MarketUsMovers, { report: { ...report, leaders: { ...report.leaders, decliners: [] } } })), /前日比が出せる銘柄が無い/)
 
 // /market はスクリーナー（作り直しのある API）を呼ばない（オーナー 1/1）
-for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketUsBlocks.tsx', 'components/market/MarketJpToday.tsx', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
+for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketUsBlocks.tsx', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
   assert.doesNotMatch(readFileSync(file, 'utf8'), /api\/screener/, file)
 }
 console.log('test-market-page: ok')
