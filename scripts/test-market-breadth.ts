@@ -129,16 +129,19 @@ async function main() {
   assert.match(refresh, /process\.env\.MARKET_BREADTH_DAILY !== '0'/)
   const updateLock = readFileSync('lib/server/update-lock.ts', 'utf8')
   assert.match(updateLock, /batch-market-breadth/)
-  // 手で流す過去分と日次が互いに待つ（ロックの名前が仲間の表に入っている。Codex T1〜T3 1 周目）
-  for (const list of ['EXCLUSIVE_UPDATE_JOB_TYPES', 'JP_STOCKBOARD_UPDATE_JOB_TYPES', 'US_ISOLATED_UPDATE_JOB_TYPES']) {
-    const body = updateLock.slice(updateLock.indexOf(`export const ${list}`), updateLock.indexOf('] as const', updateLock.indexOf(`export const ${list}`)))
-    assert.match(body, /'market_breadth'/, list)
-  }
+  // 手で流す過去分は、日次が動いている間は始めない（EXCLUSIVE に日次が入っている）。日次の側は過去分を待たない
+  // （米国株の日次はロックが取れないとその日を丸ごと飛ばすため。日次の中の 1 段は過去分の成功まで待つ。Codex T1〜T3 2 周目）
+  const listBody = (list: string) => updateLock.slice(updateLock.indexOf(`export const ${list}`), updateLock.indexOf('] as const', updateLock.indexOf(`export const ${list}`)))
+  assert.match(listBody('EXCLUSIVE_UPDATE_JOB_TYPES'), /'market_breadth'/)
+  for (const daily of ["'update_latest'", "'post_ohlcv_refresh'", "'us_update_latest'"]) assert.ok(listBody('EXCLUSIVE_UPDATE_JOB_TYPES').includes(daily))
+  assert.doesNotMatch(listBody('JP_STOCKBOARD_UPDATE_JOB_TYPES'), /'market_breadth'/)
+  assert.doesNotMatch(listBody('US_ISOLATED_UPDATE_JOB_TYPES'), /'market_breadth'/)
   // 版を入れた job_type：版を上げると、前の版の成功では毎日の分が動かない
   assert.equal(marketBreadthJobType('backfill', 'JP'), 'market_breadth_backfill:JP:market-today-v1')
   // 表を作る文はロックを取った後、毎日の分には時間の上限
   const batch = readFileSync('scripts/batch-market-breadth.ts', 'utf8')
-  assert.ok(batch.indexOf('MARKET_BREADTH_DDL) await execRun') > batch.indexOf('acquireExclusiveUpdateLock(MARKET_BREADTH_JOB_TYPE)'))
+  assert.ok(batch.indexOf('MARKET_BREADTH_DDL) await execRun') > batch.indexOf('  try {\n'))
+  assert.ok(batch.indexOf('  try {\n') > batch.indexOf('acquireExclusiveUpdateLock(MARKET_BREADTH_JOB_TYPE)'))
   assert.match(batch, /MARKET_BREADTH_MAX_MINUTES \?\? \(backfill \? 0 : 20\)/)
   console.log('test-market-breadth: ok')
 }
