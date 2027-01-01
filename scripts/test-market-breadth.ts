@@ -68,7 +68,12 @@ async function main() {
   // 推移の図（T3）：表の行と TOPIX を読む。いちばん古い日は前の営業日と比べられないので騰落ラインを切る
   await execRun(`INSERT INTO indices_daily (code, date, close) VALUES ('0000', '2026-12-25', 2000), ('0000', '2026-12-29', 2100)`)
   assert.equal(await loadMarketTrend('JP', null), null) // 行はあるが過去分の成功がまだ（途中）：出さない
+  // 数えた日の数が 2 の成功（範囲を狭めた流し直し）：古い 1 行は出さない
+  await execRun(`INSERT INTO batch_runs (job_type, started_at, finished_at, status, total_tickers) VALUES (?, unixepoch(), unixepoch(), 'success', 2)`, [marketBreadthJobType('backfill', 'JP')])
+  assert.deepEqual((await loadMarketTrend('JP', null))?.dates, days.slice(1))
   await execRun(`INSERT INTO batch_runs (job_type, started_at, finished_at, status) VALUES (?, unixepoch(), unixepoch(), 'success')`, [marketBreadthJobType('backfill', 'JP')])
+  assert.equal(await loadMarketTrend('JP', null), null) // 数えた日の数が無い成功は使わない
+  await execRun(`INSERT INTO batch_runs (job_type, started_at, finished_at, status, total_tickers) VALUES (?, unixepoch(), unixepoch(), 'success', 3)`, [marketBreadthJobType('backfill', 'JP')])
   const trend = await loadMarketTrend('JP', null)
   assert.ok(trend)
   assert.deepEqual(trend.dates, days)
