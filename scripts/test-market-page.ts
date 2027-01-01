@@ -2,12 +2,12 @@
 // 偽物の出どころ: 数と日付は架空。6 本の線の形は lib/server/stage-distribution.ts の StageDistributionSnapshot、
 // 米国株の形は lib/server/us-daily-close-report.ts の UsDailyCloseReport の型のとおりに作った。
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MarketPending } from '@/components/market/MarketSection'
 import { MarketStageAxes, MarketStageBand } from '@/components/market/MarketStageAxes'
 import { MarketUsBreadth, MarketUsIndices, MarketUsMovers, MarketUsStageBand } from '@/components/market/MarketUsBlocks'
-import { marketJpMoverDateText, marketJpMoverUrl, pickRows } from '@/components/market/MarketJpMovers'
 import {
   formatPoint, formatShare, MARKET_PENDING, marketAxisRows, marketHref, parseMarketArea, stageDistributionUnavailableText, stageShares,
 } from '@/lib/market-page'
@@ -123,16 +123,8 @@ assert.doesNotMatch(moversHtml, /FFF/)
 assert.match(moversHtml, /\/us\/stock\/ZZZ/)
 assert.match(html(createElement(MarketUsMovers, { report: { ...report, leaders: { ...report.leaders, decliners: [] } } })), /前日比が出せる銘柄が無い/)
 
-// 日本株の上位は、今ある /api/screener の並べ替えを読むだけ
-assert.equal(marketJpMoverUrl('desc'), '/api/screener?sort=changePercent&dir=desc&limit=5')
-assert.equal(marketJpMoverUrl('asc'), '/api/screener?sort=changePercent&dir=asc&limit=5')
-
-// 上位の返事：形の違う行は外し、読める行は残す。前日比の無い行も外す
-assert.deepEqual(pickRows({ date: '2026-12-29', results: [null, 3, { ticker: '7203.T', name: 'A', changePercent: 1.5 }, { ticker: 'X', name: 'B', changePercent: null }] }),
-  { date: '2026-12-29', rows: [{ ticker: '7203.T', name: 'A', changePercent: 1.5 }] })
-assert.deepEqual(pickRows(null), { date: null, rows: [] })
-// 2 つの一覧の日が違えば両方を書く
-assert.match(marketJpMoverDateText('2026-12-29', '2026-12-29'), /^2026-12-29 の終値/)
-assert.match(marketJpMoverDateText('2026-12-30', '2026-12-29'), /値上がりは 2026-12-30、値下がりは 2026-12-29/)
-
+// /market はスクリーナー（作り直しのある API）を呼ばない（オーナー 1/1）
+for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketUsBlocks.tsx']) {
+  assert.doesNotMatch(readFileSync(file, 'utf8'), /api\/screener/, file)
+}
 console.log('test-market-page: ok')

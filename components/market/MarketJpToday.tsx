@@ -4,10 +4,12 @@
 // どれもその日の観測で、売買のサインとしては書かない（オーナー 1/1）。
 
 import { MarketPending } from '@/components/market/MarketSection'
+import Link from 'next/link'
 import { StageCode } from '@/components/ui/StageCode'
 import { formatCount } from '@/components/today/today-format'
 import { formatPoint, formatShare } from '@/lib/market-page'
-import { MARKET_TODAY_MA_KEYS, type MarketTodayBody, type MarketTodayMaKey } from '@/lib/market-today'
+import { MARKET_TODAY_MA_KEYS, type MarketTodayBody, type MarketTodayMaKey, type MarketTodayMover } from '@/lib/market-today'
+import { changeToneClass, formatChangePct } from '@/lib/table-format'
 import { formatTodayDate } from '@/lib/today-status'
 import { cn } from '@/lib/util/cn'
 
@@ -119,6 +121,43 @@ export function MarketJpTopCodes({ body }: { body: MarketTodayBody }) {
         })}
       </ol>
       <span className={MUTED}>右は前の日からの増減</span>
+    </div>
+  )
+}
+
+function MoverList({ title, rows }: { title: string; rows: readonly MarketTodayMover[] }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <h3 className="m-0 text-[13px] font-normal text-[var(--color-text-secondary)]">{title}</h3>
+      {rows.length === 0 ? (
+        <span className={MUTED}>— 前日比が出せる銘柄が無い</span>
+      ) : (
+        <ol className="m-0 flex list-none flex-col p-0">
+          {rows.map((row) => (
+            <li key={row.ticker} className="flex min-w-0 items-baseline gap-2 border-b border-[var(--color-border-subtle)] py-1 text-[13px]">
+              <Link href={`/stock/${encodeURIComponent(row.ticker)}`} prefetch={false} className="font-mono text-[12.5px] text-[var(--color-brand-700)] hover:underline">
+                {row.ticker}
+              </Link>
+              <span className="min-w-0 flex-1 truncate text-[var(--color-text-primary)]">{row.name ?? '—'}</span>
+              <span className={cn('tabular-nums', changeToneClass(row.changePercent))}>{formatChangePct(row.changePercent)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+/** 値上がり率・値下がり率の上位 5（今日の数と同じ読み出し。スクリーナーは呼ばない。オーナー 1/1） */
+export function MarketJpMovers({ body }: { body: MarketTodayBody }) {
+  if (body.previousDate == null) return <MarketPending label="値上がり率・値下がり率の上位" reason="前の日の値が無い" />
+  return (
+    <div className="flex flex-col gap-1" data-market-today="movers">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <MoverList title="値上がり率の上位" rows={body.movers.up} />
+        <MoverList title="値下がり率の上位" rows={body.movers.down} />
+      </div>
+      <span className={MUTED}>{formatTodayDate(body.date)} の終値を前の日（{formatTodayDate(body.previousDate)}）と比べた。数えた銘柄から（売買代金の下限なし）</span>
     </div>
   )
 }

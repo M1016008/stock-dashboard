@@ -31,16 +31,19 @@ function stageCode(row: SnapshotRow): string | null {
   return digits.every((value) => value != null && Number.isInteger(value) && value >= 1 && value <= 6) ? digits.join('') : null
 }
 
-async function loadClassifications(): Promise<Map<string, TickerClassification>> {
+async function loadClassifications(): Promise<{ classes: Map<string, TickerClassification>; names: Map<string, string | null> }> {
   // 6 ステージの分布の作り方（scripts/batch-stage-distribution.ts）と同じ：ticker_universe を先に、無い銘柄は historical_universe
-  const rows = await execAll<{ ticker: string; sector33: string | null }>(`
+  const rows = await execAll<{ ticker: string; sector33: string | null; name: string | null }>(`
     WITH tickers AS (SELECT ticker FROM ticker_universe UNION SELECT ticker FROM historical_universe)
-    SELECT t.ticker AS ticker, COALESCE(tu.sector33_code, hu.sector33_code) AS sector33
+    SELECT t.ticker AS ticker, COALESCE(tu.sector33_code, hu.sector33_code) AS sector33, COALESCE(tu.name, hu.name) AS name
     FROM tickers AS t
     LEFT JOIN ticker_universe AS tu ON tu.ticker = t.ticker
     LEFT JOIN historical_universe AS hu ON hu.ticker = t.ticker
   `)
-  return new Map(rows.map((row) => [row.ticker, { sector33: row.sector33, class60: null }]))
+  return {
+    classes: new Map(rows.map((row) => [row.ticker, { sector33: row.sector33, class60: null }])),
+    names: new Map(rows.map((row) => [row.ticker, row.name])),
+  }
 }
 
 async function loadDay(date: string): Promise<SnapshotRow[]> {
@@ -113,7 +116,7 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
   const previousDate = dates[1] ?? null
   const baseDate = dates[MARKET_TODAY_BASE_OFFSET] ?? null
 
-  const classifications = await loadClassifications()
+  const { classes: classifications, names } = await loadClassifications()
   const keep = (rows: SnapshotRow[]) => rows.filter((row) => !isStageDistributionExcluded(row.ticker, classifications.get(row.ticker)))
   const [todayRaw, previousRaw, baseRaw] = await Promise.all([
     loadDay(target),
@@ -138,6 +141,7 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
     base: baseRaw ? keep(baseRaw).map(toRow) : null,
     extremes,
     previousCloses: new Map(previousCloses.map((row) => [row.ticker, row.close == null ? null : Number(row.close)])),
+    names,
   })
 }
 

@@ -5,8 +5,7 @@
 // ステージが変わった銘柄の一覧は「今日」に任せ、ここには行き先だけを置く（計画 05 の 2 章、案 A）。
 
 import type { Metadata } from 'next'
-import { MarketJpMovers } from '@/components/market/MarketJpMovers'
-import { MarketJpAboveMa, MarketJpTodayCounts, MarketJpTopCodes } from '@/components/market/MarketJpToday'
+import { MarketJpAboveMa, MarketJpMovers, MarketJpTodayCounts, MarketJpTopCodes } from '@/components/market/MarketJpToday'
 import { MarketLinkLine, MarketPending, MarketSection } from '@/components/market/MarketSection'
 import { MarketStageAxes } from '@/components/market/MarketStageAxes'
 import { MarketUsBreadth, MarketUsIndices, MarketUsMovers, MarketUsStageBand } from '@/components/market/MarketUsBlocks'
@@ -107,7 +106,8 @@ function JpMarket({ load, today }: { load: JpLoad; today: JpTodayLoad }) {
         <MarketPending label="割合と騰落ラインの推移" reason={MARKET_PENDING.breadthTrend} />
       </MarketSection>
       <MarketSection id="market-movers" title="今日の動き">
-        <MarketJpMovers />
+        {/* 上位 5 は今日の数と同じ読み出しから出す（スクリーナーの作り直しを呼ばない。オーナー 1/1） */}
+        {body ? <MarketJpMovers body={body} /> : <MarketPending label="値上がり率・値下がり率の上位" reason={todayMissing} />}
         <MarketLinkLine href="/mtf-close-calendar">MTF 終値カレンダー</MarketLinkLine>
       </MarketSection>
     </>

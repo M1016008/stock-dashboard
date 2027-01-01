@@ -12,6 +12,8 @@ export type MarketTodayMaKey = (typeof MARKET_TODAY_MA_KEYS)[number]
 export const MARKET_TODAY_TOP_CODES = 14
 /** 52 週の高値・安値を比べるのに要る、前の 52 週の中の最少の取引日（上場して間もない銘柄は数えない） */
 export const MARKET_TODAY_MIN_52W_SESSIONS = 200
+/** 値上がり率・値下がり率の上位の数 */
+export const MARKET_TODAY_MOVERS = 5
 
 /** その日の 1 銘柄（除く銘柄はもう外してある） */
 export type MarketTodayRow = {
@@ -49,7 +51,11 @@ export type MarketTodayBody = {
   highsLows: { newHighs: number; newLows: number; counted: number }
   stageChanges: { improved: number; worsened: number; mixed: number; unchanged: number; uncounted: number }
   topCodes: Array<{ code: string; count: number; previousCount: number | null }>
+  /** 前の日の終値と比べた値上がり率・値下がり率の上位（% の値）。売買代金の下限なし */
+  movers: { up: MarketTodayMover[]; down: MarketTodayMover[] }
 }
+
+export type MarketTodayMover = { ticker: string; name: string | null; changePercent: number }
 
 export type MarketTodayResult =
   | MarketTodayBody
@@ -140,6 +146,30 @@ export function topStageCodes(today: readonly MarketTodayRow[], previous: readon
     .map(([code, count]) => ({ code, count, previousCount: before ? before.get(code) ?? 0 : null }))
 }
 
+/**
+ * 値上がり率・値下がり率の上位（オーナー 1/1：スクリーナーを呼ばず、今日の数と同じ読み出しから出す）。
+ * 前の日の終値が無い・0 以下の銘柄は外す。同じ率なら銘柄コードの順。上がっていない銘柄は値上がりに入れない（下がりも同じ）
+ */
+export function topMovers(
+  today: readonly MarketTodayRow[],
+  previousCloses: ReadonlyMap<string, number | null>,
+  names: ReadonlyMap<string, string | null>,
+  limit = MARKET_TODAY_MOVERS,
+): MarketTodayBody['movers'] {
+  const rows: MarketTodayMover[] = []
+  for (const row of today) {
+    const close = finite(row.close)
+    const before = finite(previousCloses.get(row.ticker))
+    if (close == null || before == null || before <= 0) continue
+    rows.push({ ticker: row.ticker, name: names.get(row.ticker) ?? null, changePercent: (close / before - 1) * 100 })
+  }
+  const byTicker = (a: MarketTodayMover, b: MarketTodayMover) => (a.ticker < b.ticker ? -1 : a.ticker > b.ticker ? 1 : 0)
+  return {
+    up: rows.filter((row) => row.changePercent > 0).sort((a, b) => b.changePercent - a.changePercent || byTicker(a, b)).slice(0, limit),
+    down: rows.filter((row) => row.changePercent < 0).sort((a, b) => a.changePercent - b.changePercent || byTicker(a, b)).slice(0, limit),
+  }
+}
+
 export function buildMarketToday(input: {
   date: string
   previousDate: string | null
@@ -151,8 +181,11 @@ export function buildMarketToday(input: {
   extremes: readonly MarketTodayExtremeRow[]
   /** 前の日の終値（ohlcv_daily）。無ければ前の日の snapshot の行の終値を使う */
   previousCloses?: ReadonlyMap<string, number | null>
+  /** 銘柄名（上位の一覧に出す） */
+  names?: ReadonlyMap<string, string | null>
 }): MarketTodayBody {
   const previousMap = new Map((input.previous ?? []).map((row) => [row.ticker, row]))
+  const previousCloses = input.previousCloses ?? new Map([...previousMap].map(([ticker, row]) => [ticker, row.close]))
   const aboveMa = Object.fromEntries(MARKET_TODAY_MA_KEYS.map((key) => [key, {
     today: maShare(input.today, key),
     previousDay: input.previous ? maShare(input.previous, key) : null,
@@ -166,10 +199,11 @@ export function buildMarketToday(input: {
     baseDate: input.baseDate,
     universe: input.today.length,
     excluded: input.excluded,
-    breadth: countBreadth(input.today, input.previousCloses ?? new Map([...previousMap].map(([ticker, row]) => [ticker, row.close]))),
+    breadth: countBreadth(input.today, previousCloses),
     aboveMa,
     highsLows: countHighsLows(input.extremes),
     stageChanges: countStageChanges(input.today, previousMap),
     topCodes: topStageCodes(input.today, input.previous),
+    movers: input.previousDate ? topMovers(input.today, previousCloses, input.names ?? new Map()) : { up: [], down: [] },
   }
 }
