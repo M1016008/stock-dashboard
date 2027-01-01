@@ -72,7 +72,7 @@ export async function IndexBreakdownSection({ date }: { date: string | null }) {
         </p>
         <p className="mt-1 text-[12px] tabular-nums text-[var(--color-text-secondary)]">
           値上がり {breadth.up}・値下がり {breadth.down}・変わらず {breadth.flat}
-          {s1 !== null && s4 !== null && <>｜日足 A のステージ 1 {s1.toFixed(1)}%・ステージ 4 {s4.toFixed(1)}%（差 {yen(s1 - s4, 1)} pt）</>}
+          {s1 !== null && s4 !== null && <>｜日足 A のステージ1：{s1.toFixed(1)}%・ステージ4：{s4.toFixed(1)}%（差 {yen(s1 - s4, 1)} pt）</>}
         </p>
       </div>
       <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-4">
