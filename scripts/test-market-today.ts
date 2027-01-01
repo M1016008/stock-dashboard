@@ -100,6 +100,7 @@ assert.doesNotMatch(noPrior, /ステージの改善 <b/)
     today: [row('A', 110, '111111')], previous: [], base: [], extremes: [], previousCloses: new Map([['A', 100]]),
   })
   assert.equal(noPreviousRows.previousSnapshotDate, null)
+  assert.equal(noPreviousRows.stageChanges, null) // API にも「0 件」でなく null で出る
   assert.deepEqual(noPreviousRows.breadth, { advances: 1, declines: 0, unchanged: 0, unobserved: 0 })
   assert.equal(noPreviousRows.topCodes[0].previousCount, null)
   assert.equal(noPreviousRows.aboveMa.ma_5.previousDay, null)
