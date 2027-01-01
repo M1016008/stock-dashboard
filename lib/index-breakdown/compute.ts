@@ -36,7 +36,10 @@ export interface BreakdownDay {
   missingPrice: string[] // その日の値が無く、基準価格で埋めた銘柄
   noBase: string[] // 基準価格が無く、計算から外した銘柄
   provisionalFactor: string[] // 仮の係数を使った銘柄
+  rows: BreakdownRow[] // 計算に入れた銘柄の使った値（PR A の表に入れる）
 }
+
+export interface BreakdownRow { ticker: string; factor: number; price: number; base: number; adjFactor: number; carried: boolean }
 
 function adjustmentOf(bar: ConstituentBar | undefined): number {
   const value = bar?.adjFactor
@@ -86,7 +89,7 @@ export function computeBreakdown(input: BreakdownInput): BreakdownDay[] {
   for (let index = 1; index < dates.length; index += 1) {
     const date = dates[index]
     const dayBars = bars.get(date)
-    const rows: { ticker: string; factor: number; price: number; base: number }[] = []
+    const rows: BreakdownRow[] = []
     const missingPrice: string[] = []
     const noBase: string[] = []
     const provisionalFactor: string[] = []
@@ -104,7 +107,7 @@ export function computeBreakdown(input: BreakdownInput): BreakdownDay[] {
       if (traded === null) missingPrice.push(ticker)
       const path = paths.get(ticker)!
       if (path.provisional[index]) provisionalFactor.push(ticker)
-      rows.push({ ticker, factor: path.factors[index], price, base })
+      rows.push({ ticker, factor: path.factors[index], price, base, adjFactor: adjustmentOf(bar), carried: traded === null })
       lastPrice.set(ticker, price)
     }
 
@@ -116,7 +119,7 @@ export function computeBreakdown(input: BreakdownInput): BreakdownDay[] {
         : noBase.length > 0 ? 'computed_incomplete' : 'computed'
     const day: BreakdownDay = {
       date, status, computed: null, officialClose, previousOfficialClose, diff: null, contributionSum: null,
-      divisor: null, contributions: new Map(), missingPrice, noBase, provisionalFactor,
+      divisor: null, contributions: new Map(), missingPrice, noBase, provisionalFactor, rows,
     }
     if (status === 'computed' || status === 'computed_incomplete') {
       const divisor = sumBase / previousOfficialClose!
