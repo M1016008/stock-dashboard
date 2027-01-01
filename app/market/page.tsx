@@ -97,7 +97,7 @@ function JpMarket({ today, indices }: { today: JpTodayLoad; indices: MarketIndex
 /** 日本株の箱の値。6 ステージの数は今日の数と同じ行（daily_snapshots）から数える（分布の作り置きの作り直しを待たない） */
 function jpHeroData(body: MarketTodayBody, indices: MarketIndexTile[]): MarketHeroData {
   // 比べられない所は「—」と理由を出す（前の営業日が丸ごと無い・前の営業日の終値が無い。オーナー 1/1）
-  const { previousReason, breadthReason } = marketCompareReasons(body)
+  const { lineReason: previousReason, breadthReason } = marketCompareReasons(body)
   return {
     date: body.date,
     indices,
