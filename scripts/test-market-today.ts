@@ -6,15 +6,17 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/market/today/route'
-import { MarketJpMovers, MarketStageChanges, MarketTopCodes } from '@/components/market/MarketJpToday'
+import { MarketStageChanges, MarketTopCodes } from '@/components/market/MarketJpToday'
+import { MarketMovers } from '@/components/market/MarketMovers'
+import { parseMarketFloor } from '@/lib/market-page'
 import { execRun } from '@/lib/db/client'
 import {
-  buildMarketToday, classifyStageChange, topMovers, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
+  buildMarketToday, classifyStageChange, moverPoolOf, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
 } from '@/lib/market-today'
 import { jpHeroMaRows } from '@/lib/market-hero'
 import { loadJpIndexTiles, loadUsIndexTiles } from '@/lib/server/market-indices'
 import { getUsMarketToday } from '@/lib/server/market-us-today'
-import { getMarketTodayCached, marketToday52wStart } from '@/lib/server/market-today'
+import { getMarketToday, getMarketTodayCached, marketToday52wStart, turnoverWindowStart } from '@/lib/server/market-today'
 
 const ma = (value: number | null) => ({ ma_5: value, ma_25: value, ma_75: value, ma_150: value, ma_300: value })
 const row = (ticker: string, close: number | null, code: string | null, maValue: number | null = 100): MarketTodayRow => ({ ticker, close, code, ma: ma(maValue) })
@@ -61,24 +63,23 @@ const body: MarketTodayBody = buildMarketToday({
 assert.deepEqual(body.stageChanges, { improved: 1, worsened: 1, mixed: 0, unchanged: 0, uncounted: 0 })
 const countsHtml = renderToStaticMarkup(createElement(MarketStageChanges, { body }))
 
-// 値上がり率・値下がり率の上位（スクリーナーを呼ばず、今日の数の読み出しから。オーナー 1/1）
-assert.deepEqual(body.movers, { up: [{ ticker: 'A', name: null, changePercent: 10.000000000000009 }], down: [{ ticker: 'B', name: null, changePercent: -9.999999999999998 }] })
+// 上位の元：前の日と比べられる銘柄すべて（下限は画面で絞る）。売買代金が無い銘柄は null
+assert.deepEqual(body.moverPool.map((item) => [item.ticker, item.code, item.turnover]), [['A', '111111', null], ['B', '444444', null]])
 {
-  const movers = topMovers(
-    [row('A', 105, null), row('B', 110, null), row('C', 110, null), row('D', 100, null), row('E', 90, null), row('F', 50, null), row('G', 120, null)],
-    new Map<string, number | null>([['A', 100], ['B', 100], ['C', 100], ['D', 100], ['E', 100], ['F', null], ['G', 0]]),
-    new Map([['B', 'ビー']]), 2)
-  // 同じ率は銘柄コードの順。前の日の終値が無い・0 の銘柄と、変わらない銘柄は入らない
-  assert.deepEqual(movers.up.map((item) => item.ticker), ['B', 'C'])
-  assert.equal(movers.up[0].name, 'ビー')
-  assert.deepEqual(movers.down.map((item) => item.ticker), ['E'])
+  const pool = moverPoolOf(
+    [row('A', 105, null), row('B', 110, null), row('F', 50, null), row('G', 120, null)],
+    new Map<string, number | null>([['A', 100], ['B', 100], ['F', null], ['G', 0]]),
+    new Map([['B', 'ビー']]),
+    new Map([['A', { turnover: 3e9, avgTurnover: 1.5e9 }]]))
+  // 前の日の終値が無い・0 の銘柄は入らない
+  assert.deepEqual(pool.map((item) => item.ticker), ['A', 'B'])
+  assert.equal(pool[1].name, 'ビー')
+  assert.deepEqual([pool[0].turnover, pool[0].avgTurnover, pool[1].avgTurnover], [3e9, 1.5e9, null])
 }
-const moversHtml = renderToStaticMarkup(createElement(MarketJpMovers, { body }))
+const moversHtml = renderToStaticMarkup(createElement(MarketMovers, { body: { ...body, moverPool: body.moverPool.map((item) => ({ ...item, avgTurnover: 2e9 })) }, area: 'JP', floor: parseMarketFloor('JP', undefined) }))
 assert.match(moversHtml, /href="\/stock\/A"/)
 assert.match(moversHtml, /\+10\.00%/)
 assert.match(moversHtml, /12\/29（火） の終値を前の日（12\/26（土））と比べた/)
-assert.match(renderToStaticMarkup(createElement(MarketJpMovers, { body: { ...body, previousDate: null } })), /前の日の値が無い/)
-assert.match(renderToStaticMarkup(createElement(MarketJpMovers, { body: { ...body, movers: { up: [], down: [] } } })), /値上がりした銘柄が無い.*値下がりした銘柄が無い/)
 assert.match(countsHtml, /ステージの改善 <b[^>]*>1<\/b>/)
 assert.match(renderToStaticMarkup(createElement(MarketTopCodes, { body })), /data-market-today="top-codes"/)
 // 比べる値が無い時は 0 ではなく「—」と理由（Codex M2 1 周目）
@@ -153,7 +154,12 @@ async function main() {
   assert.deepEqual(more.body.breadth, { advances: 1, declines: 1, unchanged: 0, unobserved: 0 })
   assert.deepEqual(more.body.stageChanges, { improved: 1, worsened: 0, mixed: 0, unchanged: 0, uncounted: 1 })
   // API の上位にも銘柄名が入る（ticker_universe の名前）
-  assert.ok((more.body as MarketTodayBody).movers.down.some((item) => item.ticker === '1003' && item.name === 'C'))
+  // API は上位の元を返さず、既定の下限（10 億円）の上位 5 だけ（一時的な DB の売買代金は 100×1000 で下限より下 → 0 件）
+  assert.equal('moverPool' in more.body, false)
+  assert.deepEqual(more.body.movers, { up: [], down: [], eligible: 0 })
+  // 画面の読み出しには名前と売買代金が入る（ticker_universe の名前、終値×出来高）
+  const screen = await getMarketToday({ date: '2026-12-29' })
+  assert.ok(screen.status === 'ok' && screen.moverPool.some((item) => item.ticker === '1003' && item.name === 'C' && item.turnover === 100_000))
 
   // 画面の読み出しは、済んだ日を 10 分だけ持つ。まだ無い日は持たない
   const first = await getMarketTodayCached({ date: '2026-12-29' }, 1_000_000)
@@ -212,6 +218,12 @@ async function main() {
   assert.deepEqual(usTiles[0].last, { date: '2026-12-29', close: 106 })
   assert.equal(usTiles[0].series.length, 7)
   assert.equal(usTiles[1].last, null) // QQQ の行は無い
+  // 米国株の売買代金は補正後の終値×出来高（出来高 1）
+  assert.ok(usBody.moverPool.some((item) => item.ticker === 'AAPL' && item.turnover === 106))
+  // 売買代金の平均の最初の日：20 営業日目、足りなければいちばん古い日
+  assert.equal(turnoverWindowStart(Array.from({ length: 22 }, (_, index) => `d${String(index).padStart(2, '0')}`)), 'd19')
+  assert.equal(turnoverWindowStart(['b', 'a']), 'a')
+  assert.equal(turnoverWindowStart([]), null)
   console.log('test-market-today: ok')
 }
 

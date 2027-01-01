@@ -4,6 +4,8 @@
 
 import { NextRequest, NextResponse } from 'next/server'
 import { isStageDistributionDate } from '@/lib/server/stage-distribution'
+import { MARKET_DEFAULT_FLOOR } from '@/lib/market-page'
+import { marketMovers } from '@/lib/market-today'
 import { getMarketToday } from '@/lib/server/market-today'
 
 export const dynamic = 'force-dynamic'
@@ -28,7 +30,11 @@ export async function GET(request: NextRequest) {
   if (date !== null && !isStageDistributionDate(date)) return badRequest('invalid_date', 'date')
 
   try {
-    return NextResponse.json(await getMarketToday({ date }), { headers: NO_STORE })
+    const result = await getMarketToday({ date })
+    if (result.status !== 'ok') return NextResponse.json(result, { headers: NO_STORE })
+    // 上位の元（全銘柄の行）は返さない。上位 5 は画面の既定の下限（10 億円）で絞って返す（M5）
+    const { moverPool, ...body } = result
+    return NextResponse.json({ ...body, movers: marketMovers(moverPool, MARKET_DEFAULT_FLOOR.JP) }, { headers: NO_STORE })
   } catch (error) {
     console.error('market today read failed:', error)
     return NextResponse.json({ error: 'market_today_unavailable' }, { status: 500, headers: NO_STORE })

@@ -8,7 +8,7 @@
 
 import { execAll, execGet } from '@/lib/db/client'
 import { buildMarketToday, MARKET_TODAY_MA_KEYS, type MarketTodayExtremeRow, type MarketTodayResult, type MarketTodayRow } from '@/lib/market-today'
-import { cachedMarketToday, MARKET_TODAY_BASE_OFFSET, MARKET_TODAY_WEEK_OFFSET, marketToday52wStart } from '@/lib/server/market-today'
+import { cachedMarketToday, MARKET_TODAY_BASE_OFFSET, MARKET_TODAY_WEEK_OFFSET, marketToday52wStart, turnoverWindowStart } from '@/lib/server/market-today'
 import { loadUsTodayStockFilter } from '@/lib/server/us-today-stock-only'
 
 type UsSnapshotRow = {
@@ -103,7 +103,7 @@ export async function getUsMarketToday({ date }: { date: string | null }): Promi
     baseDate ? loadDay(baseDate) : Promise.resolve(null),
   ])
   const today = keep(todayRaw).map(toRow)
-  const [extremes, previousCloses] = await Promise.all([
+  const [extremes, previousCloses, turnovers] = await Promise.all([
     loadExtremes(target, (ticker) => filter.allows(ticker)),
     previousDate
       ? execAll<{ ticker: string; close: number | null }>(
@@ -111,6 +111,14 @@ export async function getUsMarketToday({ date }: { date: string | null }): Promi
         [previousDate],
       )
       : Promise.resolve([]),
+    // 売買代金（ドル）：補正後の終値×補正後の出来高（/api/us/daily-close と同じ基準）。その日を入れた 20 営業日の平均。(market, date) の索引の範囲
+    execAll<{ ticker: string; turnover: number | null; avg_turnover: number | null }>(
+      `SELECT ticker,
+              MAX(CASE WHEN date = ? THEN COALESCE(adj_close, close) * COALESCE(adj_volume, volume) END) AS turnover,
+              AVG(COALESCE(adj_close, close) * COALESCE(adj_volume, volume)) AS avg_turnover
+         FROM market_ohlcv_daily WHERE market = 'US' AND date >= ? AND date <= ? GROUP BY ticker`,
+      [target, turnoverWindowStart(sessions) ?? target, target],
+    ),
   ])
   return buildMarketToday({
     market: 'US',
@@ -126,6 +134,7 @@ export async function getUsMarketToday({ date }: { date: string | null }): Promi
     extremes,
     previousCloses: new Map(previousCloses.map((row) => [row.ticker, num(row.close)])),
     names: new Map(names.map((row) => [row.ticker, row.name])),
+    turnovers: new Map(turnovers.map((row) => [row.ticker, { turnover: num(row.turnover), avgTurnover: num(row.avg_turnover) }])),
   })
 }
 

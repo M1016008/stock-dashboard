@@ -4,14 +4,30 @@
 
 import type { StageDistributionAxis } from '@/lib/stage-distribution'
 import { NO_VALUE } from '@/lib/table-format'
+import { parseTurnoverFloor, type TurnoverFloor } from '@/lib/turnover-floor'
 
 export type MarketArea = 'JP' | 'US'
 
 const MINUS = '−'
 
-/** /market の URL。米国株は ?area=us（「今日」・/explore と同じ）。ほかの引数は持たない */
-export function marketHref(area: MarketArea): string {
-  return area === 'US' ? '/market?area=us' : '/market'
+/** 上位 5 の売買代金の下限の URL の名前（見本 05-market-v2 の 2 章。保存はしない） */
+export const MARKET_FLOOR_PARAM = 'floor'
+/** 下限の既定：日本株 10 億円、米国株 $50M（オーナー 1/1）。段は「今日」と同じ TURNOVER_FLOOR_STEPS */
+export const MARKET_DEFAULT_FLOOR: Record<MarketArea, number> = { JP: 1e9, US: 5e7 }
+
+/** /market の URL。米国株は ?area=us（「今日」・/explore と同じ）。下限は既定と違うときだけ ?floor= を付ける */
+export function marketHref(area: MarketArea, floorMin?: number): string {
+  const params = new URLSearchParams()
+  if (area === 'US') params.set('area', 'us')
+  if (floorMin != null && floorMin !== MARKET_DEFAULT_FLOOR[area]) params.set(MARKET_FLOOR_PARAM, String(floorMin))
+  const query = params.toString()
+  return query ? `/market?${query}` : '/market'
+}
+
+/** ?floor= を読む。無い・読めない値は既定（10 億円・$50M）。読み方は「今日」の parseTurnoverFloor と同じ（円・ドルの整数） */
+export function parseMarketFloor(area: MarketArea, raw: string | string[] | undefined): TurnoverFloor {
+  const value = Array.isArray(raw) ? raw[0] : raw
+  return parseTurnoverFloor(area, value != null && /^\d{1,15}$/.test(value) ? value : String(MARKET_DEFAULT_FLOOR[area]))
 }
 
 export function parseMarketArea(value: string | string[] | undefined): MarketArea {
