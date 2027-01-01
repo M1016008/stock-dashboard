@@ -19,6 +19,13 @@ import { isStageDistributionExcluded, type TickerClassification } from '@/lib/st
 export const MARKET_TODAY_BASE_OFFSET = 21
 /** 5 営業日前（6 ステージの内訳の前週） */
 export const MARKET_TODAY_WEEK_OFFSET = 5
+/** 売買代金の平均の日数（その日を入れて 20 営業日。「今日」の下限と同じ） */
+export const MARKET_TODAY_TURNOVER_SESSIONS = 20
+
+/** 日の並び（新しい順）から、売買代金の平均の最初の日（20 営業日に足りなければいちばん古い日） */
+export function turnoverWindowStart(dates: readonly string[]): string | null {
+  return dates[MARKET_TODAY_TURNOVER_SESSIONS - 1] ?? dates.at(-1) ?? null
+}
 
 type SnapshotRow = {
   ticker: string
@@ -133,12 +140,18 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
     weekDate ? loadDay(weekDate) : Promise.resolve(null),
   ])
   const today = keep(todayRaw).map(toRow)
-  const [extremes, previousCloses] = await Promise.all([
+  const [extremes, previousCloses, turnovers] = await Promise.all([
     loadExtremes(target, new Set(today.map((row) => row.ticker))),
     // 値上がり・値下がりは、前の日の snapshot の有無と別に、前の日の終値で比べる（Codex M2 1 周目）
     previousDate
       ? execAll<{ ticker: string; close: number | null }>(`SELECT ticker, close FROM ohlcv_daily WHERE date = ?`, [previousDate])
       : Promise.resolve([]),
+    // 売買代金：その日と、その日を入れた 20 営業日の平均（終値×出来高。lib/queries/stage-transition-scanner.ts の avg_turnover と同じ式）。date の索引の範囲
+    execAll<{ ticker: string; turnover: number | null; avg_turnover: number | null }>(
+      `SELECT ticker, MAX(CASE WHEN date = ? THEN close * volume END) AS turnover, AVG(close * volume) AS avg_turnover
+         FROM ohlcv_daily WHERE date >= ? AND date <= ? GROUP BY ticker`,
+      [target, turnoverWindowStart(dates) ?? target, target],
+    ),
   ])
   return buildMarketToday({
     date: target,
@@ -154,8 +167,11 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
     extremes,
     previousCloses: new Map(previousCloses.map((row) => [row.ticker, row.close == null ? null : Number(row.close)])),
     names,
+    turnovers: new Map(turnovers.map((row) => [row.ticker, { turnover: num(row.turnover), avgTurnover: num(row.avg_turnover) }])),
   })
 }
+
+const num = (value: unknown): number | null => (value == null ? null : Number.isFinite(Number(value)) ? Number(value) : null)
 
 type CacheEntry = { at: number; value: MarketTodayResult }
 const CACHE_TTL_MS = 10 * 60 * 1000

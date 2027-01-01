@@ -7,19 +7,19 @@
 
 import type { Metadata } from 'next'
 import { MarketHero, MarketPendingLine, type MarketHeroData } from '@/components/market/MarketHero'
-import { MarketJpMovers, MarketStageChanges, MarketTopCodes } from '@/components/market/MarketJpToday'
+import { MarketStageChanges, MarketTopCodes } from '@/components/market/MarketJpToday'
+import { MarketMovers } from '@/components/market/MarketMovers'
 import { MarketLinkLine, MarketPending, MarketSection } from '@/components/market/MarketSection'
 import { formatCount } from '@/components/today/today-format'
-import { MarketUsMovers } from '@/components/market/MarketUsBlocks'
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { JP_MARKET_PENDING, jpHeroMaRows, marketIndexTile, US_MARKET_PENDING, type MarketIndexTile } from '@/lib/market-hero'
-import { marketHref, parseMarketArea, type MarketArea } from '@/lib/market-page'
+import { MARKET_FLOOR_PARAM, marketHref, parseMarketArea, parseMarketFloor, type MarketArea } from '@/lib/market-page'
 import { marketCompareReasons, type MarketTodayBody, type MarketTodayResult } from '@/lib/market-today'
 import { loadJpIndexTiles, loadUsIndexTiles, MARKET_JP_INDICES, MARKET_US_INDICES } from '@/lib/server/market-indices'
 import { getMarketTodayCached } from '@/lib/server/market-today'
 import { getUsMarketTodayCached } from '@/lib/server/market-us-today'
-import { loadUsDailyCloseReport, type UsDailyCloseReport } from '@/lib/server/us-daily-close-report'
 import { formatTodayDate } from '@/lib/today-status'
+import type { TurnoverFloor } from '@/lib/turnover-floor'
 
 export const metadata: Metadata = {
   title: 'マーケット — StockBoard',
@@ -30,22 +30,12 @@ export const dynamic = 'force-dynamic'
 
 type SearchParams = Record<string, string | string[] | undefined>
 type TodayLoad = MarketTodayResult | { status: 'failed' }
-type UsLoad = { status: 'ok'; report: UsDailyCloseReport } | { status: 'failed' }
 
 async function loadJpToday(): Promise<TodayLoad> {
   try {
     return await getMarketTodayCached({ date: null })
   } catch (error) {
     console.error('[market] JP today counts read failed', error)
-    return { status: 'failed' }
-  }
-}
-
-async function loadUs(): Promise<UsLoad> {
-  try {
-    return { status: 'ok', report: await loadUsDailyCloseReport(null) }
-  } catch (error) {
-    console.error('[market] US daily close read failed', error)
     return { status: 'failed' }
   }
 }
@@ -71,7 +61,7 @@ function Toolbar({ area, valueDate }: { area: MarketArea; valueDate: string | nu
   )
 }
 
-function JpMarket({ today, indices }: { today: TodayLoad; indices: MarketIndexTile[] }) {
+function JpMarket({ today, indices, floor }: { today: TodayLoad; indices: MarketIndexTile[]; floor: TurnoverFloor }) {
   const body = today.status === 'ok' ? today : null
   const todayMissing = today.status === 'failed' ? '今日の数が読めなかった' : 'その日の値がまだ無い'
   return (
@@ -88,7 +78,7 @@ function JpMarket({ today, indices }: { today: TodayLoad; indices: MarketIndexTi
       </MarketSection>
       <MarketSection id="market-movers" title="今日の動き">
         {/* 上位 5 は今日の数と同じ読み出しから出す（スクリーナーの作り直しを呼ばない。オーナー 1/1） */}
-        {body ? <MarketJpMovers body={body} /> : <MarketPending label="値上がり率・値下がり率の上位" reason={todayMissing} />}
+        {body ? <MarketMovers body={body} area="JP" floor={floor} /> : <MarketPending label="値上がり率・値下がり率の上位" reason={todayMissing} />}
         <div className="flex flex-wrap gap-x-4">
           <MarketLinkLine href="/sectors?view=structure">業種の構造の画面</MarketLinkLine>
           <MarketLinkLine href="/mtf-close-calendar">MTF 終値カレンダー</MarketLinkLine>
@@ -136,11 +126,9 @@ async function loadUsToday(): Promise<TodayLoad> {
   }
 }
 
-function UsMarket({ load, today, indices }: { load: UsLoad; today: TodayLoad; indices: MarketIndexTile[] }) {
+function UsMarket({ today, indices, floor }: { today: TodayLoad; indices: MarketIndexTile[]; floor: TurnoverFloor }) {
   const body = today.status === 'ok' ? today : null
-  const report = load.status === 'ok' && load.report.status === 'ready' ? load.report : null
   const todayMissing = today.status === 'failed' ? '今日の数が読めなかった' : 'その日の値がまだ無い'
-  const missing = load.status === 'failed' ? '日々の値が読めなかった' : 'その日の値がまだ無い'
   return (
     <>
       {body ? (
@@ -154,7 +142,7 @@ function UsMarket({ load, today, indices }: { load: UsLoad; today: TodayLoad; in
         <MarketLinkLine href="/today?area=us">ステージが変わった銘柄は「今日」で見る</MarketLinkLine>
       </MarketSection>
       <MarketSection id="market-movers" title="今日の動き">
-        {report ? <MarketUsMovers report={report} /> : <MarketPending label="値上がり率・値下がり率" reason={missing} />}
+        {body ? <MarketMovers body={body} area="US" floor={floor} /> : <MarketPending label="値上がり率・値下がり率の上位" reason={todayMissing} />}
         <MarketLinkLine href="/us/mtf-close-calendar">MTF 終値カレンダー</MarketLinkLine>
       </MarketSection>
       <MarketPendingLine items={US_MARKET_PENDING} />
@@ -163,15 +151,16 @@ function UsMarket({ load, today, indices }: { load: UsLoad; today: TodayLoad; in
 }
 
 export default async function MarketPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
-  const area = parseMarketArea((await searchParams).area)
+  const params = await searchParams
+  const area = parseMarketArea(params.area)
+  const floor = parseMarketFloor(area, params[MARKET_FLOOR_PARAM])
   if (area === 'US') {
-    const [load, today] = await Promise.all([loadUs(), loadUsToday()])
-    // 指数は株価の日（SPY の日）まで。箱の日（6 ステージの日）と違えば指数の箱に指数の日を書く
-    const indices = await loadIndices('US', load.status === 'ok' ? load.report.asOfDate : null)
+    // 指数は株価のいちばん新しい日まで。箱の日（6 ステージの日）と違えば指数の箱に指数の日を書く
+    const [today, indices] = await Promise.all([loadUsToday(), loadIndices('US', null)])
     return (
       <div className="flex w-full min-w-0 flex-col gap-4">
         <Toolbar area={area} valueDate={today.status === 'ok' ? today.date : null} />
-        <UsMarket load={load} today={today} indices={indices} />
+        <UsMarket today={today} indices={indices} floor={floor} />
       </div>
     )
   }
@@ -181,7 +170,7 @@ export default async function MarketPage({ searchParams }: { searchParams: Promi
     <div className="flex w-full min-w-0 flex-col gap-4">
       {/* 上の日は今日の数の日（daily_snapshots）。指数は、その日までのいちばん新しい値（違う日なら指数の箱に書く） */}
       <Toolbar area={area} valueDate={today.status === 'ok' ? today.date : null} />
-      <JpMarket today={today} indices={indices} />
+      <JpMarket today={today} indices={indices} floor={floor} />
     </div>
   )
 }

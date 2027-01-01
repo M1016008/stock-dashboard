@@ -1,6 +1,6 @@
 // マーケットの画面（/market、計画 05 の M1）の試験。偽の値で欄を renderToStaticMarkup で描く（DB は開かない）。
 // 偽物の出どころ: 数と日付は架空。6 本の線の形は lib/market-hero.ts の MarketHeroStageAxis、
-// 米国株の形は lib/server/us-daily-close-report.ts の UsDailyCloseReport の型のとおりに作った。
+// 上位 5 の行の形は lib/market-today.ts の MarketTodayMover のとおりに作った。
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement, type ReactElement } from 'react'
@@ -9,13 +9,13 @@ import { getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
 import { MarketPending } from '@/components/market/MarketSection'
 import { MarketHero, MarketPendingLine, type MarketHeroData } from '@/components/market/MarketHero'
 import { MarketStageBand } from '@/components/market/MarketStageAxes'
-import { MarketUsMovers } from '@/components/market/MarketUsBlocks'
+import { formatTurnoverRatio, MarketMovers } from '@/components/market/MarketMovers'
 import {
   countStagesByAxis, JP_MARKET_PENDING, MARKET_HERO_AXES, US_MARKET_PENDING, marketHeroAxisRows, marketIndexTile, sparklinePath, type MarketHeroStageAxis,
 } from '@/lib/market-hero'
-import { formatPoint, formatShare, marketHref, parseMarketArea, stageShares } from '@/lib/market-page'
+import { formatPoint, formatShare, marketHref, parseMarketArea, parseMarketFloor, stageShares } from '@/lib/market-page'
+import { marketMovers, turnoverRatio, type MarketTodayBody, type MarketTodayMover } from '@/lib/market-today'
 import type { StageDistributionCounts } from '@/lib/server/stage-distribution'
-import type { UsDailyCloseReport, UsDailyCloseTickerRow } from '@/lib/server/us-daily-close-report'
 
 const html = (element: ReactElement) => renderToStaticMarkup(element)
 
@@ -134,36 +134,47 @@ for (const item of US_MARKET_PENDING) assert.doesNotMatch(item.reason, /PR|承�
 // 箱の下に「売買のサインではない」の 1 行（指数と中身のずれは観測として出すだけ）
 assert.match(heroHtml, /売買のサインではない/)
 
-// 米国株：上位 5（指数・値上がり値下がり・6 ステージは箱。上の MarketHero の試験と同じ部品）
-const tickerRow = (ticker: string, dailyReturn: number): UsDailyCloseTickerRow => ({
-  ticker, name: `Company ${ticker}`, sector: null, price: 10, dailyReturn, return5D: null, return10D: null, return20D: null, volumeRatio: null,
-  stages: {} as UsDailyCloseTickerRow['stages'], previousStages: {} as UsDailyCloseTickerRow['previousStages'],
-})
-const report = {
-  status: 'ready',
-  asOfDate: '2026-12-29',
-  snapshotDate: '2026-12-29',
-  market: { advances: 2100, declines: 1800, unchanged: 90, unobserved: 12, adjustedTurnoverUsd: 1e11, stageDistribution: [1, 2, 3, 4, 5, 6].map((stage) => ({ stage, count: stage * 100 })) },
-  benchmarks: [
-    { ticker: 'SPY', label: 'S&P 500', price: 612.3, changePct: 0.42 },
-    { ticker: 'QQQ', label: 'NASDAQ 100', price: 530.1, changePct: -0.31 },
-    { ticker: 'IWM', label: 'Russell 2000', price: null, changePct: null },
-  ],
-  leaders: {
-    gainers: ['AAA', 'BBB', 'CCC', 'DDD', 'EEE', 'FFF'].map((ticker, index) => tickerRow(ticker, 12 - index)),
-    decliners: [tickerRow('ZZZ', -9.5)],
-    volumeSpikes: [],
-    stageImproving: [],
-  },
-} as unknown as UsDailyCloseReport
-const moversHtml = html(createElement(MarketUsMovers, { report }))
-assert.equal((moversHtml.match(/<li/g) ?? []).length, 6) // 上位は 5 件まで、下位は 1 件
-assert.doesNotMatch(moversHtml, /FFF/)
+// 上位 5（M5）：下限は 20 営業日の平均の売買代金。6 ステージ・売買代金・20 日平均比を付ける。米国株はリンク先が /us/stock
+const mover = (ticker: string, changePercent: number, avgTurnover: number | null, turnover: number | null = avgTurnover): MarketTodayMover =>
+  ({ ticker, name: `Company ${ticker} with a very long name that must stay on one line`, changePercent, code: '111111', turnover, avgTurnover })
+const pool = [
+  mover('AAA', 12, 6e7, 1.2e8), mover('BBB', 11, 4e7), mover('CCC', 10, 5e7), mover('DDD', 9, null), mover('EEE', 0, 9e9),
+  mover('FFF', 8, 9e9), mover('GGG', 7, 9e9), mover('HHH', 6, 9e9), mover('III', 5, 9e9), mover('ZZZ', -9.5, 5e7), mover('YYY', -9.5, 5e7),
+]
+const chosen = marketMovers(pool, 5e7)
+assert.deepEqual(chosen.up.map((row) => row.ticker), ['AAA', 'CCC', 'FFF', 'GGG', 'HHH']) // BBB は下限より下、DDD は平均が無い、EEE は変わらず
+assert.deepEqual(chosen.down.map((row) => row.ticker), ['YYY', 'ZZZ']) // 同じ率は銘柄コードの順
+assert.equal(chosen.eligible, 9)
+assert.equal(turnoverRatio({ turnover: 1.2e8, avgTurnover: 6e7 }), 2)
+assert.equal(turnoverRatio({ turnover: 1, avgTurnover: 0 }), null)
+assert.equal(formatTurnoverRatio(1.84), '1.8 倍')
+// ?floor= は既定（10 億円・$50M）と違うときだけ。読めない値は既定
+assert.equal(parseMarketFloor('JP', undefined).min, 1e9)
+assert.equal(parseMarketFloor('US', 'abc').min, 5e7)
+assert.equal(parseMarketFloor('JP', '500000000').min, 5e8)
+assert.equal(marketHref('JP', 1e9), '/market')
+assert.equal(marketHref('US', 1e7), '/market?area=us&floor=10000000')
+const usBody = { previousDate: '2026-12-28', missingPreviousDate: null, date: '2026-12-29', moverPool: pool, breadth: { advances: 5, declines: 4, unchanged: 0, unobserved: 0 } } as unknown as MarketTodayBody
+const moversHtml = html(createElement(MarketMovers, { body: usBody, area: 'US', floor: parseMarketFloor('US', undefined) }))
+assert.equal((moversHtml.match(/data-market-mover=/g) ?? []).length, 7)
 assert.match(moversHtml, /\/us\/stock\/ZZZ/)
-assert.match(html(createElement(MarketUsMovers, { report: { ...report, leaders: { ...report.leaders, decliners: [] } } })), /前日比が出せる銘柄が無い/)
+assert.match(moversHtml, /下限を満たす 9 銘柄から/)
+assert.match(moversHtml, /20 日平均比 2\.0 倍/)
+assert.match(moversHtml, /売買代金 \$120\.0M/)
+assert.match(moversHtml, /aria-current="true"[^>]*>\$50M〜/)
+assert.match(moversHtml, /href="\/market\?area=us&amp;floor=10000000#market-movers"/)
+assert.match(moversHtml, /truncate whitespace-nowrap/) // 長い名前は 1 行
+const jpMoversHtml = html(createElement(MarketMovers, { body: usBody, area: 'JP', floor: parseMarketFloor('JP', undefined) }))
+assert.match(jpMoversHtml, /href="\/stock\/FFF"/) // 日本株はリンク先が /stock
+assert.match(jpMoversHtml, /下限を満たす 5 銘柄から/) // 10 億円以上は平均 9e9 の EEE〜III の 5 つ（EEE は変わらずで上位には入らない）
+assert.match(html(createElement(MarketMovers, { body: { ...usBody, previousDate: null }, area: 'US', floor: parseMarketFloor('US', undefined) })), /前の日の値が無い/)
+// 前の営業日の行はあるが終値が 1 つも比べられない：「0 銘柄から」でなく理由
+assert.match(html(createElement(MarketMovers, { body: { ...usBody, breadth: { advances: 0, declines: 0, unchanged: 0, unobserved: 5 }, moverPool: [] }, area: 'US', floor: parseMarketFloor('US', undefined) })), /と比べられる終値が無い/)
+assert.match(html(createElement(MarketMovers, { body: { ...usBody, previousDate: null, missingPreviousDate: '2026-12-30' }, area: 'US', floor: parseMarketFloor('US', undefined) })), /前の営業日（12\/30（水））の値が無い/)
+assert.match(html(createElement(MarketMovers, { body: { ...usBody, moverPool: [] }, area: 'US', floor: parseMarketFloor('US', undefined) })), /下限を満たして値上がりした銘柄が無い/)
 
 // /market はスクリーナー（作り直しのある API）を呼ばない（オーナー 1/1）
-for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketUsBlocks.tsx', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/server/market-us-today.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
+for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketMovers.tsx', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/server/market-us-today.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
   assert.doesNotMatch(readFileSync(file, 'utf8'), /api\/screener/, file)
 }
 console.log('test-market-page: ok')
