@@ -62,7 +62,7 @@ assert.equal(commoditySession(at('2027-01-11T15:00:00Z')).label, '開場', '成�
 assert.equal(commoditySession(at('2027-01-01T15:00:00Z')).label, '閉場')
 // 東証が昼休みで NYSE も閉まっているとき（JST 11:30〜12:30 は ET の夜）は昼休み
 assert.equal(commoditySession(at('2027-01-04T02:29:00Z')).label, '開場', '11:29')
-assert.equal(commoditySession(at('2027-01-04T02:30:00Z')).label, '昼休み', '11:30')
+assert.deepEqual(commoditySession(at('2027-01-04T02:30:00Z')), { state: 'break', label: '昼休み', note: '昼休み（11:30〜12:30）' }, '11:30')
 assert.equal(commoditySession(at('2027-01-04T03:29:00Z')).label, '昼休み', '12:29')
 assert.equal(commoditySession(at('2027-01-04T03:30:00Z')).label, '開場', '12:30')
 assert.equal(commoditySession(at('2027-01-11T02:30:00Z')).label, '閉場', '祝日の 11:30')
@@ -72,6 +72,7 @@ const header = readFileSync('components/layout/Header.tsx', 'utf8')
 assert.match(header, /tseSession\(now\)/)
 assert.match(header, /nyseSession\(now\)/)
 assert.doesNotMatch(header, /getDay\(\)/)
+assert.match(header, /state === 'holiday' \|\| marketStatus\?\.state === 'break'\n\s+\? 'var\(--color-text-tertiary\)'/, '昼休みは休場と同じ色')
 for (const name of readdirSync('lib/server')) {
   if (!name.endsWith('.ts')) continue
   assert.doesNotMatch(readFileSync(join('lib/server', name), 'utf8'), /@\/lib\/market-session/, `${name} は market-session を使わない`)
