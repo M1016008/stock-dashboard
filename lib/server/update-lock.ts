@@ -21,6 +21,7 @@ export const EXCLUSIVE_UPDATE_JOB_TYPES = [
   'stage_distribution',
   'large_holder_daily',
   'stage_outlook_build',
+  'index_breakdown',
 ] as const
 
 export const JP_STOCKBOARD_UPDATE_JOB_TYPES = [
@@ -38,6 +39,7 @@ export const JP_STOCKBOARD_UPDATE_JOB_TYPES = [
   'stage_distribution',
   'large_holder_daily',
   'stage_outlook_build',
+  'index_breakdown',
 ] as const
 
 export const US_ISOLATED_UPDATE_JOB_TYPES = [
