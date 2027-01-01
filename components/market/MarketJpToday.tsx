@@ -14,7 +14,8 @@ import { formatTodayDate } from '@/lib/today-status'
 import { cn } from '@/lib/util/cn'
 
 const MUTED = 'text-[11px] text-[var(--color-text-tertiary)]'
-const CELL = 'px-2 py-1 text-right tabular-nums'
+const CELL = 'px-1.5 py-1 text-right tabular-nums whitespace-nowrap sm:px-2'
+const HEAD = 'px-1.5 py-1 font-normal leading-tight sm:px-2'
 const MA_LABELS: Record<MarketTodayMaKey, string> = { ma_5: '5 日線', ma_25: '25 日線', ma_75: '75 日線', ma_150: '150 日線', ma_300: '300 日線' }
 
 function pointClass(value: number | null): string {
@@ -70,13 +71,13 @@ export function MarketJpAboveMa({ body }: { body: MarketTodayBody }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[420px] border-collapse text-[13px]" data-market-today="above-ma">
+        <table className="w-full border-collapse text-[12.5px] sm:text-[13px]" data-market-today="above-ma">
           <thead>
             <tr className="border-b border-[var(--color-border-default)] text-[11.5px] text-[var(--color-text-secondary)]">
-              <th scope="col" className="px-2 py-1 text-left font-normal">終値が線より上</th>
-              <th scope="col" className="px-2 py-1 text-right font-normal">今日</th>
-              <th scope="col" className="px-2 py-1 text-right font-normal">前の日から</th>
-              <th scope="col" className="px-2 py-1 text-right font-normal">21 営業日前から</th>
+              <th scope="col" className={cn(HEAD, 'text-left')}>終値が線より上</th>
+              <th scope="col" className={cn(HEAD, 'text-right')}>今日</th>
+              <th scope="col" className={cn(HEAD, 'text-right')}>前の日から</th>
+              <th scope="col" className={cn(HEAD, 'text-right')}>21 営業日前から</th>
             </tr>
           </thead>
           <tbody>
@@ -86,7 +87,7 @@ export function MarketJpAboveMa({ body }: { body: MarketTodayBody }) {
               const baseChange = diff(row.today.share, row.base?.share)
               return (
                 <tr key={key} className="border-b border-[var(--color-border-subtle)]">
-                  <th scope="row" className="px-2 py-1 text-left font-normal text-[var(--color-text-primary)]">{MA_LABELS[key]}</th>
+                  <th scope="row" className="whitespace-nowrap px-1.5 py-1 text-left font-normal text-[var(--color-text-primary)] sm:px-2">{MA_LABELS[key]}</th>
                   <td className={CELL}>{formatShare(row.today.share)}</td>
                   <td className={cn(CELL, pointClass(dayChange))}>{formatPoint(dayChange)}</td>
                   <td className={cn(CELL, pointClass(baseChange))}>{formatPoint(baseChange)}</td>
