@@ -6,13 +6,14 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { NextRequest } from 'next/server'
 import { GET } from '@/app/api/market/today/route'
-import { MarketJpMovers, MarketJpStageChanges, MarketJpTopCodes } from '@/components/market/MarketJpToday'
+import { MarketJpMovers, MarketStageChanges, MarketTopCodes } from '@/components/market/MarketJpToday'
 import { execRun } from '@/lib/db/client'
 import {
   buildMarketToday, classifyStageChange, topMovers, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
 } from '@/lib/market-today'
 import { jpHeroMaRows } from '@/lib/market-hero'
-import { loadJpIndexTiles } from '@/lib/server/market-indices'
+import { loadJpIndexTiles, loadUsIndexTiles } from '@/lib/server/market-indices'
+import { getUsMarketToday } from '@/lib/server/market-us-today'
 import { getMarketTodayCached, marketToday52wStart } from '@/lib/server/market-today'
 
 const ma = (value: number | null) => ({ ma_5: value, ma_25: value, ma_75: value, ma_150: value, ma_300: value })
@@ -58,7 +59,7 @@ const body: MarketTodayBody = buildMarketToday({
   extremes: [{ ticker: 'A', high: 111, low: 100, priorHigh: 105, priorLow: 80, priorSessions: 240 }],
 })
 assert.deepEqual(body.stageChanges, { improved: 1, worsened: 1, mixed: 0, unchanged: 0, uncounted: 0 })
-const countsHtml = renderToStaticMarkup(createElement(MarketJpStageChanges, { body }))
+const countsHtml = renderToStaticMarkup(createElement(MarketStageChanges, { body }))
 
 // 値上がり率・値下がり率の上位（スクリーナーを呼ばず、今日の数の読み出しから。オーナー 1/1）
 assert.deepEqual(body.movers, { up: [{ ticker: 'A', name: null, changePercent: 10.000000000000009 }], down: [{ ticker: 'B', name: null, changePercent: -9.999999999999998 }] })
@@ -79,9 +80,9 @@ assert.match(moversHtml, /12\/29（火） の終値を前の日（12\/26（土�
 assert.match(renderToStaticMarkup(createElement(MarketJpMovers, { body: { ...body, previousDate: null } })), /前の日の値が無い/)
 assert.match(renderToStaticMarkup(createElement(MarketJpMovers, { body: { ...body, movers: { up: [], down: [] } } })), /値上がりした銘柄が無い.*値下がりした銘柄が無い/)
 assert.match(countsHtml, /ステージの改善 <b[^>]*>1<\/b>/)
-assert.match(renderToStaticMarkup(createElement(MarketJpTopCodes, { body })), /data-market-today="top-codes"/)
+assert.match(renderToStaticMarkup(createElement(MarketTopCodes, { body })), /data-market-today="top-codes"/)
 // 比べる値が無い時は 0 ではなく「—」と理由（Codex M2 1 周目）
-const noPrior = renderToStaticMarkup(createElement(MarketJpStageChanges, { body: { ...body, previousDate: null } }))
+const noPrior = renderToStaticMarkup(createElement(MarketStageChanges, { body: { ...body, previousDate: null } }))
 assert.match(noPrior, /data-market-pending="ステージの改善・悪化"/)
 assert.doesNotMatch(noPrior, /ステージの改善 <b/)
 // 線より上の割合は箱の行に（今日は A だけが線より上、前の日と 21 営業日前は終値が線と同じか下で 0）
@@ -171,6 +172,46 @@ async function main() {
   assert.deepEqual(tiles[0].last, { date: '2026-12-25', close: 2025 })
   assert.equal(tiles[0].series[0].date, '2026-12-05')
   assert.equal(tiles[1].last, null)
+  // 米国株（M4）：株だけ（ETF を除く）、終値は補正後、日は 6 ステージの最新の日、前の日・5 営業日前は SPY の取引日の並び
+  // 表は試験用の一時的な DB にもう作られている（lib/db/migrate.ts の market_universe・market_ohlcv_daily・market_daily_snapshots）
+  assert.deepEqual(await getUsMarketToday({ date: null }), { status: 'no_data', market: 'US', requestedDate: null })
+  await execRun(`INSERT INTO market_universe (market, ticker, name, asset_type, source) VALUES ('US', 'AAPL', 'Apple', 'Stock', 'test'), ('US', 'MSFT', 'Microsoft', NULL, 'test'), ('US', 'SPY', 'SPDR', 'ETF', 'test')`)
+  const usDays = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-26', '2026-12-28', '2026-12-29']
+  for (const [index, day] of usDays.entries()) {
+    for (const ticker of ['AAPL', 'MSFT', 'SPY']) {
+      // AAPL は補正前の終値が高いが、補正後（adj_close）で比べる。MSFT は最後の日に下がる
+      const adj = ticker === 'MSFT' && index === usDays.length - 1 ? 90 : 100 + index
+      await execRun(`INSERT INTO market_ohlcv_daily (market, ticker, date, open, high, low, close, volume, adj_high, adj_low, adj_close, source) VALUES ('US', ?, ?, 1, ?, ?, ?, 1, ?, ?, ?, 'test')`,
+        [ticker, day, adj * 4, adj * 4, adj * 4, adj, adj, adj])
+    }
+  }
+  const usSnap = (ticker: string, day: string, maValue: number, code: string) => execRun(
+    `INSERT INTO market_daily_snapshots (market, ticker, date, ma_5, ma_25, ma_75, ma_150, ma_300, daily_a_stage, daily_b_stage, weekly_a_stage, weekly_b_stage, monthly_a_stage, monthly_b_stage)
+     VALUES ('US', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [ticker, day, maValue, maValue, maValue, maValue, maValue, ...code.split('').map(Number)])
+  for (const ticker of ['AAPL', 'MSFT', 'SPY']) {
+    await usSnap(ticker, '2026-12-21', 200, '444444')
+    await usSnap(ticker, '2026-12-28', 100, '211111')
+    await usSnap(ticker, '2026-12-29', 100, '111111')
+  }
+  const us = await getUsMarketToday({ date: '2026-12-31' })
+  assert.equal(us.status, 'ok')
+  const usBody = us as MarketTodayBody
+  assert.equal(usBody.market, 'US')
+  assert.equal(usBody.date, '2026-12-29')
+  assert.equal(usBody.previousDate, '2026-12-28')
+  assert.equal(usBody.weekDate, null) // SPY の並びで 5 つ前は 12/22。その日の 6 ステージの行が無いので前週は無い
+  assert.equal(usBody.universe, 2) // SPY（ETF）は除く
+  assert.equal(usBody.excluded, 1)
+  assert.deepEqual(usBody.breadth, { advances: 1, declines: 1, unchanged: 0, unobserved: 0 })
+  // 補正後の終値 106 と 90 を線 100 と比べる（補正前の 424・360 なら両方が上になる）
+  assert.deepEqual(usBody.aboveMa.ma_25.today, { above: 1, counted: 2, share: 0.5 })
+  assert.deepEqual(usBody.stageAxes[0].today, [2, 0, 0, 0, 0, 0])
+  assert.equal(usBody.stageAxes[0].week, null) // 5 営業日前の行が無い
+  assert.deepEqual(usBody.stageChanges, { improved: 2, worsened: 0, mixed: 0, unchanged: 0, uncounted: 0 })
+  const usTiles = await loadUsIndexTiles('2026-12-29')
+  assert.deepEqual(usTiles[0].last, { date: '2026-12-29', close: 106 })
+  assert.equal(usTiles[0].series.length, 7)
+  assert.equal(usTiles[1].last, null) // QQQ の行は無い
   console.log('test-market-today: ok')
 }
 

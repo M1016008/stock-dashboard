@@ -262,6 +262,8 @@ export function MarketHero({ data }: { data: MarketHeroData }) {
           )}
         </div>
       </div>
+      {/* 指数と市場の中身の向きのずれも、観測として出すだけ（オーナー 1/1） */}
+      <span className={MUTED}>値はその日の観測で、売買のサインではない。</span>
     </section>
   )
 }

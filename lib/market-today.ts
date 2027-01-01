@@ -39,7 +39,7 @@ export type MarketMaShare = { above: number; counted: number; share: number | nu
 
 export type MarketTodayBody = {
   status: 'ok'
-  market: 'JP'
+  market: 'JP' | 'US'
   date: string
   previousDate: string | null
   /** 21 営業日前（移動平均線より上の割合の比べる日） */
@@ -64,7 +64,7 @@ export type MarketTodayMover = { ticker: string; name: string | null; changePerc
 
 export type MarketTodayResult =
   | MarketTodayBody
-  | { status: 'no_data'; market: 'JP'; requestedDate: string | null }
+  | { status: 'no_data'; market: 'JP' | 'US'; requestedDate: string | null }
 
 const finite = (value: number | null | undefined): number | null => (value != null && Number.isFinite(value) ? value : null)
 
@@ -183,6 +183,8 @@ export function stageAxesOf(today: readonly MarketTodayRow[], week: readonly Mar
 }
 
 export function buildMarketToday(input: {
+  /** 既定は日本株。米国株（M4）も同じ数え方を使う */
+  market?: 'JP' | 'US'
   date: string
   previousDate: string | null
   baseDate: string | null
@@ -208,11 +210,12 @@ export function buildMarketToday(input: {
   }])) as MarketTodayBody['aboveMa']
   return {
     status: 'ok',
-    market: 'JP',
+    market: input.market ?? 'JP',
     date: input.date,
     previousDate: input.previousDate,
     baseDate: input.baseDate,
-    weekDate: input.week ? input.weekDate ?? null : null,
+    // 5 営業日前の行が 1 つも無ければ（6 ステージの行が欠けた日）、前週は無いことにする
+    weekDate: input.week?.length ? input.weekDate ?? null : null,
     universe: input.today.length,
     excluded: input.excluded,
     breadth: countBreadth(input.today, previousCloses),
@@ -220,7 +223,7 @@ export function buildMarketToday(input: {
     highsLows: countHighsLows(input.extremes),
     stageChanges: countStageChanges(input.today, previousMap),
     topCodes: topStageCodes(input.today, input.previous),
-    stageAxes: stageAxesOf(input.today, input.week ?? null),
+    stageAxes: stageAxesOf(input.today, input.week?.length ? input.week : null),
     movers: input.previousDate ? topMovers(input.today, previousCloses, input.names ?? new Map()) : { up: [], down: [] },
   }
 }
