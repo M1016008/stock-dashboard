@@ -100,8 +100,8 @@ assert.match(page, /onlyTickers \? await loadUsStageChanges\(minTurnover, onlyTi
 assert.match(page, /onlyTickers: NonNullable</, '米国株は絞り無しでは読めない形')
 const [usBranch, jpBranch] = page.split(/market === 'US' \? \(/)[1].split(/\) : \(/)
 assert.match(usBranch, /<TodayUsLayout /)
-assert.doesNotMatch(usBranch, /TodayPendingBoxes|TodayTiles|TodayNikkeiLine/)
-for (const part of ['<TodayTiles ', '<TodayStageBox market={market}', '<TodayPendingBoxes ', '<TodayNikkeiLine />']) assert.ok(jpBranch.includes(part), `日本株は案 A のまま: ${part}`)
+assert.doesNotMatch(usBranch, /TodayPendingBoxes|TodayMlBox|TodayTiles|TodayNikkeiLine/)
+for (const part of ['<TodayTiles ', '<TodayStageBox market={market}', '<TodayMlBox ', '<TodayNikkeiLine />']) assert.ok(jpBranch.includes(part), `日本株は案 A のまま: ${part}`)
 assert.match(page, /items=\{market === 'US' \? usTodayBandItems\(items\) : items\}/)
 
 console.log('today US folded line tests passed')

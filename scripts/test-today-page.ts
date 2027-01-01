@@ -156,7 +156,7 @@ for (const rendered of [normal, usBox, pending('JP'), pending('US')]) assert.doe
 const page = readFileSync('app/today/page.tsx', 'utf8')
 assert.match(page, /valueDate=\{load\.changes\?\.date \?\? null\}/, '画面は ① の読み出しの日を渡す')
 assert.match(page, /export const dynamic = 'force-dynamic'/)
-assert.match(page, /<div className="grid grid-cols-1 gap-3 lg:grid-cols-2">\n\s+<TodayPendingBoxes [^\n]*withConditions=\{false\} \/>/, '③ と日経は 1024px から 2 列（② は本物の箱、オーナー 1/1）')
+assert.match(page, /<TodayMlBox [^\n]*\/>\n[^\n]*\n\s+<TodayNikkeiLine \/>/, '③ は本物の箱で全幅、日経はその下の 1 行（② ③ は本物の箱、オーナー 1/1）')
 assert.match(page, /title: '今日 — StockBoard'/)
 assert.match(page, /searchParams: Promise<SearchParams>/)
 assert.equal(page.match(/getTodayStageChanges\(/g)?.length, 2)
