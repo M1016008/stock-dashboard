@@ -82,7 +82,7 @@ function envOrDefault(name: string, fallback: string): string {
   return value && value.length > 0 ? value : fallback
 }
 
-function runScript(script: string, envOverrides: EnvOverrides = {}): Promise<RunResult> {
+function runScript(script: string, envOverrides: EnvOverrides = {}, timeoutMinutes = 0): Promise<RunResult> {
   return new Promise((resolve, reject) => {
     const child = spawn('npx', ['tsx', '--env-file=.env.local', script], {
       cwd: process.cwd(),
@@ -95,8 +95,16 @@ function runScript(script: string, envOverrides: EnvOverrides = {}): Promise<Run
       },
     })
 
-    child.on('error', reject)
-    child.on('close', (code, signal) => resolve({ code, signal }))
+    // 時間の上限（指定した段だけ）。子の中が止まっていても、親から止める（SIGTERM、10 秒で SIGKILL）
+    const timer = timeoutMinutes > 0
+      ? setTimeout(() => {
+          console.error(`${script} timed out after ${timeoutMinutes} minutes`)
+          child.kill('SIGTERM')
+          setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL') }, 10_000).unref()
+        }, timeoutMinutes * 60_000)
+      : null
+    child.on('error', (error) => { if (timer) clearTimeout(timer); reject(error) })
+    child.on('close', (code, signal) => { if (timer) clearTimeout(timer); resolve({ code, signal }) })
   })
 }
 
@@ -170,7 +178,8 @@ async function main(): Promise<void> {
     // （失敗は batch_runs に残る）。MARKET_BREADTH_DAILY=0 で飛ばせる（設計 05-market-trend-design.md の 6 章）
     if (process.env.MARKET_BREADTH_DAILY !== '0') {
       console.log('\n▶ scripts/batch-market-breadth.ts')
-      const marketBreadth = await runScript('scripts/batch-market-breadth.ts', { MARKET_BREADTH_SKIP_LOCK: '1' })
+      // 中の上限（既定 20 分）が効かない時のために、親からも 25 分で止める（Codex T1〜T3 2 周目の直しの確かめ）
+      const marketBreadth = await runScript('scripts/batch-market-breadth.ts', { MARKET_BREADTH_SKIP_LOCK: '1' }, 25)
         .catch((error: unknown): RunResult => {
           console.error(`scripts/batch-market-breadth.ts could not start: ${error instanceof Error ? error.message : String(error)}`)
           return { code: null, signal: null }
