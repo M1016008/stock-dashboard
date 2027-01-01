@@ -2,8 +2,8 @@
 // マーケットの推移の図の読み出し（T3）。market_breadth_daily（同じ版の行）と、重ねる指数（日本株 TOPIX・米国株 SPY）を読む。
 // 表は過去分の処理が作る。本番ではそれを流すまで表が無いので、無い・空なら null（画面は準備中の 1 行に戻す）。
 
-import { execAll } from '@/lib/db/client'
-import { MARKET_BREADTH_BACKFILL_SESSIONS, MARKET_BREADTH_BASIS } from '@/lib/market-breadth'
+import { execAll, execGet } from '@/lib/db/client'
+import { MARKET_BREADTH_BACKFILL_SESSIONS, MARKET_BREADTH_BASIS, marketBreadthJobType } from '@/lib/market-breadth'
 import { marketTrendSeries, type MarketTrendRow, type MarketTrendSeries } from '@/lib/market-trend'
 
 /** 図に使う点が 2 つ未満なら出さない */
@@ -23,6 +23,10 @@ export async function loadMarketTrend(market: 'JP' | 'US', until: string | null)
     throw error
   }
   if (rows.length < MARKET_TREND_MIN_POINTS) return null
+  // この版の最後の過去分が成功しているときだけ出す（初めの途中・流し直しの途中・失敗の後は、行が混ざるので出さない。Codex T1〜T3 1 周目）
+  const backfill = await execGet<{ status: string }>(
+    `SELECT status FROM batch_runs WHERE job_type = ? ORDER BY id DESC LIMIT 1`, [marketBreadthJobType('backfill', market)])
+  if (backfill?.status !== 'success') return null
   const first = rows.at(-1)!.date
   const last = rows[0].date
   const index = market === 'JP'

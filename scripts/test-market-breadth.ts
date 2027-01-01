@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { execAll, execRun } from '@/lib/db/client'
 import {
-  MARKET_BREADTH_BACKFILL_JOB_TYPE,
+  marketBreadthJobType,
   MARKET_BREADTH_DDL,
   MARKET_BREADTH_VALUE_COLUMNS,
   marketBreadthRowOf,
@@ -14,7 +14,7 @@ import {
 import { MARKET_BREADTH_AXIS_KEYS, MARKET_BREADTH_MA_PERIODS } from '@/lib/market-breadth-ddl'
 import { MARKET_HERO_AXES } from '@/lib/market-hero'
 import { MARKET_TODAY_MA_KEYS, type MarketTodayBody } from '@/lib/market-today'
-import { runMarketBreadthBackfill, runMarketBreadthDaily } from '@/lib/server/market-breadth'
+import { refreshMarketBreadthDates, runMarketBreadthBackfill, runMarketBreadthDaily } from '@/lib/server/market-breadth'
 import { getMarketToday } from '@/lib/server/market-today'
 import { getUsMarketToday } from '@/lib/server/market-us-today'
 import { loadMarketTrend } from '@/lib/server/market-trend'
@@ -67,6 +67,8 @@ async function main() {
 
   // 推移の図（T3）：表の行と TOPIX を読む。いちばん古い日は前の営業日と比べられないので騰落ラインを切る
   await execRun(`INSERT INTO indices_daily (code, date, close) VALUES ('0000', '2026-12-25', 2000), ('0000', '2026-12-29', 2100)`)
+  assert.equal(await loadMarketTrend('JP', null), null) // 行はあるが過去分の成功がまだ（途中）：出さない
+  await execRun(`INSERT INTO batch_runs (job_type, started_at, finished_at, status) VALUES (?, unixepoch(), unixepoch(), 'success')`, [marketBreadthJobType('backfill', 'JP')])
   const trend = await loadMarketTrend('JP', null)
   assert.ok(trend)
   assert.deepEqual(trend.dates, days)
@@ -77,18 +79,20 @@ async function main() {
   assert.deepEqual((await loadMarketTrend('JP', '2026-12-28'))?.dates, days.slice(0, 2))
   assert.equal(await loadMarketTrend('JP', '2026-12-25'), null) // 点が 1 つだけ
 
+  // その日の行が無い日（さらに前の日が返る）は書かず、数えられなかった日として返す（過去分はこのとき成功にしない）
+  assert.deepEqual(await refreshMarketBreadthDates('JP', ['2026-12-26']), { changed: [], skipped: ['2026-12-26'] })
   // もう一度流しても同じ（書き直さない）
   assert.equal((await runMarketBreadthBackfill('JP', 250)).changed, 0)
 
   // 毎日の分：過去分が成功した後だけ動き、取り直しで変わった日だけ書き直す
-  await execRun(`INSERT INTO batch_runs (job_type, started_at, finished_at, status) VALUES (?, unixepoch(), unixepoch(), 'success')`, [`${MARKET_BREADTH_BACKFILL_JOB_TYPE}:JP`])
   assert.deepEqual(await runMarketBreadthDaily('JP', 10), { status: 'ok', dates: 3, changed: 0 })
   await execRun(`UPDATE ohlcv_daily SET close = 90 WHERE ticker = '1001' AND date = '2026-12-28'`)
   assert.deepEqual(await runMarketBreadthDaily('JP', 10), { status: 'ok', dates: 3, changed: 1 }) // 12/28 だけ（12/29 は上がり・下がりの数が同じ）
   const after = await execAll<{ date: string; advances: number; declines: number }>(`SELECT date, advances, declines FROM market_breadth_daily WHERE date >= '2026-12-28' ORDER BY date`)
   assert.deepEqual(after.map((row) => [row.date, row.advances, row.declines]), [['2026-12-28', 0, 2], ['2026-12-29', 1, 1]])
   // 最後の過去分が失敗なら、毎日の分はまた待つ（流し直しの途中の行を混ぜない）
-  await execRun(`INSERT INTO batch_runs (job_type, started_at, status) VALUES (?, unixepoch(), 'failed')`, [`${MARKET_BREADTH_BACKFILL_JOB_TYPE}:JP`])
+  await execRun(`INSERT INTO batch_runs (job_type, started_at, status) VALUES (?, unixepoch(), 'failed')`, [marketBreadthJobType('backfill', 'JP')])
+  assert.equal(await loadMarketTrend('JP', null), null) // 流し直しが失敗・途中の間は図も出さない（行が混ざるため）
   assert.equal((await runMarketBreadthDaily('JP', 10)).status, 'waiting_for_backfill')
 
   // 米国株（T2）：株だけ・補正後の終値で、画面（getUsMarketToday）と同じ行。日本株の行とは混ざらない
@@ -123,7 +127,19 @@ async function main() {
   assert.ok(refresh.indexOf("runScript('scripts/batch-market-breadth.ts', { MARKET_BREADTH_SKIP_LOCK: '1' })") > refresh.indexOf("runScript('scripts/batch-stage-distribution.ts'"))
   assert.equal(refresh.includes("runRequired('scripts/batch-market-breadth.ts'"), false)
   assert.match(refresh, /process\.env\.MARKET_BREADTH_DAILY !== '0'/)
-  assert.match(readFileSync('lib/server/update-lock.ts', 'utf8'), /batch-market-breadth/)
+  const updateLock = readFileSync('lib/server/update-lock.ts', 'utf8')
+  assert.match(updateLock, /batch-market-breadth/)
+  // 手で流す過去分と日次が互いに待つ（ロックの名前が仲間の表に入っている。Codex T1〜T3 1 周目）
+  for (const list of ['EXCLUSIVE_UPDATE_JOB_TYPES', 'JP_STOCKBOARD_UPDATE_JOB_TYPES', 'US_ISOLATED_UPDATE_JOB_TYPES']) {
+    const body = updateLock.slice(updateLock.indexOf(`export const ${list}`), updateLock.indexOf('] as const', updateLock.indexOf(`export const ${list}`)))
+    assert.match(body, /'market_breadth'/, list)
+  }
+  // 版を入れた job_type：版を上げると、前の版の成功では毎日の分が動かない
+  assert.equal(marketBreadthJobType('backfill', 'JP'), 'market_breadth_backfill:JP:market-today-v1')
+  // 表を作る文はロックを取った後、毎日の分には時間の上限
+  const batch = readFileSync('scripts/batch-market-breadth.ts', 'utf8')
+  assert.ok(batch.indexOf('MARKET_BREADTH_DDL) await execRun') > batch.indexOf('acquireExclusiveUpdateLock(MARKET_BREADTH_JOB_TYPE)'))
+  assert.match(batch, /MARKET_BREADTH_MAX_MINUTES \?\? \(backfill \? 0 : 20\)/)
   console.log('test-market-breadth: ok')
 }
 

@@ -65,7 +65,8 @@ function Chart({ lines, index, indexLabel, baseline, name }: {
   )
 }
 
-const lastValue = (values: readonly (number | null)[]) => [...values].reverse().find((value) => value != null) ?? null
+/** 最後の日の値（その日が欠けていれば「—」。前の日の値を最後の日の値として出さない。Codex T1〜T3 1 周目） */
+const lastValue = (values: readonly (number | null)[]) => values.at(-1) ?? null
 
 export function MarketTrend({ series, indexLabel }: { series: MarketTrendSeries; indexLabel: string }) {
   const first = series.dates[0]
@@ -89,7 +90,7 @@ export function MarketTrend({ series, indexLabel }: { series: MarketTrendSeries;
           <Chart name="ad-line" indexLabel={indexLabel} baseline={0}
             lines={[{ label: '累計', values: series.adLine, latest: (() => { const value = lastValue(series.adLine); return value == null ? '—' : `${value > 0 ? '+' : value < 0 ? '−' : ''}${formatCount(Math.abs(value))}` })() }]}
             index={series.index} />
-          <span className={MUTED}>{formatTodayDate(first)} を 0 として足した数{gaps > 0 ? `。前の営業日と比べられない ${formatCount(gaps)} 日は足さず、線を切った` : ''}</span>
+          <span className={MUTED}>{formatTodayDate(first)} から、その日の値上がり − 値下がりを足した数{gaps > 0 ? `。前の営業日と比べられない ${formatCount(gaps)} 日は足さず、線を切った` : ''}</span>
         </div>
         <div className={PANEL}>
           <h3 className={PANEL_TITLE}>③ 6 ステージの上昇（1）−下降（4）</h3>

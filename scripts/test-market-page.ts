@@ -227,6 +227,13 @@ assert.match(html(createElement(MarketMovers, { body: { ...usBody, moverPool: []
   assert.match(trendHtml, /点線の灰色：TOPIX（形だけ）/)
   assert.match(trendHtml, /−1/)
   assert.doesNotMatch(trendHtml, /強い|弱い/)
+  assert.match(trendHtml, /2026\/12\/25|12\/25/)
+  // 最後の日が欠けていれば、右の数は前の日の値でなく「—」
+  const gapLast = marketTrendSeries([
+    { ...base, date: '2026-12-28', advances: 1, declines: 4 },
+    { ...base, date: '2026-12-29', advances: null, declines: null },
+  ], new Map())
+  assert.match(html(createElement(MarketTrend, { series: gapLast, indexLabel: 'TOPIX' })), /累計<\/span><b[^>]*>—<\/b>/)
 }
 
 // /market はスクリーナー（作り直しのある API）を呼ばない（オーナー 1/1）
