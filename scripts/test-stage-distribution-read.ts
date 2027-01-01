@@ -177,12 +177,12 @@ async function dbChecks(): Promise<void> {
 function sourceChecks(): void {
   const page = readFileSync('app/page.tsx', 'utf8')
   // 最新・過去日の両方で、市場マップの次に置く
-  assert.match(page, /sections=\{\[momentumSection, stageDistributionSection, signalsSection\]\}/)
-  assert.match(page, /momentumSection,\n\s+stageDistributionSection,\n\s+signalsSection,/)
+  assert.match(page, /sections=\{\[momentumSection, stageDistributionSection, indexBreakdownSection, signalsSection\]\}/)
+  assert.match(page, /momentumSection,\n\s+stageDistributionSection,\n\s+indexBreakdownSection,\n\s+signalsSection,/)
   assert.match(page, /<StageDistributionSection\s+date=\{historicalDate\}\s+expectedDate=\{resolvedDate\}/)
   const pending = readFileSync('components/dashboard/DashboardHistoricalPending.tsx', 'utf8')
-  assert.match(pending, /LATEST_SECTIONS[^\n]*'momentum', 'stage-distribution', 'signals'/)
-  assert.match(pending, /HISTORICAL_SECTIONS[^\n]*'momentum', 'stage-distribution', 'signals'/)
+  assert.match(pending, /LATEST_SECTIONS[^\n]*'momentum', 'stage-distribution', 'index-breakdown', 'signals'/)
+  assert.match(pending, /HISTORICAL_SECTIONS[^\n]*'momentum', 'stage-distribution', 'index-breakdown', 'signals'/)
   assert.match(readFileSync('components/dashboard/DashboardSectionFallback.tsx', 'utf8'), /case 'stage-distribution':/)
   // 過去日の帯の「この日付で表示する項目」にも入れる
   assert.match(readFileSync('components/dashboard/DashboardHistoricalBanner.tsx', 'utf8'), /const SHOWN = \[[^\]]*'6ステージの分布'/)
