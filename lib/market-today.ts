@@ -4,7 +4,9 @@
 // 値はその日の観測で、売買のサインではない（オーナー 1/1）。
 
 import { getStageTransitionDirection, getStageTransitionTone } from '@/lib/hex-stage'
+import { countStagesByAxis, MARKET_HERO_AXES, type MarketHeroStageAxis } from '@/lib/market-hero'
 import { changedStageCodeAxes, isStageCode } from '@/lib/stage-transition-scanner'
+import { formatTodayDate } from '@/lib/today-status'
 
 export const MARKET_TODAY_MA_KEYS = ['ma_5', 'ma_25', 'ma_75', 'ma_150', 'ma_300'] as const
 export type MarketTodayMaKey = (typeof MARKET_TODAY_MA_KEYS)[number]
@@ -21,6 +23,8 @@ export type MarketTodayRow = {
   close: number | null
   /** ステージの 6 桁（日A 日B 週A 週B 月A 月B）。どれかが無ければ null */
   code: string | null
+  /** 6 本の線のステージ（同じ順、決まらない線は null）。内訳は線ごとに数える */
+  stages: (number | null)[]
   ma: Record<MarketTodayMaKey, number | null>
 }
 
@@ -43,14 +47,23 @@ export type MarketTodayBody = {
   previousDate: string | null
   /** 21 営業日前（移動平均線より上の割合の比べる日） */
   baseDate: string | null
+  /** 5 営業日前（6 ステージの内訳の前週の比べる日） */
+  weekDate: string | null
+  /** 前の営業日の値が無いとき、その日（比べる日は null になる） */
+  missingPreviousDate: string | null
+  /** 前の日の 6 ステージの行がある日。前の日の行が丸ごと無ければ null（改善・悪化と並びの増減は「—」にする。Codex M3〜M6 1 周目） */
+  previousSnapshotDate: string | null
   /** 数えた銘柄（除いた銘柄は入らない） */
   universe: number
   excluded: number
   breadth: { advances: number; declines: number; unchanged: number; unobserved: number }
   aboveMa: Record<MarketTodayMaKey, { today: MarketMaShare; previousDay: MarketMaShare | null; base: MarketMaShare | null }>
   highsLows: { newHighs: number; newLows: number; counted: number }
-  stageChanges: { improved: number; worsened: number; mixed: number; unchanged: number; uncounted: number }
+  /** 前の日の 6 ステージの行が丸ごと無い日は null（0 件と区別する。Codex M3〜M6 2 周目） */
+  stageChanges: { improved: number; worsened: number; mixed: number; unchanged: number; uncounted: number } | null
   topCodes: Array<{ code: string; count: number; previousCount: number | null }>
+  /** 6 本の線ごとのステージ 1〜6 の数（今日と 5 営業日前）。6 ステージの分布と同じ除き方で、daily_snapshots から数える */
+  stageAxes: MarketHeroStageAxis[]
   /** 前の日の終値と比べた値上がり率・値下がり率の上位（% の値）。売買代金の下限なし */
   movers: { up: MarketTodayMover[]; down: MarketTodayMover[] }
 }
@@ -120,7 +133,7 @@ export function classifyStageChange(fromCode: string, toCode: string): 'improved
   return better > 0 ? 'improved' : 'worsened'
 }
 
-export function countStageChanges(today: readonly MarketTodayRow[], previous: ReadonlyMap<string, MarketTodayRow>): MarketTodayBody['stageChanges'] {
+export function countStageChanges(today: readonly MarketTodayRow[], previous: ReadonlyMap<string, MarketTodayRow>): NonNullable<MarketTodayBody['stageChanges']> {
   const result = { improved: 0, worsened: 0, mixed: 0, unchanged: 0, uncounted: 0 }
   for (const row of today) {
     const before = previous.get(row.ticker)?.code
@@ -170,26 +183,97 @@ export function topMovers(
   }
 }
 
+export type MarketComparisonDates = {
+  previousDate: string | null
+  weekDate: string | null
+  baseDate: string | null
+  /** 前の営業日の値が無いとき、その日（「前の営業日（…）の値が無い」と出す） */
+  missingPreviousDate: string | null
+}
+
+/**
+ * 比べる日（前の営業日・5 営業日前・21 営業日前）。休場を除いた暦で数え、その日の値が無ければ null（古い日と比べない。オーナー 1/1）。
+ * previousTradingDate は日本株 getPreviousJpTradingDate・米国株 getPreviousUsTradingDate。available は値のある日
+ */
+export function marketComparisonDates(
+  target: string,
+  available: Iterable<string>,
+  previousTradingDate: (date: string) => string | null,
+  offsets: { week: number; base: number },
+): MarketComparisonDates {
+  const has = new Set(available)
+  const expected: (string | null)[] = [target]
+  for (let index = 1; index <= Math.max(offsets.week, offsets.base); index += 1) {
+    const before = expected[index - 1]
+    expected.push(before ? previousTradingDate(before) : null)
+  }
+  const pick = (index: number) => (expected[index] && has.has(expected[index]!) ? expected[index]! : null)
+  const previousDate = pick(1)
+  return { previousDate, weekDate: pick(offsets.week), baseDate: pick(offsets.base), missingPreviousDate: previousDate ? null : expected[1] }
+}
+
+/**
+ * 前の日と比べられないときの理由。previousReason：前の営業日が丸ごと無い。
+ * breadthReason：それに加え、前の営業日の行はあるが終値が 1 つも比べられない（0 件と区別する。Codex 前の営業日の直しの確かめ）
+ */
+export function marketCompareReasons(
+  body: Pick<MarketTodayBody, 'previousDate' | 'missingPreviousDate' | 'breadth'> & { previousSnapshotDate?: string | null },
+): { previousReason: string | null; breadthReason: string | null; lineReason: string | null } {
+  const previousReason = body.previousDate ? null : previousMissingText(body.missingPreviousDate)
+  const compared = body.breadth.advances + body.breadth.declines + body.breadth.unchanged
+  const breadthReason = previousReason ?? (compared === 0 ? `前の営業日（${formatTodayDate(body.previousDate!)}）と比べられる終値が無い` : null)
+  // 線より上の割合の前日差：前の営業日の終値はあっても、6 ステージ・線の行が無い日（米国株で起きうる）
+  const lineReason = previousReason ?? (body.previousSnapshotDate ? null : `前の営業日（${formatTodayDate(body.previousDate!)}）の 6 ステージ・線の値が無い`)
+  return { previousReason, breadthReason, lineReason }
+}
+
+/** 前の日の値が無いときの理由の文 */
+export function previousMissingText(missingPreviousDate: string | null | undefined): string {
+  return missingPreviousDate ? `前の営業日（${formatTodayDate(missingPreviousDate)}）の値が無い` : '前の日の値が無い'
+}
+
+/** 6 本の線ごとのステージの数（今日と 5 営業日前） */
+export function stageAxesOf(today: readonly MarketTodayRow[], week: readonly MarketTodayRow[] | null): MarketHeroStageAxis[] {
+  const now = countStagesByAxis(today.map((row) => row.stages))
+  const before = week ? countStagesByAxis(week.map((row) => row.stages)) : null
+  // 5 営業日前の行があっても、その線でステージが決まった銘柄が 0 なら、その線の前週は無いことにする（空の日と比べた差を出さない。④ 1/1）
+  return MARKET_HERO_AXES.map((axis, index) => ({
+    axis,
+    today: now[index],
+    week: before && before[index].some((count) => count > 0) ? before[index] : null,
+  }))
+}
+
 export function buildMarketToday(input: {
   date: string
   previousDate: string | null
+  /** 前の営業日の値が無いとき、その日 */
+  missingPreviousDate?: string | null
   baseDate: string | null
+  weekDate?: string | null
   excluded: number
   today: readonly MarketTodayRow[]
   previous: readonly MarketTodayRow[] | null
   base: readonly MarketTodayRow[] | null
+  /** 5 営業日前の行 */
+  week?: readonly MarketTodayRow[] | null
   extremes: readonly MarketTodayExtremeRow[]
   /** 前の日の終値（ohlcv_daily）。無ければ前の日の snapshot の行の終値を使う */
   previousCloses?: ReadonlyMap<string, number | null>
   /** 銘柄名（上位の一覧に出す） */
   names?: ReadonlyMap<string, string | null>
 }): MarketTodayBody {
-  const previousMap = new Map((input.previous ?? []).map((row) => [row.ticker, row]))
+  // 行が 1 つも無い日（その日の 6 ステージが丸ごと欠けた）は、無い日として扱う。0 や増減にしない（Codex M3〜M6 1 周目）
+  const previous = input.previous?.length ? input.previous : null
+  const base = input.base?.length ? input.base : null
+  const previousMap = new Map((previous ?? []).map((row) => [row.ticker, row]))
+  // 前の日の行があっても 6 桁が 1 つも決まらない日（日次が途中で止まった日など）は、6 桁の比べる値が無いことにする（「+N」を出さない。④ 1/1）
+  const previousCoded = previous?.some((row) => row.code != null) ? previous : null
   const previousCloses = input.previousCloses ?? new Map([...previousMap].map(([ticker, row]) => [ticker, row.close]))
   const aboveMa = Object.fromEntries(MARKET_TODAY_MA_KEYS.map((key) => [key, {
     today: maShare(input.today, key),
-    previousDay: input.previous ? maShare(input.previous, key) : null,
-    base: input.base ? maShare(input.base, key) : null,
+    previousDay: previous ? maShare(previous, key) : null,
+    base: base ? maShare(base, key) : null,
   }])) as MarketTodayBody['aboveMa']
   return {
     status: 'ok',
@@ -197,13 +281,18 @@ export function buildMarketToday(input: {
     date: input.date,
     previousDate: input.previousDate,
     baseDate: input.baseDate,
+    // 5 営業日前の行が 1 つも無ければ（6 ステージの行が欠けた日）、前週は無いことにする
+    weekDate: input.week?.length ? input.weekDate ?? null : null,
+    previousSnapshotDate: previous ? input.previousDate : null,
+    missingPreviousDate: input.missingPreviousDate ?? null,
     universe: input.today.length,
     excluded: input.excluded,
     breadth: countBreadth(input.today, previousCloses),
     aboveMa,
     highsLows: countHighsLows(input.extremes),
-    stageChanges: countStageChanges(input.today, previousMap),
-    topCodes: topStageCodes(input.today, input.previous),
+    stageChanges: previousCoded ? countStageChanges(input.today, previousMap) : null,
+    topCodes: topStageCodes(input.today, previousCoded),
+    stageAxes: stageAxesOf(input.today, input.week?.length ? input.week : null),
     movers: input.previousDate ? topMovers(input.today, previousCloses, input.names ?? new Map()) : { up: [], down: [] },
   }
 }
