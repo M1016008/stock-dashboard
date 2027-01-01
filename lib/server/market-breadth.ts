@@ -7,8 +7,8 @@
 
 import { execAll, execGet, execRun } from '@/lib/db/client'
 import {
-  MARKET_BREADTH_BACKFILL_JOB_TYPE,
   MARKET_BREADTH_BASIS,
+  marketBreadthJobType,
   MARKET_BREADTH_VALUE_COLUMNS,
   marketBreadthRowOf,
   marketBreadthSignature,
@@ -69,11 +69,19 @@ export async function refreshMarketBreadthDates(
   return { changed, skipped }
 }
 
+/**
+ * この市場・この版の最後の過去分が成功しているか。流し直しの途中（running）・失敗の間は false
+ * （途中の行を毎日の分と画面に混ぜない。Codex T1〜T3 1 周目）
+ */
+export async function marketBreadthBackfillDone(market: MarketBreadthMarket): Promise<boolean> {
+  const latest = await execGet<{ status: string }>(
+    `SELECT status FROM batch_runs WHERE job_type = ? ORDER BY id DESC LIMIT 1`, [marketBreadthJobType('backfill', market)])
+  return latest?.status === 'success'
+}
+
 /** 毎日の分。過去分が済んでいなければ何もしない（表も作らない） */
 export async function runMarketBreadthDaily(market: MarketBreadthMarket, recentDates: number, onDate?: (date: string) => Promise<void> | void) {
-  const latestBackfill = await execGet<{ status: string }>(
-    `SELECT status FROM batch_runs WHERE job_type = ? ORDER BY id DESC LIMIT 1`, [`${MARKET_BREADTH_BACKFILL_JOB_TYPE}:${market}`])
-  if (latestBackfill?.status !== 'success') {
+  if (!(await marketBreadthBackfillDone(market))) {
     return { status: 'waiting_for_backfill' as const, dates: 0, changed: 0 }
   }
   const dates = (await LOADERS[market].dates(recentDates)).sort()
@@ -87,5 +95,7 @@ export async function runMarketBreadthBackfill(market: MarketBreadthMarket, sess
   // 元が空のとき（読む DB の取り違えなど）は成功にしない
   if (dates.length === 0) throw new Error(`market breadth backfill (${market}): no snapshot dates`)
   const { changed, skipped } = await refreshMarketBreadthDates(market, dates, onDate)
-  return { status: 'ok' as const, dates: dates.length, changed: changed.length, skipped: skipped.length }
+  // 数えられなかった日があれば成功にしない（古い行が残ったまま毎日の分と画面を開けない）
+  if (skipped.length > 0) throw new Error(`market breadth backfill (${market}): could not count ${skipped.length} dates: ${skipped.slice(0, 5).join(', ')}`)
+  return { status: 'ok' as const, dates: dates.length, changed: changed.length, skipped: 0 }
 }
