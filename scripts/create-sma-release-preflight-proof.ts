@@ -62,8 +62,10 @@ export function checkHealth(health: any, role: string): void {
 // 鮮度の見張りの記録は 60 分以内のものだけ使う。P1 当日は見張りも 07:55 に止めるため、15 分では足りない
 // (書き込む処理も止めているので、その間にデータは変わらない)。
 export const FRESHNESS_MAX_AGE_MINUTES = 60
-// 米国株の取り込みが partial のときに通す条件 (10/29 の配置で実際に使った条件。カバー率は 2026-11-12 オーナー決定で 98% 以上)。
-export const US_PARTIAL_MIN_COVERAGE_PCT = 98
+// 米国株の取り込みが partial のときに通す条件 (10/29 の配置で実際に使った条件)。カバー率は 2026-11-12 オーナー決定で 98% 以上にしたが、
+// 2027-01-01 オーナー決定で 95% 以上に戻した (これからの配置すべて。10/29 の配置の線で、日次の鮮度の見張りの線 guard-data-freshness.ts の < 95 と同じ)。
+// 値は見張りが小数 2 桁に丸めたもの (95.00 は通り、94.99 は止まる)。ほかの条件は変えない。
+export const US_PARTIAL_MIN_COVERAGE_PCT = 95
 export const JP_FRESHNESS_KEYS = ['price', 'snapshot', 'indices', 'dashboardCache', 'physicalScores', 'feature', 'modelFeature', 'mlFeature',
   'mlContext', 'mlPhysicsFeature', 'mlCandidate', 'mlPrediction', 'mlPhysicsCandidate', 'mlSimilar'] as const
 export const US_FRESHNESS_KEYS = ['price', 'snapshot', 'dashboardCache', 'physicalScores', 'mlFeature', 'mlContext', 'mlPhysicsFeature',
@@ -112,7 +114,7 @@ export type UsIngestionEvidence = { status: 'PASS' | 'PASS_WITH_RECORDED_PARTIAL
 // 「その日の行が無い」(pendingTargetMissing) と同じ扱いにできる。銘柄名・end_date・持っている最後の日・足りない取引日を証明に残す。
 // 持っている値の最後の日 (market_ohlcv_daily のその銘柄の MAX(date)) から end_date までに足りない米国の取引日で分ける (2026-12-30 オーナー決定):
 // - 0 取引日: 頼んだ期間 (持っている最後の日の次の日〜end_date、scripts/batch-us-ohlcv.ts の storeTicker) に取引日が無く、空が正しい答え
-//   (12/29 の 9 件は end_date が休場日の 12-25)。数の上限に数えない (カバー率 98% 以上の決まりは別に効く)。
+//   (12/29 の 9 件は end_date が休場日の 12-25)。数の上限に数えない (カバー率 95% 以上の決まりは別に効く)。
 // - 1 取引日: 数の上限 US_EMPTY_ENDED_MAX まで。
 // - 2 取引日以上・最後の日が読めない・記録と数が合わない: 1 件でも止める。
 export const US_EMPTY_ENDED_MAX = 3  // 1 取引日足りない銘柄の数の上限 (2026-12-12 オーナー決定で 2 → 3、12/30 から 1 取引日の銘柄だけに数える)
@@ -213,7 +215,7 @@ export function checkFreshness(freshness: any, now = new Date(), usCompletion: U
     if (usAction?.state !== 'fresh') fail('freshness_action:us')
     usIngestion = { status: 'PASS', ingestionStatus: 'complete', coveragePct: automation.coveragePct ?? null, pendingTargetMissing: 0, completionLatest: usCompletion?.latest ?? null }
   } else if (automation.ingestionStatus === 'partial') {
-    // 足りないのが「その日の行が無い」銘柄だけで、最新日が予定どおり、カバー率 98% 以上、派生のデータが最新のときだけ通す。
+    // 足りないのが「その日の行が無い」銘柄だけで、最新日が予定どおり、カバー率 95% 以上、派生のデータが最新のときだけ通す。
     const health = freshness.usCoverageHealth ?? {}
     if (health.pmsStatus !== 'ok' || health.featureStatus !== 'ok' || health.pmsDate !== us || health.featureDate !== us) fail('us_derived_health_not_current')
     if (!(Number(automation.coveragePct) >= US_PARTIAL_MIN_COVERAGE_PCT)) fail(`us_partial_coverage_below_${US_PARTIAL_MIN_COVERAGE_PCT}`)

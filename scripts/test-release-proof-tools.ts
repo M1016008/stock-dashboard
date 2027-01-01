@@ -3,7 +3,7 @@ import fs, { readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { parseBundleArguments } from './create-release-runtime-bundle'
-import { JP_FRESHNESS_KEYS, US_FRESHNESS_KEYS, assertOutputDirectory, checkFreshness, checkHealth, checkHistory, parseArguments, parseUsCompletion, writerProcesses } from './create-sma-release-preflight-proof'
+import { JP_FRESHNESS_KEYS, US_FRESHNESS_KEYS, US_PARTIAL_MIN_COVERAGE_PCT, assertOutputDirectory, checkFreshness, checkHealth, checkHistory, parseArguments, parseUsCompletion, writerProcesses } from './create-sma-release-preflight-proof'
 import { REHEARSAL_PARENT, REHEARSAL_PORTS, assertRehearsalRoot, buildKnowsIsolation, rehearsalHealthAccepted } from './rehearse-web-analog-release'
 
 const sha = (c: string) => c.repeat(40)
@@ -38,7 +38,7 @@ assert.deepEqual(checkFreshness(freshness).usIngestion.status, 'PASS')
 assert.equal(checkFreshness(freshness).us, '2026-11-27')
 assert.throws(() => checkFreshness({ ...freshness, checkedAt: new Date(Date.now() - 61 * 60_000).toISOString() }), /freshness_report_stale/)
 assert.throws(() => checkFreshness({ ...freshness, checkedAt: 'x' }), /freshness_report_stale/)
-// 米国株の partial: 足りないのが「その日の行が無い」銘柄だけ、最新日が予定どおり、カバー率 98% 以上、派生のデータが最新なら、記録を残して通す。
+// 米国株の partial: 足りないのが「その日の行が無い」銘柄だけ、最新日が予定どおり、カバー率 95% 以上、派生のデータが最新なら、記録を残して通す。
 const completionLine = (fields: string) => `US OHLCV complete: status=partial, succeeded=11467, failed=0, pendingEmpty=0, ${fields}, providerNotFound=0, temporaryNotFound=0, newlyPermanent=0, revertedFromPermanent=0, promotionGuardTriggered=false, deferred=0, rows=11591, latest=2026-11-27`
 const completion = parseUsCompletion(`x\nUS OHLCV complete: status=partial, succeeded=0, pendingTargetMissing=11570, latest=2026-11-26\n${completionLine('pendingTargetMissing=83')}\n`)!
 assert.deepEqual(completion, { status: 'partial', failed: 0, pendingEmpty: 0, pendingTargetMissing: 83, temporaryNotFound: 0, deferred: 0, promotionGuardTriggered: 'false', latest: '2026-11-27' })
@@ -48,7 +48,10 @@ const partial = { ...freshness, usAutomation: { ...freshness.usAutomation, inges
 assert.deepEqual(checkFreshness(partial, new Date(), completion).usIngestion,
   { status: 'PASS_WITH_RECORDED_PARTIAL_COVERAGE', ingestionStatus: 'partial', coveragePct: 99.28, pendingTargetMissing: 83, completionLatest: '2026-11-27',
     pendingEmpty: 0, emptyEndedTickers: [], emptyEvidenceRunId: null })
-assert.throws(() => checkFreshness({ ...partial, usAutomation: { ...partial.usAutomation, coveragePct: 97.9 } }, new Date(), completion), /us_partial_coverage_below_98/)
+assert.equal(US_PARTIAL_MIN_COVERAGE_PCT, 95)
+// 境目 (2027-01-01 オーナー決定で 95%): 95.00 は通り、94.99 は止まる。98% の線の時に止まった 97.38 (2026-12-31 の分) と 97.99 は通る。
+for (const coveragePct of [95, 95.0, 95.01, 97.38, 97.99, 98, 100]) assert.equal(checkFreshness({ ...partial, usAutomation: { ...partial.usAutomation, coveragePct } }, new Date(), completion).usIngestion.coveragePct, coveragePct, String(coveragePct))
+for (const coveragePct of [94.99, 94.9, 90, 0, -1, null, undefined, NaN, '', 'x']) assert.throws(() => checkFreshness({ ...partial, usAutomation: { ...partial.usAutomation, coveragePct } }, new Date(), completion), /us_partial_coverage_below_95/, String(coveragePct))
 assert.throws(() => checkFreshness(partial, new Date(), { ...completion, failed: 1 }), /not_only_target_missing/)
 assert.throws(() => checkFreshness(partial, new Date(), { ...completion, deferred: 2 }), /not_only_target_missing/)
 assert.throws(() => checkFreshness(partial, new Date(), { ...completion, latest: '2026-11-26' }), /not_only_target_missing/)
@@ -183,7 +186,7 @@ import { DatabaseSync } from 'node:sqlite'
     assert.equal(at29(nine.slice(0, 8), 9), null); assert.equal(at29([...nine, nine[0]]), null, 'duplicate ticker')
     assert.equal(acceptEndedEmpties(9, target, { run: run29(8), rows: nine }, log29, c29(9)), null)
     for (const heldLastDate of [null, '', '2026/12/24', '2026-12-25', '2026-12-26']) assert.equal(at29([...nine.slice(1), { ...nine[0], heldLastDate }]), null, String(heldLastDate))
-    // 鮮度の確かめの全体でも、0 取引日 9 件は通って記録が残り、カバー率が 98% に足りなければ落ちる (空の例外を見る前に止まる)。
+    // 鮮度の確かめの全体でも、0 取引日 9 件は通って記録が残り、カバー率が 95% に足りなければ落ちる (空の例外を見る前に止まる)。
     const f29 = { ...freshness, expected: { jp: '2026-12-29', us: target }, dates: { jp: dates('2026-12-29'), us: dates(target) },
       usAutomation: { ...freshness.usAutomation, ingestionStatus: 'partial', ingestionNeedsRetry: true, coveragePct: 99.11 },
       usCoverageHealth: { pmsStatus: 'ok', pmsDate: target, featureStatus: 'ok', featureDate: target },
@@ -193,8 +196,8 @@ import { DatabaseSync } from 'node:sqlite'
     assert.equal(whole.status, 'PASS_WITH_RECORDED_PARTIAL_COVERAGE'); assert.equal(whole.pendingEmpty, 9); assert.equal(whole.pendingTargetMissing, 94)
     assert.equal(whole.emptyEndedTickers?.length, 9); assert.equal(whole.emptyEvidenceRunId, 1635)
     let reads = 0
-    assert.throws(() => checkFreshness({ ...f29, usAutomation: { ...f29.usAutomation, coveragePct: 97.99 } }, new Date(), c29(9),
-      () => { reads += 1; return { run: run29(9), rows: nine } }, log29), /us_partial_coverage_below_98/)
+    assert.throws(() => checkFreshness({ ...f29, usAutomation: { ...f29.usAutomation, coveragePct: 94.99 } }, new Date(), c29(9),
+      () => { reads += 1; return { run: run29(9), rows: nine } }, log29), /us_partial_coverage_below_95/)
     assert.equal(reads, 0, 'coverage fails before the DB read')
     assert.throws(() => checkFreshness(f29, new Date(), c29(13), { run: run29(13), rows: [...nine, ...oneDay.slice(0, 4)] }, log29), /not_only_target_missing/)
     // 同じ 9 件でも、回が前の期間 (historyFrom が対象の日より前) や全期間の取り込みなら落ちる (空が末尾の期間の答えとは限らないため)。
@@ -222,7 +225,7 @@ import { DatabaseSync } from 'node:sqlite'
   // 空の例外があっても、ほかの失敗は今までどおり止まる (取り込みの失敗・残り・一時的な 404・昇格の歯止め・最新日・その日の行が無い 0 件・状態)。
   for (const change of [{ failed: 1 }, { deferred: 1 }, { temporaryNotFound: 1 }, { promotionGuardTriggered: 'true' }, { latest: '2026-11-26' }, { pendingTargetMissing: 0 }, { status: 'failed' }])
     stop({ ...withEmpty(1), ...change }, ev([ibo]))
-  assert.throws(() => checkFreshness({ ...partial, usAutomation: { ...partial.usAutomation, coveragePct: 97.9 } }, new Date(), withEmpty(1), ev([ibo]), runLog), /us_partial_coverage_below_98/)
+  assert.throws(() => checkFreshness({ ...partial, usAutomation: { ...partial.usAutomation, coveragePct: 94.99 } }, new Date(), withEmpty(1), ev([ibo]), runLog), /us_partial_coverage_below_95/)
   // DB を読む関数は、全件の回・ほかの安い条件 (止める鍵を含む) が通ったときにだけ呼ばれる (空の数では止めない。0 取引日の銘柄は数えないので、読んで分ける)。
   let calls = 0
   const loader = (target: string) => { calls += 1; assert.equal(target, '2026-11-27'); return ev([ibo]) }
