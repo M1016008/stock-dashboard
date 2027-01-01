@@ -1,9 +1,10 @@
 // components/today/TodayTiles.tsx
-// 「今日」の携帯（768px 未満）の 3 枚（見本 01-today.html の tiles）。① は「改善 対 悪化」、② ③ は「—」。押すと箱へ飛ぶ。
+// 「今日」の携帯（768px 未満）の 3 枚（見本 01-today.html の tiles）。① は「改善 対 悪化」、② は「N 条件・M 銘柄」、③ は「—」。押すと箱へ飛ぶ。
 
 import type { ReactNode } from 'react'
 import { TodayNo } from '@/components/today/TodayStageBox'
 import { formatCount, type TodayLoad } from '@/components/today/today-format'
+import type { TodayConditions } from '@/lib/today-conditions'
 
 function Tile({ n, title, target, children }: { n: number; title: string; target: string; children: ReactNode }) {
   return (
@@ -14,7 +15,22 @@ function Tile({ n, title, target, children }: { n: number; title: string; target
   )
 }
 
-export function TodayTiles({ load }: { load: TodayLoad }) {
+// ② の 1 枚：当てはまった条件の数とのべの銘柄の数。当てはめて全部 0 件なら「無し」、数えた条件が無ければ null（「—」）
+function conditionsTile(data: TodayConditions | null) {
+  if (!data || data.failed) return null
+  const counted = data.conditions.filter((item) => item.state === 'matched' || item.state === 'zero')
+  const hit = counted.filter((item) => item.state === 'matched')
+  if (hit.length === 0) return counted.length > 0 ? <span className="text-[var(--color-text-secondary)]">無し</span> : null
+  const total = hit.reduce((sum, item) => sum + (item.matched ?? 0), 0)
+  return (
+    <>
+      <b className="tabular-nums">{formatCount(hit.length)}</b><span className="text-[11px] text-[var(--color-text-tertiary)]">条件・</span>
+      <b className="tabular-nums">{formatCount(total)}</b><span className="text-[11px] text-[var(--color-text-tertiary)]">銘柄</span>
+    </>
+  )
+}
+
+export function TodayTiles({ load, conditions = null }: { load: TodayLoad; conditions?: TodayConditions | null }) {
   const counts = load.changes?.status === 'ok' ? load.changes.summary.counts : null
   const dash = <span className="text-[11px] text-[var(--color-text-tertiary)]">—</span>
   return (
@@ -28,7 +44,7 @@ export function TodayTiles({ load }: { load: TodayLoad }) {
           </>
         ) : dash}
       </Tile>
-      <Tile n={2} title="条件" target="today-conditions">{dash}</Tile>
+      <Tile n={2} title="条件" target="today-conditions">{conditionsTile(conditions) ?? dash}</Tile>
       <Tile n={3} title="ML" target="today-ml">{dash}</Tile>
     </div>
   )
