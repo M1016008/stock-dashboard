@@ -14,6 +14,7 @@ import {
 export const DASHBOARD_SECTION_META = {
   momentum: { label: '市場マップ', description: '勢いの4レーンと17業種のPMS分布', height: 760 },
   'stage-distribution': { label: '6ステージの分布', description: '日本株全体の6ステージの割合と前日・先週との違い', height: 420 },
+  'index-breakdown': { label: '前の日の日経平均の内訳', description: '公式の終値と、銘柄・業種ごとの寄与（このサイトの計算）', height: 380 },
   signals: { label: '売買候補', description: 'シナリオを集約した買う/売る候補', height: 900 },
   'trade-overview': { label: 'シナリオ進捗', description: '保存した売買シナリオの到達・撤退', height: 420 },
   events: { label: '決算・材料', description: '決算予定と発表後、株探の材料ニュース', height: 560 },
@@ -189,6 +190,19 @@ function SectionBody({ section }: { section: DashboardSectionId }) {
               <RowLines rows={6} rowClassName="grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center gap-x-4 py-2" />
             </div>
             <SkeletonBlock className="mx-auto h-[112px] w-[112px] rounded-full" />
+          </div>
+        </div>
+      )
+    case 'index-breakdown':
+      return (
+        <div className="grid min-w-0 gap-4">
+          <SkeletonBlock className="h-3 w-1/4" />
+          <SkeletonBlock className="h-7 w-64" />
+          <SkeletonBlock className="h-3 w-2/5" />
+          <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-4">
+            {Array.from({ length: 4 }, (_, index) => (
+              <RowLines key={index} rows={3} rowClassName="grid grid-cols-[3rem_minmax(0,1fr)_3rem] items-center gap-x-3 py-1.5" />
+            ))}
           </div>
         </div>
       )

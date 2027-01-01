@@ -21,6 +21,7 @@ import { DashboardMarketBrief } from '@/components/dashboard/DashboardMarketBrie
 import { DASHBOARD_SECTION_META, DashboardSectionFallback } from '@/components/dashboard/DashboardSectionFallback'
 import { KabutanMaterialNews } from '@/components/dashboard/KabutanMaterialNews'
 import { StageDistributionSection } from '@/components/dashboard/StageDistributionSection'
+import { IndexBreakdownSection } from '@/components/dashboard/IndexBreakdownSection'
 import { getDashboardAsOfState } from '@/lib/queries/dashboard-as-of'
 import { getUniverseFilterMeta, parseUniverseFilter } from '@/lib/market-universe'
 
@@ -123,6 +124,15 @@ export default async function DashboardPage({
       </Suspense>
     ),
   }
+  // 日経平均の内訳（設計書 8-1）。過去日表示でもその日の値
+  const indexBreakdownSection = {
+    ...meta('index-breakdown'),
+    content: (
+      <Suspense fallback={<DashboardSectionFallback section="index-breakdown" />}>
+        <IndexBreakdownSection date={historicalDate} />
+      </Suspense>
+    ),
+  }
   const signalsSection = {
     ...meta('signals'),
     content: (
@@ -164,7 +174,7 @@ export default async function DashboardPage({
           latestDate={asOf.latestDate}
         />
         {brief}
-        <DashboardWorkspace sections={[momentumSection, stageDistributionSection, signalsSection]} />
+        <DashboardWorkspace sections={[momentumSection, stageDistributionSection, indexBreakdownSection, signalsSection]} />
       </>
     )
   } else {
@@ -175,6 +185,7 @@ export default async function DashboardPage({
           sections={[
             momentumSection,
             stageDistributionSection,
+            indexBreakdownSection,
             signalsSection,
             {
               ...meta('trade-overview'),
