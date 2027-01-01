@@ -236,7 +236,12 @@ export function previousMissingText(missingPreviousDate: string | null | undefin
 export function stageAxesOf(today: readonly MarketTodayRow[], week: readonly MarketTodayRow[] | null): MarketHeroStageAxis[] {
   const now = countStagesByAxis(today.map((row) => row.stages))
   const before = week ? countStagesByAxis(week.map((row) => row.stages)) : null
-  return MARKET_HERO_AXES.map((axis, index) => ({ axis, today: now[index], week: before ? before[index] : null }))
+  // 5 営業日前の行があっても、その線でステージが決まった銘柄が 0 なら、その線の前週は無いことにする（空の日と比べた差を出さない。④ 1/1）
+  return MARKET_HERO_AXES.map((axis, index) => ({
+    axis,
+    today: now[index],
+    week: before && before[index].some((count) => count > 0) ? before[index] : null,
+  }))
 }
 
 export function buildMarketToday(input: {
@@ -262,6 +267,8 @@ export function buildMarketToday(input: {
   const previous = input.previous?.length ? input.previous : null
   const base = input.base?.length ? input.base : null
   const previousMap = new Map((previous ?? []).map((row) => [row.ticker, row]))
+  // 前の日の行があっても 6 桁が 1 つも決まらない日（日次が途中で止まった日など）は、6 桁の比べる値が無いことにする（「+N」を出さない。④ 1/1）
+  const previousCoded = previous?.some((row) => row.code != null) ? previous : null
   const previousCloses = input.previousCloses ?? new Map([...previousMap].map(([ticker, row]) => [ticker, row.close]))
   const aboveMa = Object.fromEntries(MARKET_TODAY_MA_KEYS.map((key) => [key, {
     today: maShare(input.today, key),
@@ -283,8 +290,8 @@ export function buildMarketToday(input: {
     breadth: countBreadth(input.today, previousCloses),
     aboveMa,
     highsLows: countHighsLows(input.extremes),
-    stageChanges: previous ? countStageChanges(input.today, previousMap) : null,
-    topCodes: topStageCodes(input.today, previous),
+    stageChanges: previousCoded ? countStageChanges(input.today, previousMap) : null,
+    topCodes: topStageCodes(input.today, previousCoded),
     stageAxes: stageAxesOf(input.today, input.week?.length ? input.week : null),
     movers: input.previousDate ? topMovers(input.today, previousCloses, input.names ?? new Map()) : { up: [], down: [] },
   }
