@@ -67,6 +67,7 @@ export function parseCsvNumber(value: string): number | null {
 
 export interface OfficialCloses {
   closes: Map<string, number> // 日付（YYYY-MM-DD）→ 終値
+  bars: Map<string, { open: number | null; high: number | null; low: number | null }> // 日付 → 始値・高値・安値（PR A の表に入れる）
   noticeSkipped: boolean
 }
 
@@ -77,6 +78,7 @@ export function parseOfficialCsv(text: string): OfficialCloses {
     throw new Error(`終値の CSV の見出しが想定と違います（想定: ${OFFICIAL_CSV_HEADER.join(',')}）。何も読みません`)
   }
   const closes = new Map<string, number>()
+  const bars: OfficialCloses['bars'] = new Map()
   rows.forEach((cells, index) => {
     const line = index + 1
     const date = normalizeCsvDate(cells[0] ?? '')
@@ -85,9 +87,10 @@ export function parseOfficialCsv(text: string): OfficialCloses {
     if (close === null || close <= 0) throw new Error(`終値の CSV のデータの ${line} 行目の終値が数ではありません`)
     if (closes.has(date)) throw new Error(`終値の CSV に同じ日付が 2 回あります: ${date}`)
     closes.set(date, close)
+    bars.set(date, { open: parseCsvNumber(cells[2] ?? ''), high: parseCsvNumber(cells[3] ?? ''), low: parseCsvNumber(cells[4] ?? '') })
   })
   if (closes.size === 0) throw new Error('終値の CSV に日付の行がありません')
-  return { closes, noticeSkipped }
+  return { closes, bars, noticeSkipped }
 }
 
 export function readOfficialCsvFile(filePath: string): OfficialCloses {
