@@ -124,7 +124,7 @@ assert.match(moversHtml, /\/us\/stock\/ZZZ/)
 assert.match(html(createElement(MarketUsMovers, { report: { ...report, leaders: { ...report.leaders, decliners: [] } } })), /前日比が出せる銘柄が無い/)
 
 // /market はスクリーナー（作り直しのある API）を呼ばない（オーナー 1/1）
-for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketUsBlocks.tsx']) {
+for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketUsBlocks.tsx', 'components/market/MarketJpToday.tsx', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
   assert.doesNotMatch(readFileSync(file, 'utf8'), /api\/screener/, file)
 }
 console.log('test-market-page: ok')

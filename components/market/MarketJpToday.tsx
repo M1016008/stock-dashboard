@@ -125,12 +125,12 @@ export function MarketJpTopCodes({ body }: { body: MarketTodayBody }) {
   )
 }
 
-function MoverList({ title, rows }: { title: string; rows: readonly MarketTodayMover[] }) {
+function MoverList({ title, rows, empty }: { title: string; rows: readonly MarketTodayMover[]; empty: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <h3 className="m-0 text-[13px] font-normal text-[var(--color-text-secondary)]">{title}</h3>
       {rows.length === 0 ? (
-        <span className={MUTED}>— 前日比が出せる銘柄が無い</span>
+        <span className={MUTED}>— {empty}</span>
       ) : (
         <ol className="m-0 flex list-none flex-col p-0">
           {rows.map((row) => (
@@ -154,8 +154,8 @@ export function MarketJpMovers({ body }: { body: MarketTodayBody }) {
   return (
     <div className="flex flex-col gap-1" data-market-today="movers">
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <MoverList title="値上がり率の上位" rows={body.movers.up} />
-        <MoverList title="値下がり率の上位" rows={body.movers.down} />
+        <MoverList title="値上がり率の上位" rows={body.movers.up} empty="値上がりした銘柄が無い" />
+        <MoverList title="値下がり率の上位" rows={body.movers.down} empty="値下がりした銘柄が無い" />
       </div>
       <span className={MUTED}>{formatTodayDate(body.date)} の終値を前の日（{formatTodayDate(body.previousDate)}）と比べた。数えた銘柄から（売買代金の下限なし）</span>
     </div>

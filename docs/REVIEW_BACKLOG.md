@@ -270,3 +270,4 @@
 | 2027-01-01 | `app/market/page.tsx:107`（PR #259 M1、Codex 2 周目 低） | 銘柄の行が empty でも値のある指数を出す分かれ道を、試験が通っていない。 | page.tsx は DB を読むサーバーの部品（1 周目の行と同じ）。読み出しを差し替えられる形にする時に一緒に足す |
 | 2027-01-01 | `components/market/MarketJpToday.tsx:41`（PR #260 M2、Codex 2 周目 低） | 52 週の数える銘柄が 0 の理由を「200 日以上ある銘柄が無い」と書くが、その日の高値・安値が欠けた時も 0 になる。 | 字だけの違い。「株価か取引日が足りない」の両方を含む字に、次に画面を触る時に替える |
 | 2027-01-01 | `scripts/test-market-today.ts:129`（PR #260 M2、Codex 2 周目 低） | 10 分の持ち方の試験が、読み直しても同じ値になるデータで比べていて、持っていることを確かめられていない。10 分後の読み直し・date が null の鍵・no_data の後も試していない。 | 実装は status ok だけを鍵ごとに持つ形（lib/server/market-today.ts）。値が変わるデータで比べる試験に、次に直す |
+| 2027-01-01 | `scripts/test-market-today.ts:145`（PR #260 M2、上位 5 の直しの Codex 低） | 銘柄名の試験は ticker_universe だけで、historical_universe から読む場合と、両方にある時に ticker_universe を先にする順を試していない。 | 読み方は分類と同じ COALESCE（lib/server/market-today.ts）。試験データを長く作る時（上の M2 1 周目の行）に一緒に足す |
