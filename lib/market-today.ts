@@ -22,6 +22,8 @@ export type MarketTodayRow = {
   close: number | null
   /** ステージの 6 桁（日A 日B 週A 週B 月A 月B）。どれかが無ければ null */
   code: string | null
+  /** 6 本の線のステージ（同じ順、決まらない線は null）。内訳は線ごとに数える */
+  stages: (number | null)[]
   ma: Record<MarketTodayMaKey, number | null>
 }
 
@@ -46,6 +48,8 @@ export type MarketTodayBody = {
   baseDate: string | null
   /** 5 営業日前（6 ステージの内訳の前週の比べる日） */
   weekDate: string | null
+  /** 前の日の 6 ステージの行がある日。前の日の行が丸ごと無ければ null（改善・悪化と並びの増減は「—」にする。Codex M3〜M6 1 周目） */
+  previousSnapshotDate: string | null
   /** 数えた銘柄（除いた銘柄は入らない） */
   universe: number
   excluded: number
@@ -235,8 +239,9 @@ export function sectorStagesOf(today: readonly MarketTodayRow[], sectors: Readon
     if (!sector) continue
     const entry = tally.get(sector.code) ?? { name: sector.name, decided: 0, up: 0, down: 0 }
     tally.set(sector.code, entry)
-    const stage = row.code && isStageCode(row.code) ? Number(row.code[0]) : null
-    if (stage == null) continue
+    // 日足A だけを見る（ほかの線が決まらない銘柄も数える。6 ステージの分布と同じ）
+    const stage = row.stages[0]
+    if (stage == null || !Number.isInteger(stage) || stage < 1 || stage > 6) continue
     entry.decided += 1
     if (stage === 1) entry.up += 1
     if (stage === 4) entry.down += 1
@@ -248,8 +253,8 @@ export function sectorStagesOf(today: readonly MarketTodayRow[], sectors: Readon
 
 /** 6 本の線ごとのステージの数（今日と 5 営業日前） */
 export function stageAxesOf(today: readonly MarketTodayRow[], week: readonly MarketTodayRow[] | null): MarketHeroStageAxis[] {
-  const now = countStagesByAxis(today.map((row) => row.code))
-  const before = week ? countStagesByAxis(week.map((row) => row.code)) : null
+  const now = countStagesByAxis(today.map((row) => row.stages))
+  const before = week ? countStagesByAxis(week.map((row) => row.stages)) : null
   return MARKET_HERO_AXES.map((axis, index) => ({ axis, today: now[index], week: before ? before[index] : null }))
 }
 
@@ -276,12 +281,15 @@ export function buildMarketToday(input: {
   /** 33 業種（日本株だけ）。無ければ業種の表は空 */
   sectors?: ReadonlyMap<string, { code: string; name: string }>
 }): MarketTodayBody {
-  const previousMap = new Map((input.previous ?? []).map((row) => [row.ticker, row]))
+  // 行が 1 つも無い日（その日の 6 ステージが丸ごと欠けた）は、無い日として扱う。0 や増減にしない（Codex M3〜M6 1 周目）
+  const previous = input.previous?.length ? input.previous : null
+  const base = input.base?.length ? input.base : null
+  const previousMap = new Map((previous ?? []).map((row) => [row.ticker, row]))
   const previousCloses = input.previousCloses ?? new Map([...previousMap].map(([ticker, row]) => [ticker, row.close]))
   const aboveMa = Object.fromEntries(MARKET_TODAY_MA_KEYS.map((key) => [key, {
     today: maShare(input.today, key),
-    previousDay: input.previous ? maShare(input.previous, key) : null,
-    base: input.base ? maShare(input.base, key) : null,
+    previousDay: previous ? maShare(previous, key) : null,
+    base: base ? maShare(base, key) : null,
   }])) as MarketTodayBody['aboveMa']
   return {
     status: 'ok',
@@ -291,13 +299,14 @@ export function buildMarketToday(input: {
     baseDate: input.baseDate,
     // 5 営業日前の行が 1 つも無ければ（6 ステージの行が欠けた日）、前週は無いことにする
     weekDate: input.week?.length ? input.weekDate ?? null : null,
+    previousSnapshotDate: previous ? input.previousDate : null,
     universe: input.today.length,
     excluded: input.excluded,
     breadth: countBreadth(input.today, previousCloses),
     aboveMa,
     highsLows: countHighsLows(input.extremes),
     stageChanges: countStageChanges(input.today, previousMap),
-    topCodes: topStageCodes(input.today, input.previous),
+    topCodes: topStageCodes(input.today, previous),
     stageAxes: stageAxesOf(input.today, input.week?.length ? input.week : null),
     sectors: input.sectors ? sectorStagesOf(input.today, input.sectors) : [],
     moverPool: input.previousDate ? moverPoolOf(input.today, previousCloses, input.names ?? new Map(), input.turnovers ?? new Map()) : [],

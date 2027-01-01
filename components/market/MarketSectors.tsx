@@ -44,8 +44,11 @@ function SectorList({ rows }: { rows: readonly MarketSectorStage[] }) {
 
 export function MarketSectors({ sectors }: { sectors: readonly MarketSectorStage[] }) {
   if (sectors.length === 0) return <span className={MUTED}>— 業種の分かる銘柄が無い</span>
-  const top = sectors.slice(0, 5)
-  const bottom = sectors.slice(-5).reverse()
+  // 上と下は値のある業種から、重ならないように取る（10 業種に満たない日は半分ずつ。Codex M3〜M6 1 周目）
+  const valued = sectors.filter((row) => row.spread != null)
+  const half = Math.min(5, Math.floor(valued.length / 2))
+  const top = valued.slice(0, Math.max(half, Math.min(5, valued.length)))
+  const bottom = valued.slice(top.length).slice(-Math.min(5, valued.length - top.length)).reverse()
   return (
     <div className="flex min-w-0 flex-col gap-2" data-market-today="sectors">
       <span className={MUTED}>色の濃さ＝上昇（1）の割合 − 下降（4）の割合（日足A）。赤は上昇が多い、青は下降が多い</span>
