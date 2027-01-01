@@ -11,7 +11,7 @@ import { MarketMovers } from '@/components/market/MarketMovers'
 import { parseMarketFloor } from '@/lib/market-page'
 import { execRun } from '@/lib/db/client'
 import {
-  buildMarketToday, classifyStageChange, moverPoolOf, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
+  buildMarketToday, classifyStageChange, stageAxesOf, moverPoolOf, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
 } from '@/lib/market-today'
 import { jpHeroMaRows } from '@/lib/market-hero'
 import { loadJpIndexTiles, loadUsIndexTiles } from '@/lib/server/market-indices'
@@ -19,7 +19,8 @@ import { getUsMarketToday } from '@/lib/server/market-us-today'
 import { getMarketToday, getMarketTodayCached, marketToday52wStart, turnoverWindowStart } from '@/lib/server/market-today'
 
 const ma = (value: number | null) => ({ ma_5: value, ma_25: value, ma_75: value, ma_150: value, ma_300: value })
-const row = (ticker: string, close: number | null, code: string | null, maValue: number | null = 100): MarketTodayRow => ({ ticker, close, code, ma: ma(maValue) })
+const row = (ticker: string, close: number | null, code: string | null, maValue: number | null = 100): MarketTodayRow =>
+  ({ ticker, close, code, stages: code ? code.split('').map(Number) : [null, null, null, null, null, null], ma: ma(maValue) })
 
 // 値上がり・値下がり：前の日の終値が無いものは比べられない
 const prev = new Map<string, number | null>([['A', 100], ['B', 100], ['C', 100], ['E', 100]])
@@ -86,6 +87,28 @@ assert.match(renderToStaticMarkup(createElement(MarketTopCodes, { body })), /dat
 const noPrior = renderToStaticMarkup(createElement(MarketStageChanges, { body: { ...body, previousDate: null } }))
 assert.match(noPrior, /data-market-pending="ステージの改善・悪化"/)
 assert.doesNotMatch(noPrior, /ステージの改善 <b/)
+// 6 本の線は線ごとに数える：月足B だけ決まらない銘柄も、日足A では数える（6 ステージの分布と同じ。Codex M3〜M6 1 周目）
+{
+  const partial: MarketTodayRow = { ticker: 'P', close: 1, code: null, stages: [1, 2, null, null, null, null], ma: ma(1) }
+  const axes = stageAxesOf([partial, row('Q', 1, '444444')], null)
+  assert.deepEqual(axes[0].today, [1, 0, 0, 1, 0, 0])
+  assert.deepEqual(axes[1].today, [0, 1, 0, 1, 0, 0])
+  assert.deepEqual(axes[5].today, [0, 0, 0, 1, 0, 0])
+}
+// 前の日の 6 ステージの行が丸ごと無い日：値上がり・値下がりは終値で比べ、改善・悪化と並びの増減は「—」
+{
+  const noPreviousRows = buildMarketToday({
+    date: '2026-12-29', previousDate: '2026-12-26', baseDate: null, excluded: 0,
+    today: [row('A', 110, '111111')], previous: [], base: [], extremes: [], previousCloses: new Map([['A', 100]]),
+  })
+  assert.equal(noPreviousRows.previousSnapshotDate, null)
+  assert.deepEqual(noPreviousRows.breadth, { advances: 1, declines: 0, unchanged: 0, unobserved: 0 })
+  assert.equal(noPreviousRows.topCodes[0].previousCount, null)
+  assert.equal(noPreviousRows.aboveMa.ma_5.previousDay, null)
+  assert.equal(noPreviousRows.aboveMa.ma_5.base, null)
+  assert.match(renderToStaticMarkup(createElement(MarketStageChanges, { body: noPreviousRows })), /前の日の 6 ステージの値が無い/)
+  assert.equal(body.previousSnapshotDate, '2026-12-26')
+}
 // 線より上の割合は箱の行に（今日は A だけが線より上、前の日と 21 営業日前は終値が線と同じか下で 0）
 assert.deepEqual(jpHeroMaRows(body)[0], { label: '5 日線', today: 0.5, previousDay: 0, base: 0 })
 // 6 本の線の数：5 営業日前の行が無ければ week は null

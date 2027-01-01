@@ -70,6 +70,7 @@ function toRow(row: SnapshotRow): MarketTodayRow {
     ticker: row.ticker,
     close: row.close == null ? null : Number(row.close),
     code: stageCode(row),
+    stages: STAGE_COLUMNS.map((column) => (row[column] == null ? null : Number(row[column]))),
     ma: Object.fromEntries(MARKET_TODAY_MA_KEYS.map((key) => [key, row[key] == null ? null : Number(row[key])])) as MarketTodayRow['ma'],
   }
 }

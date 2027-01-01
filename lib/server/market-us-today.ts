@@ -28,6 +28,7 @@ function toRow(row: UsSnapshotRow): MarketTodayRow {
     ticker: row.ticker,
     close: num(row.close),
     code: digits.every((value) => value != null && Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= 6) ? digits.join('') : null,
+    stages: digits.map((value) => (value == null ? null : Number(value))),
     ma: Object.fromEntries(MARKET_TODAY_MA_KEYS.map((key) => [key, num(row[key])])) as MarketTodayRow['ma'],
   }
 }
