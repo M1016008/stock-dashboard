@@ -1,7 +1,7 @@
 // 「今日」③ ML の確率を読むだけ（書かない・計算しない）。日本株・Classic・選んだ期間の、いちばん新しい記録の日。
 // 上がる側・下がる側それぞれ、確率の高い順に上位 CANDIDATES 件を主キーの範囲（as_of_date, model_family, horizon_days）から取り、
 // その分だけ売買代金（20 日平均。① と同じ式）・銘柄名・6 ステージを付けて、下限を満たす TODAY_ML_LIMIT 件を出す。
-// 問い合わせは 表の有無 1 回・その日の状態 1 回・上位 2 回・結果が出た日の数 1 回。新しい索引・表は作らない。
+// 問い合わせは 表の有無 1 回・その日の状態 1 回・上位 2 回（5 件に満たなければ足す）・結果が出た日の数 1 回。新しい索引・表は作らない。
 
 import { execAll } from '@/lib/db/client'
 import { ML_PROBABILITY_FAMILY } from '@/lib/ml/probability-record'
@@ -11,7 +11,7 @@ import { todayConditionCode } from '@/lib/today-conditions'
 import { TODAY_ML_LIMIT, type TodayMl, type TodayMlHorizon, type TodayMlSide, type TodayMlStock } from '@/lib/today-ml'
 
 const CLASSIC = ML_PROBABILITY_FAMILY.classic
-// 下限で除く銘柄があっても 5 件そろうように、上位から読む数（確率の高い銘柄は売買代金の小さい銘柄が多い）
+// 上位から一度に読む数。下限で除いて 5 件に満たなければ、次の CANDIDATES 件を読む（確率の高い銘柄は売買代金の小さい銘柄が多い）
 const CANDIDATES = 500
 
 type RunRow = { as_of_date: string; status: string; written_rows: number; last_recorded_at: number | null }
@@ -29,7 +29,7 @@ const pickSql = (column: 'up_prob_pm' | 'down_prob_pm') => `
     FROM ml_probability_daily AS p
     WHERE p.as_of_date = ? AND p.model_family = ? AND p.horizon_days = ?
     ORDER BY p.${column} DESC, p.ticker
-    LIMIT ${CANDIDATES}
+    LIMIT ${CANDIDATES} OFFSET ?
   )
   SELECT r.ticker, COALESCE(NULLIF(TRIM(u.name), ''), r.ticker) AS name, r.prob_pm, u.active,
          (SELECT AVG(recent.close * recent.volume) FROM (
@@ -43,11 +43,11 @@ const pickSql = (column: 'up_prob_pm' | 'down_prob_pm') => `
   ORDER BY r.prob_pm DESC, r.ticker`
 
 /** 下限を満たす上位 TODAY_ML_LIMIT 件と、その前に除いた数（売買代金が下限より小さい・無い、上場していない） */
-export function pickTodayMlStocks(rows: PickRow[], minTurnover: number): { stocks: TodayMlStock[]; excluded: number } {
+export function pickTodayMlStocks(rows: PickRow[], minTurnover: number, limit: number = TODAY_ML_LIMIT): { stocks: TodayMlStock[]; excluded: number } {
   const stocks: TodayMlStock[] = []
   let excluded = 0
   for (const row of rows) {
-    if (stocks.length >= TODAY_ML_LIMIT) break
+    if (stocks.length >= limit) break
     const turnover = row.avg_turnover == null ? null : Number(row.avg_turnover)
     if (Number(row.active) !== 1 || turnover == null || !(turnover >= minTurnover)) {
       excluded += 1
@@ -63,10 +63,23 @@ export function pickTodayMlStocks(rows: PickRow[], minTurnover: number): { stock
   return { stocks, excluded }
 }
 
-const empty = (horizon: TodayMlHorizon, status: TodayMl['status'], run?: RunRow): TodayMl => ({
+const empty = (horizon: TodayMlHorizon, status: TodayMl['status'], run?: RunRow, resolvedDays: number | null = null): TodayMl => ({
   horizon, status, asOf: run?.as_of_date ?? null, finishedAt: run?.last_recorded_at == null ? null : Number(run.last_recorded_at),
-  up: [], down: [], excluded: { up: 0, down: 0 }, resolvedDays: 0,
+  up: [], down: [], excluded: { up: 0, down: 0 }, resolvedDays,
 })
+
+/** 上位から CANDIDATES 件ずつ読み、下限を満たす TODAY_ML_LIMIT 件がそろうか、行が尽きるまで続ける */
+async function pickSide(side: TodayMlSide, run: RunRow, horizon: TodayMlHorizon, minTurnover: number): Promise<{ stocks: TodayMlStock[]; excluded: number }> {
+  const stocks: TodayMlStock[] = []
+  let excluded = 0
+  for (let offset = 0; ; offset += CANDIDATES) {
+    const rows = await execAll<PickRow>(pickSql(COLUMN[side]), [run.as_of_date, CLASSIC, horizon, offset, run.as_of_date, run.as_of_date])
+    const picked = pickTodayMlStocks(rows, minTurnover, TODAY_ML_LIMIT - stocks.length)
+    stocks.push(...picked.stocks)
+    excluded += picked.excluded
+    if (stocks.length >= TODAY_ML_LIMIT || rows.length < CANDIDATES) return { stocks, excluded }
+  }
+}
 
 export async function getTodayMl(horizon: TodayMlHorizon, minTurnover: number): Promise<TodayMl> {
   try {
@@ -79,18 +92,18 @@ export async function getTodayMl(horizon: TodayMlHorizon, minTurnover: number): 
        WHERE model_family = ? AND horizon_days = ? ORDER BY as_of_date DESC LIMIT 1`,
       [CLASSIC, horizon],
     )
-    if (!run) return empty(horizon, 'none')
-    if (run.status === 'no_model' || Number(run.written_rows) <= 0) return empty(horizon, 'no_model', run)
-    const params = [run.as_of_date, CLASSIC, horizon, run.as_of_date, run.as_of_date]
-    const [upRows, downRows, resolvedDays] = await Promise.all([
-      execAll<PickRow>(pickSql(COLUMN.up), params),
-      execAll<PickRow>(pickSql(COLUMN.down), params),
+    // 結果が出た日の数は、その日に数を出さない時も前の日から数える（読めなかった・表が無い時だけ伏せる）
+    if (!run) return empty(horizon, 'none', undefined, await countResolvedDays())
+    if (run.status === 'no_model') return empty(horizon, 'no_model', run, await countResolvedDays())
+    // モデルはあっても確率の行を 1 つも書けなかった日（written_rows = 0）は「記録が無い」で、「モデルが無い」とは言わない
+    if (Number(run.written_rows) <= 0) return empty(horizon, 'none', run, await countResolvedDays())
+    const [up, down, resolvedDays] = await Promise.all([
+      pickSide('up', run, horizon, minTurnover),
+      pickSide('down', run, horizon, minTurnover),
       countResolvedDays(),
     ])
-    const up = pickTodayMlStocks(upRows, minTurnover)
-    const down = pickTodayMlStocks(downRows, minTurnover)
     return {
-      ...empty(horizon, run.status === 'partial' ? 'partial' : 'complete', run),
+      ...empty(horizon, run.status === 'partial' ? 'partial' : 'complete', run, resolvedDays),
       up: up.stocks,
       down: down.stocks,
       excluded: { up: up.excluded, down: down.excluded },

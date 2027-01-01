@@ -94,7 +94,7 @@ export function TodayMlBox({ data, item, floor, hrefs }: { data: TodayMl | null;
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]" data-ml-reference>
         <span className="rounded bg-amber-100 px-1.5 font-bold text-amber-800">参考</span>
         <span className="text-[var(--color-text-secondary)]">
-          精度は検証中（結果が出た日 <span className="tabular-nums">{formatCount(data?.resolvedDays ?? 0)}</span> 日）
+          精度は検証中{data?.resolvedDays != null && <>（結果が出た日 <span className="tabular-nums">{formatCount(data.resolvedDays)}</span> 日）</>}
         </span>
         {data && <span className="ml-auto"><HorizonSwitch horizon={data.horizon} hrefs={hrefs} /></span>}
       </div>

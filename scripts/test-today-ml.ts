@@ -75,7 +75,8 @@ const run = (date: string, horizon: number, status: string, written: number, las
 
 async function readChecks(): Promise<void> {
   for (const ddl of ML_PROBABILITY_DDL) await execRun(ddl)
-  assert.equal((await getTodayMl(20, FLOOR)).status, 'none', '記録がまだ無い')
+  const before = await getTodayMl(20, FLOOR)
+  assert.deepEqual([before.status, before.resolvedDays], ['none', 0], '記録がまだ無い。結果が出た日は数えられるので 0 と出す')
 
   // 売買代金（20 日平均）：L* は 2 億（下限 1 億を満たす）、S* は 5 千万（満たさない）、N は株価が無い、D は上場していない
   const tickers = ['L1', 'L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'S1', 'S2', 'N1', 'D1']
@@ -131,9 +132,14 @@ async function readChecks(): Promise<void> {
   const noModel = await getTodayMl(10, FLOOR)
   assert.deepEqual([noModel.status, noModel.asOf, noModel.up.length], ['no_model', '2026-12-31', 0])
 
-  // 表が無い DB（T5a の表が作られる前）
+  // モデルはあっても確率の行を 1 つも書けなかった日は「記録が無い」（「モデルが無い」ではない。Codex 1 周目）
+  await run('2027-01-04', 10, 'complete', 0)
+  assert.deepEqual([(await getTodayMl(10, FLOOR)).status, (await getTodayMl(10, FLOOR)).asOf], ['none', '2027-01-04'])
+
+  // 表が無い DB（T5a の表が作られる前）。結果が出た日の数も伏せる（0 と書かない）
   await execRun('ALTER TABLE ml_probability_runs RENAME TO ml_probability_runs_hidden')
-  assert.equal((await getTodayMl(20, FLOOR)).status, 'no_table')
+  const noTable = await getTodayMl(20, FLOOR)
+  assert.deepEqual([noTable.status, noTable.resolvedDays], ['no_table', null])
   await execRun('ALTER TABLE ml_probability_runs_hidden RENAME TO ml_probability_runs')
 
   // 帯：値の日と済んだ時刻
@@ -144,6 +150,13 @@ async function readChecks(): Promise<void> {
   assert.match(todayStatusItems('US', { changes: null, failed: false }, new Date(), null, todayMlBand(data)).find((item) => item.key === 'ml')!.text, /米国株は無し/)
 
   renderChecks(data, ml)
+
+  // 上位 500 件（一度に読む数）がどれも下限に届かなくても、その先から 5 件を探す（Codex 1 周目）。501 位以降の L1〜L5 が出る
+  await run('2027-01-05', 20, 'complete', 510)
+  for (let index = 0; index < 505; index += 1) await probability('2027-01-05', `X${String(index).padStart(3, '0')}`, 20, 999, 1)
+  for (const [index, ticker] of ['L1', 'L2', 'L3', 'L4', 'L5'].entries()) await probability('2027-01-05', ticker, 20, 500 - index, 1)
+  const deep = await getTodayMl(20, FLOOR)
+  assert.deepEqual([deep.up.map((stock) => stock.ticker), deep.excluded.up], [['L1', 'L2', 'L3', 'L4', 'L5'], 505])
 }
 
 function renderChecks(data: TodayMl, item: ReturnType<typeof todayStatusItems>[number]): void {
@@ -176,6 +189,7 @@ function renderChecks(data: TodayMl, item: ReturnType<typeof todayStatusItems>[n
     assert.match(empty, />参考</, '数が無くても参考は出す')
   }
   assert.match(render(null), /— 読めなかった/)
+  assert.doesNotMatch(render({ ...data, status: 'error', resolvedDays: null }), /結果が出た日/, '数えられない時は日の数を出さない')
 }
 
 function sourceChecks(): void {

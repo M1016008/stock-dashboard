@@ -33,8 +33,8 @@ export type TodayMl = {
   down: TodayMlStock[]
   /** 売買代金の下限で、上位から除いた銘柄の数（上がる側・下がる側） */
   excluded: Record<TodayMlSide, number>
-  /** 精度検証中（結果が出た日 N 日）の N（Classic・20 日。統合スクリーナーと同じ数え方） */
-  resolvedDays: number
+  /** 精度検証中（結果が出た日 N 日）の N（Classic・20 日。統合スクリーナーと同じ数え方）。読めなかった・表が無い時は null（0 と書かない） */
+  resolvedDays: number | null
 }
 
 export const TODAY_ML_NONE_REASONS: Record<Exclude<TodayMlStatus, 'complete' | 'partial'>, string> = {
