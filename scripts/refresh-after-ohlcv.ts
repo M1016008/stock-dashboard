@@ -166,6 +166,21 @@ async function main(): Promise<void> {
     }
     await lock?.heartbeat()
 
+    // マーケットの推移の図の表（直近 10 日を数え直す）。過去分が済むまでは何もしない。画面の集計なので失敗しても止めない
+    // （失敗は batch_runs に残る）。MARKET_BREADTH_DAILY=0 で飛ばせる（設計 05-market-trend-design.md の 6 章）
+    if (process.env.MARKET_BREADTH_DAILY !== '0') {
+      console.log('\n▶ scripts/batch-market-breadth.ts')
+      const marketBreadth = await runScript('scripts/batch-market-breadth.ts', { MARKET_BREADTH_SKIP_LOCK: '1' })
+        .catch((error: unknown): RunResult => {
+          console.error(`scripts/batch-market-breadth.ts could not start: ${error instanceof Error ? error.message : String(error)}`)
+          return { code: null, signal: null }
+        })
+      if (marketBreadth.code !== 0) {
+        console.error(`scripts/batch-market-breadth.ts failed: code=${marketBreadth.code}, signal=${marketBreadth.signal ?? 'none'}; continuing`)
+      }
+      await lock?.heartbeat()
+    }
+
     await runRequired('scripts/batch-physical-momentum.ts', {
       // OHLCV直後の追随更新は直近日数に限定する。全期間再計算は週次ML/メンテナンスへ分離。
       PMS_RECENT_DAYS: envOrDefault('PMS_DAILY_RECENT_DAYS', '420'),
