@@ -35,8 +35,9 @@ assert.equal(stageShares(counts('2026-12-29', [0, 0, 0, 0, 0, 0])), null)
 assert.equal(stageShares(null), null)
 
 // 「今日の市場」の箱（M3）：6 本の線ごとの数、差と前週比。前週の値が無い線は前週比が「—」
-assert.deepEqual(countStagesByAxis(['111111', '412345', null, '11111', '711111']).map((row) => row.slice(0, 4)),
-  [[1, 0, 0, 1], [2, 0, 0, 0], [1, 1, 0, 0], [1, 0, 1, 0], [1, 0, 0, 1], [1, 0, 0, 0]])
+// 線ごとに数える。決まらない線（null・7・小数）はその線だけ数えない
+assert.deepEqual(countStagesByAxis([[1, 1, 1, 1, 1, 1], [4, 1, 2, 3, 4, 5], [null, null, null, null, null, null], [1, 7, 1.5, 1, 1, null]]).map((row) => row.slice(0, 4)),
+  [[2, 0, 0, 1], [2, 0, 0, 0], [1, 1, 0, 0], [2, 0, 1, 0], [2, 0, 0, 1], [1, 0, 0, 0]])
 const heroAxes: MarketHeroStageAxis[] = MARKET_HERO_AXES.map((axis, index) => ({
   axis, today: [300, 100, 100, 200, 200, 100], week: index === 5 ? null : [250, 100, 100, 250, 200, 100],
 }))
