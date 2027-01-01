@@ -395,7 +395,7 @@ function StageStatus({ stage, analysisDate }: { stage: FirstScreenStage; analysi
 }
 
 /** 6 桁を 1 列に（日・週・月の 2 つずつの間を少し空ける）。changed の桁は黒枠 */
-function StageDigits({ code, changed }: { code: string; changed?: boolean[] }) {
+export function StageDigits({ code, changed }: { code: string; changed?: boolean[] }) {
   return (
     <span className="inline-flex items-center" role={changed ? undefined : 'img'} aria-label={changed ? undefined : codeLabel(code)} aria-hidden={changed ? true : undefined}>
       {[...code].map((digit, index) => (
