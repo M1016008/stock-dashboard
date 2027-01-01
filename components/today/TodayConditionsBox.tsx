@@ -113,7 +113,7 @@ export function TodayConditionsBox({ data, item }: { data: TodayConditions | nul
       <TodayBoxHead n={2} title="条件に当てはまった銘柄" item={item} />
       {top}
       {data && !data.failed && conditions.length > 0 && (counted.length > 0 || pending > 0) && (
-        <div>{conditions.map((condition) => <ConditionRow key={`${condition.kind}:${condition.id}`} condition={condition} latest={item.asOf} />)}</div>
+        <div className="md:grid md:grid-cols-2 md:items-start md:gap-x-4" data-conditions-grid>{conditions.map((condition) => <ConditionRow key={`${condition.kind}:${condition.id}`} condition={condition} latest={item.asOf} />)}</div>
       )}
       <span className={cn(MUTED, 'mt-auto')}>
         日本株の「保存した条件」（統合スクリーナー）と「条件トリガー」のうち、毎日当てはめているもの全部。新しく当てはまった銘柄は条件ごとに 5 件まで（コードの順）、6 ステージと前日比はその当てはめの日の値。売買代金の下限は使わない（条件が自分の絞りを持つ）。

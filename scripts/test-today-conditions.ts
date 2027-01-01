@@ -75,7 +75,7 @@ async function insert(table: string, values: Record<string, unknown>): Promise<v
 
 async function readChecks(): Promise<void> {
   // 条件が 1 つも無い
-  assert.deepEqual(await getTodayConditions(), { conditions: [], failed: false })
+  assert.deepEqual(await getTodayConditions(), { conditions: [], failed: false, distinctMatched: 0 })
 
   // 保存した条件 A：12/30 に NEW 7・STAY 2・OUT 1（OUT は入れない）。B：直した後まだ（版 2 で最後は版 1）。C：失敗。D：無効
   await insert('saved_screening_definitions', { id: 'A', name: '条件A', definition_version: 1, active: 1, updated_at: 300 })
@@ -153,7 +153,14 @@ async function readChecks(): Promise<void> {
   assert.ok(!html.includes('2001') && !html.includes('0999'), '続けての銘柄と抜けた銘柄は名前を出さない')
   assert.match(html, /新しく当てはまった銘柄は無い/)
   const tiles = renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: data }))
-  assert.match(tiles, /<b class="tabular-nums">3<\/b><span[^>]*>条件・<\/span><b class="tabular-nums">13<\/b>/)
+  // 重なりを除いた数：A の NEW・STAY 9（OUT の 0999 は入れない）と、T の 1002〜1004・U の 1005 は A と重なる → 9（のべは 13）
+  assert.equal(data.distinctMatched, 9)
+  assert.match(tiles, /<b class="tabular-nums">9<\/b><span[^>]*> 銘柄<\/span><\/span><span[^>]*><span class="tabular-nums">3<\/span> 条件に<\/span>/)
+  assert.doesNotMatch(tiles, /のべ/)
+  // 重なりを除いた数が無い形（古い形）では「のべ 13」と書く
+  assert.match(renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: { ...data, distinctMatched: undefined } })), /のべ <\/span><b class="tabular-nums">13<\/b>/)
+  // パソコンの幅では条件を 2 列に並べる（携帯は 1 列のまま）
+  assert.match(html, /class="md:grid md:grid-cols-2 md:items-start md:gap-x-4" data-conditions-grid="true"/)
 
   // 携帯の 1 枚：0 件の条件と、まだ・失敗の条件が混ざる時は「無し」と言わない
   const zeroAndPending: TodayConditions = { failed: false, conditions: [{ ...a, state: 'zero', matched: 0, newCount: 0, stayCount: 0, newStocks: [] }, b] }

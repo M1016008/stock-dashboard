@@ -31,7 +31,12 @@ export type TodayCondition = {
   reason: string | null
 }
 
-export type TodayConditions = { conditions: TodayCondition[]; failed: boolean }
+export type TodayConditions = {
+  conditions: TodayCondition[]
+  failed: boolean
+  /** 当てはまった条件をまとめて、重なりを除いた銘柄の数（数えられなかったときは null・無い） */
+  distinctMatched?: number | null
+}
 
 export type SavedEvaluationInput = {
   definitionVersion: number

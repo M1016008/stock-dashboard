@@ -29,6 +29,7 @@ import {
   type UniverseFilterId,
 } from '@/lib/market-universe'
 import { isValidTickerForMarket } from '@/lib/markets'
+import { commoditySession, nyseSession, tseSession, type MarketSession } from '@/lib/market-session'
 import { isSmaDynamicsFixturePreviewPath } from '@/lib/sma-dynamics-preview-path'
 import {
   NAVIGATION_BY_AREA,
@@ -107,28 +108,6 @@ function useClocks(): ClockData {
     return () => clearInterval(t)
   }, [])
   return data
-}
-
-function getTseStatus(): 'open' | 'closed' {
-  const now = new Date()
-  const jst = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }))
-  const jstHour = jst.getHours()
-  const jstMin = jst.getMinutes()
-  const jstDay = jst.getDay()
-  const jstTotal = jstHour * 60 + jstMin
-  const isWeekday = jstDay >= 1 && jstDay <= 5
-  return isWeekday && jstTotal >= 9 * 60 && jstTotal < 15 * 60 + 30 ? 'open' : 'closed'
-}
-
-function getNyseStatus(): 'open' | 'closed' {
-  const now = new Date()
-  const ny = new Date(now.toLocaleString('en-US', { timeZone: 'America/New_York' }))
-  const hour = ny.getHours()
-  const min = ny.getMinutes()
-  const day = ny.getDay()
-  const total = hour * 60 + min
-  const isWeekday = day >= 1 && day <= 5
-  return isWeekday && total >= 9 * 60 + 30 && total < 16 * 60 ? 'open' : 'closed'
 }
 
 function ClockChip({ label, time }: { label: string; time: string }) {
@@ -660,7 +639,7 @@ export function Header() {
   const menuPanelRef = useRef<HTMLDivElement>(null)
   const [openMenu, setOpenMenu] = useState<string | null>(null)
   const [clocksOpen, setClocksOpen] = useState(false)
-  const [marketStatus, setMarketStatus] = useState<'open' | 'closed'>('closed')
+  const [marketStatus, setMarketStatus] = useState<MarketSession | null>(null)
   const clocks = useClocks()
   const activeUniverse = area === 'jp' ? parseUniverseFilter(searchParams.get(UNIVERSE_FILTER_PARAM)) : null
   const activeUniverseMeta = getUniverseFilterMeta(activeUniverse)
@@ -668,9 +647,10 @@ export function Header() {
 
   useEffect(() => {
     const getStatus = () => {
-      if (area === 'us') return getNyseStatus()
-      if (area === 'commodities') return getTseStatus() === 'open' || getNyseStatus() === 'open' ? 'open' : 'closed'
-      return getTseStatus()
+      const now = new Date()
+      if (area === 'us') return nyseSession(now)
+      if (area === 'commodities') return commoditySession(now)
+      return tseSession(now)
     }
     setMarketStatus(getStatus())
     const t = setInterval(() => setMarketStatus(getStatus()), 60000)
@@ -874,14 +854,19 @@ export function Header() {
               <span className="header-market-short-label">{isCommodityArea ? 'COM' : isUsArea ? 'US' : 'JP'}</span>
               <span className="header-market-long-label">{isCommodityArea ? '商品ETF' : isUsArea ? 'NYSE' : '東証'}</span>
               <span
+                className="whitespace-nowrap"
+                data-market-session={marketStatus?.state ?? 'closed'}
+                title={marketStatus?.note ?? undefined}
                 style={{
                   color:
-                    marketStatus === 'open'
+                    marketStatus?.state === 'open'
                       ? 'var(--color-pattern-600)'
-                      : 'var(--color-price-down)',
+                      : marketStatus?.state === 'holiday'
+                        ? 'var(--color-text-tertiary)'
+                        : 'var(--color-price-down)',
                 }}
               >
-                {marketStatus === 'open' ? '開場' : '閉場'}
+                {marketStatus?.label ?? '閉場'}
               </span>
             </span>
             <span
