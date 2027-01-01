@@ -21,6 +21,12 @@ assert.equal(tse('2027-01-03T23:59:00Z').label, '閉場', '1/4 の 8:59')
 assert.equal(tse('2027-01-04T00:00:00Z').label, '開場', '9:00')
 assert.equal(tse('2027-01-04T06:29:00Z').label, '開場', '15:29')
 assert.equal(tse('2027-01-04T06:30:00Z').label, '閉場', '15:30')
+// 昼休み 11:30〜12:30（前場の終わり 11:29 までは開場、後場は 12:30 から）
+assert.equal(tse('2027-01-04T02:29:00Z').label, '開場', '11:29')
+assert.deepEqual(tse('2027-01-04T02:30:00Z'), { state: 'break', label: '昼休み', note: '昼休み（11:30〜12:30）' }, '11:30')
+assert.equal(tse('2027-01-04T03:29:00Z').label, '昼休み', '12:29')
+assert.equal(tse('2027-01-04T03:30:00Z').label, '開場', '12:30')
+assert.equal(tse('2027-01-11T02:30:00Z').label, '休場', '祝日の 11:30 は休場のまま')
 
 // 米国の短縮取引の日：7/3・感謝祭の翌日・12/24。休場や土日に当たる年は短縮にしない
 assert.equal(isUsEarlyCloseDate('2025-07-03'), true, '木')
@@ -54,6 +60,12 @@ assert.equal(nyse('2027-01-01T15:00:00Z').state, 'holiday')
 // 商品 ETF：どちらかが開いていれば開場（東証が休場でも NYSE が開いていれば開場）
 assert.equal(commoditySession(at('2027-01-11T15:00:00Z')).label, '開場', '成人の日の夜・NYSE は平日')
 assert.equal(commoditySession(at('2027-01-01T15:00:00Z')).label, '閉場')
+// 東証が昼休みで NYSE も閉まっているとき（JST 11:30〜12:30 は ET の夜）は昼休み
+assert.equal(commoditySession(at('2027-01-04T02:29:00Z')).label, '開場', '11:29')
+assert.equal(commoditySession(at('2027-01-04T02:30:00Z')).label, '昼休み', '11:30')
+assert.equal(commoditySession(at('2027-01-04T03:29:00Z')).label, '昼休み', '12:29')
+assert.equal(commoditySession(at('2027-01-04T03:30:00Z')).label, '開場', '12:30')
+assert.equal(commoditySession(at('2027-01-11T02:30:00Z')).label, '閉場', '祝日の 11:30')
 
 // 上の帯は曜日と時刻だけで決めない（休場日のカレンダーを通す）。表示だけに使い、鮮度の判定（lib/server）には使わない
 const header = readFileSync('components/layout/Header.tsx', 'utf8')

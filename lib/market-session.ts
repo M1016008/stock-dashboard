@@ -6,11 +6,11 @@
 import { jpMarketClosureReason } from '@/lib/server/jp-market-calendar'
 import { usMarketClosureReason } from '@/lib/server/us-data-freshness'
 
-export type MarketSessionState = 'open' | 'closed' | 'holiday'
+export type MarketSessionState = 'open' | 'closed' | 'holiday' | 'break'
 
 export interface MarketSession {
   state: MarketSessionState
-  /** 帯に出す 2〜4 文字（開場・閉場・休場・開場 短縮） */
+  /** 帯に出す 2〜4 文字（開場・閉場・休場・昼休み・開場 短縮） */
   label: string
   /** 押さえで出す説明（休場の理由・短縮の終わりの時刻） */
   note: string | null
@@ -18,6 +18,8 @@ export interface MarketSession {
 
 const TSE_OPEN = 9 * 60
 const TSE_CLOSE = 15 * 60 + 30
+const TSE_LUNCH_START = 11 * 60 + 30
+const TSE_LUNCH_END = 12 * 60 + 30
 const NYSE_OPEN = 9 * 60 + 30
 const NYSE_CLOSE = 16 * 60
 const NYSE_EARLY_CLOSE = 13 * 60
@@ -49,9 +51,11 @@ export function tseSession(now: Date): MarketSession {
   const { date, minuteOfDay } = zonedParts(now, 'Asia/Tokyo')
   const reason = jpMarketClosureReason(date)
   if (reason) return { state: 'holiday', label: '休場', note: `休場日（${jpHolidayNote(reason)}）` }
-  return minuteOfDay >= TSE_OPEN && minuteOfDay < TSE_CLOSE
-    ? { state: 'open', label: '開場', note: null }
-    : { state: 'closed', label: '閉場', note: null }
+  if (minuteOfDay < TSE_OPEN || minuteOfDay >= TSE_CLOSE) return { state: 'closed', label: '閉場', note: null }
+  if (minuteOfDay >= TSE_LUNCH_START && minuteOfDay < TSE_LUNCH_END) {
+    return { state: 'break', label: '昼休み', note: '昼休み（11:30〜12:30）' }
+  }
+  return { state: 'open', label: '開場', note: null }
 }
 
 export function nyseSession(now: Date): MarketSession {
@@ -66,11 +70,12 @@ export function nyseSession(now: Date): MarketSession {
   return { state: 'closed', label: '閉場', note: early ? '短縮取引の日（13:00 ET まで）' : null }
 }
 
-/** 商品 ETF は東証か NYSE のどちらかが開いていれば開場 */
+/** 商品 ETF は東証か NYSE のどちらかが開いていれば開場。どちらも開いていず東証が昼休みなら昼休み */
 export function commoditySession(now: Date): MarketSession {
   const tse = tseSession(now)
   const nyse = nyseSession(now)
   if (tse.state === 'open') return tse
   if (nyse.state === 'open') return nyse
+  if (tse.state === 'break') return tse
   return { state: 'closed', label: '閉場', note: null }
 }

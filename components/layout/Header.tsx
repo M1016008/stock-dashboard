@@ -861,7 +861,7 @@ export function Header() {
                   color:
                     marketStatus?.state === 'open'
                       ? 'var(--color-pattern-600)'
-                      : marketStatus?.state === 'holiday'
+                      : marketStatus?.state === 'holiday' || marketStatus?.state === 'break'
                         ? 'var(--color-text-tertiary)'
                         : 'var(--color-price-down)',
                 }}
