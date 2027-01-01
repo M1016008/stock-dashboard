@@ -17,6 +17,7 @@ import { MARKET_TODAY_MA_KEYS, type MarketTodayBody } from '@/lib/market-today'
 import { runMarketBreadthBackfill, runMarketBreadthDaily } from '@/lib/server/market-breadth'
 import { getMarketToday } from '@/lib/server/market-today'
 import { getUsMarketToday } from '@/lib/server/market-us-today'
+import { loadMarketTrend } from '@/lib/server/market-trend'
 
 // 表の形は画面の数え方と同じ並び（migrate が読む DDL はほかの lib を import しないので、ここで突き合わせる）
 assert.deepEqual([...MARKET_BREADTH_MA_PERIODS], MARKET_TODAY_MA_KEYS.map((key) => key.slice(3)))
@@ -42,6 +43,8 @@ async function main() {
     await px('1003', day, 100)
   }
 
+  // 推移の図：行が無いうちは出さない（準備中に残す）
+  assert.equal(await loadMarketTrend('JP', null), null)
   // 過去分が済むまで、毎日の分は何もしない（表にも触れない）
   assert.deepEqual(await runMarketBreadthDaily('JP', 10), { status: 'waiting_for_backfill', dates: 0, changed: 0 })
   assert.equal((await execAll(`SELECT * FROM market_breadth_daily`)).length, 0)
@@ -61,6 +64,18 @@ async function main() {
   assert.deepEqual([rows[2].s1_da, rows[2].s4_da, rows[2].decided_da], [1, 1, 2])
   // いちばん古い日は前の営業日（12/24）の値が無い：値上がり・値下がりは 0 でなく null
   assert.deepEqual([rows[0].previous_date, rows[0].advances, rows[0].declines], [null, null, null])
+
+  // 推移の図（T3）：表の行と TOPIX を読む。いちばん古い日は前の営業日と比べられないので騰落ラインを切る
+  await execRun(`INSERT INTO indices_daily (code, date, close) VALUES ('0000', '2026-12-25', 2000), ('0000', '2026-12-29', 2100)`)
+  const trend = await loadMarketTrend('JP', null)
+  assert.ok(trend)
+  assert.deepEqual(trend.dates, days)
+  assert.deepEqual(trend.adLine, [null, 0, 0])
+  assert.deepEqual(trend.index, [2000, null, 2100])
+  assert.deepEqual(trend.above[25], [0, 0.5, 0.5]) // 12/25 は終値＝線（上ではない）
+  assert.deepEqual(trend.spread.da, [-0.5, -0.5, 0])
+  assert.deepEqual((await loadMarketTrend('JP', '2026-12-28'))?.dates, days.slice(0, 2))
+  assert.equal(await loadMarketTrend('JP', '2026-12-25'), null) // 点が 1 つだけ
 
   // もう一度流しても同じ（書き直さない）
   assert.equal((await runMarketBreadthBackfill('JP', 250)).changed, 0)

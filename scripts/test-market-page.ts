@@ -9,6 +9,8 @@ import { getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
 import { MarketPending } from '@/components/market/MarketSection'
 import { MarketHero, MarketPendingLine, type MarketHeroData } from '@/components/market/MarketHero'
 import { MarketStageBand } from '@/components/market/MarketStageAxes'
+import { MarketTrend } from '@/components/market/MarketTrend'
+import { marketTrendSeries, seriesRange, trendPath } from '@/lib/market-trend'
 import { formatTurnoverRatio, MarketMovers } from '@/components/market/MarketMovers'
 import { isNeutralSpread, MarketSectors, sectorCellStyle } from '@/components/market/MarketSectors'
 import {
@@ -202,8 +204,33 @@ assert.match(html(createElement(MarketMovers, { body: { ...usBody, moverPool: []
   assert.equal((mobile.match(/data-market-sector="105"/g) ?? []).length, 1)
 }
 
+// 推移の図（T3）：騰落ラインは比べられない日を足さずに線を切る。線は null で切れる。「強い・弱い」を書かない
+{
+  const base = { above_25: 1, counted_25: 2, above_75: 0, counted_75: 0, above_150: 2, counted_150: 2, s1_da: 3, s4_da: 1, decided_da: 4, s1_wa: 0, s4_wa: 0, decided_wa: 0, s1_ma: 1, s4_ma: 1, decided_ma: 2 }
+  const series = marketTrendSeries([
+    { ...base, date: '2026-12-29', advances: 3, declines: 1 },
+    { ...base, date: '2026-12-25', advances: null, declines: null },
+    { ...base, date: '2026-12-28', advances: 1, declines: 4 },
+  ], new Map([['2026-12-28', 2000]]))
+  assert.deepEqual(series.dates, ['2026-12-25', '2026-12-28', '2026-12-29'])
+  assert.deepEqual(series.adLine, [null, -3, -1])
+  assert.deepEqual(series.above[75], [null, null, null]) // 分母 0
+  assert.deepEqual(series.spread.da, [0.5, 0.5, 0.5])
+  assert.deepEqual(series.spread.wa, [null, null, null])
+  assert.deepEqual(series.index, [null, 2000, null])
+  assert.equal(trendPath([1, null, 3, 4], 30, 10, { min: 0, max: 4 }), 'M0.0,7.5 M20.0,2.5 L30.0,0.0')
+  assert.equal(trendPath([null, null], 30, 10, { min: 0, max: 1 }), null)
+  assert.deepEqual(seriesRange([null, 2], [5, null]), { min: 2, max: 5 })
+  const trendHtml = html(createElement(MarketTrend, { series, indexLabel: 'TOPIX' }))
+  for (const name of ['above-ma', 'ad-line', 'stage-spread']) assert.match(trendHtml, new RegExp(`data-market-trend="${name}"`))
+  assert.match(trendHtml, /前の営業日と比べられない 1 日は足さず、線を切った/)
+  assert.match(trendHtml, /点線の灰色：TOPIX（形だけ）/)
+  assert.match(trendHtml, /−1/)
+  assert.doesNotMatch(trendHtml, /強い|弱い/)
+}
+
 // /market はスクリーナー（作り直しのある API）を呼ばない（オーナー 1/1）
-for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketMovers.tsx', 'components/market/MarketSectors.tsx', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/server/market-us-today.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
+for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketMovers.tsx', 'components/market/MarketSectors.tsx', 'components/market/MarketTrend.tsx', 'lib/market-trend.ts', 'lib/server/market-trend.ts', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/server/market-us-today.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
   assert.doesNotMatch(readFileSync(file, 'utf8'), /api\/screener/, file)
 }
 console.log('test-market-page: ok')
