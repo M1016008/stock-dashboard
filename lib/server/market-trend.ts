@@ -27,13 +27,16 @@ export async function loadMarketTrend(market: 'JP' | 'US', until: string | null)
     rows = await execAll<MarketTrendRow>(`
       SELECT date, advances, declines, above_25, counted_25, above_75, counted_75, above_150, counted_150,
         s1_da, s4_da, decided_da, s1_wa, s4_wa, decided_wa, s1_ma, s4_ma, decided_ma
-      FROM market_breadth_daily WHERE market = ? AND basis = ? AND date <= ?
-      ORDER BY date DESC LIMIT ?`, [market, MARKET_BREADTH_BASIS, until ?? '9999-12-31', limit])
+      FROM market_breadth_daily WHERE market = ? AND basis = ?
+      ORDER BY date DESC LIMIT ?`, [market, MARKET_BREADTH_BASIS, limit])
   } catch (error) {
     // 表がまだ無い（過去分を流す前）
     if (error instanceof Error && /no such table/i.test(error.message)) return null
     throw error
   }
+  // 日の窓は過去分が数えた範囲（新しい方から数えた日の数）で先に決め、その中で until より後を外す
+  // （until で先に絞ると、窓の外の古い行が入る。Codex T1〜T3 2 周目の直しの確かめ）
+  if (until) rows = rows.filter((row) => row.date <= until)
   if (rows.length < MARKET_TREND_MIN_POINTS) return null
   const after = await latestBackfill(market)
   if (after?.id !== before.id || after.status !== 'success') return null

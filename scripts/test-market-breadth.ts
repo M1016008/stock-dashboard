@@ -71,6 +71,7 @@ async function main() {
   // 数えた日の数が 2 の成功（範囲を狭めた流し直し）：古い 1 行は出さない
   await execRun(`INSERT INTO batch_runs (job_type, started_at, finished_at, status, total_tickers) VALUES (?, unixepoch(), unixepoch(), 'success', 2)`, [marketBreadthJobType('backfill', 'JP')])
   assert.deepEqual((await loadMarketTrend('JP', null))?.dates, days.slice(1))
+  assert.equal(await loadMarketTrend('JP', '2026-12-28'), null) // 窓（新しい 2 日）の中で 12/28 までは 1 点：窓の外の 12/25 は入れない
   await execRun(`INSERT INTO batch_runs (job_type, started_at, finished_at, status) VALUES (?, unixepoch(), unixepoch(), 'success')`, [marketBreadthJobType('backfill', 'JP')])
   assert.equal(await loadMarketTrend('JP', null), null) // 数えた日の数が無い成功は使わない
   await execRun(`INSERT INTO batch_runs (job_type, started_at, finished_at, status, total_tickers) VALUES (?, unixepoch(), unixepoch(), 'success', 3)`, [marketBreadthJobType('backfill', 'JP')])
