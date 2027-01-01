@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { WatchlistKindsBar, WatchlistTable, formatWatchlistPrice, type WatchlistTableContext } from '@/components/watchlist/WatchlistRows'
+import { WatchlistKindsBar, WatchlistTable, formatWatchlistPrice, watchlistNoteText, type WatchlistTableContext } from '@/components/watchlist/WatchlistRows'
 import { watchlistStatusItems } from '@/lib/server/watchlist-status'
 import type { WatchlistChangesResult, WatchlistSource } from '@/lib/watchlist-changes'
 import {
@@ -228,5 +228,12 @@ assert.match(unknownHtml, /変わったかをまだ読めていない（下の�
 assert.match(unknownHtml, /変わらなかった <span class="font-mono">0<\/span> 銘柄/)
 assert.doesNotMatch(unknownHtml, />予定無し</, "決算の欄に予定無しと出さない（下の注の説明の文は別)")
 assert.doesNotMatch(unknownHtml, /に当たらない/)
+
+// 出さない欄の注記：開発の番号を書かない（オーナー 1/1）
+for (const text of [watchlistNoteText('JP', null), watchlistNoteText('US', '予定が古い')]) {
+  assert.doesNotMatch(text, /#\d|T5|PR|承認/, '注記に開発の番号を書かない')
+}
+assert.equal(watchlistNoteText('JP', null), 'ML の確率は、毎日の記録がたまってから出ます')
+assert.match(watchlistNoteText('US', '予定が古い'), /「条件」と「ML の確率」の欄がありません.*決算まで：—（予定が古い）/)
 
 console.log('watchlist view tests passed')

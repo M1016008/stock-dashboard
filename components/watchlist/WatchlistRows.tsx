@@ -55,6 +55,15 @@ export function watchlistEarningsReason(reason: string | null): string {
   return (reason && EARNINGS_REASONS[reason]) || '確かめられない'
 }
 
+/** 出さない欄の短い説明。開発の番号は書かない（オーナー 1/1） */
+export function watchlistNoteText(market: MarketCode, earningsUnavailable: string | null): string {
+  const parts = market === 'US'
+    ? ['米国株は「条件」と「ML の確率」の欄がありません。「変わった」は 3 種類で数えます']
+    : ['ML の確率は、毎日の記録がたまってから出ます']
+  if (earningsUnavailable) parts.push(`決算まで：—（${earningsUnavailable}）`)
+  return parts.join('。')
+}
+
 /** 米国株の株価：$ と小数 2 桁、$1 未満は小数 3 桁（決まり 2.4）。日本株は今の画面と同じ円の整数。 */
 export function formatWatchlistPrice(value: number | undefined, market: MarketCode): string {
   if (value == null || !Number.isFinite(value)) return '—'

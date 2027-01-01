@@ -9,8 +9,9 @@ import { Download, RefreshCw, Star, Trash2 } from 'lucide-react'
 import { PageTitle } from '@/components/layout/PageTitle'
 import { StockPreviewTrigger } from '@/components/stock-preview/StockPreviewTrigger'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { WatchlistKindsBar, WatchlistTable, watchlistEarningsReason, type WatchlistTableContext } from '@/components/watchlist/WatchlistRows'
+import { WatchlistKindsBar, WatchlistTable, watchlistEarningsReason, watchlistNoteText, type WatchlistTableContext } from '@/components/watchlist/WatchlistRows'
 import { findTicker } from '@/lib/master/tickers'
+import type { MarketCode } from '@/lib/markets'
 import { getUniverseFilterMeta, isTickerInUniverse, parseUniverseFilter, UNIVERSE_FILTER_PARAM } from '@/lib/market-universe'
 import { buildTvWatchlistText, toTvSymbol } from '@/lib/tv-format'
 import { WATCHLIST_CHANGES_MAX_TICKERS, watchlistAreaMarket, type WatchlistArea, type WatchlistChangesResult } from '@/lib/watchlist-changes'
@@ -23,6 +24,10 @@ const QUOTE_BATCH = 6
 
 function Warn({ children }: { children: ReactNode }) {
   return <p className="rounded-[6px] bg-amber-50 px-3 py-1.5 text-[12px] leading-relaxed text-amber-900">{children}</p>
+}
+
+function WatchlistNote({ market, earningsUnavailable }: { market: MarketCode; earningsUnavailable: string | null }) {
+  return <p className="text-[12px] leading-relaxed text-[var(--color-text-tertiary)]" data-watchlist-note>{watchlistNoteText(market, earningsUnavailable)}</p>
 }
 
 export function WatchlistPageClient({ area, band }: { area: WatchlistArea; band: ReactNode }) {
@@ -230,9 +235,8 @@ export function WatchlistPageClient({ area, band }: { area: WatchlistArea; band:
         <>
           {result && <WatchlistKindsBar view={view} total={shown.length} context={context} />}
           {changesFailed && <Warn>変わったかを読めませんでした（株価と前日比だけを出しています）。「今すぐ更新」で読み直せます</Warn>}
-          {market === 'US' && <Warn>米国株では 2 つの欄を出さない：条件（米国株の条件トリガーは毎日の当てはめが無い）・ML の確率（米国株は全銘柄の確率を保存しない）。「変わった」は 3 種類で数える</Warn>}
-          {market === 'JP' && <Warn>ML の確率：— 全銘柄の確率を保存する表がまだ無い（T5a #202・T5b が入ってから出る）。今ある上位 80 の点数は確率ではないので出さない</Warn>}
-          {earningsUnavailable && <Warn>決算まで：— 決算の予定の取り込みを確かめられないため、出さない（{earningsUnavailable}。古い予定を「予定無し」と見せない）</Warn>}
+          {/* 出さない欄の説明は短い灰色の注記（黄色の帯は読めなかった時だけ。オーナー 1/1） */}
+          <WatchlistNote market={market} earningsUnavailable={earningsUnavailable} />
           {registered.length > shown.length && <Warn>登録 {registered.length} 銘柄のうち、先頭の {shown.length} 銘柄だけを出しています</Warn>}
           {result && result.invalid.length > 0 && <Warn>読めない銘柄コード：{result.invalid.join('、')}</Warn>}
           <WatchlistTable view={view} total={shown.length} context={context} />
