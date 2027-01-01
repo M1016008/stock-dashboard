@@ -113,7 +113,7 @@ async function main() {
   const updateLock = readFileSync('lib/server/update-lock.ts', 'utf8')
   assert.match(updateLock, /batch-market-breadth/)
   // 手で流す過去分と日次が互いに待つ（ロックの名前が仲間の表に入っている。Codex T1〜T3 1 周目）
-  for (const list of ['EXCLUSIVE_UPDATE_JOB_TYPES', 'JP_STOCKBOARD_UPDATE_JOB_TYPES']) {
+  for (const list of ['EXCLUSIVE_UPDATE_JOB_TYPES', 'JP_STOCKBOARD_UPDATE_JOB_TYPES', 'US_ISOLATED_UPDATE_JOB_TYPES']) {
     const body = updateLock.slice(updateLock.indexOf(`export const ${list}`), updateLock.indexOf('] as const', updateLock.indexOf(`export const ${list}`)))
     assert.match(body, /'market_breadth'/, list)
   }
