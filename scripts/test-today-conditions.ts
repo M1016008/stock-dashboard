@@ -167,6 +167,18 @@ async function readChecks(): Promise<void> {
   assert.doesNotMatch(renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: zeroAndPending })), /無し/)
   assert.match(renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: { failed: false, conditions: [zeroAndPending.conditions[0]] } })), /無し/)
 
+  // 条件トリガーの表がまだ無い DB でも、保存した条件の数え（重なりを除いた数も）は失敗しない
+  const triggerTables = ['trigger_definitions', 'trigger_evaluations', 'trigger_evaluation_members']
+  for (const table of triggerTables) await execRun(`ALTER TABLE ${table} RENAME TO ${table}_hidden`)
+  try {
+    const savedOnly = await getTodayConditions()
+    assert.equal(savedOnly.failed, false)
+    assert.deepEqual(savedOnly.conditions.map((condition) => condition.kind), ['saved', 'saved', 'saved'])
+    assert.equal(savedOnly.distinctMatched, 9)
+  } finally {
+    for (const table of triggerTables) await execRun(`ALTER TABLE ${table}_hidden RENAME TO ${table}`)
+  }
+
   // 条件の表はあって銘柄・株価の表が欠けた時は、条件を消さずに「読めなかった」
   await execRun('ALTER TABLE ohlcv_daily RENAME TO ohlcv_daily_hidden')
   try {

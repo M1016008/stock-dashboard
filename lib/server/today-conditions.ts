@@ -154,16 +154,23 @@ async function triggerConditions(): Promise<ReadCondition[]> {
 
 type ReadCondition = { evaluationId: string | null; condition: TodayCondition }
 
-// 当てはまった条件の銘柄を、重なりを除いて数える（保存した条件は NEW と STAY、条件トリガーは全部。1 回の問い合わせ）
+// 当てはまった条件の銘柄を、重なりを除いて数える（保存した条件は NEW と STAY、条件トリガーは全部。1 回の問い合わせ）。
+// 当てはまった条件のある種類の表だけを読む（片方の種類の表が無いときに、もう片方の数えを失敗させない）
 async function distinctMatched(saved: ReadCondition[], triggers: ReadCondition[]): Promise<number> {
-  const ids = (items: ReadCondition[]) => JSON.stringify(items.flatMap((item) => (item.evaluationId ? [item.evaluationId] : [])))
-  const [row] = await execAll<{ n: number }>(
-    `SELECT COUNT(*) AS n FROM (
-       SELECT ticker FROM saved_screening_evaluation_members
-        WHERE evaluation_id IN (SELECT value FROM json_each(?)) AND status IN ('NEW', 'STAY')
-       UNION
-       SELECT ticker FROM trigger_evaluation_members WHERE evaluation_id IN (SELECT value FROM json_each(?)))`,
-    [ids(saved), ids(triggers)])
+  const ids = (items: ReadCondition[]) => items.flatMap((item) => (item.evaluationId ? [item.evaluationId] : []))
+  const parts: string[] = []
+  const args: string[] = []
+  if (ids(saved).length > 0) {
+    parts.push(`SELECT ticker FROM saved_screening_evaluation_members
+      WHERE evaluation_id IN (SELECT value FROM json_each(?)) AND status IN ('NEW', 'STAY')`)
+    args.push(JSON.stringify(ids(saved)))
+  }
+  if (ids(triggers).length > 0) {
+    parts.push('SELECT ticker FROM trigger_evaluation_members WHERE evaluation_id IN (SELECT value FROM json_each(?))')
+    args.push(JSON.stringify(ids(triggers)))
+  }
+  if (parts.length === 0) return 0
+  const [row] = await execAll<{ n: number }>(`SELECT COUNT(*) AS n FROM (${parts.join(' UNION ')})`, args)
   return Number(row?.n ?? 0)
 }
 
@@ -177,11 +184,10 @@ export async function getTodayConditions(): Promise<TodayConditions> {
       tables.has('saved_screening_definitions') ? savedConditions() : [],
       tables.has('trigger_definitions') ? triggerConditions() : [],
     ])
-    const matched = [...saved, ...triggers].some((item) => item.evaluationId)
     return {
       conditions: [...saved, ...triggers].map((item) => item.condition),
       failed: false,
-      distinctMatched: matched ? await distinctMatched(saved, triggers) : 0,
+      distinctMatched: await distinctMatched(saved, triggers),
     }
   } catch (error) {
     console.error('[today] conditions read failed', error)
