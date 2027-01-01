@@ -43,12 +43,17 @@ export function marketHeroAxisRows(axes: readonly MarketHeroStageAxis[]): Market
   })
 }
 
-/** 6 桁の並びから、6 本の線ごとのステージ 1〜6 の数。形の悪い並び（null・6 字でない・1〜6 以外）は数えない */
-export function countStagesByAxis(codes: readonly (string | null)[]): number[][] {
+/**
+ * 6 本の線ごとのステージ 1〜6 の数。線ごとに数える（ある線が決まらない銘柄も、ほかの線では数える。
+ * 6 ステージの分布の作り方 lib/stage-distribution.ts の add と同じ。Codex M3〜M6 1 周目）。1〜6 以外・null は数えない
+ */
+export function countStagesByAxis(rows: readonly (readonly (number | null)[])[]): number[][] {
   const result = MARKET_HERO_AXES.map(() => [0, 0, 0, 0, 0, 0])
-  for (const code of codes) {
-    if (!code || !/^[1-6]{6}$/.test(code)) continue
-    for (let index = 0; index < 6; index += 1) result[index][Number(code[index]) - 1] += 1
+  for (const stages of rows) {
+    for (let index = 0; index < 6; index += 1) {
+      const stage = stages[index]
+      if (stage != null && Number.isInteger(stage) && stage >= 1 && stage <= 6) result[index][stage - 1] += 1
+    }
   }
   return result
 }
