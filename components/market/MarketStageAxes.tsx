@@ -10,7 +10,7 @@ import { formatTodayDate } from '@/lib/today-status'
 import { cn } from '@/lib/util/cn'
 
 const MUTED = 'text-[11px] text-[var(--color-text-tertiary)]'
-const CELL = 'px-2 py-1 text-right tabular-nums'
+const CELL = 'px-1.5 py-1 text-right tabular-nums whitespace-nowrap sm:px-2'
 
 function pointClass(value: number | null): string {
   if (value == null || formatPoint(value) === '0.0pt') return 'text-[var(--color-text-secondary)]'
@@ -58,20 +58,20 @@ export function MarketStageAxes({ snapshot }: { snapshot: Extract<StageDistribut
         割合の分母はステージが決まった銘柄{daily ? `（日足A ${formatCount(daily.stages.reduce((sum, value) => sum + value, 0))} 銘柄、除いた銘柄 ${formatCount(daily.excluded)}：ETF・REIT など）` : ''}。
       </p>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[420px] border-collapse text-[13px]">
+        <table className="w-full border-collapse text-[12.5px] sm:text-[13px]">
           <thead>
             <tr className="border-b border-[var(--color-border-default)] text-[11.5px] text-[var(--color-text-secondary)]">
-              <th scope="col" className="px-2 py-1 text-left font-normal">線</th>
-              <th scope="col" className="px-2 py-1 text-right font-normal">上昇（1）</th>
-              <th scope="col" className="px-2 py-1 text-right font-normal">下降（4）</th>
-              <th scope="col" className="px-2 py-1 text-right font-normal">差</th>
-              <th scope="col" className="px-2 py-1 text-right font-normal">差の前週比</th>
+              <th scope="col" className="px-1.5 py-1 text-left font-normal leading-tight sm:px-2">線</th>
+              <th scope="col" className="px-1.5 py-1 text-right font-normal leading-tight sm:px-2">上昇（1）</th>
+              <th scope="col" className="px-1.5 py-1 text-right font-normal leading-tight sm:px-2">下降（4）</th>
+              <th scope="col" className="px-1.5 py-1 text-right font-normal leading-tight sm:px-2">差</th>
+              <th scope="col" className="px-1.5 py-1 text-right font-normal leading-tight sm:px-2">差の前週比</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.axis} className="border-b border-[var(--color-border-subtle)]" data-market-axis={row.axis}>
-                <th scope="row" className="px-2 py-1 text-left font-normal text-[var(--color-text-primary)]">{row.label}</th>
+                <th scope="row" className="whitespace-nowrap px-1.5 py-1 text-left font-normal text-[var(--color-text-primary)] sm:px-2">{row.label}</th>
                 <td className={CELL}>{formatShare(row.up)}</td>
                 <td className={CELL}>{formatShare(row.down)}</td>
                 <td className={cn(CELL, pointClass(row.spread))}>{formatPoint(row.spread)}</td>

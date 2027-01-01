@@ -105,10 +105,8 @@ export function stageDistributionUnavailableText(
 export const MARKET_PENDING = {
   nikkei: '公式データの取り込み待ち',
   jpIndices: '指数の推移は準備中',
-  jpTodayCounts: '今日の数は準備中',
   jpStageTrend: '推移の図は準備中',
   industries: '業種ごとの強弱は準備中',
-  breadthToday: '今日の値は準備中',
   breadthTrend: '推移には毎日の記録が要る。記録はまだ無い',
   usStageTrend: '米国株の推移には毎日の記録が要る。記録はまだ無い',
   usIndustries: '米国株の業種の分け方を決めてから出す',
