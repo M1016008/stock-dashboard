@@ -212,6 +212,17 @@ export function marketComparisonDates(
   return { previousDate, weekDate: pick(offsets.week), baseDate: pick(offsets.base), missingPreviousDate: previousDate ? null : expected[1] }
 }
 
+/**
+ * 前の日と比べられないときの理由。previousReason：前の営業日が丸ごと無い。
+ * breadthReason：それに加え、前の営業日の行はあるが終値が 1 つも比べられない（0 件と区別する。Codex 前の営業日の直しの確かめ）
+ */
+export function marketCompareReasons(body: Pick<MarketTodayBody, 'previousDate' | 'missingPreviousDate' | 'breadth'>): { previousReason: string | null; breadthReason: string | null } {
+  const previousReason = body.previousDate ? null : previousMissingText(body.missingPreviousDate)
+  const compared = body.breadth.advances + body.breadth.declines + body.breadth.unchanged
+  const breadthReason = previousReason ?? (compared === 0 ? `前の営業日（${formatTodayDate(body.previousDate!)}）の終値が無い` : null)
+  return { previousReason, breadthReason }
+}
+
 /** 前の日の値が無いときの理由の文 */
 export function previousMissingText(missingPreviousDate: string | null | undefined): string {
   return missingPreviousDate ? `前の営業日（${formatTodayDate(missingPreviousDate)}）の値が無い` : '前の日の値が無い'
