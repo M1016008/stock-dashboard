@@ -69,6 +69,16 @@ const heroData: MarketHeroData = {
   universeNote: '数えた 1,000 銘柄',
 }
 const heroHtml = html(createElement(MarketHero, { data: heroData }))
+// 比べられない所は「—」と理由（オーナー 1/1、Codex 前の営業日の直しの確かめ）
+{
+  const reason = '前の営業日（12/29（火））の値が無い'
+  const noCompare = html(createElement(MarketHero, { data: { ...heroData, breadth: null, previousReason: reason, breadthReason: reason, weekDate: null, baseDate: null } }))
+  assert.match(noCompare, /— 前の営業日（12\/29（火））の値が無い/)
+  assert.match(noCompare, /右の前の日からの差は「—」：前の営業日（12\/29（火））の値が無い/)
+  assert.match(noCompare, /縦の印は無い：21 営業日前の値が無い/)
+  assert.match(noCompare, /前週の増減は「—」：5 営業日前の値が無い/)
+  assert.match(noCompare, /前週の値は「—」：5 営業日前の値が無い/)
+}
 // 暦を渡すと、前の営業日の点とだけ比べる（12/29 火の前は 12/28 月。12/26 の点とは比べない）
 const gapTile = marketIndexTile('0000', 'TOPIX', [{ date: '2026-12-29', close: 2750 }, { date: '2026-12-26', close: 2500 }], getPreviousJpTradingDate)
 assert.equal(gapTile.changePercent, null)
@@ -144,7 +154,7 @@ assert.equal(parseMarketFloor('US', 'abc').min, 5e7)
 assert.equal(parseMarketFloor('JP', '500000000').min, 5e8)
 assert.equal(marketHref('JP', 1e9), '/market')
 assert.equal(marketHref('US', 1e7), '/market?area=us&floor=10000000')
-const usBody = { previousDate: '2026-12-26', date: '2026-12-29', moverPool: pool } as unknown as MarketTodayBody
+const usBody = { previousDate: '2026-12-28', missingPreviousDate: null, date: '2026-12-29', moverPool: pool, breadth: { advances: 5, declines: 4, unchanged: 0, unobserved: 0 } } as unknown as MarketTodayBody
 const moversHtml = html(createElement(MarketMovers, { body: usBody, area: 'US', floor: parseMarketFloor('US', undefined) }))
 assert.equal((moversHtml.match(/data-market-mover=/g) ?? []).length, 7)
 assert.match(moversHtml, /\/us\/stock\/ZZZ/)
@@ -158,6 +168,9 @@ const jpMoversHtml = html(createElement(MarketMovers, { body: usBody, area: 'JP'
 assert.match(jpMoversHtml, /href="\/stock\/FFF"/) // 日本株はリンク先が /stock
 assert.match(jpMoversHtml, /下限を満たす 5 銘柄から/) // 10 億円以上は平均 9e9 の EEE〜III の 5 つ（EEE は変わらずで上位には入らない）
 assert.match(html(createElement(MarketMovers, { body: { ...usBody, previousDate: null }, area: 'US', floor: parseMarketFloor('US', undefined) })), /前の日の値が無い/)
+// 前の営業日の行はあるが終値が 1 つも比べられない：「0 銘柄から」でなく理由
+assert.match(html(createElement(MarketMovers, { body: { ...usBody, breadth: { advances: 0, declines: 0, unchanged: 0, unobserved: 5 }, moverPool: [] }, area: 'US', floor: parseMarketFloor('US', undefined) })), /の終値が無い/)
+assert.match(html(createElement(MarketMovers, { body: { ...usBody, previousDate: null, missingPreviousDate: '2026-12-30' }, area: 'US', floor: parseMarketFloor('US', undefined) })), /前の営業日（12\/30（水））の値が無い/)
 assert.match(html(createElement(MarketMovers, { body: { ...usBody, moverPool: [] }, area: 'US', floor: parseMarketFloor('US', undefined) })), /下限を満たして値上がりした銘柄が無い/)
 
 // /market はスクリーナー（作り直しのある API）を呼ばない（オーナー 1/1）

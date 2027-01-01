@@ -8,7 +8,7 @@ import { MarketPending } from '@/components/market/MarketSection'
 import { formatCount } from '@/components/today/today-format'
 import { StageCode } from '@/components/ui/StageCode'
 import { marketHref, type MarketArea } from '@/lib/market-page'
-import { marketMovers, previousMissingText, turnoverRatio, type MarketTodayBody, type MarketTodayMover } from '@/lib/market-today'
+import { marketCompareReasons, marketMovers, turnoverRatio, type MarketTodayBody, type MarketTodayMover } from '@/lib/market-today'
 import { changeToneClass, formatChangePct, NO_VALUE } from '@/lib/table-format'
 import { formatTodayDate } from '@/lib/today-status'
 import { formatTurnover } from '@/lib/turnover-bands'
@@ -77,7 +77,9 @@ function FloorSteps({ area, floor }: { area: MarketArea; floor: TurnoverFloor })
 }
 
 export function MarketMovers({ body, area, floor }: { body: MarketTodayBody; area: MarketArea; floor: TurnoverFloor }) {
-  if (body.previousDate == null) return <MarketPending label="値上がり率・値下がり率の上位" reason={previousMissingText(body.missingPreviousDate)} />
+  // 前の営業日が無い・前の営業日の終値が 1 つも比べられない日は、0 件でなく理由を出す（Codex 前の営業日の直しの確かめ）
+  const { breadthReason } = marketCompareReasons(body)
+  if (body.previousDate == null || breadthReason) return <MarketPending label="値上がり率・値下がり率の上位" reason={breadthReason ?? '前の日の値が無い'} />
   const movers = marketMovers(body.moverPool, floor.min)
   return (
     <div className="flex flex-col gap-2" data-market-today="movers">

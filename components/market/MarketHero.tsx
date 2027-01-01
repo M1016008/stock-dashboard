@@ -10,7 +10,6 @@ import { formatCount } from '@/components/today/today-format'
 import { STAGE_LABELS } from '@/lib/hex-stage'
 import { marketHeroAxisRows, sparklinePath, type MarketHeroMaShare, type MarketHeroStageAxis, type MarketIndexTile, type MarketPendingItem } from '@/lib/market-hero'
 import { formatPoint, formatShare } from '@/lib/market-page'
-import { previousMissingText } from '@/lib/market-today'
 import { changeToneClass, formatChangePct, formatPrice } from '@/lib/table-format'
 import { formatTodayDate } from '@/lib/today-status'
 import { cn } from '@/lib/util/cn'
@@ -31,8 +30,10 @@ export type MarketHeroData = {
   weekDate: string | null
   aboveMa: MarketHeroMaRow[] | null
   baseDate: string | null
-  /** 前の営業日の値が無いとき、その日（「前の営業日（…）の値が無い」） */
-  missingPreviousDate?: string | null
+  /** 前の日と比べられないときの理由（「前の営業日（…）の値が無い」）。比べられるなら null */
+  previousReason?: string | null
+  /** 値上がり・値下がりを出せないときの理由（前の営業日の終値が無いときも） */
+  breadthReason?: string | null
   /** 数えた銘柄と、その説明（「除いた 120：ETF・REIT など」） */
   universeNote: string
 }
@@ -111,7 +112,7 @@ function BreadthBar({ breadth }: { breadth: NonNullable<MarketHeroData['breadth'
 }
 
 /** 線より上の割合の横棒。細い縦の印は 21 営業日前の割合 */
-function AboveMaBars({ rows, baseDate }: { rows: MarketHeroMaRow[]; baseDate: string | null }) {
+function AboveMaBars({ rows, baseDate, previousReason }: { rows: MarketHeroMaRow[]; baseDate: string | null; previousReason: string | null }) {
   return (
     <div className="flex flex-col gap-1.5" data-market-hero="above-ma">
       {rows.map((row) => {
@@ -131,7 +132,9 @@ function AboveMaBars({ rows, baseDate }: { rows: MarketHeroMaRow[]; baseDate: st
         )
       })}
       <span className={MUTED}>
-        右は前の日から。縦の印は 21 営業日前（{baseDate ? formatTodayDate(baseDate) : '—'}）の割合
+        {/* 比べられない所は「—」と理由（オーナー 1/1） */}
+        {previousReason ? `右の前の日からの差は「—」：${previousReason}` : '右は前の日から'}。
+        {baseDate ? `縦の印は 21 営業日前（${formatTodayDate(baseDate)}）の割合` : '縦の印は無い：21 営業日前の値が無い'}
       </span>
     </div>
   )
@@ -225,15 +228,15 @@ export function MarketHero({ data }: { data: MarketHeroData }) {
           name="advances"
           label="値上がりの割合"
           value={data.breadth && decided > 0 ? formatShare(data.breadth.advances / decided) : '—'}
-          sub={data.breadth ? `値上がり ${formatCount(data.breadth.advances)}・値下がり ${formatCount(data.breadth.declines)}` : previousMissingText(data.missingPreviousDate)}
+          sub={data.breadth ? `値上がり ${formatCount(data.breadth.advances)}・値下がり ${formatCount(data.breadth.declines)}` : (data.breadthReason ?? '前の日の値が無い')}
         />
         <Fact
           name="ma25"
           label="25 日線より上"
           value={formatShare(ma25?.today)}
-          sub={<span className={toneClass(diff(ma25?.today ?? null, ma25?.previousDay ?? null))}>前の日から {formatPoint(diff(ma25?.today ?? null, ma25?.previousDay ?? null))}</span>}
+          sub={data.previousReason ? data.previousReason : <span className={toneClass(diff(ma25?.today ?? null, ma25?.previousDay ?? null))}>前の日から {formatPoint(diff(ma25?.today ?? null, ma25?.previousDay ?? null))}</span>}
         />
-        <Fact name="spread" label="上昇−下降（日足A）" value={formatPoint(dailyRow?.spread)} sub={`前週から ${formatPoint(dailyRow?.spreadWeekChange)}`} />
+        <Fact name="spread" label="上昇−下降（日足A）" value={formatPoint(dailyRow?.spread)} sub={data.weekDate ? `前週から ${formatPoint(dailyRow?.spreadWeekChange)}` : '前週の値は「—」：5 営業日前の値が無い'} />
         <Fact
           name="highs-lows"
           label="52 週の新高値・新安値"
@@ -245,11 +248,11 @@ export function MarketHero({ data }: { data: MarketHeroData }) {
         <div className="flex min-w-0 flex-col gap-3">
           <div className={PANEL}>
             <h3 className={PANEL_TITLE}>① 値上がり・値下がり</h3>
-            {data.breadth ? <BreadthBar breadth={data.breadth} /> : <span className={MUTED}>— {previousMissingText(data.missingPreviousDate)}</span>}
+            {data.breadth ? <BreadthBar breadth={data.breadth} /> : <span className={MUTED}>— {data.breadthReason ?? '前の日の値が無い'}</span>}
           </div>
           <div className={cn(PANEL, 'flex-1')}>
             <h3 className={PANEL_TITLE}>③ 終値が移動平均線より上の割合</h3>
-            {data.aboveMa ? <AboveMaBars rows={data.aboveMa} baseDate={data.baseDate} /> : <span className={MUTED}>— 値が無い</span>}
+            {data.aboveMa ? <AboveMaBars rows={data.aboveMa} baseDate={data.baseDate} previousReason={data.previousReason ?? null} /> : <span className={MUTED}>— 値が無い</span>}
           </div>
         </div>
         <div className={PANEL}>
@@ -259,7 +262,7 @@ export function MarketHero({ data }: { data: MarketHeroData }) {
               <MarketStageBand stages={daily.today} label="日足A" legend={false} />
               <StageTable axis={daily} />
               {data.stageAxes && <AxisSpreadBars axes={data.stageAxes} />}
-              <span className={MUTED}>前週は {data.weekDate ? formatTodayDate(data.weekDate) : '—'}（5 営業日前）と比べる</span>
+              <span className={MUTED}>{data.weekDate ? `前週は ${formatTodayDate(data.weekDate)}（5 営業日前）と比べる` : '前週の増減は「—」：5 営業日前の値が無い'}</span>
             </>
           ) : (
             <span className={MUTED}>— ステージが決まった銘柄が無い</span>
