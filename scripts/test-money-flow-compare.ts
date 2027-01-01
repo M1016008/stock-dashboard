@@ -165,6 +165,12 @@ assert.match(same.summary, /差が一番大きいのは「/)
   assert.ok(near)
   assert.equal(compareView(side(base.current, 'A社'), side(base.prior!, 'B社'), 'pl', far)!.summary.includes('差が一番大きい'), false)
 }
+// 2b Each diagram is drawn on its own report's base, not on the restated year's sales (seen in the 1/1 images: 93.8%).
+{
+  const screen = fs.readFileSync(path.join(process.cwd(), 'components/stock/money-flow/MoneyFlowCompare.tsx'), 'utf8')
+  assert.match(screen, /base=\{diagramBase\(of\.flow\.current, statement\)\}/)
+  assert.doesNotMatch(screen, /diagramBase\(one\.flow/)
+}
 // 4 The other company's answer counts only for the same as-of date.
 {
   const loaded = { ticker: '7203', asOf: '2026-06-30', model: null, error: false }

@@ -116,6 +116,7 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
 
           <div className="grid gap-4 lg:grid-cols-2">
             {[{ one: a, of: period, ink: INK.a }, { one: b, of: bPeriod, ink: INK.b }].map(({ one, of, ink }) => {
+              // The diagram is its own report's: its base (100%) and standard too, not this report's restated year.
               const diagram = of.diagrams?.[statement] ?? null
               const problem = diagramProblem(diagram, of.check)
               return (
@@ -123,9 +124,9 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
                   <h4 className="flex items-center gap-1.5 text-[13px] font-bold text-[var(--color-text-primary)]">
                     <i className="inline-block h-2.5 w-2.5" style={{ background: ink }} aria-hidden="true" />{one.label}
                   </h4>
-                  <p className="text-[11px] text-[var(--color-text-tertiary)]">{one.flow?.standard === 'ifrs' ? 'IFRS' : '日本基準'}・{statement === 'bs' ? '総資産' : '売上高'}を 100% とした割合</p>
+                  <p className="text-[11px] text-[var(--color-text-tertiary)]">{of.flow.current?.standard === 'ifrs' ? 'IFRS' : '日本基準'}・{statement === 'bs' ? '総資産' : '売上高'}を 100% とした割合</p>
                   {problem || !diagram?.ok ? <UnavailableNote>{problem}</UnavailableNote>
-                    : <MoneyFlowSankey diagram={diagram} title={one.label} base={diagramBase(one.flow, statement)} selected={null} onSelect={() => {}} />}
+                    : <MoneyFlowSankey diagram={diagram} title={one.label} base={diagramBase(of.flow.current, statement)} selected={null} onSelect={() => {}} />}
                 </section>
               )
             })}
