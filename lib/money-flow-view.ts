@@ -69,6 +69,9 @@ export function labelWidth(lines: readonly string[], font: number = MONEY_FLOW_L
  * bands never darken where they cross). A rest, a shortfall and a deduction are hatched in a meaning's color. Never the
  * stock prices' red and blue; names and signs say the same, for those who cannot tell the colors apart.
  */
+/** The width a diagram is laid out at: the box's, or the one before while the box is not shown (0 wide). */
+export const drawnWidth = (measured: number, previous: number): number => (measured > 0 ? Math.floor(measured) : previous)
+
 export const MONEY_FLOW_LOOK = {
   color: { asset: '#475A73', cost: '#C08457', nonop: '#C9A227', profit: '#0F8A7E', side: '#7FBDB4' },
   band: { asset: '#C8CED5', cost: '#ECDACD', nonop: '#EFE3BE', profit: '#B7DCD8', side: '#D9EBE9' },

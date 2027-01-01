@@ -27,6 +27,9 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
   const [statement, setStatement] = useState<ScreenStatement>('pl')
   const value = choosable.some((target) => target.value === chosen) ? chosen : choosable[0]?.value ?? null
   const other = value?.startsWith('c:') ? value.slice(2) : null
+  // On a phone the comparison comes first and the two diagrams open with a button (owner 1/1: at 304px two narrow
+  // diagrams cannot be read); from lg both are side by side as before.
+  const [diagramsOpen, setDiagramsOpen] = useState(false)
   const [loaded, setLoaded] = useState<{ ticker: string; asOf: string | null; model: MoneyFlowReadModel | null; error: boolean } | null>(null)
 
   // Another company's answer, read only when it is chosen.
@@ -86,7 +89,7 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
     <div className="space-y-3 px-4 py-3 sm:px-5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <label className="flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--color-text-secondary)]">
-          比べる相手
+          <span className="shrink-0 whitespace-nowrap">比べる相手</span>
           <select className="min-w-0 max-w-[260px] border border-[var(--color-border-default)] bg-white px-2 py-1 text-[12px] text-[var(--color-text-primary)]"
             value={value ?? ''} onChange={(event) => setChosen(event.target.value)}>
             {groups.filter(([, list]) => list.length > 0).map(([title, list]) => (
@@ -115,7 +118,13 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
           {view.comparison.reason && <p className="text-[12px] text-[var(--color-text-secondary)]">{view.comparison.reason}</p>}
           <p className="text-[13px] text-[var(--color-text-primary)]">{view.summary}</p>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="flex flex-col gap-4">
+          <div className="order-2 lg:order-1">
+          <button type="button" aria-expanded={diagramsOpen} onClick={() => setDiagramsOpen(!diagramsOpen)}
+            className="border border-[var(--color-border-default)] px-2 py-1 text-[12px] text-[var(--color-text-primary)] lg:hidden">
+            {diagramsOpen ? '図を閉じる' : '図を見る（2 つの図）'}
+          </button>
+          <div className={`${diagramsOpen ? 'mt-3 grid' : 'hidden'} gap-4 lg:mt-0 lg:grid lg:grid-cols-2`}>
             {[{ one: a, of: period, ink: INK.a }, { one: b, of: bPeriod, ink: INK.b }].map(({ one, of, ink }) => {
               // The diagram is its own report's: its base (100%) and standard too, not this report's restated year.
               const diagram = of.diagrams?.[statement] ?? null
@@ -132,10 +141,12 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
               )
             })}
           </div>
+          </div>
 
-          <div className="grid gap-5 lg:grid-cols-2">
-            <Bars title={view.rowsTitle} note={`割合（%）。左が ${a.label}、右が ${b.label}`} rows={view.rows.map((row) => ({ ...row, label: row.other ? `${row.label}（その他を含む）` : row.label }))} />
+          <div className="order-1 grid gap-5 lg:order-2 lg:grid-cols-2">
+            <Bars title={view.rowsTitle} note={`割合（%）。左が ${a.label}、右が ${b.label}。差は表示した値どうしの差`} rows={view.rows.map((row) => ({ ...row, label: row.other ? `${row.label}（その他を含む）` : row.label }))} />
             <Bars title="主な指標の差" note={policy.noTurnover ?? '規模が違っても比べられる指標だけ。棒は行ごとに長さをそろえる'} rows={view.indicators} perRow />
+          </div>
           </div>
         </>
       )}

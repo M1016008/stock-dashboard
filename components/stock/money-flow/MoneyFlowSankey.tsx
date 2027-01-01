@@ -3,7 +3,7 @@
 import { useId, useLayoutEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { layoutNamed, type Box, type DrawnDiagram, type PlacedNode } from '@/lib/money-flow-layout'
 import {
-  bandLook, formatYen, labelLines, MONEY_FLOW_LOOK, nameWidth, nodeLooks, screenOrder, type AmountFormat, type FlowMeaning, type NodeLook,
+  bandLook, drawnWidth, formatYen, labelLines, MONEY_FLOW_LOOK, nameWidth, nodeLooks, screenOrder, type AmountFormat, type FlowMeaning, type NodeLook,
 } from '@/lib/money-flow-view'
 
 // Every color and size comes from MONEY_FLOW_LOOK (lib/money-flow-view.ts, ⑤'s finishing mock), the one place to change them.
@@ -30,9 +30,11 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
   const [boxWidth, setBoxWidth] = useState<number>(minWidth ?? 860)
   useLayoutEffect(() => {
     if (!box) return
-    setBoxWidth(Math.floor(box.clientWidth))
+    // A box not shown (width 0) keeps the width it had: laid out at 0 the bars fall outside (1/1 390 shots: blank).
+    const take = () => setBoxWidth((previous) => drawnWidth(box.clientWidth, previous))
+    take()
     if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => setBoxWidth(Math.floor(box.clientWidth)))
+    const observer = new ResizeObserver(take)
     observer.observe(box)
     return () => observer.disconnect()
   }, [box])

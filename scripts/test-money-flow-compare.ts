@@ -11,6 +11,7 @@ import type { StatementCheckResult } from '@/lib/money-flow-statement-check'
 import { answerFor, compareTargets, comparePolicy, compareView, differenceText, monthsApart, nearestPeriod, restated, valueText, type Side } from '@/lib/money-flow-compare'
 import { COMPARE_ROWS } from '@/lib/money-flow-compare-flows'
 import { periodMonths, type TablePeriod } from '@/lib/money-flow-tables'
+import { drawnWidth } from '@/lib/money-flow-view'
 
 type Row = {
   docID: string
@@ -135,7 +136,9 @@ assert.match(same.summary, /差が一番大きいのは「/)
 {
   const stopped = compareView(side(ifrs, '今期'), side(base.prior!, '前期'), 'pl', across)!
   assert.ok(across.stop)
-  assert.deepEqual(stopped.rows.map((row) => row.key), COMPARE_ROWS.pl)
+  // The fixed order, less the rows empty on both sides (owner 1/1).
+  const kept = new Set(stopped.comparison.rows.filter((row) => row.a != null || row.b != null).map((row) => row.key))
+  assert.deepEqual(stopped.rows.map((row) => row.key), COMPARE_ROWS.pl.filter((key) => kept.has(key)))
   assert.equal(stopped.rowsTitle, '項目（決まった順）')
   assert.ok(stopped.rows.every((row) => row.difference === '—'))
   assert.equal(compareView(side(base.current, 'a'), side(base.prior!, 'b'), 'pl', comparePolicy(side(base.current, 'a'), side(base.prior!, 'b'), true))!.rowsTitle, '差が大きい項目（多い順）')
@@ -188,6 +191,39 @@ assert.match(same.summary, /差が一番大きいのは「/)
   assert.equal(answerFor(loaded, '7203', null), null)
   assert.equal(answerFor(loaded, '6758', '2026-06-30'), null)
 }
+
+// 5 Owner 1/1 (the 390 shots). The difference is of the values as shown: 3.46% and 1.54% are written 3.5% / 1.5%,
+// so +2.0pt (it was +1.9pt from the unrounded values).
+assert.equal(differenceText(3.46, 1.54, '%'), '+2.0pt')
+assert.equal(differenceText(1.54, 3.46, '%'), '−2.0pt')
+assert.equal(differenceText(0.324, 0.676, '回'), '−0.36回')
+// Rows with 「—」 on both sides are left out; one side's value keeps the row. Compared, the differences as shown go
+// from the largest down.
+{
+  let bothEmpty = 0
+  let oneSide = 0
+  for (const { current, prior } of all.filter((one) => one.prior)) {
+    const policy = comparePolicy(side(current, 'a'), side(prior!, 'b'), true)
+    const view = compareView(side(current, 'a'), side(prior!, 'b'), 'pl', policy)
+    if (!view) continue
+    bothEmpty += view.comparison.rows.filter((row) => row.a == null && row.b == null).length
+    assert.ok(view.rows.every((row) => row.aValue != null || row.bValue != null), current.periodEnd)
+    assert.ok(view.indicators.every((row) => row.aValue != null || row.bValue != null), current.periodEnd)
+    oneSide += view.rows.filter((row) => (row.aValue == null) !== (row.bValue == null)).length
+    if (policy.stop) continue
+    const shown = view.rows.filter((row) => row.difference !== '—').map((row) => Math.abs(Number(row.difference.replace('−', '-').replace('pt', ''))))
+    shown.slice(1).forEach((size, index) => assert.ok(size <= shown[index], `${current.periodEnd} ${shown.join(',')}`))
+  }
+  assert.ok(bothEmpty > 0, 'the fixtures have rows empty on both sides')
+  const rivalView = compareView(side(ifrs, 'A社'), side(rival, 'B社'), 'pl', two)!
+  oneSide += rivalView.rows.filter((row) => (row.aValue == null) !== (row.bValue == null)).length
+  assert.ok(oneSide > 0, 'a row with one side only is kept')
+}
+// 6 A diagram's box not shown (0 wide) keeps the width before: laid out at 0 every bar fell outside the picture
+// (1/1 390 shots of 1002: both diagrams blank, every name in the list without a number).
+assert.equal(drawnWidth(0, 860), 860)
+assert.equal(drawnWidth(0, 304), 304)
+assert.equal(drawnWidth(304.6, 860), 304)
 
 // The compare screen runs in the browser: following the value imports (not `import type`) from the component,
 // no file may read a node: module (1/1: money-flow-diagrams reached node:crypto and the stock page did not build).

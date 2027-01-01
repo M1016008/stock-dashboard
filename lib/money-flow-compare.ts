@@ -101,12 +101,17 @@ const scope = (side: Side) => (side.scope === 'standalone' ? '単体' : '連結'
 
 const TURNOVER = new Set(['asset_turnover', 'cash_conversion_days'])
 
-/** A difference as written: 「+1.2pt」「−0.05回」「+3日」, or 「—」 when not given. */
+const digitsOf = (unit: '%' | '回' | '日' | 'pt') => (unit === '回' ? 2 : unit === '日' ? 0 : 1)
+/** The difference of the two values as shown (3.5% and 1.5% give 2.0pt, not 1.9 from 3.46 and 1.54: owner 1/1). */
+const shownDifference = (a: number, b: number, digits: number) => Number(a.toFixed(digits)) - Number(b.toFixed(digits))
+
+/** A difference as written: 「+1.2pt」「−0.05回」「+3日」, or 「—」 when not given. From the values as shown. */
 export function differenceText(a: number | null, b: number | null, unit: '%' | '回' | '日' | 'pt'): string {
   if (a == null || b == null) return '—'
-  const digits = unit === '回' ? 2 : unit === '日' ? 0 : 1
-  const text = Math.abs(a - b).toFixed(digits)
-  const sign = Number(text) === 0 ? '' : a > b ? '+' : '−'
+  const digits = digitsOf(unit)
+  const difference = shownDifference(a, b, digits)
+  const text = Math.abs(difference).toFixed(digits)
+  const sign = Number(text) === 0 ? '' : difference > 0 ? '+' : '−'
   return `${sign}${text}${unit === '%' ? 'pt' : unit}`
 }
 
@@ -134,17 +139,20 @@ export function compareView(a: Side, b: Side, statement: 'pl' | 'cf' | 'bs', pol
   const given = (key: string) => !policy.stop && !(policy.noTurnover && TURNOVER.has(key))
   // Not compared: the fixed order, so the order does not tell the differences (Codex CMP-r1).
   const order = COMPARE_ROWS[statement] as string[]
-  const listed = policy.stop ? [...comparison.rows].sort((p, q) => order.indexOf(p.key) - order.indexOf(q.key)) : comparison.rows
+  // Rows with no value on either side are left out (owner 1/1); compared, by the difference as shown (stable).
+  const size = (row: FlowComparison['rows'][number]) => (row.a != null && row.b != null ? Math.abs(shownDifference(row.a, row.b, 1)) : -1)
+  const valued = comparison.rows.filter((row) => row.a != null || row.b != null)
+  const listed = policy.stop ? valued.sort((p, q) => order.indexOf(p.key) - order.indexOf(q.key)) : valued.sort((p, q) => size(q) - size(p))
   const rows = listed.map((row) => ({
     key: row.key, label: itemName(row.key, a.flow!.standard), a: valueText(row.a, '%'), b: valueText(row.b, '%'),
     difference: policy.stop ? '—' : differenceText(row.a, row.b, '%'), aValue: row.a, bValue: row.b, other: row.includesOther.a || row.includesOther.b,
   }))
-  const indicators = comparison.indicators.map((one) => ({
+  const indicators = comparison.indicators.filter((one) => one.a != null || one.b != null).map((one) => ({
     key: one.key, label: one.label, a: valueText(one.a, one.unit), b: valueText(one.b, one.unit),
     difference: given(one.key) ? differenceText(one.a, one.b, one.unit) : '—', aValue: one.a, bValue: one.b,
   }))
-  const margin = indicators.find((one) => one.key === 'operating_margin')!
-  const parts = [margin.aValue != null && margin.bValue != null ? `営業利益率は ${margin.a} 対 ${margin.b}（${a.label} 対 ${b.label}）` : null]
+  const margin = indicators.find((one) => one.key === 'operating_margin')
+  const parts = [margin && margin.aValue != null && margin.bValue != null ? `営業利益率は ${margin.a} 対 ${margin.b}（${a.label} 対 ${b.label}）` : null]
   const big = rows.find((row) => row.aValue != null && row.bValue != null)
   if (!policy.stop && big) parts.push(`この表で差が一番大きいのは「${big.label}」で ${big.a} 対 ${big.b}`)
   return {
