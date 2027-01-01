@@ -216,11 +216,15 @@ export function marketComparisonDates(
  * 前の日と比べられないときの理由。previousReason：前の営業日が丸ごと無い。
  * breadthReason：それに加え、前の営業日の行はあるが終値が 1 つも比べられない（0 件と区別する。Codex 前の営業日の直しの確かめ）
  */
-export function marketCompareReasons(body: Pick<MarketTodayBody, 'previousDate' | 'missingPreviousDate' | 'breadth'>): { previousReason: string | null; breadthReason: string | null } {
+export function marketCompareReasons(
+  body: Pick<MarketTodayBody, 'previousDate' | 'missingPreviousDate' | 'breadth'> & { previousSnapshotDate?: string | null },
+): { previousReason: string | null; breadthReason: string | null; lineReason: string | null } {
   const previousReason = body.previousDate ? null : previousMissingText(body.missingPreviousDate)
   const compared = body.breadth.advances + body.breadth.declines + body.breadth.unchanged
-  const breadthReason = previousReason ?? (compared === 0 ? `前の営業日（${formatTodayDate(body.previousDate!)}）の終値が無い` : null)
-  return { previousReason, breadthReason }
+  const breadthReason = previousReason ?? (compared === 0 ? `前の営業日（${formatTodayDate(body.previousDate!)}）と比べられる終値が無い` : null)
+  // 線より上の割合の前日差：前の営業日の終値はあっても、6 ステージ・線の行が無い日（米国株で起きうる）
+  const lineReason = previousReason ?? (body.previousSnapshotDate ? null : `前の営業日（${formatTodayDate(body.previousDate!)}）の 6 ステージ・線の値が無い`)
+  return { previousReason, breadthReason, lineReason }
 }
 
 /** 前の日の値が無いときの理由の文 */
