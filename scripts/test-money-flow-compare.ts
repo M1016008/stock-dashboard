@@ -93,7 +93,7 @@ for (const { current, prior, row } of all) {
     const policy = comparePolicy(a, b, false)
     const view = compareView(a, b, statement, policy)!
     // Two companies are compared unless their periods are over half a year apart (Codex CMP-r1).
-    const far = monthsApart(a.periodEnd, b.periodEnd) > 6
+    const far = monthsApart(a.periodEnd, b.periodEnd, false) > 6
     assert.equal(policy.stop != null, far, 'two companies are compared when near')
     if (far) assert.ok([...view.rows, ...view.indicators].every((one) => one.difference === '—'))
     else assert.equal(policy.warnings.some((one) => one.startsWith('会計基準が違います')), a.flow!.standard !== b.flow!.standard)
@@ -170,6 +170,15 @@ assert.match(same.summary, /差が一番大きいのは「/)
   const screen = fs.readFileSync(path.join(process.cwd(), 'components/stock/money-flow/MoneyFlowCompare.tsx'), 'utf8')
   assert.match(screen, /base=\{diagramBase\(of\.flow\.current, statement\)\}/)
   assert.doesNotMatch(screen, /diagramBase\(one\.flow/)
+}
+// Codex CMP-r2: over six months before rounding stops it; the year before from this report only when it is that period.
+{
+  assert.equal(monthsApart('2026-03-31', '2025-09-15'), 6)
+  assert.ok(monthsApart('2026-03-31', '2025-09-15', false) > 6)
+  assert.match(comparePolicy(side({ ...base.current, periodEnd: '2026-03-31' }, 'A社'), side({ ...rival, periodEnd: '2025-09-15' }, 'B社'), false).stop ?? '', /離れているので比べない/)
+  assert.equal(comparePolicy(side({ ...base.current, periodEnd: '2026-03-31' }, 'A社'), side({ ...rival, periodEnd: '2025-10-15' }, 'B社'), false).stop, null)
+  const screen = fs.readFileSync(path.join(process.cwd(), 'components/stock/money-flow/MoneyFlowCompare.tsx'), 'utf8')
+  assert.match(screen, /period\.flow\.prior\.periodEnd === bPeriod\.periodEnd/)
 }
 // 4 The other company's answer counts only for the same as-of date.
 {

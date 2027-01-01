@@ -52,7 +52,8 @@ export function MoneyFlowCompare({ model, period, analysisDate }: {
   if (value?.startsWith('p:')) {
     bPeriod = model.periods.find((one) => one.periodEnd === value.slice(2)) ?? null
     const older = model.periods[model.periods.indexOf(period) + 1]
-    if (bPeriod && bPeriod === older && period.flow.prior) {
+    // Only when this report's year before is that period (a report missing between them: its own figures, Codex CMP-r2).
+    if (bPeriod && bPeriod === older && period.flow.prior && period.flow.prior.periodEnd === bPeriod.periodEnd) {
       // The year before: this report's figures for it (restated if so), as the detailed tables do; across a change of
       // standard not compared (owner 12/31). Its diagram is its own report's (Codex CMP-r1).
       const olderStandard = older.flow.current?.standard ?? (older.accountingStandard === 'IFRS' ? 'ifrs' : 'japan')

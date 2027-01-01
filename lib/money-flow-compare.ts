@@ -62,7 +62,8 @@ export function comparePolicy(a: Side, b: Side, sameCompany: boolean): ComparePo
   // The other company's nearest period may be far from this one (no newer report): a month or more is said,
   // more than half a year gives values only (Codex CMP-r1).
   const apart = monthsApart(a.periodEnd, b.periodEnd)
-  if (apart > 6) return { stop: `決算期が ${apart} か月離れているので比べない`, warnings: [], noTurnover: null }
+  // The stop is on the months before rounding (2026-03-31 and 2025-09-15 are over six, Codex CMP-r2).
+  if (monthsApart(a.periodEnd, b.periodEnd, false) > 6) return { stop: `決算期が ${apart} か月離れているので比べない`, warnings: [], noTurnover: null }
   if (apart >= 1) warnings.push(`決算期が ${apart} か月ずれています（${a.label}・${b.label}）。`)
   if (a.flow && b.flow && a.flow.standard !== b.flow.standard) {
     warnings.push(`会計基準が違います（${a.label}：${name(a)}、${b.label}：${name(b)}）。${STANDARD_WARNING}`)
@@ -75,8 +76,9 @@ export function comparePolicy(a: Side, b: Side, sameCompany: boolean): ComparePo
   return { stop: null, warnings, noTurnover }
 }
 /** Whole months between two period ends (rounded). */
-export function monthsApart(one: string, other: string): number {
-  return Math.round(Math.abs(Date.parse(`${one}T00:00:00Z`) - Date.parse(`${other}T00:00:00Z`)) / (86400000 * 30.44))
+export function monthsApart(one: string, other: string, rounded = true): number {
+  const months = Math.abs(Date.parse(`${one}T00:00:00Z`) - Date.parse(`${other}T00:00:00Z`)) / (86400000 * 30.44)
+  return rounded ? Math.round(months) : months
 }
 
 /** This report's year before differs from that year's own report (restated): some item's value is not the same. */
