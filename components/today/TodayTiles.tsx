@@ -15,12 +15,12 @@ function Tile({ n, title, target, children }: { n: number; title: string; target
   )
 }
 
-// ② の 1 枚：当てはまった条件の数とのべの銘柄の数。当てはめて全部 0 件なら「無し」、数えた条件が無ければ null（「—」）
+// ② の 1 枚：当てはまった条件の数とのべの銘柄の数。全部の条件を当てはめて全部 0 件なら「無し」。まだ・失敗の条件が残るなら null（「—」）
 function conditionsTile(data: TodayConditions | null) {
   if (!data || data.failed) return null
   const counted = data.conditions.filter((item) => item.state === 'matched' || item.state === 'zero')
   const hit = counted.filter((item) => item.state === 'matched')
-  if (hit.length === 0) return counted.length > 0 ? <span className="text-[var(--color-text-secondary)]">無し</span> : null
+  if (hit.length === 0) return counted.length > 0 && counted.length === data.conditions.length ? <span className="text-[var(--color-text-secondary)]">無し</span> : null
   const total = hit.reduce((sum, item) => sum + (item.matched ?? 0), 0)
   return (
     <>

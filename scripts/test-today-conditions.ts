@@ -107,6 +107,13 @@ async function readChecks(): Promise<void> {
   const evaluation = (id: string, definition: string, date: string, status = 'COMPLETED') =>
     insert('trigger_evaluations', { id, definition_id: definition, market: 'JP', evaluation_version: 1, engine_version: 1, score_version: 1, run_signature: id, requested_as_of: date, resolved_as_of: date, status, completed_at: 3000, created_at: 1 })
   await evaluation('T-1229', 'T', '2026-12-29')
+  // 版の違う前の当てはめ（点の版 2）は、値の日が近くても比べる相手にしない
+  await insert('trigger_evaluations', { id: 'T-1229-v2', definition_id: 'T', market: 'JP', evaluation_version: 1, engine_version: 1, score_version: 2, run_signature: 'T-1229-v2', requested_as_of: '2026-12-29', resolved_as_of: '2026-12-29', status: 'COMPLETED', completed_at: 9000, created_at: 9 })
+  await insert('trigger_evaluation_members', { evaluation_id: 'T-1229-v2', ticker: '1003', company_name: '会社1003', trigger_status: 'IN_ZONE' })
+  // 打ち直し：X は 12/30 に済んだ行（created 5・started 5）と、失敗の後に打ち直し中の行（created 1・started 9）。新しいのは打ち直し中
+  await insert('trigger_definitions', { id: 'X', market: 'JP', name: 'トリガーX', evaluation_version: 1, engine_version: 1, score_version: 1, updated_at: 30 })
+  await insert('trigger_evaluations', { id: 'X-a', definition_id: 'X', market: 'JP', evaluation_version: 1, engine_version: 1, score_version: 1, run_signature: 'X-a', requested_as_of: '2026-12-30', resolved_as_of: '2026-12-30', status: 'COMPLETED', completed_at: 3000, created_at: 5, started_at: 5 })
+  await insert('trigger_evaluations', { id: 'X-b', definition_id: 'X', market: 'JP', evaluation_version: 1, engine_version: 1, score_version: 1, run_signature: 'X-b', requested_as_of: '2026-12-30', resolved_as_of: '2026-12-30', status: 'RUNNING', created_at: 1, started_at: 9 })
   await evaluation('T-1230', 'T', '2026-12-30')
   await evaluation('U-1230', 'U', '2026-12-30')
   for (const [id, tickers] of [['T-1229', ['1001', '1002']], ['T-1230', ['1004', '1002', '1003']], ['U-1230', ['1005']]] as const) {
@@ -115,8 +122,9 @@ async function readChecks(): Promise<void> {
 
   const data = await getTodayConditions()
   assert.equal(data.failed, false)
-  assert.deepEqual(data.conditions.map((item) => `${item.kind}:${item.id}:${item.state}`), ['saved:A:matched', 'saved:B:pending', 'saved:C:failed', 'trigger:T:matched', 'trigger:U:matched'])
-  const [a, b, c, t, u] = data.conditions
+  assert.deepEqual(data.conditions.map((item) => `${item.kind}:${item.id}:${item.state}`), ['saved:A:matched', 'saved:B:pending', 'saved:C:failed', 'trigger:T:matched', 'trigger:U:matched', 'trigger:X:pending'])
+  const [a, b, c, t, u, x] = data.conditions
+  assert.equal(x.reason, '当てはめの途中', '打ち直しは started_at で新しい方')
   // 新しく 7 のうち 5 件（コードの順）、続けて 2、OUT は入らない
   assert.deepEqual([a.matched, a.newCount, a.stayCount], [9, 7, 2])
   assert.deepEqual(a.newStocks.map((stock) => stock.ticker), ['1001', '1002', '1003', '1004', '1005'])
@@ -136,7 +144,7 @@ async function readChecks(): Promise<void> {
   const now = new Date(Date.parse('2026-12-31T09:00:00+09:00'))
   const item = todayStatusItems('JP', { changes: null, failed: false }, now, todayConditionsBand(data))[2]
   const html = renderToStaticMarkup(createElement(TodayConditionsBox, { data, item }))
-  assert.match(html, /5<\/span> 個の条件のうち <b[^>]*>3<\/b> 個に当てはまった<span[^>]*>（のべ 13 銘柄・うち新しく 9）/)
+  assert.match(html, /6<\/span> 個の条件のうち <b[^>]*>3<\/b> 個に当てはまった<span[^>]*>（のべ 13 銘柄・うち新しく 9）/)
   assert.ok(html.indexOf('条件A') < html.indexOf('/stock/1001') && html.indexOf('/stock/1001') < html.indexOf('条件B'), '新しく当てはまった銘柄は、その条件の行の下')
   assert.match(html, /当てはまった <b>9<\/b><span[^>]*>（新しく 7・続けて 2）/)
   assert.match(html, /ほか <span class="tabular-nums">2<\/span> 銘柄 →/)
@@ -146,6 +154,19 @@ async function readChecks(): Promise<void> {
   assert.match(html, /新しく当てはまった銘柄は無い/)
   const tiles = renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: data }))
   assert.match(tiles, /<b class="tabular-nums">3<\/b><span[^>]*>条件・<\/span><b class="tabular-nums">13<\/b>/)
+
+  // 携帯の 1 枚：0 件の条件と、まだ・失敗の条件が混ざる時は「無し」と言わない
+  const zeroAndPending: TodayConditions = { failed: false, conditions: [{ ...a, state: 'zero', matched: 0, newCount: 0, stayCount: 0, newStocks: [] }, b] }
+  assert.doesNotMatch(renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: zeroAndPending })), /無し/)
+  assert.match(renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: { failed: false, conditions: [zeroAndPending.conditions[0]] } })), /無し/)
+
+  // 条件の表はあって銘柄・株価の表が欠けた時は、条件を消さずに「読めなかった」
+  await execRun('ALTER TABLE ohlcv_daily RENAME TO ohlcv_daily_hidden')
+  try {
+    assert.deepEqual(await getTodayConditions(), { conditions: [], failed: true })
+  } finally {
+    await execRun('ALTER TABLE ohlcv_daily_hidden RENAME TO ohlcv_daily')
+  }
 
   // 空の箱：条件が無い・まだ当てはめていない・読めなかった
   const empty = (conditions: TodayConditions | null) => renderToStaticMarkup(createElement(TodayConditionsBox, { data: conditions, item }))

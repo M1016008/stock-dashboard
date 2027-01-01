@@ -43,17 +43,21 @@ const SAVED_SQL = `
   WHERE d.active = 1
   ORDER BY d.updated_at DESC, d.name`
 
-// 前の当てはめ＝同じ条件の、値の日がより前で済んだもののうちいちばん新しい（lib/server/daily-close-report-core.ts と同じ決まり）
+// 前の当てはめ＝同じ条件・同じ版（評価・エンジン・点の版と設定の署名）で、値の日がより前で済んだもののうちいちばん新しい
+// （lib/server/trigger-lifecycle.ts の previousEvaluation と同じ決まり。版が違う前の結果と比べて「新しく」を誤らない）。
+// いちばん新しい当てはめは、失敗の後の打ち直しが同じ行の started_at を進めるので、created_at ではなく started_at で選ぶ
 const TRIGGER_SQL = `
   SELECT d.id, d.name, d.evaluation_version,
          e.id AS evaluation_id, e.evaluation_version AS evaluated_version, e.resolved_as_of, e.status, e.completed_at,
          (SELECT p.id FROM trigger_evaluations AS p
            WHERE p.market = 'JP' AND p.definition_id = d.id AND p.status = 'COMPLETED' AND p.resolved_as_of < e.resolved_as_of
-           ORDER BY p.resolved_as_of DESC, p.created_at DESC LIMIT 1) AS previous_id
+             AND p.evaluation_version = e.evaluation_version AND p.engine_version = e.engine_version
+             AND p.score_version = e.score_version AND p.evaluation_config_signature = e.evaluation_config_signature
+           ORDER BY p.resolved_as_of DESC, p.completed_at DESC, p.created_at DESC LIMIT 1) AS previous_id
   FROM trigger_definitions AS d
   LEFT JOIN trigger_evaluations AS e ON e.id = (
     SELECT x.id FROM trigger_evaluations AS x
-    WHERE x.market = 'JP' AND x.definition_id = d.id ORDER BY x.resolved_as_of DESC, x.created_at DESC LIMIT 1)
+    WHERE x.market = 'JP' AND x.definition_id = d.id ORDER BY x.resolved_as_of DESC, x.started_at DESC, x.created_at DESC LIMIT 1)
   WHERE d.market = 'JP' AND d.archived_at IS NULL
   ORDER BY d.updated_at DESC, d.name`
 
@@ -142,22 +146,16 @@ async function triggerConditions(): Promise<TodayCondition[]> {
   }))
 }
 
-function isMissingTableError(error: unknown): boolean {
-  return /no such table/i.test(error instanceof Error ? error.message : String(error))
-}
-
-/** 日本株の条件の一覧。表が無い（まだ作られていない）種類は 0 個とみなす。ほかの失敗は failed（数を出さない） */
+/** 日本株の条件の一覧。条件の表そのものが無い種類だけ 0 個とみなす（銘柄・株価の表が欠けたときは failed にして、条件を消さない） */
 export async function getTodayConditions(): Promise<TodayConditions> {
-  const read = async (load: () => Promise<TodayCondition[]>) => {
-    try {
-      return await load()
-    } catch (error) {
-      if (isMissingTableError(error)) return []
-      throw error
-    }
-  }
   try {
-    const [saved, triggers] = await Promise.all([read(savedConditions), read(triggerConditions)])
+    const tables = new Set((await execAll<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('saved_screening_definitions', 'trigger_definitions')`,
+    )).map((row) => row.name))
+    const [saved, triggers] = await Promise.all([
+      tables.has('saved_screening_definitions') ? savedConditions() : [],
+      tables.has('trigger_definitions') ? triggerConditions() : [],
+    ])
     return { conditions: [...saved, ...triggers], failed: false }
   } catch (error) {
     console.error('[today] conditions read failed', error)
