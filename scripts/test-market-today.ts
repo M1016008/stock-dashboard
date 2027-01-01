@@ -9,9 +9,10 @@ import { GET } from '@/app/api/market/today/route'
 import { MarketJpMovers, MarketStageChanges, MarketTopCodes } from '@/components/market/MarketJpToday'
 import { execRun } from '@/lib/db/client'
 import {
-  buildMarketToday, classifyStageChange, stageAxesOf, topMovers, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
+  buildMarketToday, classifyStageChange, stageAxesOf, marketComparisonDates, previousMissingText, topMovers, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
 } from '@/lib/market-today'
 import { jpHeroMaRows } from '@/lib/market-hero'
+import { getJpTradingDates, getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
 import { loadJpIndexTiles, loadUsIndexTiles } from '@/lib/server/market-indices'
 import { getUsMarketToday } from '@/lib/server/market-us-today'
 import { getMarketTodayCached, marketToday52wStart } from '@/lib/server/market-today'
@@ -109,6 +110,19 @@ assert.doesNotMatch(noPrior, /ステージの改善 <b/)
   assert.match(renderToStaticMarkup(createElement(MarketStageChanges, { body: noPreviousRows })), /前の日の 6 ステージの値が無い/)
   assert.equal(body.previousSnapshotDate, '2026-12-26')
 }
+// 比べる日は休場を除いた暦で数える。値の無い日とは比べない（オーナー 1/1）
+{
+  const all = getJpTradingDates('2026-11-01', '2027-01-08')
+  const full = marketComparisonDates('2027-01-08', all, getPreviousJpTradingDate, { week: 5, base: 21 })
+  assert.deepEqual(full, { previousDate: '2027-01-07', weekDate: '2026-12-30', baseDate: '2026-12-08', missingPreviousDate: null })
+  const monday = marketComparisonDates('2026-12-28', all, getPreviousJpTradingDate, { week: 5, base: 21 })
+  assert.equal(monday.previousDate, '2026-12-25')
+  const newYear = marketComparisonDates('2027-01-04', all, getPreviousJpTradingDate, { week: 5, base: 21 })
+  assert.equal(newYear.previousDate, '2026-12-30')
+  const missing = marketComparisonDates('2027-01-08', all.filter((date) => date !== '2027-01-07' && date !== '2026-12-30'), getPreviousJpTradingDate, { week: 5, base: 21 })
+  assert.deepEqual(missing, { previousDate: null, weekDate: null, baseDate: '2026-12-08', missingPreviousDate: '2027-01-07' })
+}
+
 // 線より上の割合は箱の行に（今日は A だけが線より上、前の日と 21 営業日前は終値が線と同じか下で 0）
 assert.deepEqual(jpHeroMaRows(body)[0], { label: '5 日線', today: 0.5, previousDay: 0, base: 0 })
 // 6 本の線の数：5 営業日前の行が無ければ week は null
@@ -150,15 +164,16 @@ async function main() {
   const px = async (ticker: string, date: string, close: number, high = close, low = close) =>
     execRun(`INSERT INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, ?, ?, ?, ?, 1000)`, [ticker, date, close, high, low, close])
   for (const ticker of ['1001', '1002']) {
-    await snap(ticker, '2026-12-26', 100, '211111')
-    await snap(ticker, '2026-12-29', 100, '111111')
-    await px(ticker, '2026-12-26', 99)
-    await px(ticker, '2026-12-29', 105, 106, 104)
+    await snap(ticker, '2026-12-25', 100, '211111')
+    await snap(ticker, '2026-12-28', 100, '111111')
+    await px(ticker, '2026-12-25', 99)
+    await px(ticker, '2026-12-28', 105, 106, 104)
   }
+  // 金（12/25）→ 月（12/28）：週末をまたいで前の営業日と比べる
   const ok = await json(await request('?date=2026-12-30'))
   assert.equal(ok.status, 200)
-  assert.equal(ok.body.date, '2026-12-29')
-  assert.equal(ok.body.previousDate, '2026-12-26')
+  assert.equal(ok.body.date, '2026-12-28')
+  assert.equal(ok.body.previousDate, '2026-12-25')
   assert.equal(ok.body.baseDate, null)
   assert.equal(ok.body.universe, 1)
   assert.equal(ok.body.excluded, 1)
@@ -170,19 +185,36 @@ async function main() {
 
   // 前の日の snapshot が無くても、前の日の終値があれば値上がり・値下がりに数える（Codex M2 1 周目）
   await execRun(`INSERT INTO ticker_universe (ticker, name, sector33_code) VALUES ('1003', 'C', '3050')`)
-  await snap('1003', '2026-12-29', 100, '111111')
-  await px('1003', '2026-12-26', 110)
-  await px('1003', '2026-12-29', 100)
-  const more = await json(await request('?date=2026-12-29'))
+  await snap('1003', '2026-12-28', 100, '111111')
+  await px('1003', '2026-12-25', 110)
+  await px('1003', '2026-12-28', 100)
+  const more = await json(await request('?date=2026-12-28'))
   assert.deepEqual(more.body.breadth, { advances: 1, declines: 1, unchanged: 0, unobserved: 0 })
   assert.deepEqual(more.body.stageChanges, { improved: 1, worsened: 0, mixed: 0, unchanged: 0, uncounted: 1 })
   // API の上位にも銘柄名が入る（ticker_universe の名前）
   assert.ok((more.body as MarketTodayBody).movers.down.some((item) => item.ticker === '1003' && item.name === 'C'))
 
   // 画面の読み出しは、済んだ日を 10 分だけ持つ。まだ無い日は持たない
-  const first = await getMarketTodayCached({ date: '2026-12-29' }, 1_000_000)
+  const first = await getMarketTodayCached({ date: '2026-12-28' }, 1_000_000)
   await px('1003', '2026-12-27', 1) // 持っている間は読み直さない
-  assert.deepEqual(await getMarketTodayCached({ date: '2026-12-29' }, 1_000_000 + 9 * 60_000), first)
+  assert.deepEqual(await getMarketTodayCached({ date: '2026-12-28' }, 1_000_000 + 9 * 60_000), first)
+  // 前の営業日（12/29）の snapshot が丸ごと無い 12/30：12/28 と黙って比べず「—」と理由（オーナー 1/1）
+  await snap('1001', '2026-12-30', 100, '111111')
+  await px('1001', '2026-12-30', 110)
+  const gap = (await json(await request('?date=2026-12-30'))).body as MarketTodayBody
+  assert.equal(gap.date, '2026-12-30')
+  assert.equal(gap.previousDate, null)
+  assert.equal(gap.missingPreviousDate, '2026-12-29')
+  assert.equal(gap.stageChanges, null)
+  assert.equal(gap.aboveMa.ma_25.previousDay, null)
+  assert.match(previousMissingText(gap.missingPreviousDate), /前の営業日（12\/29（火））の値が無い/)
+  // 年末年始（12/31〜1/3 休場）：1/4 は 12/30 と比べる
+  await snap('1001', '2027-01-04', 100, '211111')
+  await px('1001', '2027-01-04', 121)
+  const newYear = (await json(await request('?date=2027-01-04'))).body as MarketTodayBody
+  assert.equal(newYear.previousDate, '2026-12-30')
+  assert.equal(newYear.missingPreviousDate, null)
+  assert.deepEqual(newYear.breadth, { advances: 1, declines: 0, unchanged: 0, unobserved: 0 })
   assert.equal((await getMarketTodayCached({ date: '2026-11-01' }, 1_000_000)).status, 'no_data')
   // 指数（TOPIX・グロース250）：株の日までのいちばん新しい 21 点。株の日より後の点は読まない
   await execRun(`CREATE TABLE IF NOT EXISTS indices_daily (code TEXT NOT NULL, date TEXT NOT NULL, open REAL, high REAL, low REAL, close REAL, PRIMARY KEY (code, date))`)
@@ -196,11 +228,19 @@ async function main() {
   assert.deepEqual(tiles[0].last, { date: '2026-12-25', close: 2025 })
   assert.equal(tiles[0].series[0].date, '2026-12-05')
   assert.equal(tiles[1].last, null)
-  // 米国株（M4）：株だけ（ETF を除く）、終値は補正後、日は 6 ステージの最新の日、前の日・5 営業日前は SPY の取引日の並び
+  // 前日比は前の営業日（12/25 金 → 12/24 木）とだけ比べる
+  assert.equal(tiles[0].changePercent, (2025 / 2024 - 1) * 100)
+  assert.equal(tiles[0].missingPreviousDate, null)
+  // 12/30 の前の営業日 12/29 が欠けた：12/25 と比べず「—」
+  const gapTiles = await loadJpIndexTiles('2026-12-31')
+  assert.deepEqual(gapTiles[0].last, { date: '2026-12-30', close: 9999 })
+  assert.equal(gapTiles[0].changePercent, null)
+  assert.equal(gapTiles[0].missingPreviousDate, '2026-12-29')
+  // 米国株（M4）：株だけ（ETF を除く）、終値は補正後、日は 6 ステージの最新の日、前の日・5 営業日前は休場を除いた暦（us-data-freshness）
   // 表は試験用の一時的な DB にもう作られている（lib/db/migrate.ts の market_universe・market_ohlcv_daily・market_daily_snapshots）
   assert.deepEqual(await getUsMarketToday({ date: null }), { status: 'no_data', market: 'US', requestedDate: null })
   await execRun(`INSERT INTO market_universe (market, ticker, name, asset_type, source) VALUES ('US', 'AAPL', 'Apple', 'Stock', 'test'), ('US', 'MSFT', 'Microsoft', NULL, 'test'), ('US', 'SPY', 'SPDR', 'ETF', 'test')`)
-  const usDays = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-26', '2026-12-28', '2026-12-29']
+  const usDays = ['2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-28', '2026-12-29'] // 12/25 は休場
   for (const [index, day] of usDays.entries()) {
     for (const ticker of ['AAPL', 'MSFT', 'SPY']) {
       // AAPL は補正前の終値が高いが、補正後（adj_close）で比べる。MSFT は最後の日に下がる
@@ -223,18 +263,33 @@ async function main() {
   assert.equal(usBody.market, 'US')
   assert.equal(usBody.date, '2026-12-29')
   assert.equal(usBody.previousDate, '2026-12-28')
-  assert.equal(usBody.weekDate, null) // SPY の並びで 5 つ前は 12/22。その日の 6 ステージの行が無いので前週は無い
+  assert.equal(usBody.weekDate, '2026-12-21') // 暦で 5 営業日前（12/25 の休場をまたぐ）
   assert.equal(usBody.universe, 2) // SPY（ETF）は除く
   assert.equal(usBody.excluded, 1)
   assert.deepEqual(usBody.breadth, { advances: 1, declines: 1, unchanged: 0, unobserved: 0 })
-  // 補正後の終値 106 と 90 を線 100 と比べる（補正前の 424・360 なら両方が上になる）
+  // 補正後の終値 105 と 90 を線 100 と比べる（補正前の 424・360 なら両方が上になる）
   assert.deepEqual(usBody.aboveMa.ma_25.today, { above: 1, counted: 2, share: 0.5 })
   assert.deepEqual(usBody.stageAxes[0].today, [2, 0, 0, 0, 0, 0])
-  assert.equal(usBody.stageAxes[0].week, null) // 5 営業日前の行が無い
+  assert.deepEqual(usBody.stageAxes[0].week, [0, 0, 0, 2, 0, 0])
   assert.deepEqual(usBody.stageChanges, { improved: 2, worsened: 0, mixed: 0, unchanged: 0, uncounted: 0 })
   const usTiles = await loadUsIndexTiles('2026-12-29')
-  assert.deepEqual(usTiles[0].last, { date: '2026-12-29', close: 106 })
-  assert.equal(usTiles[0].series.length, 7)
+  assert.deepEqual(usTiles[0].last, { date: '2026-12-29', close: 105 })
+  assert.equal(usTiles[0].series.length, 6)
+  assert.equal(usTiles[0].changePercent?.toFixed(6), (105 / 104 * 100 - 100).toFixed(6))
+  // 前の営業日（12/30）の SPY が丸ごと欠けた 12/31：12/29 と比べず「—」と理由（オーナー 1/1）
+  for (const ticker of ['AAPL', 'MSFT', 'SPY']) {
+    await execRun(`INSERT INTO market_ohlcv_daily (market, ticker, date, open, high, low, close, volume, adj_high, adj_low, adj_close, source) VALUES ('US', ?, '2026-12-31', 1, 120, 120, 120, 1, 120, 120, 120, 'test')`, [ticker])
+    await usSnap(ticker, '2026-12-31', 100, '111111')
+  }
+  const usGap = (await getUsMarketToday({ date: '2026-12-31' })) as MarketTodayBody
+  assert.equal(usGap.date, '2026-12-31')
+  assert.equal(usGap.previousDate, null)
+  assert.equal(usGap.missingPreviousDate, '2026-12-30')
+  assert.equal(usGap.stageChanges, null)
+  assert.equal(usGap.weekDate, null) // 暦で 5 営業日前は 12/23。その日の 6 ステージの行が無いので前週は無い
+  const usGapTiles = await loadUsIndexTiles('2026-12-31')
+  assert.equal(usGapTiles[0].changePercent, null)
+  assert.equal(usGapTiles[0].missingPreviousDate, '2026-12-30')
   assert.equal(usTiles[1].last, null) // QQQ の行は無い
   console.log('test-market-today: ok')
 }

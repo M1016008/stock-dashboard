@@ -7,8 +7,9 @@
 // - 52 週の高値・安値は補正後の高値・安値（COALESCE(adj_high, high)）で比べる。
 
 import { execAll, execGet } from '@/lib/db/client'
-import { buildMarketToday, MARKET_TODAY_MA_KEYS, type MarketTodayExtremeRow, type MarketTodayResult, type MarketTodayRow } from '@/lib/market-today'
+import { buildMarketToday, MARKET_TODAY_MA_KEYS, marketComparisonDates, type MarketTodayExtremeRow, type MarketTodayResult, type MarketTodayRow } from '@/lib/market-today'
 import { cachedMarketToday, MARKET_TODAY_BASE_OFFSET, MARKET_TODAY_WEEK_OFFSET, marketToday52wStart } from '@/lib/server/market-today'
+import { getPreviousUsTradingDate } from '@/lib/server/us-data-freshness'
 import { loadUsTodayStockFilter } from '@/lib/server/us-today-stock-only'
 
 type UsSnapshotRow = {
@@ -82,15 +83,15 @@ export async function getUsMarketToday({ date }: { date: string | null }): Promi
   )
   const target = latest?.date ?? null
   if (!target) return { status: 'no_data', market: 'US', requestedDate: date }
+  // 値のある日は SPY の行で見る（欠けた日があっても 21 営業日前まで届くように 42 日読む）
   const dates = (await execAll<{ date: string }>(
     `SELECT date FROM market_ohlcv_daily WHERE market = 'US' AND ticker = 'SPY' AND date <= ? ORDER BY date DESC LIMIT ?`,
-    [target, MARKET_TODAY_BASE_OFFSET + 1],
+    [target, MARKET_TODAY_BASE_OFFSET * 2],
   )).map((row) => row.date)
-  // SPY の並びに 6 ステージの日が無い（SPY が欠けた日）は、その日を先頭にして前の日を SPY の並びから取る
-  const sessions = dates[0] === target ? dates : [target, ...dates.filter((day) => day < target)]
-  const previousDate = sessions[1] ?? null
-  const weekDate = sessions[MARKET_TODAY_WEEK_OFFSET] ?? null
-  const baseDate = sessions[MARKET_TODAY_BASE_OFFSET] ?? null
+  // 比べる日は休場を除いた暦（us-data-freshness）で決め、その日の SPY が無ければ比べない（さらに前の日と黙って比べない。オーナー 1/1）
+  const { previousDate, weekDate, baseDate, missingPreviousDate } = marketComparisonDates(
+    target, dates, getPreviousUsTradingDate, { week: MARKET_TODAY_WEEK_OFFSET, base: MARKET_TODAY_BASE_OFFSET },
+  )
 
   const [filter, names] = await Promise.all([
     loadUsTodayStockFilter(),
@@ -117,6 +118,7 @@ export async function getUsMarketToday({ date }: { date: string | null }): Promi
     market: 'US',
     date: target,
     previousDate,
+    missingPreviousDate,
     baseDate,
     weekDate,
     excluded: todayRaw.length - today.length,
