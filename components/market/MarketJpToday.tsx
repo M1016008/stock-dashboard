@@ -16,7 +16,7 @@ const MUTED = 'text-[11px] text-[var(--color-text-tertiary)]'
 export function MarketStageChanges({ body }: { body: MarketTodayBody }) {
   // 比べる値が無い時は 0 と書かず「—」と理由（Codex M2 1 周目）
   if (body.previousDate == null) return <MarketPending label="ステージの改善・悪化" reason="前の日の値が無い" />
-  if (body.previousSnapshotDate == null) return <MarketPending label="ステージの改善・悪化" reason="前の日の 6 ステージの値が無い" />
+  if (body.previousSnapshotDate == null || body.stageChanges == null) return <MarketPending label="ステージの改善・悪化" reason="前の日の 6 ステージの値が無い" />
   const { stageChanges } = body
   return (
     <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px]" data-market-today="stage-changes">

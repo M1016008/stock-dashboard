@@ -56,7 +56,8 @@ export type MarketTodayBody = {
   breadth: { advances: number; declines: number; unchanged: number; unobserved: number }
   aboveMa: Record<MarketTodayMaKey, { today: MarketMaShare; previousDay: MarketMaShare | null; base: MarketMaShare | null }>
   highsLows: { newHighs: number; newLows: number; counted: number }
-  stageChanges: { improved: number; worsened: number; mixed: number; unchanged: number; uncounted: number }
+  /** 前の日の 6 ステージの行が丸ごと無い日は null（0 件と区別する。Codex M3〜M6 2 周目） */
+  stageChanges: { improved: number; worsened: number; mixed: number; unchanged: number; uncounted: number } | null
   topCodes: Array<{ code: string; count: number; previousCount: number | null }>
   /** 6 本の線ごとのステージ 1〜6 の数（今日と 5 営業日前）。6 ステージの分布と同じ除き方で、daily_snapshots から数える */
   stageAxes: MarketHeroStageAxis[]
@@ -144,7 +145,7 @@ export function classifyStageChange(fromCode: string, toCode: string): 'improved
   return better > 0 ? 'improved' : 'worsened'
 }
 
-export function countStageChanges(today: readonly MarketTodayRow[], previous: ReadonlyMap<string, MarketTodayRow>): MarketTodayBody['stageChanges'] {
+export function countStageChanges(today: readonly MarketTodayRow[], previous: ReadonlyMap<string, MarketTodayRow>): NonNullable<MarketTodayBody['stageChanges']> {
   const result = { improved: 0, worsened: 0, mixed: 0, unchanged: 0, uncounted: 0 }
   for (const row of today) {
     const before = previous.get(row.ticker)?.code
@@ -269,7 +270,7 @@ export function buildMarketToday(input: {
     breadth: countBreadth(input.today, previousCloses),
     aboveMa,
     highsLows: countHighsLows(input.extremes),
-    stageChanges: countStageChanges(input.today, previousMap),
+    stageChanges: previous ? countStageChanges(input.today, previousMap) : null,
     topCodes: topStageCodes(input.today, previous),
     stageAxes: stageAxesOf(input.today, input.week?.length ? input.week : null),
     moverPool: input.previousDate ? moverPoolOf(input.today, previousCloses, input.names ?? new Map(), input.turnovers ?? new Map()) : [],
