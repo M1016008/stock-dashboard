@@ -170,7 +170,8 @@ async function distinctMatched(saved: ReadCondition[], triggers: ReadCondition[]
     args.push(JSON.stringify(ids(triggers)))
   }
   if (parts.length === 0) return 0
-  const [row] = await execAll<{ n: number }>(`SELECT COUNT(*) AS n FROM (${parts.join(' UNION ')})`, args)
+  // 同じ種類の中でも重なる（同じ銘柄が 2 つの保存した条件に当てはまる）ので、種類の数によらず DISTINCT で数える
+  const [row] = await execAll<{ n: number }>(`SELECT COUNT(DISTINCT ticker) AS n FROM (${parts.join(' UNION ALL ')})`, args)
   return Number(row?.n ?? 0)
 }
 

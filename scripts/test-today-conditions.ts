@@ -171,10 +171,18 @@ async function readChecks(): Promise<void> {
   const triggerTables = ['trigger_definitions', 'trigger_evaluations', 'trigger_evaluation_members']
   for (const table of triggerTables) await execRun(`ALTER TABLE ${table} RENAME TO ${table}_hidden`)
   try {
+    // 保存した条件 E を足す：1001 は A と重なり、3001 は新しい → 重なりを除いて 10（種類が 1 つでも重ねて数えない）
+    await insert('saved_screening_definitions', { id: 'E', name: '条件E', definition_version: 1, active: 1, updated_at: 50 })
+    await insert('saved_screening_evaluations', { evaluation_id: 'E-1230', definition_id: 'E', definition_version: 1, as_of: '2026-12-30', snapshot_date: '2026-12-30', status: 'completed', matched_count: 2, new_count: 1, stay_count: 1, evaluated_at: 2000 })
+    await insert('saved_screening_evaluation_members', { evaluation_id: 'E-1230', ticker: '1001', name: '銘柄1001', status: 'NEW' })
+    await insert('saved_screening_evaluation_members', { evaluation_id: 'E-1230', ticker: '3001', name: '銘柄3001', status: 'STAY' })
     const savedOnly = await getTodayConditions()
     assert.equal(savedOnly.failed, false)
-    assert.deepEqual(savedOnly.conditions.map((condition) => condition.kind), ['saved', 'saved', 'saved'])
-    assert.equal(savedOnly.distinctMatched, 9)
+    assert.deepEqual(savedOnly.conditions.map((condition) => condition.kind), ['saved', 'saved', 'saved', 'saved'])
+    assert.equal(savedOnly.distinctMatched, 10)
+    await execRun("DELETE FROM saved_screening_evaluation_members WHERE evaluation_id = 'E-1230'")
+    await execRun("DELETE FROM saved_screening_evaluations WHERE evaluation_id = 'E-1230'")
+    await execRun("DELETE FROM saved_screening_definitions WHERE id = 'E'")
   } finally {
     for (const table of triggerTables) await execRun(`ALTER TABLE ${table}_hidden RENAME TO ${table}`)
   }
