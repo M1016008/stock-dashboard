@@ -9,7 +9,7 @@ import { GET } from '@/app/api/market/today/route'
 import { MarketJpMovers, MarketJpStageChanges, MarketJpTopCodes } from '@/components/market/MarketJpToday'
 import { execRun } from '@/lib/db/client'
 import {
-  buildMarketToday, classifyStageChange, stageAxesOf, marketComparisonDates, previousMissingText, topMovers, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
+  buildMarketToday, classifyStageChange, stageAxesOf, marketComparisonDates, marketCompareReasons, previousMissingText, topMovers, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
 } from '@/lib/market-today'
 import { jpHeroMaRows } from '@/lib/market-hero'
 import { getJpTradingDates, getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
@@ -94,6 +94,11 @@ assert.doesNotMatch(noPrior, /ステージの改善 <b/)
   assert.deepEqual(axes[1].today, [0, 1, 0, 1, 0, 0])
   assert.deepEqual(axes[5].today, [0, 0, 0, 1, 0, 0])
 }
+// 前の営業日の行はあるが終値が 1 つも比べられない：0 件でなく理由を出す
+assert.deepEqual(marketCompareReasons({ previousDate: '2026-12-28', missingPreviousDate: null, breadth: { advances: 0, declines: 0, unchanged: 0, unobserved: 3 } }),
+  { previousReason: null, breadthReason: '前の営業日（12/28（月））の終値が無い' })
+assert.deepEqual(marketCompareReasons({ previousDate: '2026-12-28', missingPreviousDate: null, breadth: { advances: 0, declines: 0, unchanged: 1, unobserved: 0 } }),
+  { previousReason: null, breadthReason: null })
 // 前の日の 6 ステージの行が丸ごと無い日：値上がり・値下がりは終値で比べ、改善・悪化と並びの増減は「—」
 {
   const noPreviousRows = buildMarketToday({
@@ -207,6 +212,8 @@ async function main() {
   assert.equal(gap.stageChanges, null)
   assert.equal(gap.aboveMa.ma_25.previousDay, null)
   assert.match(previousMissingText(gap.missingPreviousDate), /前の営業日（12\/29（火））の値が無い/)
+  assert.deepEqual(marketCompareReasons(gap), { previousReason: '前の営業日（12/29（火））の値が無い', breadthReason: '前の営業日（12/29（火））の値が無い' })
+  assert.match(renderToStaticMarkup(createElement(MarketJpTopCodes, { body: gap })), /右の増減は「—」：前の営業日（12\/29（火））の値が無い/)
   // 年末年始（12/31〜1/3 休場）：1/4 は 12/30 と比べる
   await snap('1001', '2027-01-04', 100, '211111')
   await px('1001', '2027-01-04', 121)

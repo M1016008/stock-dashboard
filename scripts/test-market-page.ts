@@ -69,6 +69,16 @@ const heroData: MarketHeroData = {
   universeNote: '数えた 1,000 銘柄',
 }
 const heroHtml = html(createElement(MarketHero, { data: heroData }))
+// 比べられない所は「—」と理由（オーナー 1/1、Codex 前の営業日の直しの確かめ）
+{
+  const reason = '前の営業日（12/29（火））の値が無い'
+  const noCompare = html(createElement(MarketHero, { data: { ...heroData, breadth: null, previousReason: reason, breadthReason: reason, weekDate: null, baseDate: null } }))
+  assert.match(noCompare, /— 前の営業日（12\/29（火））の値が無い/)
+  assert.match(noCompare, /右の前の日からの差は「—」：前の営業日（12\/29（火））の値が無い/)
+  assert.match(noCompare, /縦の印は無い：21 営業日前の値が無い/)
+  assert.match(noCompare, /前週の増減は「—」：5 営業日前の値が無い/)
+  assert.match(noCompare, /前週の値は「—」：5 営業日前の値が無い/)
+}
 // 暦を渡すと、前の営業日の点とだけ比べる（12/29 火の前は 12/28 月。12/26 の点とは比べない）
 const gapTile = marketIndexTile('0000', 'TOPIX', [{ date: '2026-12-29', close: 2750 }, { date: '2026-12-26', close: 2500 }], getPreviousJpTradingDate)
 assert.equal(gapTile.changePercent, null)

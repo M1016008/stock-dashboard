@@ -14,7 +14,7 @@ import { MarketUsBreadth, MarketUsIndices, MarketUsMovers, MarketUsStageBand } f
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { JP_MARKET_PENDING, jpHeroMaRows, marketIndexTile, type MarketIndexTile } from '@/lib/market-hero'
 import { MARKET_DIVERGENCE_NOTE, MARKET_PENDING, marketHref, parseMarketArea, type MarketArea } from '@/lib/market-page'
-import type { MarketTodayBody, MarketTodayResult } from '@/lib/market-today'
+import { marketCompareReasons, type MarketTodayBody, type MarketTodayResult } from '@/lib/market-today'
 import { loadJpIndexTiles, MARKET_JP_INDICES } from '@/lib/server/market-indices'
 import { getMarketTodayCached } from '@/lib/server/market-today'
 import { loadUsDailyCloseReport, type UsDailyCloseReport } from '@/lib/server/us-daily-close-report'
@@ -96,15 +96,17 @@ function JpMarket({ today, indices }: { today: JpTodayLoad; indices: MarketIndex
 
 /** 日本株の箱の値。6 ステージの数は今日の数と同じ行（daily_snapshots）から数える（分布の作り置きの作り直しを待たない） */
 function jpHeroData(body: MarketTodayBody, indices: MarketIndexTile[]): MarketHeroData {
-  const hasPrevious = body.previousDate != null
+  // 比べられない所は「—」と理由を出す（前の営業日が丸ごと無い・前の営業日の終値が無い。オーナー 1/1）
+  const { previousReason, breadthReason } = marketCompareReasons(body)
   return {
     date: body.date,
     indices,
-    breadth: hasPrevious ? body.breadth : null,
+    breadth: breadthReason ? null : body.breadth,
+    previousReason,
+    breadthReason,
     highsLows: body.highsLows.counted > 0 ? body.highsLows : null,
     stageAxes: body.stageAxes,
     weekDate: body.weekDate,
-    missingPreviousDate: body.missingPreviousDate,
     aboveMa: jpHeroMaRows(body),
     baseDate: body.baseDate,
     universeNote: `数えた ${formatCount(body.universe)} 銘柄（除いた ${formatCount(body.excluded)}：ETF・REIT など、6 ステージの分布と同じ）`,
