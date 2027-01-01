@@ -172,6 +172,7 @@
     "test:today-us-fold": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-today-us-fold.ts",
     "test:today-us-universe-count": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-today-us-universe-count.ts",
     "test:us-today-stock-only": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-us-today-stock-only.ts",
+    "test:watchlist-changes": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-watchlist-changes.ts",
     "test:us-stage-transition-scanner": "tsx scripts/test-us-stage-transition-scanner.ts",
     "test:today-stage-changes": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-today-stage-changes.ts",
     "test:us-market-intelligence": "tsx scripts/test-us-market-intelligence.ts",
