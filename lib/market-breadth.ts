@@ -10,6 +10,14 @@ import { MARKET_TODAY_MA_KEYS, type MarketTodayBody } from '@/lib/market-today'
 export const MARKET_BREADTH_BASIS = 'market-today-v1'
 export const MARKET_BREADTH_JOB_TYPE = 'market_breadth'
 export const MARKET_BREADTH_BACKFILL_JOB_TYPE = 'market_breadth_backfill'
+
+/**
+ * batch_runs の job_type。市場と数え方の版を入れる（版を上げたら、その版の過去分が済むまで毎日の分と画面が待つ。
+ * Codex T1〜T3 1 周目）
+ */
+export function marketBreadthJobType(kind: 'daily' | 'backfill', market: 'JP' | 'US'): string {
+  return `${kind === 'backfill' ? MARKET_BREADTH_BACKFILL_JOB_TYPE : MARKET_BREADTH_JOB_TYPE}:${market}:${MARKET_BREADTH_BASIS}`
+}
 /** 毎日の分で数え直す日の数（取り直しで過去の日が変わることがあるため。6 ステージの分布と同じ 10 日） */
 export const MARKET_BREADTH_RECENT_DATES = 10
 /** 過去分の既定の長さ（直近 1 年。オーナー 1/2 Q2） */

@@ -12,11 +12,11 @@ import { batchRuns } from '@/lib/db/schema'
 import { acquireExclusiveUpdateLock } from '@/lib/server/update-lock'
 import { eq } from 'drizzle-orm'
 import {
-  MARKET_BREADTH_BACKFILL_JOB_TYPE,
   MARKET_BREADTH_BACKFILL_SESSIONS,
   MARKET_BREADTH_DDL,
   MARKET_BREADTH_JOB_TYPE,
   MARKET_BREADTH_RECENT_DATES,
+  marketBreadthJobType,
 } from '@/lib/market-breadth'
 import { runMarketBreadthBackfill, runMarketBreadthDaily, type MarketBreadthMarket } from '@/lib/server/market-breadth'
 
@@ -34,12 +34,21 @@ async function main(): Promise<void> {
   await ensureReady()
   const backfill = process.argv.includes('--backfill')
   const market = parseMarket(process.argv)
-  // 本番は SKIP_SCHEMA_ENSURE=1 で migrate が動かないので、表は過去分がここで作る（毎日の分は過去分が済むまで表に触れない）
-  if (backfill) for (const statement of MARKET_BREADTH_DDL) await execRun(statement)
   const skipLock = !backfill && process.env.MARKET_BREADTH_SKIP_LOCK === '1'
   const lock = skipLock ? null : await acquireExclusiveUpdateLock(MARKET_BREADTH_JOB_TYPE)
   if (!skipLock && !lock) throw new Error('market breadth deferred: another update writer is active')
-  const jobType = `${backfill ? MARKET_BREADTH_BACKFILL_JOB_TYPE : MARKET_BREADTH_JOB_TYPE}:${market}`
+  // 本番は SKIP_SCHEMA_ENSURE=1 で migrate が動かないので、表は過去分がここで作る（ロックの中で。毎日の分は過去分が済むまで表に触れない）
+  if (backfill) for (const statement of MARKET_BREADTH_DDL) await execRun(statement)
+  // 毎日の分は時間の上限を持つ（日次の後の段を待たせない。既定 20 分、超えたら止めて日次は続く。Codex T1〜T3 1 周目）。
+  // 途中で止めても、書いた日はそれぞれ 1 日分そろった行なので混ざらない。過去分は running のまま残り、毎日の分と画面は待つ
+  const limitMinutes = Number(process.env.MARKET_BREADTH_MAX_MINUTES ?? (backfill ? 0 : 20))
+  if (limitMinutes > 0) {
+    setTimeout(() => {
+      console.error(`market breadth (${market}): stopped after ${limitMinutes} minutes (MARKET_BREADTH_MAX_MINUTES)`)
+      process.exit(3)
+    }, limitMinutes * 60_000).unref()
+  }
+  const jobType = marketBreadthJobType(backfill ? 'backfill' : 'daily', market)
   const startedAt = Date.now()
   const [run] = await db.insert(batchRuns).values({ jobType, startedAt: new Date(), status: 'running' }).returning({ id: batchRuns.id })
   try {
