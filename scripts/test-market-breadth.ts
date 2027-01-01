@@ -107,7 +107,7 @@ async function main() {
 
   // 日次の 1 段：6 ステージの分布の後、失敗しても止めない、環境変数 1 つで飛ばせる。日次のロックの仲間に入れる
   const refresh = readFileSync('scripts/refresh-after-ohlcv.ts', 'utf8')
-  assert.ok(refresh.indexOf("runScript('scripts/batch-market-breadth.ts', { MARKET_BREADTH_SKIP_LOCK: '1' })") > refresh.indexOf("runScript('scripts/batch-stage-distribution.ts'"))
+  assert.ok(refresh.indexOf("runScript('scripts/batch-market-breadth.ts', { MARKET_BREADTH_SKIP_LOCK: '1' }, 25)") > refresh.indexOf("runScript('scripts/batch-stage-distribution.ts'"))
   assert.equal(refresh.includes("runRequired('scripts/batch-market-breadth.ts'"), false)
   assert.match(refresh, /process\.env\.MARKET_BREADTH_DAILY !== '0'/)
   const updateLock = readFileSync('lib/server/update-lock.ts', 'utf8')
@@ -127,6 +127,7 @@ async function main() {
   assert.ok(batch.indexOf('MARKET_BREADTH_DDL) await execRun') > batch.indexOf('  try {\n'))
   assert.ok(batch.indexOf('  try {\n') > batch.indexOf('acquireExclusiveUpdateLock(MARKET_BREADTH_JOB_TYPE)'))
   assert.match(batch, /MARKET_BREADTH_MAX_MINUTES \?\? \(backfill \? 0 : 20\)/)
+  assert.match(readFileSync('scripts/refresh-after-ohlcv.ts', 'utf8'), /runScript\('scripts\/batch-market-breadth\.ts', \{ MARKET_BREADTH_SKIP_LOCK: '1' \}, 25\)/)
   console.log('test-market-breadth: ok')
 }
 

@@ -55,8 +55,9 @@ async function main(): Promise<void> {
       timer = setTimeout(() => {
         const message = `stopped after ${limitMinutes} minutes (MARKET_BREADTH_MAX_MINUTES)`
         console.error(`market breadth (${market}): ${message}`)
-        // 後始末が返らない・失敗するときも、30 秒で必ず止める（ロックは期限で外れる。Codex T1〜T3 2 周目の直しの確かめ）
-        setTimeout(() => process.exit(3), 30_000).unref()
+        // 後始末が返らない・失敗するときも 30 秒で止める（unref しない：待つ間に 0 で終わらせない）。DB の待ちで
+        // この中が動けない時は、日次の親が 25 分で止める（ロックは期限で外れる。Codex T1〜T3 2 周目の直しの確かめ）
+        setTimeout(() => process.exit(3), 30_000)
         void markFailed(message).catch(() => undefined).finally(() => {
           void (lock?.release() ?? Promise.resolve()).catch(() => undefined).finally(() => process.exit(3))
         })
