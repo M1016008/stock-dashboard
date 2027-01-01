@@ -419,7 +419,8 @@ async function main() {
     // 後の段は止めず、やり直しもしない（失敗は batch_runs に残る）。MARKET_BREADTH_DAILY=0 で飛ばせる（設計 05 の 6 章）
     if (process.env.MARKET_BREADTH_DAILY !== '0') {
       console.log('\n▶ npm run batch:market-breadth:us')
-      const marketBreadth = await runCommand('npm', ['run', 'batch:market-breadth:us'], { MARKET_BREADTH_SKIP_LOCK: '1' }, heartbeat)
+      // 中の上限（既定 20 分）が効かない時のために、親からも 25 分で止める（Codex T1〜T3 2 周目の直しの確かめ）
+      const marketBreadth = await runCommand('npm', ['run', 'batch:market-breadth:us'], { MARKET_BREADTH_SKIP_LOCK: '1', UPDATE_CHILD_TIMEOUT_MINUTES: '25' }, heartbeat)
         .catch((error: unknown): RunResult => {
           console.error(`batch:market-breadth:us could not start: ${errorMessage(error)}`)
           return { code: null, signal: null }

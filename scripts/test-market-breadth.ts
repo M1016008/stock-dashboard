@@ -101,7 +101,7 @@ async function main() {
 
   // 米国株の日次の 1 段：2 年足の段の後、失敗しても止めない・やり直さない、環境変数 1 つで飛ばせる
   const usUpdate = readFileSync('scripts/update-us-latest.ts', 'utf8')
-  assert.ok(usUpdate.indexOf("runCommand('npm', ['run', 'batch:market-breadth:us'], { MARKET_BREADTH_SKIP_LOCK: '1' }, heartbeat)") > usUpdate.indexOf("runNpm('batch:two-year-line-serving'"))
+  assert.ok(usUpdate.indexOf("runCommand('npm', ['run', 'batch:market-breadth:us'], { MARKET_BREADTH_SKIP_LOCK: '1', UPDATE_CHILD_TIMEOUT_MINUTES: '25' }, heartbeat)") > usUpdate.indexOf("runNpm('batch:two-year-line-serving'"))
   assert.equal(usUpdate.includes("runNpm('batch:market-breadth"), false)
   assert.match(usUpdate, /process\.env\.MARKET_BREADTH_DAILY !== '0'/)
 
