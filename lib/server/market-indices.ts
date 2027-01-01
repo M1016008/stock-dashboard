@@ -5,6 +5,7 @@
 
 import { execAll } from '@/lib/db/client'
 import { marketIndexTile, type MarketIndexTile } from '@/lib/market-hero'
+import { getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
 
 export const MARKET_JP_INDICES = [
   { code: '0000', label: 'TOPIX' },
@@ -25,5 +26,7 @@ export async function loadJpIndexTiles(asOf: string | null): Promise<MarketIndex
     index.code,
     index.label,
     rows[position].map((row) => ({ date: row.date, close: row.close == null ? null : Number(row.close) })),
+    // 前日比は休場を除いた前の営業日とだけ比べる（その日が欠けていれば「—」。オーナー 1/1）
+    getPreviousJpTradingDate,
   ))
 }

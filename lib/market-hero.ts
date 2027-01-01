@@ -65,22 +65,42 @@ export type MarketIndexTile = {
   label: string
   /** いちばん新しい終値と日。無ければ null */
   last: MarketIndexPoint | null
-  /** 前の点からの % */
+  /** 前の営業日からの %。前の営業日の値が無ければ null（古い日と比べない。オーナー 1/1） */
   changePercent: number | null
+  /** 前の営業日の値が無いとき、その日（画面に「前の営業日（…）の値が無い」と出す） */
+  missingPreviousDate: string | null
   /** 小さい線に使う点（古い順、最大 21） */
   series: MarketIndexPoint[]
 }
 
 /** 指数の 1 枚。点は日付の順に並べ直し、終値の無い点・0 以下の点は外す */
-export function marketIndexTile(code: string, label: string, points: readonly { date: string; close: number | null }[]): MarketIndexTile {
+/**
+ * previousTradingDate は休場を除いた前の営業日（日本株 getPreviousJpTradingDate・米国株 getPreviousUsTradingDate）。
+ * 渡さないときは前の点と比べる（試験だけ）
+ */
+export function marketIndexTile(
+  code: string,
+  label: string,
+  points: readonly { date: string; close: number | null }[],
+  previousTradingDate?: (date: string) => string | null,
+): MarketIndexTile {
   const series = points
     .filter((point): point is MarketIndexPoint => point.close != null && Number.isFinite(point.close) && point.close > 0)
     .map((point) => ({ date: point.date, close: Number(point.close) }))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
     .slice(-21)
   const last = series.at(-1) ?? null
-  const before = series.at(-2) ?? null
-  return { code, label, last, changePercent: last && before ? (last.close / before.close - 1) * 100 : null, series }
+  const expected = last && previousTradingDate ? previousTradingDate(last.date) : null
+  const candidate = series.at(-2) ?? null
+  const before = candidate && (!previousTradingDate || candidate.date === expected) ? candidate : null
+  return {
+    code,
+    label,
+    last,
+    changePercent: last && before ? (last.close / before.close - 1) * 100 : null,
+    missingPreviousDate: last && !before && expected ? expected : null,
+    series,
+  }
 }
 
 /** 小さい線の SVG の path（幅 width・高さ height の中に、最小〜最大で伸ばす）。点が 2 つ未満なら null */

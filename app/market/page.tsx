@@ -104,6 +104,7 @@ function jpHeroData(body: MarketTodayBody, indices: MarketIndexTile[]): MarketHe
     highsLows: body.highsLows.counted > 0 ? body.highsLows : null,
     stageAxes: body.stageAxes,
     weekDate: body.weekDate,
+    missingPreviousDate: body.missingPreviousDate,
     aboveMa: jpHeroMaRows(body),
     baseDate: body.baseDate,
     universeNote: `数えた ${formatCount(body.universe)} 銘柄（除いた ${formatCount(body.excluded)}：ETF・REIT など、6 ステージの分布と同じ）`,

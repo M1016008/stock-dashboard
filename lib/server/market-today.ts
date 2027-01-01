@@ -4,9 +4,11 @@
 // 読む行：その日・前の日・21 営業日前の daily_snapshots（date の索引）と同じ日の終値（主キー）、前の 52 週の高値・安値（date の索引の範囲）。
 
 import { execAll } from '@/lib/db/client'
+import { getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
 import {
   buildMarketToday,
   MARKET_TODAY_MA_KEYS,
+  marketComparisonDates,
   type MarketTodayExtremeRow,
   type MarketTodayResult,
   type MarketTodayRow,
@@ -107,18 +109,20 @@ async function loadExtremes(date: string, tickers: ReadonlySet<string>): Promise
 
 /**
  * date を指定したときは、その日まででいちばん新しい daily_snapshots の日（休日は前の営業日）。null なら表のいちばん新しい日。
- * 前の日・21 営業日前は daily_snapshots の日の並びで決める（市場全体で 1 つの日付、「今日」① と同じ）。
+ * 前の営業日・5・21 営業日前は休場を除いた暦（jp-market-calendar）で決め、その日の daily_snapshots が無ければ比べない（オーナー 1/1）。
  */
 export async function getMarketToday({ date }: { date: string | null }): Promise<MarketTodayResult> {
+  // 欠けた日があっても 21 営業日前まで届くように、日の並びは多めに読む（42 日）
   const dates = (await execAll<{ date: string }>(
     `SELECT DISTINCT date FROM daily_snapshots WHERE date <= ? ORDER BY date DESC LIMIT ?`,
-    [date ?? '9999-12-31', MARKET_TODAY_BASE_OFFSET + 1],
+    [date ?? '9999-12-31', MARKET_TODAY_BASE_OFFSET * 2],
   )).map((row) => row.date)
   const target = dates[0]
   if (!target) return { status: 'no_data', market: 'JP', requestedDate: date }
-  const previousDate = dates[1] ?? null
-  const baseDate = dates[MARKET_TODAY_BASE_OFFSET] ?? null
-  const weekDate = dates[MARKET_TODAY_WEEK_OFFSET] ?? null
+  // 比べる日は休場を除いた暦で決め、その日の行が無ければ比べない（さらに前の日と黙って比べない。オーナー 1/1）
+  const { previousDate, weekDate, baseDate, missingPreviousDate } = marketComparisonDates(
+    target, dates, getPreviousJpTradingDate, { week: MARKET_TODAY_WEEK_OFFSET, base: MARKET_TODAY_BASE_OFFSET },
+  )
 
   const { classes: classifications, names } = await loadClassifications()
   const keep = (rows: SnapshotRow[]) => rows.filter((row) => !isStageDistributionExcluded(row.ticker, classifications.get(row.ticker)))
@@ -139,6 +143,7 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
   return buildMarketToday({
     date: target,
     previousDate,
+    missingPreviousDate,
     baseDate,
     weekDate,
     excluded: todayRaw.length - today.length,

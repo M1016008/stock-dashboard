@@ -10,6 +10,7 @@ import { formatCount } from '@/components/today/today-format'
 import { STAGE_LABELS } from '@/lib/hex-stage'
 import { marketHeroAxisRows, sparklinePath, type MarketHeroMaShare, type MarketHeroStageAxis, type MarketIndexTile, type MarketPendingItem } from '@/lib/market-hero'
 import { formatPoint, formatShare } from '@/lib/market-page'
+import { previousMissingText } from '@/lib/market-today'
 import { changeToneClass, formatChangePct, formatPrice } from '@/lib/table-format'
 import { formatTodayDate } from '@/lib/today-status'
 import { cn } from '@/lib/util/cn'
@@ -30,6 +31,8 @@ export type MarketHeroData = {
   weekDate: string | null
   aboveMa: MarketHeroMaRow[] | null
   baseDate: string | null
+  /** 前の営業日の値が無いとき、その日（「前の営業日（…）の値が無い」） */
+  missingPreviousDate?: string | null
   /** 数えた銘柄と、その説明（「除いた 120：ETF・REIT など」） */
   universeNote: string
 }
@@ -63,6 +66,7 @@ function IndexTile({ tile, stockDate }: { tile: MarketIndexTile; stockDate: stri
         </span>
         {/* 指数の取り込みは毎日の更新の任意の段。株の日と違うときは指数の日を書く */}
         {tile.last && tile.last.date !== stockDate && <span className={MUTED}>{formatTodayDate(tile.last.date)} の値</span>}
+        {tile.missingPreviousDate && <span className={MUTED}>前日比は「—」：前の営業日（{formatTodayDate(tile.missingPreviousDate)}）の値が無い</span>}
       </div>
       <Sparkline tile={tile} />
     </div>
@@ -221,7 +225,7 @@ export function MarketHero({ data }: { data: MarketHeroData }) {
           name="advances"
           label="値上がりの割合"
           value={data.breadth && decided > 0 ? formatShare(data.breadth.advances / decided) : '—'}
-          sub={data.breadth ? `値上がり ${formatCount(data.breadth.advances)}・値下がり ${formatCount(data.breadth.declines)}` : '前の日の値が無い'}
+          sub={data.breadth ? `値上がり ${formatCount(data.breadth.advances)}・値下がり ${formatCount(data.breadth.declines)}` : previousMissingText(data.missingPreviousDate)}
         />
         <Fact
           name="ma25"
@@ -241,7 +245,7 @@ export function MarketHero({ data }: { data: MarketHeroData }) {
         <div className="flex min-w-0 flex-col gap-3">
           <div className={PANEL}>
             <h3 className={PANEL_TITLE}>① 値上がり・値下がり</h3>
-            {data.breadth ? <BreadthBar breadth={data.breadth} /> : <span className={MUTED}>— 前の日の値が無い</span>}
+            {data.breadth ? <BreadthBar breadth={data.breadth} /> : <span className={MUTED}>— {previousMissingText(data.missingPreviousDate)}</span>}
           </div>
           <div className={cn(PANEL, 'flex-1')}>
             <h3 className={PANEL_TITLE}>③ 終値が移動平均線より上の割合</h3>

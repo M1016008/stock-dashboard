@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
 import { MarketPending } from '@/components/market/MarketSection'
 import { MarketHero, MarketPendingLine, type MarketHeroData } from '@/components/market/MarketHero'
 import { MarketStageBand } from '@/components/market/MarketStageAxes'
@@ -68,6 +69,12 @@ const heroData: MarketHeroData = {
   universeNote: '数えた 1,000 銘柄',
 }
 const heroHtml = html(createElement(MarketHero, { data: heroData }))
+// 暦を渡すと、前の営業日の点とだけ比べる（12/29 火の前は 12/28 月。12/26 の点とは比べない）
+const gapTile = marketIndexTile('0000', 'TOPIX', [{ date: '2026-12-29', close: 2750 }, { date: '2026-12-26', close: 2500 }], getPreviousJpTradingDate)
+assert.equal(gapTile.changePercent, null)
+assert.equal(gapTile.missingPreviousDate, '2026-12-28')
+assert.match(html(createElement(MarketHero, { data: { ...heroData, indices: [gapTile] } })), /前日比は「—」：前の営業日（12\/28（月））の値が無い/)
+assert.equal(marketIndexTile('0000', 'TOPIX', [{ date: '2026-12-28', close: 2750 }, { date: '2026-12-25', close: 2500 }], getPreviousJpTradingDate).changePercent?.toFixed(6), '10.000000')
 assert.equal((heroHtml.match(/data-market-index=/g) ?? []).length, 2)
 assert.match(heroHtml, /\+10\.00%/)
 assert.match(heroHtml, /12\/26（土） の値/) // 株の日と違う指数は指数の日を書く
