@@ -3,7 +3,7 @@
 // 銘柄には、その当てはめの値の日の 6 桁（daily_snapshots）と前日比（ohlcv_daily の終値 2 日分）を付ける。
 // 問い合わせは 条件の一覧 2 回＋条件ごとに銘柄 1 回と 6 桁・終値 1 回。どれも主キーか索引で引く（重い計算は走らない）。
 
-import { execAll, execGet } from '@/lib/db/client'
+import { execAll } from '@/lib/db/client'
 import {
   savedConditionState,
   TODAY_CONDITION_NEW_LIMIT,
@@ -157,7 +157,7 @@ type ReadCondition = { evaluationId: string | null; condition: TodayCondition }
 // 当てはまった条件の銘柄を、重なりを除いて数える（保存した条件は NEW と STAY、条件トリガーは全部。1 回の問い合わせ）
 async function distinctMatched(saved: ReadCondition[], triggers: ReadCondition[]): Promise<number> {
   const ids = (items: ReadCondition[]) => JSON.stringify(items.flatMap((item) => (item.evaluationId ? [item.evaluationId] : [])))
-  const row = await execGet<{ n: number }>(
+  const [row] = await execAll<{ n: number }>(
     `SELECT COUNT(*) AS n FROM (
        SELECT ticker FROM saved_screening_evaluation_members
         WHERE evaluation_id IN (SELECT value FROM json_each(?)) AND status IN ('NEW', 'STAY')
