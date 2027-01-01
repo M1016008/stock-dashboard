@@ -9,6 +9,7 @@ import { MarketPending } from '@/components/market/MarketSection'
 import { MarketHero, MarketPendingLine, type MarketHeroData } from '@/components/market/MarketHero'
 import { MarketStageBand } from '@/components/market/MarketStageAxes'
 import { formatTurnoverRatio, MarketMovers } from '@/components/market/MarketMovers'
+import { isNeutralSpread, MarketSectors, sectorCellStyle } from '@/components/market/MarketSectors'
 import {
   countStagesByAxis, JP_MARKET_PENDING, MARKET_HERO_AXES, US_MARKET_PENDING, marketHeroAxisRows, marketIndexTile, sparklinePath, type MarketHeroStageAxis,
 } from '@/lib/market-hero'
@@ -98,7 +99,8 @@ assert.equal(html(createElement(MarketStageBand, { stages: [0, 0, 0, 0, 0, 0], l
 
 // 準備中は 1 行にまとめる。日経平均だけが指数の準備中（TOPIX・グロース250 は出す。オーナー 1/1）
 const pendingLine = html(createElement(MarketPendingLine, { items: JP_MARKET_PENDING }))
-assert.match(pendingLine, /準備中 3 件/)
+assert.match(pendingLine, /準備中 2 件/) // 業種の表は M6 で出した
+assert.doesNotMatch(pendingLine, /業種/)
 assert.match(pendingLine, /<details/)
 assert.doesNotMatch(pendingLine, /TOPIX|グロース/)
 assert.equal(html(createElement(MarketPendingLine, { items: [] })), '')
@@ -152,8 +154,30 @@ assert.match(jpMoversHtml, /下限を満たす 5 銘柄から/) // 10 億円以�
 assert.match(html(createElement(MarketMovers, { body: { ...usBody, previousDate: null }, area: 'US', floor: parseMarketFloor('US', undefined) })), /前の日の値が無い/)
 assert.match(html(createElement(MarketMovers, { body: { ...usBody, moverPool: [] }, area: 'US', floor: parseMarketFloor('US', undefined) })), /下限を満たして値上がりした銘柄が無い/)
 
+// 業種の6ステージ（M6）：上昇（1）−下降（4）、差の大きい順。±0 と値の無い業種は中立の色（薄い赤にしない。オーナー 1/1）
+{
+  const sectorRows = [
+    ...Array.from({ length: 6 }, (_, index) => ({ code: `10${index}`, name: `業種${index}`, decided: 10, spread: 0.3 - index * 0.1 })),
+    { code: '200', name: 'とても長い名前の業種（1 行に収める）', decided: 0, spread: null },
+  ]
+  assert.equal(isNeutralSpread(0.0004), true)
+  assert.equal(isNeutralSpread(null), true)
+  assert.deepEqual(sectorCellStyle(0), { background: 'var(--color-surface-subtle)', color: 'var(--color-text-secondary)' })
+  assert.match(sectorCellStyle(0.05).background, /^rgba\(194,74,66,0\.37\)$/)
+  assert.match(sectorCellStyle(-0.3).background, /^rgba\(47,109,176,0\.90\)$/)
+  assert.equal(sectorCellStyle(-0.3).color, '#fff')
+  const sectorsHtml = html(createElement(MarketSectors, { sectors: sectorRows }))
+  assert.equal((sectorsHtml.match(/data-market-sector-heat/g) ?? []).length, 1)
+  assert.match(sectorsHtml, /7 業種を全部見る/)
+  assert.match(sectorsHtml, /\+30\.0pt/)
+  assert.match(sectorsHtml, /−20\.0pt/)
+  // ±0 の業種は中立の色
+  assert.match(sectorsHtml, /background:var\(--color-surface-subtle\)[^"]*"[^>]*title="業種3 0\.0pt/)
+  assert.match(html(createElement(MarketSectors, { sectors: [] })), /業種の分かる銘柄が無い/)
+}
+
 // /market はスクリーナー（作り直しのある API）を呼ばない（オーナー 1/1）
-for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketMovers.tsx', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/server/market-us-today.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
+for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketMovers.tsx', 'components/market/MarketSectors.tsx', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/server/market-us-today.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
   assert.doesNotMatch(readFileSync(file, 'utf8'), /api\/screener/, file)
 }
 console.log('test-market-page: ok')
