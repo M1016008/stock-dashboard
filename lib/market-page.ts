@@ -52,16 +52,3 @@ export function formatPoint(value: number | null | undefined): string {
   if (text === '0.0') return '0.0pt'
   return `${value > 0 ? '+' : MINUS}${text}pt`
 }
-
-/**
- * まだ出さない欄の理由（米国株。日本株は lib/market-hero.ts の JP_MARKET_PENDING）。画面に出す字なので、開発の言葉（PR・承認など）は使わない（オーナー 12/30「今日」の決まりと同じ）。
- * 指数と市場の中身のずれは、観測として出す（売買のサインとしては書かない。オーナー 1/1）。
- */
-export const MARKET_PENDING = {
-  breadthTrend: '推移には毎日の記録が要る。記録はまだ無い',
-  usStageTrend: '米国株の推移には毎日の記録が要る。記録はまだ無い',
-  usIndustries: '米国株の業種の分け方を決めてから出す',
-  usBreadth: '準備中',
-} as const
-
-export const MARKET_DIVERGENCE_NOTE = '指数と市場の中身の向きのずれは観測として出す。売買のサインではない。'

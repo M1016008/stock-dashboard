@@ -9,11 +9,11 @@ import { getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
 import { MarketPending } from '@/components/market/MarketSection'
 import { MarketHero, MarketPendingLine, type MarketHeroData } from '@/components/market/MarketHero'
 import { MarketStageBand } from '@/components/market/MarketStageAxes'
-import { MarketUsBreadth, MarketUsIndices, MarketUsMovers, MarketUsStageBand } from '@/components/market/MarketUsBlocks'
+import { MarketUsMovers } from '@/components/market/MarketUsBlocks'
 import {
-  countStagesByAxis, JP_MARKET_PENDING, MARKET_HERO_AXES, marketHeroAxisRows, marketIndexTile, sparklinePath, type MarketHeroStageAxis,
+  countStagesByAxis, JP_MARKET_PENDING, MARKET_HERO_AXES, US_MARKET_PENDING, marketHeroAxisRows, marketIndexTile, sparklinePath, type MarketHeroStageAxis,
 } from '@/lib/market-hero'
-import { formatPoint, formatShare, MARKET_PENDING, marketHref, parseMarketArea, stageShares } from '@/lib/market-page'
+import { formatPoint, formatShare, marketHref, parseMarketArea, stageShares } from '@/lib/market-page'
 import type { StageDistributionCounts } from '@/lib/server/stage-distribution'
 import type { UsDailyCloseReport, UsDailyCloseTickerRow } from '@/lib/server/us-daily-close-report'
 
@@ -123,12 +123,18 @@ assert.equal(html(createElement(MarketPendingLine, { items: [] })), '')
 for (const item of JP_MARKET_PENDING) assert.doesNotMatch(item.reason, /PR|承認|API/)
 
 // 「—」と理由の 1 行。画面の字に開発の言葉（PR・承認）を出さない
-const pendingHtml = html(createElement(MarketPending, { label: '指数', reason: MARKET_PENDING.usBreadth }))
-assert.match(pendingHtml, /指数/)
+const pendingHtml = html(createElement(MarketPending, { label: '今日の市場', reason: 'その日の値がまだ無い' }))
+assert.match(pendingHtml, /今日の市場/)
 assert.match(pendingHtml, /—/)
-for (const text of Object.values(MARKET_PENDING)) assert.doesNotMatch(text, /PR|承認|API/)
+// 米国株：業種と推移の図だけが準備中（線より上の割合と 6 本の線は箱に出す。オーナー 1/1）
+const usPending = html(createElement(MarketPendingLine, { items: US_MARKET_PENDING }))
+assert.match(usPending, /準備中 2 件/)
+assert.doesNotMatch(usPending, /線より上|6 本/)
+for (const item of US_MARKET_PENDING) assert.doesNotMatch(item.reason, /PR|承認|API/)
+// 箱の下に「売買のサインではない」の 1 行（指数と中身のずれは観測として出すだけ）
+assert.match(heroHtml, /売買のサインではない/)
 
-// 米国株：指数 3 つ、値上がり・値下がり、日足A の帯、上位 5
+// 米国株：上位 5（指数・値上がり値下がり・6 ステージは箱。上の MarketHero の試験と同じ部品）
 const tickerRow = (ticker: string, dailyReturn: number): UsDailyCloseTickerRow => ({
   ticker, name: `Company ${ticker}`, sector: null, price: 10, dailyReturn, return5D: null, return10D: null, return20D: null, volumeRatio: null,
   stages: {} as UsDailyCloseTickerRow['stages'], previousStages: {} as UsDailyCloseTickerRow['previousStages'],
@@ -150,21 +156,6 @@ const report = {
     stageImproving: [],
   },
 } as unknown as UsDailyCloseReport
-const indicesHtml = html(createElement(MarketUsIndices, { report }))
-assert.equal((indicesHtml.match(/data-market-index=/g) ?? []).length, 3)
-assert.match(indicesHtml, /\+0\.42%/)
-assert.match(indicesHtml, /−0\.31%/)
-assert.match(indicesHtml, /—/) // 値が無い指数は「—」
-const breadthHtml = html(createElement(MarketUsBreadth, { report }))
-assert.match(breadthHtml, /2,100/)
-assert.match(breadthHtml, /値が無い 12/)
-assert.match(html(createElement(MarketUsStageBand, { report })), /日足Aの内訳/)
-assert.doesNotMatch(html(createElement(MarketUsStageBand, { report })), /株価の日と違う/)
-// 6 ステージの日が株価の日と違えば、その日を書く。全部が決まらなければ理由を出す（Codex M1 1 周目）
-assert.match(html(createElement(MarketUsStageBand, { report: { ...report, snapshotDate: '2026-12-26' } })), /6 ステージは 12\/26（土）.*株価の日と違う/)
-const noStage = { ...report, market: { ...report.market, stageDistribution: [1, 2, 3, 4, 5, 6].map((stage) => ({ stage, count: 0 })) } }
-assert.match(html(createElement(MarketUsStageBand, { report: noStage })), /ステージが決まった銘柄が無い/)
-assert.match(indicesHtml, /12\/29（火） までのいちばん新しい終値/)
 const moversHtml = html(createElement(MarketUsMovers, { report }))
 assert.equal((moversHtml.match(/<li/g) ?? []).length, 6) // 上位は 5 件まで、下位は 1 件
 assert.doesNotMatch(moversHtml, /FFF/)
@@ -172,7 +163,7 @@ assert.match(moversHtml, /\/us\/stock\/ZZZ/)
 assert.match(html(createElement(MarketUsMovers, { report: { ...report, leaders: { ...report.leaders, decliners: [] } } })), /前日比が出せる銘柄が無い/)
 
 // /market はスクリーナー（作り直しのある API）を呼ばない（オーナー 1/1）
-for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketUsBlocks.tsx', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
+for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketUsBlocks.tsx', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/server/market-us-today.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
   assert.doesNotMatch(readFileSync(file, 'utf8'), /api\/screener/, file)
 }
 console.log('test-market-page: ok')

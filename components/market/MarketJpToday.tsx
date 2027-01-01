@@ -15,7 +15,7 @@ import { cn } from '@/lib/util/cn'
 const MUTED = 'text-[11px] text-[var(--color-text-tertiary)]'
 
 /** 6 桁の改善・悪化・混在（前の日と比べる。「今日」① と同じ決め方） */
-export function MarketJpStageChanges({ body }: { body: MarketTodayBody }) {
+export function MarketStageChanges({ body }: { body: MarketTodayBody }) {
   // 比べる値が無い時は 0 と書かず「—」と理由（Codex M2 1 周目）
   if (body.previousDate == null) return <MarketPending label="ステージの改善・悪化" reason={previousMissingText(body.missingPreviousDate)} />
   if (body.previousSnapshotDate == null || body.stageChanges == null) return <MarketPending label="ステージの改善・悪化" reason="前の日の 6 ステージの値が無い" />
@@ -30,7 +30,7 @@ export function MarketJpStageChanges({ body }: { body: MarketTodayBody }) {
   )
 }
 
-export function MarketJpTopCodes({ body }: { body: MarketTodayBody }) {
+export function MarketTopCodes({ body }: { body: MarketTodayBody }) {
   if (body.topCodes.length === 0) return <span className={MUTED}>—</span>
   return (
     <div className="flex min-w-0 flex-col gap-1">

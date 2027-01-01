@@ -42,7 +42,7 @@ export type MarketMaShare = { above: number; counted: number; share: number | nu
 
 export type MarketTodayBody = {
   status: 'ok'
-  market: 'JP'
+  market: 'JP' | 'US'
   date: string
   previousDate: string | null
   /** 21 営業日前（移動平均線より上の割合の比べる日） */
@@ -72,7 +72,7 @@ export type MarketTodayMover = { ticker: string; name: string | null; changePerc
 
 export type MarketTodayResult =
   | MarketTodayBody
-  | { status: 'no_data'; market: 'JP'; requestedDate: string | null }
+  | { status: 'no_data'; market: 'JP' | 'US'; requestedDate: string | null }
 
 const finite = (value: number | null | undefined): number | null => (value != null && Number.isFinite(value) ? value : null)
 
@@ -245,6 +245,8 @@ export function stageAxesOf(today: readonly MarketTodayRow[], week: readonly Mar
 }
 
 export function buildMarketToday(input: {
+  /** 既定は日本株。米国株（M4）も同じ数え方を使う */
+  market?: 'JP' | 'US'
   date: string
   previousDate: string | null
   /** 前の営業日の値が無いとき、その日 */
@@ -277,7 +279,7 @@ export function buildMarketToday(input: {
   }])) as MarketTodayBody['aboveMa']
   return {
     status: 'ok',
-    market: 'JP',
+    market: input.market ?? 'JP',
     date: input.date,
     previousDate: input.previousDate,
     baseDate: input.baseDate,

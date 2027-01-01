@@ -142,3 +142,9 @@ export const JP_MARKET_PENDING: readonly MarketPendingItem[] = [
   { label: '業種ごとの 6 ステージ', reason: '準備中' },
   { label: '割合・騰落ライン・6 ステージの推移の図', reason: '推移には毎日の記録が要る。記録はまだ無い' },
 ]
+
+/** 米国株の準備中の物（M4）。業種は分け方を決めてから、推移の図は毎日の記録ができてから */
+export const US_MARKET_PENDING: readonly MarketPendingItem[] = [
+  { label: '業種ごとの 6 ステージ', reason: '米国株の業種の分け方を決めてから出す' },
+  { label: '割合・騰落ライン・6 ステージの推移の図', reason: '推移には毎日の記録が要る。記録はまだ無い' },
+]

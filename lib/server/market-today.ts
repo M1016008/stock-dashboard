@@ -166,11 +166,15 @@ const globalForMarketToday = globalThis as unknown as { marketTodayCache?: Map<s
  * 持つのはこのプロセスの中だけで、書き込みは無い。日（date 引数）ごとに持ち、10 分を過ぎたら読み直す。
  */
 export async function getMarketTodayCached({ date }: { date: string | null }, now = Date.now()): Promise<MarketTodayResult> {
+  return cachedMarketToday(`JP:${date ?? 'latest'}`, () => getMarketToday({ date }), now)
+}
+
+/** 日本株・米国株で同じ持ち方（key は「市場:日」）。米国株は lib/server/market-us-today.ts が使う */
+export async function cachedMarketToday(key: string, load: () => Promise<MarketTodayResult>, now = Date.now()): Promise<MarketTodayResult> {
   const cache = (globalForMarketToday.marketTodayCache ??= new Map())
-  const key = date ?? 'latest'
   const hit = cache.get(key)
   if (hit && now - hit.at < CACHE_TTL_MS) return hit.value
-  const value = await getMarketToday({ date })
+  const value = await load()
   if (value.status !== 'ok') return value // まだ無い日は持たない（取り込みの後すぐ出るように）
   cache.set(key, { at: now, value })
   if (cache.size > 16) cache.delete(cache.keys().next().value!)
