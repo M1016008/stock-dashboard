@@ -1,4 +1,4 @@
-import { compareFlows, type FlowComparison } from '@/lib/money-flow-diagrams'
+import { compareFlows, type FlowComparison } from '@/lib/money-flow-compare-flows'
 import { breakBetween, type TablePeriod } from '@/lib/money-flow-tables'
 import { itemName, periodLabel } from '@/lib/money-flow-view'
 

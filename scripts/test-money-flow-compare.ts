@@ -124,4 +124,23 @@ assert.match(comparePolicy(side({ ...base.current, scope: 'consolidated' }, 'A�
 // The summary names the operating margins and the item that differs most.
 const same = compareView(side(base.current, '2026年3月期'), side(base.prior!, '2025年3月期'), 'pl', comparePolicy(side(base.current, 'x'), side(base.prior!, 'y'), true))!
 assert.match(same.summary, /差が一番大きいのは「/)
+// The compare screen runs in the browser: following the value imports (not `import type`) from the component,
+// no file may read a node: module (1/1: money-flow-diagrams reached node:crypto and the stock page did not build).
+{
+  const root = process.cwd()
+  const seen = new Set<string>()
+  const walk = (relative: string) => {
+    if (seen.has(relative)) return
+    seen.add(relative)
+    const text = fs.readFileSync(path.join(root, relative), 'utf8')
+    assert.doesNotMatch(text.replace(/^import type [^\n]*$/gm, ''), /from 'node:/, `${relative} は画面で読まれるのに node: を読む`)
+    for (const match of text.matchAll(/^import (?!type )[^\n]*? from '@\/([^']+)'/gm)) {
+      const base = match[1]
+      const file = ['.ts', '.tsx', '/index.ts'].map((ext) => `${base}${ext}`).find((one) => fs.existsSync(path.join(root, one)))
+      if (file) walk(file)
+    }
+  }
+  walk('components/stock/money-flow/MoneyFlowCompare.tsx')
+  assert.ok(seen.has('lib/money-flow-compare-flows.ts') && !seen.has('lib/money-flow-diagrams.ts'), [...seen].join(' '))
+}
 console.log('money-flow compare: ok')
