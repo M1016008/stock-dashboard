@@ -14,8 +14,13 @@ import {
   STAGE_OUTLOOK_END,
   STAGE_OUTLOOK_EXCLUDED_TICKERS,
   STAGE_OUTLOOK_START,
+  STAGE_OUTLOOK_ALL_CODE,
+  STAGE_OUTLOOK_V2_DEFINITION,
   StageOutlookAccumulator,
   stageOutlookCode,
+  stageOutlookQuantile,
+  stageOutlookReturnBin,
+  stageOutlookTurnoverEligible,
   type StageOutlookDay,
 } from '@/lib/stage-outlook'
 
@@ -76,6 +81,93 @@ function pureChecks(): void {
     dayIndex: k < 6 ? k : k + 10, date: `2022-03-${String(k + 1).padStart(2, '0')}`, close: 300 + k, code: '444444' })))
   const e10 = edge.summaryRows().find((row) => row.code === '444444' && row.horizonDays === 10)!
   assert.deepEqual([e10.nUp, e10.nExcluded], [2, 0])
+}
+
+// ─── 1b. v2（売買代金 1 億円以上・騰落率の分布）の数え方 ───
+function pureV2Checks(): void {
+  // 平均がちょうど 1 億円なら入る。20 行に足りない日も、ある行だけで平均する（サイトのステージの移り変わりと同じ）
+  const flat = Array.from({ length: 25 }, () => ({ close: 100, volume: 1_000_000 }))
+  const ok = stageOutlookTurnoverEligible(flat)
+  assert.deepEqual([ok[0], ok[18], ok[19], ok[24]], [true, true, true, true])
+  // 出来高の無い行は平均に入れない（0 として数えない）。平均できる行が無い日は外す
+  const withNull = [{ close: 100, volume: null }, { close: 100, volume: 1_000_000 }, { close: 100, volume: null }]
+  assert.deepEqual(stageOutlookTurnoverEligible(withNull), [false, true, true])
+  // 先に直近 20 行を取り、その中で出来高の無い行だけ外す（21 行目まで遡らない）。20 行が全部無ければ外す
+  const far = [{ close: 100, volume: 10_000_000 }, ...Array.from({ length: 20 }, () => ({ close: 100, volume: null }))]
+  const farOk = stageOutlookTurnoverEligible(far)
+  assert.deepEqual([farOk[0], farOk[19], farOk[20]], [true, true, false])
+  // 大きな売買代金の後に、ちょうど 1 億円の 20 行が続く（足して引く形だと誤差で 1 億円を割りうる）。20 行が全部 1 億円の日から入る
+  const exact = [...Array.from({ length: 30 }, (_, k) => ({ close: 1234.567 + k * 0.001, volume: 98_765_432_1 })), ...Array.from({ length: 25 }, () => ({ close: 0.1, volume: 1_000_000_000 }))]
+  const exactOk = stageOutlookTurnoverEligible(exact)
+  assert.deepEqual([exactOk[49], exactOk[50], exactOk[54]], [true, true, true])
+  // 2 行目までの平均: (1.5 億 + 0.4 億) / 2 = 0.95 億 → 外れる、3 行目 (1.5+0.4+1.3)/3 ≒ 1.07 億 → 入る
+  assert.deepEqual(stageOutlookTurnoverEligible([{ close: 100, volume: 1_500_000 }, { close: 100, volume: 400_000 }, { close: 100, volume: 1_300_000 }]), [true, false, true])
+  assert.equal(stageOutlookTurnoverEligible(flat.map((day) => ({ ...day, volume: 999_999 }))).some(Boolean), false)
+  // その日を含む直近 20 本の平均（古い日が抜ける）。20 本目だけ大きいと 20 本目から入り、21 本目以降の平均は元に戻る
+  const spike = Array.from({ length: 41 }, (_, k) => ({ close: 100, volume: k === 19 ? 20_000_000 : 100_000 }))
+  const spikeOk = stageOutlookTurnoverEligible(spike)
+  assert.deepEqual([spikeOk[19], spikeOk[38], spikeOk[39]], [true, true, false])
+
+  // 区間の端。0% ちょうどは bin 0、1% ちょうどは bin 1（割り算の誤差で 0.99999 でも 1）、−30% ちょうどは bin −30
+  assert.deepEqual([-30.0001, -30, -0.5, 0, (101 / 100 - 1) * 100, 1, 29.99, 30, 250].map(stageOutlookReturnBin), [-31, -30, -1, 0, 1, 1, 29, 30, 30])
+  // 両端ちょうどが割り算の誤差で少しずれても、同じ区間（+30% は「+30% 以上」、−30% は −30 の区間）
+  assert.deepEqual([30 - 1e-12, -30 - 4e-15, (130 / 100 - 1) * 100, (70 / 100 - 1) * 100, (99 / 100 - 1) * 100].map(stageOutlookReturnBin), [30, -30, 30, -30, -1])
+  // 分位は線形補間
+  assert.equal(stageOutlookQuantile([1, 2, 3, 4], 0.5), 2.5)
+  assert.ok(Math.abs(stageOutlookQuantile([1, 2, 3, 4], 0.1)! - 1.3) < 1e-12)
+  assert.ok(Math.abs(stageOutlookQuantile([1, 2, 3, 4], 0.9)! - 3.7) < 1e-12)
+  assert.equal(stageOutlookQuantile([7], 0.25), 7)
+  assert.equal(stageOutlookQuantile([], 0.5), null)
+
+  // 2 銘柄。どちらも 2 つのコードを持つ。場面は 2016-11-01 から（その前の行は平均と N 本先のためだけ）
+  const dayOf = (k: number, close: number, code: string, volume = 2_000_000): StageOutlookDay => ({
+    dayIndex: k, date: new Date(Date.UTC(2016, 9, 3 + k)).toISOString().slice(0, 10), close, code, volume,
+  })
+  // A は毎日 2 億円で足りる。k=29（2016-11-01）から場面（その前の行は平均と N 本先のためだけ）
+  const a = Array.from({ length: 60 }, (_, k) => dayOf(k, 100 + (k % 5), k < 37 ? '111111' : '222222'))
+  const b = Array.from({ length: 60 }, (_, k) => dayOf(k, 100, k % 2 ? '111111' : '222222', k >= 40 ? 10 : 2_000_000))
+  const v2 = new StageOutlookAccumulator(70, { definition: STAGE_OUTLOOK_V2_DEFINITION, sceneFrom: '2016-11-01' })
+  v2.addTicker('A', a)
+  v2.addTicker('B', b)
+  const v1 = new StageOutlookAccumulator(70, { sceneFrom: '2016-11-01' })
+  v1.addTicker('A', a)
+  v1.addTicker('B', b)
+  assert.equal(v1.returnBinRows().length, 0, 'v1 は分布を持たない')
+  // B は k>=40 で出来高が小さいので、k=40 から先は 20 本の平均が下がって外れる日がある（v2 の場面は v1 より少ないか同じ）
+  assert.ok(v2.scenes <= v1.scenes && v2.scenes > 0)
+  const bins = v2.returnBinRows()
+  const summary = v2.returnSummaryRows()
+  for (const row of summary) {
+    const binTotal = bins.filter((bin) => bin.code === row.code && bin.horizonDays === row.horizonDays).reduce((sum, bin) => sum + bin.n, 0)
+    assert.equal(binTotal, row.n, `${row.code} ${row.horizonDays}: 区間の件数の合計＝件数`)
+  }
+  for (const horizon of [10, 20]) {
+    const all = summary.find((row) => row.code === STAGE_OUTLOOK_ALL_CODE && row.horizonDays === horizon)!
+    const codes = summary.filter((row) => row.code !== STAGE_OUTLOOK_ALL_CODE && row.horizonDays === horizon)
+    assert.equal(all.n, codes.reduce((sum, row) => sum + row.n, 0), 'ALL の件数は 6 桁の足し算')
+    assert.ok(codes.reduce((sum, row) => sum + row.nTickers, 0) > all.nTickers, '6 桁ごとの銘柄数の足し算より少ない（重なりなし）')
+    assert.equal(all.nTickers, 2)
+    // 「変わらず」（B の 111111→同じ終値）も分布に入る（0% は bin 0）。上下の表の件数（上・下・変わらず）と同じ
+    const updown = v2.summaryRows().filter((row) => row.horizonDays === horizon)
+    assert.equal(all.n, updown.reduce((sum, row) => sum + row.nUp + row.nDown + row.nFlat, 0))
+    assert.ok(bins.some((bin) => bin.code === STAGE_OUTLOOK_ALL_CODE && bin.horizonDays === horizon && bin.bin === 0))
+  }
+  assert.equal(v2.summaryRows().some((row) => row.code === STAGE_OUTLOOK_ALL_CODE), false, 'ALL は上下の表に入れない')
+  // 分位: B だけの 222222 の 10 本先は全部 0%（終値が同じ）
+  const bOnly = new StageOutlookAccumulator(70, { definition: STAGE_OUTLOOK_V2_DEFINITION, sceneFrom: '2016-11-01' })
+  bOnly.addTicker('B', b)
+  const bRow = bOnly.returnSummaryRows().find((row) => row.code === '222222' && row.horizonDays === 10)!
+  assert.deepEqual([bRow.p10, bRow.p50, bRow.p90, bRow.nTickers], [0, 0, 0, 1])
+  // 真ん中の値: A の 111111・10 本先の騰落率を直に数えたものと同じ（場面は 2016-11-01 から）
+  const direct: number[] = []
+  for (let i = 29; i + 10 < a.length; i += 1) if (a[i].code === '111111') direct.push((a[i + 10].close / a[i].close - 1) * 100)
+  direct.sort((x, y) => x - y)
+  const aOnly = new StageOutlookAccumulator(70, { definition: STAGE_OUTLOOK_V2_DEFINITION, sceneFrom: '2016-11-01' })
+  aOnly.addTicker('A', a)
+  const aRow = aOnly.returnSummaryRows().find((row) => row.code === '111111' && row.horizonDays === 10)!
+  assert.equal(aRow.n, direct.length)
+  assert.ok(Math.abs(aRow.p50! - stageOutlookQuantile(direct, 0.5)!) < 1e-4, '4 バイトで持つので 1e-4 % まで')
+  assert.ok(Math.abs(aRow.p25! - stageOutlookQuantile(direct, 0.25)!) < 1e-4)
 }
 
 // ─── 2. 作る道具（一時の DB） ───
@@ -220,6 +312,8 @@ async function dbChecks(): Promise<void> {
   // 本番は SKIP_SCHEMA_ENSURE=1 で migrate が動かないので、表が無くても道具が作る
   await execRun(`DROP TABLE stage_code_outlook_summary`)
   await execRun(`DROP TABLE stage_code_outlook_next`)
+  await execRun(`DROP TABLE stage_code_outlook_return_bins`)
+  await execRun(`DROP TABLE stage_code_outlook_return_summary`)
   const tables = async () => (await execAll<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'stage_code_outlook_%'`)).length
   // 読む速さの上限が数でない・負なら、何もせずに止まる（上限なしにしない）
   for (const value of ['abc', '-1', '']) assert.match(run(1, { STAGE_OUTLOOK_MAX_MBPS: value }), /STAGE_OUTLOOK_MAX_MBPS must be a number >= 0/)
@@ -235,6 +329,54 @@ async function dbChecks(): Promise<void> {
   assert.deepEqual(built.summary, expected.summary)
   assert.deepEqual(built.next, expected.next)
   assert.ok(built.next.length > 0 && built.summary.length > 0)
+
+  // v2: 版の指定の打ち間違いは止める
+  assert.match(run(1, { STAGE_OUTLOOK_DEFINITION_VERSION: 'v3' }), /must be v1 or v2/)
+  // 売買代金が足りる銘柄は A001・A002 だけ（終値 100 前後×出来高 200 万株）
+  await execRun(`UPDATE ohlcv_daily SET volume = 2000000 WHERE ticker IN ('A001', 'A002')`)
+  // メモリの上限を超えたら書かずに止まる
+  assert.match(run(1, { STAGE_OUTLOOK_DEFINITION_VERSION: 'v2', STAGE_OUTLOOK_MAX_RSS_MB: '1' }), /memory \d+ MB is over 1 MB; nothing was rewritten/)
+  assert.equal((await execGet<{ n: number }>(`SELECT COUNT(*) AS n FROM stage_code_outlook_return_bins`))?.n, 0)
+  assert.match(run(0, { STAGE_OUTLOOK_DEFINITION_VERSION: 'v2' }), /v2-2016-11\.\.2022-12-turnover1e8: 5 tickers/)
+  assert.deepEqual(await stored(), built, 'v2 を作っても v1 の行は変わらない')
+  const v2 = await stored(STAGE_OUTLOOK_V2_DEFINITION)
+  const counted = (rows: string[]) => rows.reduce((sum, row) => { const f = row.split('|').map(Number); return sum + f[2] + f[3] + f[4] }, 0)
+  assert.ok(v2.summary.length > 0 && counted(v2.summary) > 0 && counted(v2.summary) < counted(built.summary), 'v2 は売買代金の足りる場面だけ')
+  assert.ok(v2.summary.every((row) => Number(row.split('|')[5]) <= 2 && Number(row.split('|')[6]) <= 2), '銘柄は A001・A002 だけ')
+  const v2Summary = await execAll<{ code: string; horizon_days: number; n: number; n_tickers: number; p10: number | null; p50: number | null; p90: number | null }>(
+    `SELECT code, horizon_days, n, n_tickers, p10, p50, p90 FROM stage_code_outlook_return_summary WHERE definition = ?`, [STAGE_OUTLOOK_V2_DEFINITION])
+  const v2Bins = await execAll<{ code: string; horizon_days: number; n: number }>(
+    `SELECT code, horizon_days, SUM(n) AS n FROM stage_code_outlook_return_bins WHERE definition = ? GROUP BY code, horizon_days`, [STAGE_OUTLOOK_V2_DEFINITION])
+  assert.deepEqual(v2Bins.map((row) => `${row.code}|${row.horizon_days}|${row.n}`).sort(), v2Summary.map((row) => `${row.code}|${row.horizon_days}|${row.n}`).sort())
+  for (const horizon of [10, 20]) {
+    const all = v2Summary.find((row) => row.code === 'ALL' && row.horizon_days === horizon)!
+    assert.ok(all.n_tickers >= 1 && all.n_tickers <= 2)
+    assert.ok(all.p10! <= all.p50! && all.p50! <= all.p90!)
+    const updown = await execGet<{ n: number }>(`SELECT SUM(n_up + n_down + n_flat) AS n FROM stage_code_outlook_summary WHERE definition = ? AND horizon_days = ?`, [STAGE_OUTLOOK_V2_DEFINITION, horizon])
+    assert.equal(all.n, updown?.n, 'ALL の件数は上下の表の件数（変わらずを含む）と同じ')
+  }
+  assert.equal((await execGet<{ n: number }>(`SELECT COUNT(*) AS n FROM stage_code_outlook_summary WHERE code = 'ALL'`))?.n, 0, 'ALL は上下の表に入れない')
+  assert.equal((await execGet<{ n: number }>(`SELECT COUNT(*) AS n FROM stage_code_outlook_return_bins WHERE definition = ?`, [STAGE_OUTLOOK_DEFINITION]))?.n, 0, 'v1 は分布を持たない')
+  // もう一度 v2 を流しても同じ（行が倍にならない）
+  const v2Again = async () => (await execAll<Record<string, unknown>>(`SELECT definition, code, horizon_days, n, n_tickers, p10, p25, p50, p75, p90 FROM stage_code_outlook_return_summary ORDER BY code, horizon_days`))
+  const v2First = await v2Again()
+  run(0, { STAGE_OUTLOOK_DEFINITION_VERSION: 'v2' })
+  assert.deepEqual(await v2Again(), v2First)
+  // 期間の始まりより前の行も平均に入る: 期間の中の出来高を小さく、前の行だけ大きくすると、11 月の初めの場面だけが数えられる
+  await execRun(`UPDATE ohlcv_daily SET volume = CASE WHEN date < ? THEN 1000000000 ELSE 1 END WHERE ticker IN ('A001', 'A002')`, [STAGE_OUTLOOK_START])
+  run(0, { STAGE_OUTLOOK_DEFINITION_VERSION: 'v2' })
+  // 前の 19 行が平均から抜けるまでの 19 営業日だけが場面になる（2 銘柄×19 日×10・20 日後の 2 つまで）
+  const counted2 = counted((await stored(STAGE_OUTLOOK_V2_DEFINITION)).summary)
+  assert.ok(counted2 > 0 && counted2 <= 2 * 19 * 2, `始まりより前の行で平均した場面だけ（${counted2}）`)
+  // 売買代金の足りる場面が期間の最後の数日だけ（10 日後が期間の外）なら、N 日後まで数えた場面が無い。前の v2 を残して止まる
+  const keptV2 = await stored(STAGE_OUTLOOK_V2_DEFINITION)
+  const keptDist = await v2Again()
+  await execRun(`UPDATE ohlcv_daily SET volume = CASE WHEN date >= '2022-12-26' THEN 1000000000 ELSE 1 END WHERE ticker IN ('A001', 'A002')`)
+  assert.match(run(1, { STAGE_OUTLOOK_DEFINITION_VERSION: 'v2' }), /v2 has no scene with a 10- or 20-day outcome; nothing was rewritten/)
+  assert.deepEqual(await stored(STAGE_OUTLOOK_V2_DEFINITION), keptV2)
+  assert.deepEqual(await v2Again(), keptDist)
+  // 出来高を元に戻す（この後の v1 の試験は元の値を使う。v1 は出来高を読まない）
+  await execRun(`UPDATE ohlcv_daily SET volume = 1000 WHERE ticker IN ('A001', 'A002')`)
 
   // もう一度流しても同じ（行が倍にならない）。別の定義の版の行は消さない
   await execRun(`INSERT INTO stage_code_outlook_summary (definition, code, horizon_days, n_up, n_down, n_flat, n_tickers_up, n_tickers_down, n_dates, n_excluded)
@@ -282,7 +424,9 @@ async function dbChecks(): Promise<void> {
 
   const runs = (await execAll<{ job_type: string; status: string }>(`SELECT job_type, status FROM batch_runs ORDER BY id`))
     .map((row) => `${row.job_type}:${row.status}`)
-  assert.deepEqual(runs, [...Array(4).fill('stage_outlook_build:success'), ...Array(3).fill('stage_outlook_build:failed')])
+  // v1 の 4 回に、v2 の 3 回（成功）と 2 回（メモリの上限・N 日後の場面なしで失敗）が加わる
+  assert.deepEqual(runs.filter((row) => row.endsWith('success')).length, 7)
+  assert.deepEqual(runs.filter((row) => row.endsWith('failed')).length, 5)
 }
 
 // ─── 3. つなぎ（ロックの一覧と表の形） ───
@@ -301,6 +445,7 @@ function sourceChecks(): void {
 
 async function main(): Promise<void> {
   pureChecks()
+  pureV2Checks()
   sourceChecks()
   await dbChecks()
   console.log('stage outlook: PASS')
