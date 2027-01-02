@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { NextRequest } from 'next/server'
 import { execRun } from '@/lib/db/client'
 import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
-import { STAGE_OUTLOOK_DDL, STAGE_OUTLOOK_DEFINITION, type StageOutlookNextRow, type StageOutlookSummaryRow } from '@/lib/stage-outlook'
+import { STAGE_OUTLOOK_DDL, STAGE_OUTLOOK_DEFINITION, STAGE_OUTLOOK_V2_DEFINITION, type StageOutlookNextRow, type StageOutlookSummaryRow } from '@/lib/stage-outlook'
 import { buildStageOutlookBaseline, buildStageOutlookHorizon, stageOutlookShortage } from '@/lib/stage-outlook-view'
 import { getStageOutlook, isStageOutlookCode } from '@/lib/server/stage-outlook'
 import { GET } from '@/app/api/stage-outlook/route'
@@ -98,6 +98,37 @@ async function readChecks(): Promise<void> {
   // 場面の無いコードは ready で空（画面は「場面はありません」）
   const none = await getStageOutlook('444444')
   assert.deepEqual(none.status === 'ready' ? [none.summary.length, none.next.length] : none, [0, 0])
+  assert.deepEqual([ready.definition, ready.distribution], [STAGE_OUTLOOK_DEFINITION, null], 'v1 だけのときは山なし')
+
+  // v2 の上下の表だけがあり分布の表が空なら、まだ v1（途中の版を混ぜない）
+  const V2 = STAGE_OUTLOOK_V2_DEFINITION
+  await execRun(
+    `INSERT INTO stage_code_outlook_summary (definition, code, horizon_days, n_up, n_down, n_flat, n_tickers_up, n_tickers_down, n_dates, n_excluded)
+     VALUES (?, '211111', 10, 30, 20, 2, 21, 20, 40, 1), (?, '111111', 10, 100, 100, 0, 50, 50, 90, 0)`, [V2, V2])
+  const partial = await getStageOutlook('211111')
+  assert.equal(partial.status === 'ready' && partial.definition, STAGE_OUTLOOK_DEFINITION)
+  await execRun(
+    `INSERT INTO stage_code_outlook_return_summary (definition, code, horizon_days, n, n_tickers, p10, p25, p50, p75, p90)
+     VALUES (?, '211111', 10, 52, 21, -5, -2, 0.5, 3, 6), (?, 'ALL', 10, 252, 60, -6, -3, 0, 2, 5), ('old-definition', 'ALL', 10, 1, 1, 0, 0, 0, 0, 0)`, [V2, V2])
+  await execRun(
+    `INSERT INTO stage_code_outlook_return_bins (definition, code, horizon_days, bin, n)
+     VALUES (?, '211111', 10, 0, 30), (?, '211111', 10, -1, 22), (?, 'ALL', 10, 0, 252), (?, '111111', 10, 0, 200)`, [V2, V2, V2, V2])
+  const v2 = await getStageOutlook('211111')
+  assert.equal(v2.status, 'ready')
+  if (v2.status !== 'ready') return
+  // 帯・次の 6 桁・山のすべてが v2（帯の件数と基準も v2 の行）
+  assert.equal(v2.definition, V2)
+  assert.deepEqual(v2.summary.map((row) => [row.horizonDays, row.nUp, row.nDown]), [[10, 30, 20]])
+  assert.deepEqual(v2.baseline, [{ horizonDays: 10, nUp: 130, nDown: 120 }])
+  assert.deepEqual(v2.next, [], 'v2 の次の 6 桁はまだ無い（v1 の行は入れない）')
+  assert.equal(v2.distribution?.length, 1)
+  const d = v2.distribution![0]
+  assert.deepEqual([d.horizonDays, d.code.n, d.code.nTickers, d.code.p50, d.all.n, d.all.p50], [10, 52, 21, 0.5, 252, 0])
+  assert.deepEqual(d.codeBins, [{ bin: -1, n: 22 }, { bin: 0, n: 30 }])
+  assert.deepEqual(d.allBins, [{ bin: 0, n: 252 }], 'ほかのコードの区間は入らない')
+  // このコードの分布が無い（場面なし）なら件数 0・分位 null
+  const empty = await getStageOutlook('444444')
+  assert.deepEqual(empty.status === 'ready' && [empty.distribution![0].code.n, empty.distribution![0].code.p50], [0, null])
 
   // API：コードは 6 桁 1 つだけ、ほかの引数は 400
   const call = async (query: string) => {

@@ -1,10 +1,33 @@
 // 「次の 6 ステージの見込み」の画面の形（見本 03 の案 A＋上に 10日後・20日後の帯）を、表の行から作るだけ。
 // DB・定期処理は使わない（画面と試験から使う）。数え方は lib/stage-outlook.ts。
 
-import type { StageOutlookDirection, StageOutlookNextRow, StageOutlookSummaryRow } from '@/lib/stage-outlook'
+import type {
+  StageOutlookDefinition,
+  StageOutlookDirection,
+  StageOutlookNextRow,
+  StageOutlookReturnSummaryRow,
+  StageOutlookSummaryRow,
+} from '@/lib/stage-outlook'
+
+/** 騰落率の分布（v2 のときだけ）。code はこのコードと 'ALL'（同じ定義・同じ期間の全部の場面） */
+export interface StageOutlookDistributionRow {
+  horizonDays: number
+  code: StageOutlookReturnSummaryRow
+  all: StageOutlookReturnSummaryRow
+  /** 区間（bin）ごとの件数 */
+  codeBins: { bin: number; n: number }[]
+  allBins: { bin: number; n: number }[]
+}
 
 export type StageOutlookResponse =
-  | { status: 'ready'; code: string; baseline: StageOutlookBaselineRow[]; summary: StageOutlookSummaryRow[]; next: StageOutlookNextRow[] }
+  | {
+      status: 'ready'; code: string
+      /** 帯・次の 6 桁・山は、すべてこの版の数（v1 と v2 を混ぜない） */
+      definition: StageOutlookDefinition
+      baseline: StageOutlookBaselineRow[]; summary: StageOutlookSummaryRow[]; next: StageOutlookNextRow[]
+      /** v2 のときだけ。v1 だけのときは null（山は「準備中」） */
+      distribution: StageOutlookDistributionRow[] | null
+    }
   | { status: 'not_ready'; code: string }
   | { status: 'undetermined'; code: string }
 

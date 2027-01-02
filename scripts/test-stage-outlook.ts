@@ -85,10 +85,15 @@ function pureChecks(): void {
 
 // ─── 1b. v2（売買代金 1 億円以上・騰落率の分布）の数え方 ───
 function pureV2Checks(): void {
-  // 20 本の平均がちょうど 1 億円なら入る。19 本目までは 20 本に足りないので数えない
+  // 平均がちょうど 1 億円なら入る。20 行に足りない日も、ある行だけで平均する（サイトのステージの移り変わりと同じ）
   const flat = Array.from({ length: 25 }, () => ({ close: 100, volume: 1_000_000 }))
   const ok = stageOutlookTurnoverEligible(flat)
-  assert.deepEqual([ok[18], ok[19], ok[24]], [false, true, true])
+  assert.deepEqual([ok[0], ok[18], ok[19], ok[24]], [true, true, true, true])
+  // 出来高の無い行は平均に入れない（0 として数えない）。平均できる行が無い日は外す
+  const withNull = [{ close: 100, volume: null }, { close: 100, volume: 1_000_000 }, { close: 100, volume: null }]
+  assert.deepEqual(stageOutlookTurnoverEligible(withNull), [false, true, true])
+  // 2 行目までの平均: (1.5 億 + 0.4 億) / 2 = 0.95 億 → 外れる、3 行目 (1.5+0.4+1.3)/3 ≒ 1.07 億 → 入る
+  assert.deepEqual(stageOutlookTurnoverEligible([{ close: 100, volume: 1_500_000 }, { close: 100, volume: 400_000 }, { close: 100, volume: 1_300_000 }]), [true, false, true])
   assert.equal(stageOutlookTurnoverEligible(flat.map((day) => ({ ...day, volume: 999_999 }))).some(Boolean), false)
   // その日を含む直近 20 本の平均（古い日が抜ける）。20 本目だけ大きいと 20 本目から入り、21 本目以降の平均は元に戻る
   const spike = Array.from({ length: 41 }, (_, k) => ({ close: 100, volume: k === 19 ? 20_000_000 : 100_000 }))
@@ -108,7 +113,7 @@ function pureV2Checks(): void {
   const dayOf = (k: number, close: number, code: string, volume = 2_000_000): StageOutlookDay => ({
     dayIndex: k, date: new Date(Date.UTC(2016, 9, 3 + k)).toISOString().slice(0, 10), close, code, volume,
   })
-  // 20 本目（k=19、2016-10-22）から売買代金が足りる。k=29（2016-11-01）から場面
+  // A は毎日 2 億円で足りる。k=29（2016-11-01）から場面（その前の行は平均と N 本先のためだけ）
   const a = Array.from({ length: 60 }, (_, k) => dayOf(k, 100 + (k % 5), k < 37 ? '111111' : '222222'))
   const b = Array.from({ length: 60 }, (_, k) => dayOf(k, 100, k % 2 ? '111111' : '222222', k >= 40 ? 10 : 2_000_000))
   const v2 = new StageOutlookAccumulator(70, { definition: STAGE_OUTLOOK_V2_DEFINITION, sceneFrom: '2016-11-01' })
@@ -143,7 +148,7 @@ function pureV2Checks(): void {
   bOnly.addTicker('B', b)
   const bRow = bOnly.returnSummaryRows().find((row) => row.code === '222222' && row.horizonDays === 10)!
   assert.deepEqual([bRow.p10, bRow.p50, bRow.p90, bRow.nTickers], [0, 0, 0, 1])
-  // 真ん中の値: A の 111111・10 本先の騰落率を直に数えたものと同じ（場面は 2016-11-01 から、20 本目から）
+  // 真ん中の値: A の 111111・10 本先の騰落率を直に数えたものと同じ（場面は 2016-11-01 から）
   const direct: number[] = []
   for (let i = 29; i + 10 < a.length; i += 1) if (a[i].code === '111111') direct.push((a[i + 10].close / a[i].close - 1) * 100)
   direct.sort((x, y) => x - y)
@@ -347,6 +352,12 @@ async function dbChecks(): Promise<void> {
   const v2First = await v2Again()
   run(0, { STAGE_OUTLOOK_DEFINITION_VERSION: 'v2' })
   assert.deepEqual(await v2Again(), v2First)
+  // 期間の始まりより前の行も平均に入る: 期間の中の出来高を小さく、前の行だけ大きくすると、11 月の初めの場面だけが数えられる
+  await execRun(`UPDATE ohlcv_daily SET volume = CASE WHEN date < ? THEN 1000000000 ELSE 1 END WHERE ticker IN ('A001', 'A002')`, [STAGE_OUTLOOK_START])
+  run(0, { STAGE_OUTLOOK_DEFINITION_VERSION: 'v2' })
+  // 前の 19 行が平均から抜けるまでの 19 営業日だけが場面になる（2 銘柄×19 日×10・20 日後の 2 つまで）
+  const counted2 = counted((await stored(STAGE_OUTLOOK_V2_DEFINITION)).summary)
+  assert.ok(counted2 > 0 && counted2 <= 2 * 19 * 2, `始まりより前の行で平均した場面だけ（${counted2}）`)
   // 出来高を元に戻す（この後の v1 の試験は元の値を使う。v1 は出来高を読まない）
   await execRun(`UPDATE ohlcv_daily SET volume = 1000 WHERE ticker IN ('A001', 'A002')`)
 
@@ -396,8 +407,8 @@ async function dbChecks(): Promise<void> {
 
   const runs = (await execAll<{ job_type: string; status: string }>(`SELECT job_type, status FROM batch_runs ORDER BY id`))
     .map((row) => `${row.job_type}:${row.status}`)
-  // v1 の 4 回に、v2 の 2 回（成功）と 1 回（メモリの上限で失敗）が加わる
-  assert.deepEqual(runs.filter((row) => row.endsWith('success')).length, 6)
+  // v1 の 4 回に、v2 の 3 回（成功）と 1 回（メモリの上限で失敗）が加わる
+  assert.deepEqual(runs.filter((row) => row.endsWith('success')).length, 7)
   assert.deepEqual(runs.filter((row) => row.endsWith('failed')).length, 4)
 }
 

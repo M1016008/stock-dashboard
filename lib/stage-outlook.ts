@@ -36,26 +36,35 @@ export type StageOutlookDefinition = (typeof STAGE_OUTLOOK_DEFINITIONS)[number]
 export const STAGE_OUTLOOK_ALL_CODE = 'ALL'
 export const STAGE_OUTLOOK_TURNOVER_MIN_YEN = 100_000_000
 export const STAGE_OUTLOOK_TURNOVER_WINDOW = 20
-/** 20 本の平均のために、場面の始まりより前から読む日（2016-11-01 の前の 20 本が入るよう、約 3 か月前から） */
-export const STAGE_OUTLOOK_V2_READ_START = '2016-08-01'
 /** 騰落率の区間。bin は −31（−30% 未満）、−30..29（[k%, k+1%)）、30（+30% 以上）。0% ちょうどは bin 0（[0%, 1%)） */
 export const STAGE_OUTLOOK_RETURN_BIN_MIN = -31
 export const STAGE_OUTLOOK_RETURN_BIN_MAX = 30
 export const STAGE_OUTLOOK_QUANTILES = [0.1, 0.25, 0.5, 0.75, 0.9] as const
 
 /**
- * その日の終わりに分かる売買代金の決まり（1 か所）。その銘柄の、その日を含む直近 20 本の行の終値×出来高の平均が 1 億円以上。
- * 20 本に足りない日は数えない。ohlcv_daily の終値と出来高は分割の調整を同じ向きにかけている（lib/jquants.ts の AdjC・AdjVo、
+ * その日の終わりに分かる売買代金の決まり（1 か所）。その銘柄の、その日を含む直近 20 行の終値×出来高の平均が 1 億円以上
+ * （ちょうどは入る）。サイトのステージの移り変わり（lib/queries/stage-transition-scanner.ts の avg_turnover）と同じ形で、
+ * 20 行に足りない日はある行だけで平均し、出来高の無い行は平均に入れない（SQL の AVG と同じ）。平均できる行が無い日は外す。ohlcv_daily の終値と出来高は分割の調整を同じ向きにかけている（lib/jquants.ts の AdjC・AdjVo、
  * scripts/batch-ohlcv.ts の後からの調整は終値×係数・出来高÷係数）ので、掛けた値は調整前の売買代金と同じになる。
  * 売買代金の定義は②の確かめで替わりうる。替えるときはここだけを直し、definition の版を上げる。
  */
 export function stageOutlookTurnoverEligible(days: readonly Pick<StageOutlookDay, 'close' | 'volume'>[]): boolean[] {
+  const value = (k: number) => {
+    const volume = days[k].volume
+    const traded = volume == null ? Number.NaN : days[k].close * volume
+    return Number.isFinite(traded) ? traded : null
+  }
   const eligible = new Array<boolean>(days.length).fill(false)
   let sum = 0
+  let count = 0
   for (let i = 0; i < days.length; i += 1) {
-    sum += days[i].close * (days[i].volume ?? 0)
-    if (i >= STAGE_OUTLOOK_TURNOVER_WINDOW) sum -= days[i - STAGE_OUTLOOK_TURNOVER_WINDOW].close * (days[i - STAGE_OUTLOOK_TURNOVER_WINDOW].volume ?? 0)
-    if (i >= STAGE_OUTLOOK_TURNOVER_WINDOW - 1) eligible[i] = sum / STAGE_OUTLOOK_TURNOVER_WINDOW >= STAGE_OUTLOOK_TURNOVER_MIN_YEN
+    const added = value(i)
+    if (added != null) { sum += added; count += 1 }
+    if (i >= STAGE_OUTLOOK_TURNOVER_WINDOW) {
+      const dropped = value(i - STAGE_OUTLOOK_TURNOVER_WINDOW)
+      if (dropped != null) { sum -= dropped; count -= 1 }
+    }
+    eligible[i] = count > 0 && sum / count >= STAGE_OUTLOOK_TURNOVER_MIN_YEN
   }
   return eligible
 }
@@ -130,7 +139,7 @@ export function stageOutlookCode(stages: readonly (number | null | undefined)[])
 }
 
 /** 銘柄の 1 日。dayIndex は営業日の通し番号（ohlcv_daily にある日を順に数えたもの）。code は daily_snapshots が無い日は null。 */
-export type StageOutlookDay = { dayIndex: number; date: string; close: number; code: string | null; volume?: number }
+export type StageOutlookDay = { dayIndex: number; date: string; close: number; code: string | null; volume?: number | null }
 
 export type StageOutlookSummaryRow = {
   code: string; horizonDays: number
