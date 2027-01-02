@@ -133,8 +133,8 @@ assert.match(weeklyBackupPlanSha256(plan), /^[a-f0-9]{64}$/)
 
 const manifest = buildWeeklyBackupCompleteManifest(plan, evidence, '2026-10-25T14:00:00+09:00')
 assert.equal(manifest.status, 'VERIFIED')
-assert.equal(manifest.priorGeneration.status, 'ACQUIRED_WITH_LIMITATIONS')
-assert.equal(manifest.priorGeneration.promotedAsVerified, false)
+assert.equal(manifest.priorGeneration?.status, 'ACQUIRED_WITH_LIMITATIONS')
+assert.equal(manifest.priorGeneration?.promotedAsVerified, false)
 
 const initialPlan = JSON.parse(fs.readFileSync(
   'docs/production-weekly-backup-initial-plan-20261101.json', 'utf8')) as WeeklyBackupPlan
