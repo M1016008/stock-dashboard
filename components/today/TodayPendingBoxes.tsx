@@ -18,14 +18,17 @@ export const TODAY_NIKKEI_TEXT = '準備中'
 const LINE = 'card flex min-w-0 items-center px-3.5 py-2'
 
 /** ② と ③。米国株の分かれ道はここ 1 か所 */
-export function TodayPendingBoxes({ market, conditions, ml }: { market: TodayStatusMarket; conditions: TodayStatusItem; ml: TodayStatusItem }) {
+/** withConditions=false は ② を本物の箱（TodayConditionsBox）で出す日本株の画面。③ だけ 1 行で出す */
+export function TodayPendingBoxes({ market, conditions, ml, withConditions = true }: { market: TodayStatusMarket; conditions: TodayStatusItem; ml: TodayStatusItem; withConditions?: boolean }) {
   const text = TODAY_PENDING_TEXT[market]
   const hint = (value: string) => (market === 'US' ? value : undefined)
   return (
     <>
-      <section id="today-conditions" aria-label="条件に当てはまった銘柄" className={LINE} title={hint(text.conditions)}>
-        <TodayBoxHead n={2} title="条件に当てはまった銘柄" item={conditions} compact />
-      </section>
+      {withConditions && (
+        <section id="today-conditions" aria-label="条件に当てはまった銘柄" className={LINE} title={hint(text.conditions)}>
+          <TodayBoxHead n={2} title="条件に当てはまった銘柄" item={conditions} compact />
+        </section>
+      )}
       <section id="today-ml" aria-label="ML の確率" className={LINE} title={hint(text.ml)}>
         <TodayBoxHead n={3} title="ML の確率" note="参考・精度検証中" item={ml} compact />
       </section>

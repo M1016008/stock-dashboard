@@ -43,10 +43,13 @@ export function SavedViewManager<T>({
   storageKey,
   value,
   onApply,
+  note,
 }: {
   storageKey: string
   value: T
   onApply: (value: T) => void
+  /** 保存の欄のすぐ下に小さい字で出す一言 */
+  note?: string
 }) {
   const [views, setViews] = useState<Array<SavedView<T>>>([])
   const [name, setName] = useState('')
@@ -150,6 +153,7 @@ export function SavedViewManager<T>({
       >
         <Trash2 size={14} />
       </button>
+      {note && <span className="w-full text-[10px] leading-4 text-[var(--color-text-tertiary)]">{note}</span>}
     </div>
   )
 }
