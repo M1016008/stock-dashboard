@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
-import { runResearchLongScan } from '@/lib/server/trigger-research-long-scan'
+import { createHash } from 'node:crypto'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { pinnedResearchSourceRequest, runResearchLongScan } from '@/lib/server/trigger-research-long-scan'
 import type { TriggerDiscoveryRow } from '@/lib/server/trigger-discovery-read-model'
 import type { TriggerHistoricalScanEvent, TriggerHistoricalScanResponse } from '@/lib/trigger-discovery-historical-scan-contract'
 
@@ -79,6 +83,25 @@ async function main() {
     onEvents: () => undefined,
   }), /invalid_research_sessions/)
   console.log('research chunk continuity PASS')
+
+  const folder = await mkdtemp(path.join(os.tmpdir(), 'research-source-'))
+  try {
+    const conditions = { timeframe: 'MONTHLY', ma1Period: 20, ma2Period: 25, nearDistancePct: 5, startDate: '2022-09-13', endDate: '2026-06-23' }
+    const pin = async (name: string, text: string) => {
+      const file = path.join(folder, name)
+      await writeFile(file, text)
+      return [file, createHash('sha256').update(text).digest('hex')] as const
+    }
+    const [file, sha256] = await pin('near.json', JSON.stringify({ sourceFilters: { sourceTriggerConfig: conditions } }))
+    assert.equal(JSON.stringify(await pinnedResearchSourceRequest(file, sha256)), JSON.stringify(conditions))
+    await writeFile(file, JSON.stringify({ sourceFilters: { sourceTriggerConfig: { ...conditions, nearDistancePct: 6 } } }))
+    await assert.rejects(() => pinnedResearchSourceRequest(file, sha256), /research_source_manifest_changed/)
+    await assert.rejects(() => pinnedResearchSourceRequest(path.join(folder, 'none.json'), sha256), /ENOENT/)
+    await assert.rejects(async () => pinnedResearchSourceRequest(...await pin('empty.json', '{}')), /research_source_manifest_invalid/)
+    console.log('research pinned source PASS')
+  } finally {
+    await rm(folder, { recursive: true })
+  }
 }
 
 main().catch((error) => { console.error(error); process.exitCode = 1 })

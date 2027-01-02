@@ -25,13 +25,23 @@ import trigger_ml_research as baseline
 import trigger_ml_walk_forward as walk
 
 BELOW_BASELINE = research.DATASETS / "7661f69c-f084-4239-921c-9a2dca813eac.json"
+# The two reference files hold the frozen scan conditions; the scans read them from here, not from a job row that expires.
+NEAR_BASELINE_SHA256 = "a816626a36809b559622469e9b92c8ddca2394925a3ab14f9e5812df88e0f581"
+BELOW_BASELINE_SHA256 = "0a90bf365f21591f290d73c4fc03c3b14304d0d905035eab756530bb5cd5534d"
 FOUR_BANDS = (">+10%", "(0,+10%]", "(-10%,0]", "<=-10%")
+
+
+def pinned_baseline(path: Path, expected_sha256: str):
+    content = path.read_bytes()
+    if hashlib.sha256(content).hexdigest() != expected_sha256:
+        raise ValueError(f"BASELINE_FILE_CHANGED {path.name}")
+    return json.loads(content)
 
 
 def frozen_identity():
     plan, original = monitor.load_plan()
-    near = frozen.read_json(monitor.BASELINE_MANIFEST)
-    below = frozen.read_json(BELOW_BASELINE)
+    near = pinned_baseline(monitor.BASELINE_MANIFEST, NEAR_BASELINE_SHA256)
+    below = pinned_baseline(BELOW_BASELINE, BELOW_BASELINE_SHA256)
     expected = (near["featureSchemaVersion"], near["labelSchemaVersion"])
     if expected != (below["featureSchemaVersion"], below["labelSchemaVersion"]):
         raise ValueError("baseline_schema_versions_differ")

@@ -154,6 +154,7 @@ jobs:
       - run: npm run test:us-analytics-generation
       - run: npx tsx scripts/test-us-automation-foundation.ts
       - run: npm run test:ml-classic-candidates
+      - run: npm run test:trigger-ml-baseline-pin
       - run: npm run test:us-parity:targeted
       - run: npx tsc --noEmit
       - run: git diff --check
