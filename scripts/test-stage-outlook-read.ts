@@ -132,6 +132,9 @@ async function readChecks(): Promise<void> {
   await execRun(
     `INSERT INTO stage_code_outlook_return_summary (definition, code, horizon_days, n, n_tickers, p10, p25, p50, p75, p90)
      VALUES (?, '211111', 10, 52, 21, -5, -2, 0.5, 3, 6), (?, 'ALL', 10, 252, 60, -6, -3, 0, 2, 5), ('old-definition', 'ALL', 10, 1, 1, 0, 0, 0, 0, 0)`, [V2, V2])
+  // 分位の表はあっても区間の表が空なら、まだ v1
+  const noBins = await getStageOutlook('211111')
+  assert.equal(noBins.status === 'ready' && noBins.definition, STAGE_OUTLOOK_DEFINITION)
   await execRun(
     `INSERT INTO stage_code_outlook_return_bins (definition, code, horizon_days, bin, n)
      VALUES (?, '211111', 10, 0, 30), (?, '211111', 10, -1, 22), (?, 'ALL', 10, 0, 252), (?, '111111', 10, 0, 200)`, [V2, V2, V2, V2])
@@ -200,6 +203,8 @@ function sourceChecks(): void {
   assert.match(dist, /変わらず <span className="num">\{count\(nFlat\)\}<\/span> 件を含む/)
   assert.match(dist, /<text x=\{zeroX - 3\}[^>]*textAnchor="end"[^>]*>0%<\/text>/, '「0%」は 0 の線の左')
   assert.doesNotMatch(dist + section, /買い|売り|サイン|作り物/)
+  // 山とばらつきの帯は同じ横の目盛り（狭い幅の 2% きざみでもずれない）
+  assert.equal((dist.match(/returnAxis\(width, narrow\)/g) ?? []).length, 2)
 }
 
 async function main(): Promise<void> {

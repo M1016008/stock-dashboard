@@ -134,16 +134,11 @@ async function build(lock: Awaited<ReturnType<typeof acquireExclusiveUpdateLock>
   }
   // スナップショットが空・ステージがすべて決まらないなどで場面が 1 つも無いときも、前の行を残したまま成功にしない。
   if (accumulator.scenes === 0) throw new Error('stage outlook: no day has all six stages in the period; nothing was rewritten')
-  if (V2) {
-    // 書く前にも見る（銘柄が少なくても、分位を出すための並べ替えの後に大きすぎれば書かない）
-    const rssMb = process.memoryUsage().rss / 1_048_576
-    if (rssMb > MAX_RSS_MB) throw new Error(`stage outlook: memory ${Math.round(rssMb)} MB is over ${MAX_RSS_MB} MB; nothing was rewritten`)
-  }
   const summary = accumulator.summaryRows()
   const next = accumulator.nextRows()
   const returnBins = V2 ? accumulator.returnBinRows() : []
   const returnSummary = V2 ? accumulator.returnSummaryRows() : []
-  await execBatch([
+  const statements = [
     { sql: `DELETE FROM stage_code_outlook_summary WHERE definition = ?`, args: [DEFINITION] },
     { sql: `DELETE FROM stage_code_outlook_next WHERE definition = ?`, args: [DEFINITION] },
     ...(V2 ? [
@@ -162,7 +157,15 @@ async function build(lock: Awaited<ReturnType<typeof acquireExclusiveUpdateLock>
     ...jsonInsertStatements('stage_code_outlook_return_summary',
       ['code', 'horizon_days', 'n', 'n_tickers', 'p10', 'p25', 'p50', 'p75', 'p90'],
       returnSummary.map((row) => [row.code, row.horizonDays, row.n, row.nTickers, row.p10, row.p25, row.p50, row.p75, row.p90])),
-  ])
+  ]
+  if (V2) {
+    // v2 は、N 日後まで数えられた場面（上下の表と分布）が無ければ、前の v2 を消さずに止める
+    if (summary.length === 0 || returnSummary.length === 0) throw new Error('stage outlook: v2 has no scene with a 10- or 20-day outcome; nothing was rewritten')
+    // 行と入れる文（JSON）を作った後に見る（分位の並べ替え・行の配列・文の分も入れて、大きすぎれば書かない）
+    const rssMb = process.memoryUsage().rss / 1_048_576
+    if (rssMb > MAX_RSS_MB) throw new Error(`stage outlook: memory ${Math.round(rssMb)} MB is over ${MAX_RSS_MB} MB; nothing was rewritten`)
+  }
+  await execBatch(statements)
   console.log(`stage outlook: ${DEFINITION}: ${tickers} tickers, ${readDays} days, ${accumulator.scenes} scenes `
     + `(${calendar[0]}..${calendar.at(-1)}); wrote ${summary.length} summary rows, ${next.length} next rows`
     + `${V2 ? `, ${returnBins.length} return bin rows, ${returnSummary.length} return summary rows (${accumulator.returnValueCount} values, rss ${Math.round(process.memoryUsage().rss / 1_048_576)} MB)` : ''} `

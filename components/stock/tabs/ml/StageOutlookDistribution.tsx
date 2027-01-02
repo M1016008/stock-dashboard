@@ -106,21 +106,26 @@ function Line({ color, dashed = false }: { color: string; dashed?: boolean }) {
   return <i aria-hidden="true" className="mr-1 inline-block w-[18px] align-middle" style={{ borderTop: `2px ${dashed ? 'dashed' : 'solid'} ${color}` }} />
 }
 
-function Histogram({ width, narrow, horizon, row, shortage }: { width: number; narrow: boolean; horizon: number; row: StageOutlookDistributionRow; shortage: boolean }) {
-  const step = narrow ? 2 : 1
-  const bars = buildStageOutlookHistogram(row.codeBins, row.allBins, step)
-  const H = narrow ? 170 : 210
+/** 山と帯で同じ横の目盛り（騰落率 → x）。端の 2 つの区間は 1 本ずつ、間は step% で 1 本 */
+function returnAxis(width: number, narrow: boolean) {
+  const step: 1 | 2 = narrow ? 2 : 1
   const L = narrow ? 30 : 38
   const R = 8
+  const n = 2 + 60 / step
+  const bw = (width - L - R) / n
+  const xOf = (value: number) => (value <= -30 ? L + bw * 0.5 : value >= 30 ? L + bw * (n - 0.5) : L + bw * (1 + (value + 30) / step))
+  return { step, L, R, n, bw, xOf }
+}
+
+function Histogram({ width, narrow, horizon, row, shortage }: { width: number; narrow: boolean; horizon: number; row: StageOutlookDistributionRow; shortage: boolean }) {
+  const { step, L, R, n, bw, xOf } = returnAxis(width, narrow)
+  const bars = buildStageOutlookHistogram(row.codeBins, row.allBins, step)
+  const H = narrow ? 170 : 210
   const T = 16
   const B = 34
-  const n = bars.length
-  const bw = (width - L - R) / n
   const peak = Math.max(...bars.map((bar) => Math.max(bar.codeShare, bar.allShare)), 0.01)
   const ymax = (Math.ceil((peak * 100) / 2) * 2) / 100
   const y = (share: number) => T + (H - T - B) * (1 - share / ymax)
-  // 騰落率 → x（端の 2 つの区間は 1 本ずつ）
-  const xOf = (value: number) => (value <= -30 ? L + bw * 0.5 : value >= 30 ? L + bw * (n - 0.5) : L + bw * (1 + (value + 30) / step))
   const gridStep = ymax > 0.08 ? 0.04 : 0.02
   const grid: number[] = []
   for (let g = 0; g <= ymax + 1e-9; g += gridStep) grid.push(g)
@@ -170,10 +175,8 @@ function Histogram({ width, narrow, horizon, row, shortage }: { width: number; n
 
 /** ばらつきの帯（同じ横の目盛り）。データ不足のときは出さない */
 function Spread({ width, narrow, code, all }: { width: number; narrow: boolean; code: StageOutlookReturnSummaryRow; all: StageOutlookReturnSummaryRow }) {
-  const L = narrow ? 30 : 38
-  const R = 8
+  const { L, xOf: x } = returnAxis(width, narrow)
   const H = 44
-  const x = (v: number) => L + ((width - L - R) * (Math.max(-31, Math.min(31, v)) + 31)) / 62
   const band = (row: StageOutlookReturnSummaryRow, yy: number, color: string, label: string) => {
     if (row.p10 == null || row.p25 == null || row.p50 == null || row.p75 == null || row.p90 == null) return null
     return (

@@ -24,7 +24,7 @@ function isMissingTableError(error: unknown): boolean {
   return /no such table/i.test(error instanceof Error ? error.message : String(error))
 }
 
-/** v2 の上下の表と分布の表の両方があれば v2、無ければ v1。同じ画面に v1 と v2 の数を混ぜない */
+/** v2 の上下の表と分布の 2 表（分位・区間）のすべてに行があれば v2、無ければ v1。同じ画面に v1 と v2 の数を混ぜない */
 async function readyDefinition(): Promise<StageOutlookDefinition | null> {
   const has = async (table: string, definition: string) => {
     try {
@@ -35,7 +35,8 @@ async function readyDefinition(): Promise<StageOutlookDefinition | null> {
     }
   }
   if (await has('stage_code_outlook_summary', STAGE_OUTLOOK_V2_DEFINITION)
-    && await has('stage_code_outlook_return_summary', STAGE_OUTLOOK_V2_DEFINITION)) return STAGE_OUTLOOK_V2_DEFINITION
+    && await has('stage_code_outlook_return_summary', STAGE_OUTLOOK_V2_DEFINITION)
+    && await has('stage_code_outlook_return_bins', STAGE_OUTLOOK_V2_DEFINITION)) return STAGE_OUTLOOK_V2_DEFINITION
   if (await has('stage_code_outlook_summary', STAGE_OUTLOOK_DEFINITION)) return STAGE_OUTLOOK_DEFINITION
   return null
 }

@@ -362,6 +362,13 @@ async function dbChecks(): Promise<void> {
   // 前の 19 行が平均から抜けるまでの 19 営業日だけが場面になる（2 銘柄×19 日×10・20 日後の 2 つまで）
   const counted2 = counted((await stored(STAGE_OUTLOOK_V2_DEFINITION)).summary)
   assert.ok(counted2 > 0 && counted2 <= 2 * 19 * 2, `始まりより前の行で平均した場面だけ（${counted2}）`)
+  // 売買代金の足りる場面が期間の最後の数日だけ（10 日後が期間の外）なら、N 日後まで数えた場面が無い。前の v2 を残して止まる
+  const keptV2 = await stored(STAGE_OUTLOOK_V2_DEFINITION)
+  const keptDist = await v2Again()
+  await execRun(`UPDATE ohlcv_daily SET volume = CASE WHEN date >= '2022-12-26' THEN 1000000000 ELSE 1 END WHERE ticker IN ('A001', 'A002')`)
+  assert.match(run(1, { STAGE_OUTLOOK_DEFINITION_VERSION: 'v2' }), /v2 has no scene with a 10- or 20-day outcome; nothing was rewritten/)
+  assert.deepEqual(await stored(STAGE_OUTLOOK_V2_DEFINITION), keptV2)
+  assert.deepEqual(await v2Again(), keptDist)
   // 出来高を元に戻す（この後の v1 の試験は元の値を使う。v1 は出来高を読まない）
   await execRun(`UPDATE ohlcv_daily SET volume = 1000 WHERE ticker IN ('A001', 'A002')`)
 
@@ -411,9 +418,9 @@ async function dbChecks(): Promise<void> {
 
   const runs = (await execAll<{ job_type: string; status: string }>(`SELECT job_type, status FROM batch_runs ORDER BY id`))
     .map((row) => `${row.job_type}:${row.status}`)
-  // v1 の 4 回に、v2 の 3 回（成功）と 1 回（メモリの上限で失敗）が加わる
+  // v1 の 4 回に、v2 の 3 回（成功）と 2 回（メモリの上限・N 日後の場面なしで失敗）が加わる
   assert.deepEqual(runs.filter((row) => row.endsWith('success')).length, 7)
-  assert.deepEqual(runs.filter((row) => row.endsWith('failed')).length, 4)
+  assert.deepEqual(runs.filter((row) => row.endsWith('failed')).length, 5)
 }
 
 // ─── 3. つなぎ（ロックの一覧と表の形） ───
