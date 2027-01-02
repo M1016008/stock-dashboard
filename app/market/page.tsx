@@ -13,9 +13,12 @@ import { MarketSectors } from '@/components/market/MarketSectors'
 import { MarketLinkLine, MarketPending, MarketSection } from '@/components/market/MarketSection'
 import { formatCount } from '@/components/today/today-format'
 import { ViewTabs } from '@/components/ui/ViewTabs'
-import { JP_MARKET_PENDING, jpHeroMaRows, marketIndexTile, US_MARKET_PENDING, type MarketIndexTile } from '@/lib/market-hero'
+import { JP_MARKET_PENDING, jpHeroMaRows, MARKET_TREND_PENDING_LABEL, marketIndexTile, US_MARKET_PENDING, type MarketIndexTile, type MarketPendingItem } from '@/lib/market-hero'
 import { MARKET_FLOOR_PARAM, marketHref, marketSectorsNote, parseMarketArea, parseMarketFloor, type MarketArea } from '@/lib/market-page'
 import { marketCompareReasons, type MarketTodayBody, type MarketTodayResult } from '@/lib/market-today'
+import { MarketTrend } from '@/components/market/MarketTrend'
+import type { MarketTrendSeries } from '@/lib/market-trend'
+import { loadMarketTrend } from '@/lib/server/market-trend'
 import { loadJpIndexTiles, loadUsIndexTiles, MARKET_JP_INDICES, MARKET_US_INDICES } from '@/lib/server/market-indices'
 import { getMarketTodayCached } from '@/lib/server/market-today'
 import { getUsMarketTodayCached } from '@/lib/server/market-us-today'
@@ -62,7 +65,22 @@ function Toolbar({ area, valueDate }: { area: MarketArea; valueDate: string | nu
   )
 }
 
-function JpMarket({ today, indices, floor }: { today: TodayLoad; indices: MarketIndexTile[]; floor: TurnoverFloor }) {
+/** 推移の図（T3）。表がまだ無い・点が足りないときは準備中の 1 行に残す */
+function TrendSection({ trend, indexLabel }: { trend: MarketTrendSeries | null; indexLabel: string }) {
+  if (!trend) return null
+  return (
+    <MarketSection id="market-trend" title="推移（直近 1 年）" note="毎日の記録（market_breadth_daily）から">
+      <MarketTrend series={trend} indexLabel={indexLabel} />
+    </MarketSection>
+  )
+}
+
+/** 推移の図を出したら、準備中の 1 行から外す */
+function pendingWithoutTrend(items: readonly MarketPendingItem[], trend: MarketTrendSeries | null): readonly MarketPendingItem[] {
+  return trend ? items.filter((item) => item.label !== MARKET_TREND_PENDING_LABEL) : items
+}
+
+function JpMarket({ today, indices, floor, trend }: { today: TodayLoad; indices: MarketIndexTile[]; floor: TurnoverFloor; trend: MarketTrendSeries | null }) {
   const body = today.status === 'ok' ? today : null
   const todayMissing = today.status === 'failed' ? '今日の数が読めなかった' : 'その日の値がまだ無い'
   return (
@@ -86,7 +104,8 @@ function JpMarket({ today, indices, floor }: { today: TodayLoad; indices: Market
         {body ? <MarketSectors sectors={body.sectors} /> : <MarketPending label="業種の6ステージ" reason={todayMissing} />}
         <MarketLinkLine href="/sectors?view=structure">業種の構造の画面で見る</MarketLinkLine>
       </MarketSection>
-      <MarketPendingLine items={JP_MARKET_PENDING} />
+      <TrendSection trend={trend} indexLabel="TOPIX" />
+      <MarketPendingLine items={pendingWithoutTrend(JP_MARKET_PENDING, trend)} />
     </>
   )
 }
@@ -110,6 +129,16 @@ function heroData(body: MarketTodayBody, indices: MarketIndexTile[], universeNot
   }
 }
 
+/** 推移の図の点。読めなければ図を出さない（画面のほかの所は止めない） */
+async function loadTrend(market: 'JP' | 'US', until: string | null): Promise<MarketTrendSeries | null> {
+  try {
+    return await loadMarketTrend(market, until)
+  } catch (error) {
+    console.error(`[market] ${market} trend read failed`, error)
+    return null
+  }
+}
+
 async function loadIndices(area: MarketArea, asOf: string | null): Promise<MarketIndexTile[]> {
   try {
     return await (area === 'US' ? loadUsIndexTiles(asOf) : loadJpIndexTiles(asOf))
@@ -128,7 +157,7 @@ async function loadUsToday(): Promise<TodayLoad> {
   }
 }
 
-function UsMarket({ today, indices, floor }: { today: TodayLoad; indices: MarketIndexTile[]; floor: TurnoverFloor }) {
+function UsMarket({ today, indices, floor, trend }: { today: TodayLoad; indices: MarketIndexTile[]; floor: TurnoverFloor; trend: MarketTrendSeries | null }) {
   const body = today.status === 'ok' ? today : null
   const todayMissing = today.status === 'failed' ? '今日の数が読めなかった' : 'その日の値がまだ無い'
   return (
@@ -147,7 +176,8 @@ function UsMarket({ today, indices, floor }: { today: TodayLoad; indices: Market
         {body ? <MarketMovers body={body} area="US" floor={floor} /> : <MarketPending label="値上がり率・値下がり率の上位" reason={todayMissing} />}
         <MarketLinkLine href="/us/mtf-close-calendar">MTF 終値カレンダー</MarketLinkLine>
       </MarketSection>
-      <MarketPendingLine items={US_MARKET_PENDING} />
+      <TrendSection trend={trend} indexLabel="SPY" />
+      <MarketPendingLine items={pendingWithoutTrend(US_MARKET_PENDING, trend)} />
     </>
   )
 }
@@ -158,21 +188,24 @@ export default async function MarketPage({ searchParams }: { searchParams: Promi
   const floor = parseMarketFloor(area, params[MARKET_FLOOR_PARAM])
   if (area === 'US') {
     // 指数は株価のいちばん新しい日まで。箱の日（6 ステージの日）と違えば指数の箱に指数の日を書く
-    const [today, indices] = await Promise.all([loadUsToday(), loadIndices('US', null)])
+    const [today, indices, trend] = await Promise.all([loadUsToday(), loadIndices('US', null), loadTrend('US', null)])
     return (
       <div className="flex w-full min-w-0 flex-col gap-4">
         <Toolbar area={area} valueDate={today.status === 'ok' ? today.date : null} />
-        <UsMarket today={today} indices={indices} floor={floor} />
+        <UsMarket today={today} indices={indices} floor={floor} trend={trend} />
       </div>
     )
   }
   const today = await loadJpToday()
-  const indices = await loadIndices('JP', today.status === 'ok' ? today.date : null)
+  const [indices, trend] = await Promise.all([
+    loadIndices('JP', today.status === 'ok' ? today.date : null),
+    loadTrend('JP', today.status === 'ok' ? today.date : null),
+  ])
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
       {/* 上の日は今日の数の日（daily_snapshots）。指数は、その日までのいちばん新しい値（違う日なら指数の箱に書く） */}
       <Toolbar area={area} valueDate={today.status === 'ok' ? today.date : null} />
-      <JpMarket today={today} indices={indices} floor={floor} />
+      <JpMarket today={today} indices={indices} floor={floor} trend={trend} />
     </div>
   )
 }
