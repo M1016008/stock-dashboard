@@ -1,0 +1,214 @@
+// 日経平均の詳しいページ（/indices/nk225）の計算。画面と試験だけが使う（このページ専用。ほかの画面へ広げない）。
+// 桁の順は STAGE_DISTRIBUTION_AXES と同じ 日A・日B・週A・週B・月A・月B。どの列も 1・2・3・4・5・6 の順に並べ、並べ替えない。
+// 数えない銘柄（excluded）は図の外。桁が無い銘柄は、その列の「データなし」に入れる（柱の合計はどの列も同じ）。
+
+export type StageDigits = readonly (number | null)[] // 6 つ。1〜6 以外は null
+export interface Nk225Member {
+  ticker: string
+  name: string
+  group: string // 60 分類（今の分類）。無ければ「分類なし」
+  digits: StageDigits
+  previousDigits: StageDigits | null
+  excluded: boolean
+  points: number | null // 寄与（円）。取り込みの前は null
+  returnPct: number | null
+}
+
+export const NK225_DIGIT_LABELS = ['日A', '日B', '週A', '週B', '月A', '月B'] as const
+export const NK225_PROVISIONAL_DIGITS = new Set([2, 3, 4, 5]) // 週・月は「暫定」
+export type Nk225View = 'all' | 'a' | 'b'
+export const NK225_VIEWS: Record<Nk225View, { label: string; digits: readonly number[] }> = {
+  all: { label: '6 桁全部', digits: [0, 1, 2, 3, 4, 5] },
+  a: { label: 'A だけ（短期）', digits: [0, 2, 4] },
+  b: { label: 'B だけ（長期）', digits: [1, 3, 5] },
+}
+// 絞り込み。月と日を組む 2 つは、6 桁全部・A だけでは日A・月A、B だけでは日B・月B で見る
+export const NK225_FILTERS = ['全部', '全部の桁が 1', '月が 1・日が 2・3・4', '月が 4・日が 5・6・1', '全部の桁が 4'] as const
+export type Nk225FilterIndex = 0 | 1 | 2 | 3 | 4
+
+export const stageOf = (value: unknown): number | null => {
+  const stage = Number(value)
+  return value != null && Number.isInteger(stage) && stage >= 1 && stage <= 6 ? stage : null
+}
+
+export function filterLabel(filter: Nk225FilterIndex, view: Nk225View): string {
+  if (filter !== 2 && filter !== 3) return NK225_FILTERS[filter]
+  const [day, month] = view === 'b' ? ['日B', '月B'] : ['日A', '月A']
+  return filter === 2 ? `${month}が 1・${day}が 2・3・4` : `${month}が 4・${day}が 5・6・1`
+}
+
+export function matchesFilter(member: Nk225Member, filter: Nk225FilterIndex, view: Nk225View): boolean {
+  if (filter === 0) return true
+  const visible = NK225_VIEWS[view].digits.map((index) => member.digits[index])
+  if (filter === 1) return visible.every((stage) => stage === 1)
+  if (filter === 4) return visible.every((stage) => stage === 4)
+  const [day, month] = view === 'b' ? [member.digits[1], member.digits[5]] : [member.digits[0], member.digits[4]]
+  return filter === 2 ? month === 1 && [2, 3, 4].includes(day ?? 0) : month === 4 && [5, 6, 1].includes(day ?? 0)
+}
+
+/** 柱を押した選び。列（桁の番号）ごとに 1 つ。別の列は「かつ」。0 はデータなし */
+export type Nk225Picks = ReadonlyMap<number, number>
+export function togglePick(picks: Nk225Picks, digit: number, stage: number): Map<number, number> {
+  const next = new Map(picks)
+  if (next.get(digit) === stage) next.delete(digit)
+  else next.set(digit, stage)
+  return next
+}
+export function matchesPicks(member: Nk225Member, picks: Nk225Picks): boolean {
+  for (const [digit, stage] of picks) if ((member.digits[digit] ?? 0) !== stage) return false
+  return true
+}
+
+export interface FlowColumn { digit: number; counts: number[]; lit: number[] } // counts[0..5] はステージ 1〜6、counts[6] はデータなし
+export interface FlowLink { from: number; to: number; count: number; lit: number } // from・to は 1〜6、7 はデータなし
+export interface Flow { total: number; lit: number; columns: FlowColumn[]; links: FlowLink[][] } // links[i] は列 i → i+1
+
+const slot = (stage: number | null) => (stage == null ? 6 : stage - 1)
+
+/** 流れの図の数。数えない銘柄は入れない。lit は絞り込みと柱の選びに合う銘柄 */
+export function buildFlow(members: readonly Nk225Member[], view: Nk225View, isLit: (member: Nk225Member) => boolean): Flow {
+  const digits = NK225_VIEWS[view].digits
+  const counted = members.filter((member) => !member.excluded)
+  const columns: FlowColumn[] = digits.map((digit) => ({ digit, counts: Array(7).fill(0), lit: Array(7).fill(0) }))
+  const maps = digits.slice(1).map(() => new Map<number, FlowLink>())
+  let lit = 0
+  for (const member of counted) {
+    const on = isLit(member)
+    if (on) lit += 1
+    digits.forEach((digit, i) => {
+      const at = slot(member.digits[digit])
+      columns[i].counts[at] += 1
+      if (on) columns[i].lit[at] += 1
+      if (i === 0) return
+      const from = slot(member.digits[digits[i - 1]]) + 1
+      const key = from * 10 + at + 1
+      const link = maps[i - 1].get(key) ?? { from, to: at + 1, count: 0, lit: 0 }
+      link.count += 1
+      if (on) link.lit += 1
+      maps[i - 1].set(key, link)
+    })
+  }
+  // 出ていく帯は行き先の 1→6→なし、入る帯は元の 1→6→なし（描くときに並べる）。ここでは元・行き先の順で返す
+  const links = maps.map((map) => [...map.values()].sort((a, b) => a.from - b.from || a.to - b.to))
+  return { total: counted.length, lit, columns, links }
+}
+
+export const digitsKey = (digits: StageDigits, pick: readonly number[]) => pick.map((index) => digits[index] ?? 0).join('')
+
+/** 多い桁の並び（見えている桁で。桁が全部そろう銘柄だけ） */
+export function topPatterns(members: readonly Nk225Member[], pick: readonly number[], limit: number): { key: string; count: number }[] {
+  const counts = new Map<string, number>()
+  for (const member of members) {
+    if (member.excluded || pick.some((index) => member.digits[index] == null)) continue
+    const key = digitsKey(member.digits, pick)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return [...counts].map(([key, count]) => ({ key, count })).sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)).slice(0, limit)
+}
+
+/** 多い業種（lit の銘柄で）。groupSize はその業種の数える銘柄の数 */
+export function topGroups(members: readonly Nk225Member[], lit: (member: Nk225Member) => boolean, limit: number) {
+  const sizes = new Map<string, { count: number; size: number }>()
+  for (const member of members) {
+    if (member.excluded) continue
+    const item = sizes.get(member.group) ?? { count: 0, size: 0 }
+    item.size += 1
+    if (lit(member)) item.count += 1
+    sizes.set(member.group, item)
+  }
+  return [...sizes].map(([group, item]) => ({ group, ...item })).filter((item) => item.count > 0)
+    .sort((a, b) => b.count - a.count || a.group.localeCompare(b.group)).slice(0, limit)
+}
+
+export interface TopCode { key: string; count: number; previous: number | null }
+/** 多い 6 桁：今日の数と前の日の数。6 桁がそろう銘柄だけ。skipped は入れなかった銘柄の数（数えない銘柄は別） */
+export function topCodes(members: readonly Nk225Member[], limit: number): { codes: TopCode[]; counted: number; skipped: number; hasPrevious: boolean } {
+  const all = [0, 1, 2, 3, 4, 5]
+  const today = topPatterns(members, all, Number.MAX_SAFE_INTEGER)
+  const withPrevious = members.filter((member) => member.previousDigits)
+  const hasPrevious = withPrevious.length > 0
+  const previous = new Map(topPatterns(withPrevious.map((member) => ({ ...member, digits: member.previousDigits! })), all, Number.MAX_SAFE_INTEGER)
+    .map((item) => [item.key, item.count]))
+  const counted = today.reduce((sum, item) => sum + item.count, 0)
+  return {
+    codes: today.slice(0, limit).map((item) => ({ ...item, previous: hasPrevious ? previous.get(item.key) ?? 0 : null })),
+    counted, skipped: members.filter((member) => !member.excluded).length - counted, hasPrevious,
+  }
+}
+
+export interface MoverSide { sum: number; top: { ticker: string; name: string; points: number; share: number }[] }
+export interface Movers { up: number; down: number; flat: number; total: number; upSide: MoverSide; downSide: MoverSide; net: number }
+/** 誰が動かしたか。割合は、その向きの寄与の合計で割る（差し引きで割ると 100% をこえる日があるため） */
+export function buildMovers(members: readonly Nk225Member[], limit = 5): Movers | null {
+  const priced = members.filter((member) => member.points != null)
+  if (priced.length === 0) return null
+  const side = (sign: 1 | -1): MoverSide => {
+    const list = priced.filter((member) => member.points! * sign > 0)
+    const sum = list.reduce((total, member) => total + member.points!, 0)
+    const top = [...list].sort((a, b) => (b.points! - a.points!) * sign || a.ticker.localeCompare(b.ticker)).slice(0, limit)
+      .map((member) => ({ ticker: member.ticker, name: member.name, points: member.points!, share: sum === 0 ? 0 : member.points! / sum }))
+    return { sum, top }
+  }
+  const upSide = side(1)
+  const downSide = side(-1)
+  return {
+    up: priced.filter((member) => member.points! > 0).length,
+    down: priced.filter((member) => member.points! < 0).length,
+    flat: priced.filter((member) => member.points === 0).length,
+    total: members.length, upSide, downSide, net: upSide.sum + downSide.sum,
+  }
+}
+
+// ─── 業種の強さ（日A）：強さ ＝ ステージ 1 の割合 − ステージ 4 の割合（pt）。縦は今日、横はその日までの 1 年の平均 ───
+export interface SectorStrength {
+  group: string; members: number
+  today: number | null; yearAvg: number | null; days: number
+  monthAgo: { strength: number | null; yearAvg: number | null; date: string } | null
+}
+export const NK225_MONTH_BACK = 20 // 1 か月前 ＝ 20 営業日前
+
+function yearAgo(date: string): string {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCFullYear(d.getUTCFullYear() - 1)
+  return d.toISOString().slice(0, 10)
+}
+
+/** history は日付ごとの「銘柄 → 日A」。members は数える銘柄（数えない銘柄を除いた物）と業種 */
+export function buildSectorStrength(
+  history: ReadonlyMap<string, ReadonlyMap<string, number | null>>, groups: ReadonlyMap<string, string>, day: string,
+): { sectors: SectorStrength[]; days: number } {
+  const dates = [...history.keys()].filter((date) => date <= day).sort()
+  const daily = new Map<string, Map<string, number | null>>() // 業種 → 日付 → 強さ
+  for (const date of dates) {
+    const sums = new Map<string, { s1: number; s4: number; valid: number }>()
+    for (const [ticker, group] of groups) {
+      const stage = stageOf(history.get(date)!.get(ticker))
+      const item = sums.get(group) ?? { s1: 0, s4: 0, valid: 0 }
+      if (stage != null) { item.valid += 1; if (stage === 1) item.s1 += 1; if (stage === 4) item.s4 += 1 }
+      sums.set(group, item)
+    }
+    for (const [group, item] of sums) {
+      const map = daily.get(group) ?? new Map()
+      map.set(date, item.valid > 0 ? ((item.s1 - item.s4) / item.valid) * 100 : null)
+      daily.set(group, map)
+    }
+  }
+  const average = (series: Map<string, number | null>, until: string) => {
+    const from = yearAgo(until)
+    const values = [...series].filter(([date, value]) => date > from && date <= until && value != null).map(([, value]) => value!)
+    return { avg: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null, days: values.length }
+  }
+  const monthDate = dates.length > NK225_MONTH_BACK && dates.at(-1) === day ? dates[dates.length - 1 - NK225_MONTH_BACK] : null
+  const sizes = new Map<string, number>()
+  for (const group of groups.values()) sizes.set(group, (sizes.get(group) ?? 0) + 1)
+  const sectors = [...sizes].map(([group, members]) => {
+    const series = daily.get(group) ?? new Map()
+    const now = average(series, day)
+    return {
+      group, members, today: series.get(day) ?? null, yearAvg: now.avg, days: now.days,
+      monthAgo: monthDate ? { strength: series.get(monthDate) ?? null, yearAvg: average(series, monthDate).avg, date: monthDate } : null,
+    }
+  }).sort((a, b) => (b.today ?? -Infinity) - (a.today ?? -Infinity) || a.group.localeCompare(b.group))
+  const from = yearAgo(day)
+  return { sectors, days: dates.filter((date) => date > from).length }
+}
