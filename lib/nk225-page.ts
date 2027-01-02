@@ -303,7 +303,9 @@ export function nk225Headline(v: Nk225HeadlineInput): Nk225Headline {
   }
   const upDay = v.pct > 0
   const counted = v.up + v.down // 変わらずは入れない
-  const sideShare = counted > 0 ? ((upDay ? v.up : v.down) / counted) * 100 : 50
+  // 指数は動いたのに上げも下げも 0 銘柄（寄与が全部 0）の日は、数が合わないので「準備中」にする（半分ほど、と言えない）
+  if (counted === 0) return { order: 1, side: null, text: '日経平均の値は準備中' }
+  const sideShare = ((upDay ? v.up : v.down) / counted) * 100
   const w = upDay ? '上' : '下'
   const side = upDay ? 'up' : 'down'
   if (sideShare < NK225_RULE.minority) return { order: 4, side, text: `指数は${w}がったが、${w}げた銘柄は半分より少ない日` }
@@ -320,10 +322,12 @@ export function nk225HeadlineInput(page: Pick<Nk225Page, 'breakdownReady' | 'ind
   if (!movers || pct == null || !Number.isFinite(pct) || !Number.isFinite(page.index!.change)) {
     return { ready: false, pct: 0, change: 0, up: 0, down: 0, flat: 0, pos: 0, neg: 0, top5: 0 }
   }
-  const sideOf = pct > 0 ? movers.upSide : movers.downSide
+  // 終値から割った率は 0.25% ちょうどでも 0.2499999… になるので、小数 9 桁で丸めてから比べる（画面の字の丸めとは別）
+  const rate = Math.round(pct * 1e9) / 1e9
+  const sideOf = rate > 0 ? movers.upSide : movers.downSide
   const top = sideOf.top.reduce((total, item) => total + item.points, 0)
   return {
-    ready: true, pct, change: page.index!.change, up: movers.up, down: movers.down, flat: movers.flat,
+    ready: true, pct: rate, change: page.index!.change, up: movers.up, down: movers.down, flat: movers.flat,
     pos: movers.upSide.sum, neg: movers.downSide.sum, top5: sideOf.sum !== 0 ? (top / sideOf.sum) * 100 : 0,
   }
 }

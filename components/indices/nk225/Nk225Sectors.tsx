@@ -60,7 +60,9 @@ export function Nk225Sectors({ sectors, days }: { sectors: SectorStrength[]; day
   const place = (text: string, cx: number, cy: number, force: boolean, bold: boolean) => {
     const w = textWidth(text, 11.5), h = 13
     const cand: [number, number][] = [[cx + 9, cy - 15], [cx + 9, cy + 2], [cx - 9 - w, cy - 15], [cx - 9 - w, cy + 2], [cx - w / 2, cy - 23], [cx - w / 2, cy + 10]]
-    const spot = cand.find(([x, y]) => !hit({ x, y, w, h })) ?? (force ? cand[0] : null)
+    const found = cand.find(([x, y]) => !hit({ x, y, w, h }))
+    // 選んだ業種の名前と「1 か月前」だけは、置けなくても出す（図の枠の中に収める）
+    const spot: [number, number] | null = found ?? (force ? [Math.min(Math.max(cand[0][0], pl), W - pr - w), Math.min(Math.max(cand[0][1], pt), H - pb - h)] : null)
     if (!spot) return
     boxes.push({ x: spot[0], y: spot[1], w, h })
     labels.push({ text, x: spot[0], y: spot[1] + 11, bold })
@@ -110,7 +112,8 @@ export function Nk225Sectors({ sectors, days }: { sectors: SectorStrength[]; day
             </g>
           ))}
           {CORNERS.map((c) => {
-            const x = narrow ? (c.sx > 0 ? W - 2 : pl) : (c.sx > 0 ? W - pr - 8 : pl + 8)
+            // 390 は左の四隅の字を図の左の端から始める（下の左右の長い字どうしが重ならない）
+            const x = narrow ? (c.sx > 0 ? W - 2 : 2) : (c.sx > 0 ? W - pr - 8 : pl + 8)
             const y = narrow ? (c.sy > 0 ? 13 : H - 28) : (c.sy > 0 ? pt + 16 : H - pb - 22)
             const anchor = c.sx > 0 ? 'end' : 'start'
             return (
@@ -136,7 +139,7 @@ export function Nk225Sectors({ sectors, days }: { sectors: SectorStrength[]; day
               <circle key={point.group} cx={X(point.x)} cy={Y(point.y)} r={on ? 7 : narrow ? 5 : 6} fill={dotColor(point.x, point.y)}
                 fillOpacity={on ? 1 : point.n < THIN ? 0.35 : 0.9} stroke={on ? 'var(--color-text-primary)' : 'var(--color-surface-base)'} strokeWidth={on ? 2.5 : 1}
                 role="button" tabIndex={0} aria-pressed={on} aria-label={`${point.group}（${point.n} 銘柄）今日 ${sgn(point.y)}、平均 ${sgn(point.x)}`}
-                className="cursor-pointer outline-none" onClick={() => pick(point.group)}
+                className="cursor-pointer outline-none focus-visible:stroke-[var(--color-brand-700)] focus-visible:[stroke-width:3]" onClick={() => pick(point.group)}
                 onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); pick(point.group) } }}>
                 <title>{`${point.group}（${point.n} 銘柄）今日 ${sgn(point.y)}、平均 ${sgn(point.x)}`}</title>
               </circle>

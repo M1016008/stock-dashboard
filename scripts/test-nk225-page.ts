@@ -62,7 +62,7 @@ function headlineChecks(): void {
   assert.equal(nk225Headline(day(0.2499, 150, 70, 5, 250, -145, 30)).order, 3)
   assert.equal(nk225Headline(day(0.5, 4999, 5001, 0, 350, -140, 30)).order, 4)
   assert.equal(nk225Headline(day(0.5, 5999, 4001, 0, 350, -140, 30)).order, 7)
-  assert.equal(nk225Headline(day(-0.3, 0, 0, 225, 0, 0, 0)).order, 7) // 寄与が全部 0 でも向きがある日は 4〜7 のどれか（上げ＋下げ 0 は半々）
+  assert.equal(nk225Headline(day(-0.3, 0, 0, 225, 0, 0, 0)).order, 1) // 指数が動いたのに上げも下げも 0 銘柄は、数が合わないので準備中
   assert.equal(nk225ShareText(50), '50.0%')
   assert.equal(nk225ShareText(49.6), '49.6%')
   assert.equal(nk225ShareText(77.4), '77%')
@@ -74,6 +74,10 @@ function headlineChecks(): void {
   const input = nk225HeadlineInput({ breakdownReady: true, index: { close: 100, change: 4, changePct: 1.0 }, members })
   assert.deepEqual([input.ready, input.up, input.down, input.flat, input.pos, input.neg, input.top5], [true, 2, 1, 1, 5, -1, 100])
   assert.equal(nk225Headline(input).order, 5)
+  // 終値 40,000 → 40,100 はちょうど +0.25%（割り算の誤差で横ばいに入れない）
+  const edge = nk225HeadlineInput({ breakdownReady: true, index: { close: 40100, change: 100, changePct: (40100 / 40000 - 1) * 100 }, members })
+  assert.equal(edge.pct, 0.25)
+  assert.ok(nk225Headline(edge).order >= 4)
   assert.equal(nk225HeadlineInput({ breakdownReady: true, index: null, members }).ready, false)
   assert.equal(nk225HeadlineInput({ breakdownReady: true, index: { close: 100, change: Number.NaN, changePct: Number.NaN }, members }).ready, false)
   assert.equal(nk225HeadlineInput({ breakdownReady: false, index: { close: 100, change: 4, changePct: 1 }, members }).ready, false)
