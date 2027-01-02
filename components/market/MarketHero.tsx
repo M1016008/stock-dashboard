@@ -48,7 +48,7 @@ const diff = (now: number | null, before: number | null) => (now != null && befo
 
 function Sparkline({ tile }: { tile: MarketIndexTile }) {
   const path = sparklinePath(tile.series.map((point) => point.close), 96, 26)
-  if (!path) return <span className={MUTED}>—</span>
+  if (!path) return null
   return (
     <svg width="96" height="26" viewBox="-1 -1 98 28" role="img" aria-label={`${tile.label}の 20 日の動き`} className="shrink-0 text-[var(--color-text-secondary)]">
       <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
@@ -63,13 +63,15 @@ function IndexTile({ tile, stockDate }: { tile: MarketIndexTile; stockDate: stri
         <span className="text-[12px] text-[var(--color-text-secondary)]">{tile.label}</span>
         <span className="flex items-baseline gap-2 whitespace-nowrap">
           <b className="text-[17px] tabular-nums text-[var(--color-text-primary)]">{formatPrice(tile.last?.close)}</b>
-          <span className={cn('text-[13px] tabular-nums', changeToneClass(tile.changePercent))}>{formatChangePct(tile.changePercent)}</span>
+          {tile.last && <span className={cn('text-[13px] tabular-nums', changeToneClass(tile.changePercent))}>{formatChangePct(tile.changePercent)}</span>}
         </span>
+        {/* 値が無いときは「—」を 1 つだけにして、わけを 1 行（④ 1/2） */}
+        {!tile.last && <span className={MUTED}>まだ値が無い</span>}
         {/* 指数の取り込みは毎日の更新の任意の段。株の日と違うときは指数の日を書く */}
         {tile.last && tile.last.date !== stockDate && <span className={MUTED}>{formatTodayDate(tile.last.date)} の値</span>}
         {tile.missingPreviousDate && <span className={MUTED}>前日比は「—」：前の営業日（{formatTodayDate(tile.missingPreviousDate)}）の値が無い</span>}
       </div>
-      <Sparkline tile={tile} />
+      {tile.last && <Sparkline tile={tile} />}
     </div>
   )
 }
@@ -113,6 +115,8 @@ function BreadthBar({ breadth }: { breadth: NonNullable<MarketHeroData['breadth'
 
 /** 線より上の割合の横棒。細い縦の印は 21 営業日前の割合 */
 function AboveMaBars({ rows, baseDate, previousReason }: { rows: MarketHeroMaRow[]; baseDate: string | null; previousReason: string | null }) {
+  const anyMissing = rows.some((row) => row.today == null)
+  const anyPreviousMissing = !previousReason && rows.some((row) => row.today != null && row.previousDay == null)
   return (
     <div className="flex flex-col gap-1.5" data-market-hero="above-ma">
       {rows.map((row) => {
@@ -135,6 +139,8 @@ function AboveMaBars({ rows, baseDate, previousReason }: { rows: MarketHeroMaRow
         {/* 比べられない所は「—」と理由（オーナー 1/1） */}
         {previousReason ? `右の前の日からの差は「—」：${previousReason}` : '右は前の日から'}。
         {baseDate ? `縦の印は 21 営業日前（${formatTodayDate(baseDate)}）の割合` : '縦の印は無い：21 営業日前の値が無い'}
+        {anyMissing && '。「—」の線は、その日の値が無い'}
+        {anyPreviousMissing && '。右だけ「—」の線は、前の日のその線の値が無い'}
       </span>
     </div>
   )
@@ -234,13 +240,14 @@ export function MarketHero({ data }: { data: MarketHeroData }) {
           name="ma25"
           label="25 日線より上"
           value={formatShare(ma25?.today)}
-          sub={data.previousReason ? data.previousReason : <span className={toneClass(diff(ma25?.today ?? null, ma25?.previousDay ?? null))}>前の日から {formatPoint(diff(ma25?.today ?? null, ma25?.previousDay ?? null))}</span>}
+          sub={ma25?.today == null ? 'その日の 25 日線の値が無い' : data.previousReason ? data.previousReason : ma25.previousDay == null ? '前の日の 25 日線の値が無い' : <span className={toneClass(diff(ma25?.today ?? null, ma25?.previousDay ?? null))}>前の日から {formatPoint(diff(ma25?.today ?? null, ma25?.previousDay ?? null))}</span>}
         />
         <Fact name="spread" label="上昇−下降（日足A）" value={formatPoint(dailyRow?.spread)} sub={data.weekDate ? `前週から ${formatPoint(dailyRow?.spreadWeekChange)}` : '前週の値は「—」：5 営業日前の値が無い'} />
         <Fact
           name="highs-lows"
           label="52 週の新高値・新安値"
           value={data.highsLows ? `${formatCount(data.highsLows.newHighs)} / ${formatCount(data.highsLows.newLows)}` : '—'}
+          sub={data.highsLows ? undefined : '前の 52 週の取引が 200 日以上ある銘柄が無い'}
         />
       </div>
       {/* 1440：左に ①③、右に ② を並べて高さをそろえる（オーナー 1/1：①③ の下の大きな空きを無くす）。390 は縦に並べる */}

@@ -112,6 +112,23 @@ const heroEmpty = html(createElement(MarketHero, { data: { ...heroData, indices:
 assert.match(heroEmpty, /前の日の値が無い/)
 assert.match(heroEmpty, /ステージが決まった銘柄が無い/)
 assert.doesNotMatch(heroEmpty, /data-market-index=/)
+// 値が無い「—」にも、わけを出す（④ 1/2：52 週・25 日線・線の行・指数）
+assert.match(heroEmpty, /data-market-fact="highs-lows"[\s\S]*?前の 52 週の取引が 200 日以上ある銘柄が無い/)
+assert.doesNotMatch(heroHtml, /前の 52 週の取引が 200 日以上ある銘柄が無い/)
+{
+  const lineGap = html(createElement(MarketHero, { data: { ...heroData, aboveMa: [{ label: '5 日線', today: 0.64, previousDay: 0.6, base: 0.51 }, { label: '25 日線', today: null, previousDay: null, base: null }] } }))
+  assert.match(lineGap, /data-market-fact="ma25"[\s\S]*?その日の 25 日線の値が無い/)
+  assert.match(lineGap, /「—」の線は、その日の値が無い/)
+  assert.doesNotMatch(heroHtml, /「—」の線は|その日の 25 日線の値が無い/)
+  const prevGap = html(createElement(MarketHero, { data: { ...heroData, aboveMa: [{ label: '5 日線', today: 0.64, previousDay: 0.6, base: 0.51 }, { label: '25 日線', today: 0.58, previousDay: null, base: 0.49 }] } }))
+  assert.match(prevGap, /data-market-fact="ma25"[\s\S]*?前の日の 25 日線の値が無い/)
+  assert.match(prevGap, /右だけ「—」の線は、前の日のその線の値が無い/)
+  assert.doesNotMatch(heroHtml, /右だけ「—」の線は|前の日の 25 日線の値が無い/)
+  const noIndex = html(createElement(MarketHero, { data: { ...heroData, indices: [marketIndexTile('0070', 'グロース250', [])] } }))
+  const tileHtml = noIndex.slice(noIndex.indexOf('data-market-index='), noIndex.indexOf('data-market-fact='))
+  assert.equal((tileHtml.match(/—/g) ?? []).length, 1)
+  assert.match(tileHtml, /まだ値が無い/)
+}
 // 帯の全部が 0 なら描かない
 assert.equal(html(createElement(MarketStageBand, { stages: [0, 0, 0, 0, 0, 0], label: '日足A' })), '')
 
