@@ -89,9 +89,9 @@ async function withQuotes(stocks: StockRow[], date: string | null): Promise<Toda
   })
 }
 
-async function savedConditions(): Promise<TodayCondition[]> {
+async function savedConditions(): Promise<ReadCondition[]> {
   const rows = await execAll<SavedRow>(SAVED_SQL)
-  return Promise.all(rows.map(async (row): Promise<TodayCondition> => {
+  return Promise.all(rows.map(async (row): Promise<ReadCondition> => {
     const state = savedConditionState({
       definitionVersion: Number(row.definition_version),
       evaluation: row.evaluation_id == null ? null : {
@@ -105,15 +105,18 @@ async function savedConditions(): Promise<TodayCondition[]> {
         [row.evaluation_id, TODAY_CONDITION_NEW_LIMIT])
       : []
     return {
-      id: row.id, kind: 'saved', name: row.name, ...state, asOf: row.snapshot_date, finishedAt: num(row.evaluated_at),
-      newStocks: await withQuotes(stocks, row.snapshot_date),
+      evaluationId: state.state === 'matched' ? row.evaluation_id : null,
+      condition: {
+        id: row.id, kind: 'saved', name: row.name, ...state, asOf: row.snapshot_date, finishedAt: num(row.evaluated_at),
+        newStocks: await withQuotes(stocks, row.snapshot_date),
+      },
     }
   }))
 }
 
-async function triggerConditions(): Promise<TodayCondition[]> {
+async function triggerConditions(): Promise<ReadCondition[]> {
   const rows = await execAll<TriggerRow>(TRIGGER_SQL)
-  return Promise.all(rows.map(async (row): Promise<TodayCondition> => {
+  return Promise.all(rows.map(async (row): Promise<ReadCondition> => {
     const completed = row.evaluation_id != null && row.status === 'COMPLETED'
     // 当てはまった数は銘柄の表の行の数（新しく＝前の当てはめに無かった銘柄。NEW と RE_ENTRY の両方）
     const counts = completed
@@ -140,10 +143,36 @@ async function triggerConditions(): Promise<TodayCondition[]> {
         [row.evaluation_id, row.previous_id, TODAY_CONDITION_NEW_LIMIT])
       : []
     return {
-      id: row.id, kind: 'trigger', name: row.name, ...state, asOf: row.resolved_as_of, finishedAt: num(row.completed_at),
-      newStocks: await withQuotes(stocks, row.resolved_as_of),
+      evaluationId: state.state === 'matched' ? row.evaluation_id : null,
+      condition: {
+        id: row.id, kind: 'trigger', name: row.name, ...state, asOf: row.resolved_as_of, finishedAt: num(row.completed_at),
+        newStocks: await withQuotes(stocks, row.resolved_as_of),
+      },
     }
   }))
+}
+
+type ReadCondition = { evaluationId: string | null; condition: TodayCondition }
+
+// 当てはまった条件の銘柄を、重なりを除いて数える（保存した条件は NEW と STAY、条件トリガーは全部。1 回の問い合わせ）。
+// 当てはまった条件のある種類の表だけを読む（片方の種類の表が無いときに、もう片方の数えを失敗させない）
+async function distinctMatched(saved: ReadCondition[], triggers: ReadCondition[]): Promise<number> {
+  const ids = (items: ReadCondition[]) => items.flatMap((item) => (item.evaluationId ? [item.evaluationId] : []))
+  const parts: string[] = []
+  const args: string[] = []
+  if (ids(saved).length > 0) {
+    parts.push(`SELECT ticker FROM saved_screening_evaluation_members
+      WHERE evaluation_id IN (SELECT value FROM json_each(?)) AND status IN ('NEW', 'STAY')`)
+    args.push(JSON.stringify(ids(saved)))
+  }
+  if (ids(triggers).length > 0) {
+    parts.push('SELECT ticker FROM trigger_evaluation_members WHERE evaluation_id IN (SELECT value FROM json_each(?))')
+    args.push(JSON.stringify(ids(triggers)))
+  }
+  if (parts.length === 0) return 0
+  // 同じ種類の中でも重なる（同じ銘柄が 2 つの保存した条件に当てはまる）ので、種類の数によらず DISTINCT で数える
+  const [row] = await execAll<{ n: number }>(`SELECT COUNT(DISTINCT ticker) AS n FROM (${parts.join(' UNION ALL ')})`, args)
+  return Number(row?.n ?? 0)
 }
 
 /** 日本株の条件の一覧。条件の表そのものが無い種類だけ 0 個とみなす（銘柄・株価の表が欠けたときは failed にして、条件を消さない） */
@@ -156,7 +185,11 @@ export async function getTodayConditions(): Promise<TodayConditions> {
       tables.has('saved_screening_definitions') ? savedConditions() : [],
       tables.has('trigger_definitions') ? triggerConditions() : [],
     ])
-    return { conditions: [...saved, ...triggers], failed: false }
+    return {
+      conditions: [...saved, ...triggers].map((item) => item.condition),
+      failed: false,
+      distinctMatched: await distinctMatched(saved, triggers),
+    }
   } catch (error) {
     console.error('[today] conditions read failed', error)
     return { conditions: [], failed: true }

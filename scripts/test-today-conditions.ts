@@ -75,7 +75,7 @@ async function insert(table: string, values: Record<string, unknown>): Promise<v
 
 async function readChecks(): Promise<void> {
   // 条件が 1 つも無い
-  assert.deepEqual(await getTodayConditions(), { conditions: [], failed: false })
+  assert.deepEqual(await getTodayConditions(), { conditions: [], failed: false, distinctMatched: 0 })
 
   // 保存した条件 A：12/30 に NEW 7・STAY 2・OUT 1（OUT は入れない）。B：直した後まだ（版 2 で最後は版 1）。C：失敗。D：無効
   await insert('saved_screening_definitions', { id: 'A', name: '条件A', definition_version: 1, active: 1, updated_at: 300 })
@@ -153,12 +153,39 @@ async function readChecks(): Promise<void> {
   assert.ok(!html.includes('2001') && !html.includes('0999'), '続けての銘柄と抜けた銘柄は名前を出さない')
   assert.match(html, /新しく当てはまった銘柄は無い/)
   const tiles = renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: data }))
-  assert.match(tiles, /<b class="tabular-nums">3<\/b><span[^>]*>条件・<\/span><b class="tabular-nums">13<\/b>/)
+  // 重なりを除いた数：A の NEW・STAY 9（OUT の 0999 は入れない）と、T の 1002〜1004・U の 1005 は A と重なる → 9（のべは 13）
+  assert.equal(data.distinctMatched, 9)
+  assert.match(tiles, /<b class="tabular-nums">9<\/b><span[^>]*> 銘柄<\/span><\/span><span[^>]*><span class="tabular-nums">3<\/span> 条件に<\/span>/)
+  assert.doesNotMatch(tiles, /のべ/)
+  // 重なりを除いた数が無い形（古い形）では「のべ 13」と書く
+  assert.match(renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: { ...data, distinctMatched: undefined } })), /のべ <\/span><b class="tabular-nums">13<\/b>/)
+  // パソコンの幅では条件を 2 列に並べる（携帯は 1 列のまま）
+  assert.match(html, /class="md:grid md:grid-cols-2 md:items-start md:gap-x-4" data-conditions-grid="true"/)
 
   // 携帯の 1 枚：0 件の条件と、まだ・失敗の条件が混ざる時は「無し」と言わない
   const zeroAndPending: TodayConditions = { failed: false, conditions: [{ ...a, state: 'zero', matched: 0, newCount: 0, stayCount: 0, newStocks: [] }, b] }
   assert.doesNotMatch(renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: zeroAndPending })), /無し/)
   assert.match(renderToStaticMarkup(createElement(TodayTiles, { load: { changes: null, failed: false }, conditions: { failed: false, conditions: [zeroAndPending.conditions[0]] } })), /無し/)
+
+  // 条件トリガーの表がまだ無い DB でも、保存した条件の数え（重なりを除いた数も）は失敗しない
+  const triggerTables = ['trigger_definitions', 'trigger_evaluations', 'trigger_evaluation_members']
+  for (const table of triggerTables) await execRun(`ALTER TABLE ${table} RENAME TO ${table}_hidden`)
+  try {
+    // 保存した条件 E を足す：1001 は A と重なり、3001 は新しい → 重なりを除いて 10（種類が 1 つでも重ねて数えない）
+    await insert('saved_screening_definitions', { id: 'E', name: '条件E', definition_version: 1, active: 1, updated_at: 50 })
+    await insert('saved_screening_evaluations', { evaluation_id: 'E-1230', definition_id: 'E', definition_version: 1, as_of: '2026-12-30', snapshot_date: '2026-12-30', status: 'completed', matched_count: 2, new_count: 1, stay_count: 1, evaluated_at: 2000 })
+    await insert('saved_screening_evaluation_members', { evaluation_id: 'E-1230', ticker: '1001', name: '銘柄1001', status: 'NEW' })
+    await insert('saved_screening_evaluation_members', { evaluation_id: 'E-1230', ticker: '3001', name: '銘柄3001', status: 'STAY' })
+    const savedOnly = await getTodayConditions()
+    assert.equal(savedOnly.failed, false)
+    assert.deepEqual(savedOnly.conditions.map((condition) => condition.kind), ['saved', 'saved', 'saved', 'saved'])
+    assert.equal(savedOnly.distinctMatched, 10)
+    await execRun("DELETE FROM saved_screening_evaluation_members WHERE evaluation_id = 'E-1230'")
+    await execRun("DELETE FROM saved_screening_evaluations WHERE evaluation_id = 'E-1230'")
+    await execRun("DELETE FROM saved_screening_definitions WHERE id = 'E'")
+  } finally {
+    for (const table of triggerTables) await execRun(`ALTER TABLE ${table}_hidden RENAME TO ${table}`)
+  }
 
   // 条件の表はあって銘柄・株価の表が欠けた時は、条件を消さずに「読めなかった」
   await execRun('ALTER TABLE ohlcv_daily RENAME TO ohlcv_daily_hidden')
