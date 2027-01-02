@@ -110,7 +110,7 @@
       "remaining": "None within the implemented contract.",
       "claude": "PRIOR_EVIDENCE_REUSED_NOT_REVIEWED_THIS_REVISION",
       "codexQa": "TARGETED_PASS",
-      "git": "a36960125ca0f79d1383be9b20766aded6402c1d",
+      "git": "7ad5b6e61b2782df5e9ceff3b728c8dfd55b2af7",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "evidence": {
         "claims": [
@@ -540,7 +540,7 @@
       "remaining": "Fixture UI and current-reference semantics are implemented. Provider dates without actuals remain unverified schedules; historical schedules fail closed because append-only observations do not exist. Live rows require the approved Finnhub credential.",
       "claude": "STATIC_REVIEWED_BROWSER_PENDING",
       "codexQa": "TARGETED_OR_HISTORICAL_EVIDENCE",
-      "git": "66a41705737b387118a906f5c323eaf41586b0b5",
+      "git": "7ad5b6e61b2782df5e9ceff3b728c8dfd55b2af7",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "API: machine-local Finnhub credential, live ingestion approval, and append-only schedule observations are absent.",
       "nextAction": "Configure the credential outside Git, ingest a bounded current calendar, then design append-only observations before enabling historical filters.",
@@ -1109,7 +1109,7 @@
       "remaining": "Price, Stage, Physical and current classification filters are complete; historical classifications and forecast filters remain unavailable.",
       "claude": "STATIC_REVIEWED_BROWSER_PENDING",
       "codexQa": "TARGETED_OR_HISTORICAL_EVIDENCE",
-      "git": "66a41705737b387118a906f5c323eaf41586b0b5",
+      "git": "7ad5b6e61b2782df5e9ceff3b728c8dfd55b2af7",
       "production": "NOT_DEPLOYED_THIS_BRANCH",
       "blocker": "DATA: effective-dated classifications and approved forecasts are missing.",
       "nextAction": "Keep unsupported historical filters fail-closed until their sources exist.",
