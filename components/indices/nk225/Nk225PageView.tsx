@@ -239,7 +239,7 @@ function TopCodes({ page }: { page: Nk225Page }) {
             <StageCode stages={item.key} size="xs" />
             <span className="relative h-4 rounded-sm bg-[var(--color-surface-muted)]">
               <span className="block h-full rounded-sm bg-[var(--color-text-secondary)]" style={{ width: `${(item.count / max) * 100}%` }} />
-              {item.previous != null && <span aria-hidden className="absolute -top-0.5 h-5 border-l-2 border-dashed border-[var(--color-border-strong)]" style={{ left: `${(item.previous / max) * 100}%` }} />}
+              {item.previous != null && <span aria-hidden className="absolute -top-0.5 h-5 border-l-2 border-dashed border-[var(--color-text-primary)] shadow-[1px_0_0_var(--color-surface-base),-1px_0_0_var(--color-surface-base)]" style={{ left: `${(item.previous / max) * 100}%` }} />}
             </span>
             <span className="col-span-3 text-right tabular-nums sm:col-span-1">
               <b>{item.count}</b> 銘柄 <span className={MUTED}>{item.previous == null ? '前の日なし' : `前の日 ${item.previous}（${item.count - item.previous > 0 ? '+' : item.count === item.previous ? '±' : '−'}${Math.abs(item.count - item.previous)}）`}</span>
@@ -270,22 +270,24 @@ function List({ page, lit, active }: { page: Nk225Page; lit: (member: Nk225Membe
         <span className={MUTED}>{rows.length} 銘柄・{page.breakdownReady ? '寄与の大きい順' : '前日比の大きさの順'}{active ? '・流れの図で選んだ銘柄' : ''}・押すと開く</span>
       </summary>
       <div className="mt-2 overflow-x-auto">
-        <table className="w-full min-w-[560px] border-collapse text-[12px]">
+        <table className="w-full border-collapse text-[12px] sm:min-w-[560px]">
           <thead>
             <tr className="border-b border-[var(--color-border-default)] text-left text-[11px] text-[var(--color-text-tertiary)]">
-              <th className="py-1 font-normal">コード・名前</th><th className="font-normal">業種</th>
-              <th className="text-right font-normal">寄与</th><th className="text-right font-normal">前日比</th><th className="pl-3 font-normal">6 桁</th>
+              <th className="py-1 font-normal">コード・名前</th><th className="hidden font-normal sm:table-cell">業種</th>
+              <th className="text-right font-normal">寄与</th><th className="text-right font-normal">前日比</th><th className="hidden pl-3 font-normal sm:table-cell">6 桁</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((member) => (
               <tr key={member.ticker} className="border-b border-[var(--color-border-soft)]">
                 <td className="py-1"><a href={`/stock/${member.ticker}`} className="text-[var(--color-brand-700)] hover:underline"><span className="tabular-nums">{member.ticker}</span> {member.name}</a>
-                  {member.excluded && <span className={cn(MUTED, 'ml-1')}>数えない</span>}</td>
-                <td>{member.group}</td>
-                <td className={cn('text-right tabular-nums', signClass(member.points))}>{member.points == null ? (page.breakdownReady ? '—' : '準備中') : yen(member.points)}</td>
-                <td className={cn('text-right tabular-nums', signClass(member.returnPct))}>{member.returnPct == null ? '—' : pct(member.returnPct)}</td>
-                <td className="pl-3"><StageCode stages={member.digits} size="xs" /></td>
+                  {member.excluded && <span className={cn(MUTED, 'ml-1')}>数えない</span>}
+                  {/* 390 では業種と 6 桁をこの下の段に置き、寄与・前日比が切れずに入るようにする */}
+                  <span className="mt-0.5 flex items-center gap-1.5 sm:hidden"><StageCode stages={member.digits} size="xs" /><span className={MUTED}>{member.group}</span></span></td>
+                <td className="hidden sm:table-cell">{member.group}</td>
+                <td className={cn('whitespace-nowrap pl-2 text-right tabular-nums', signClass(member.points))}>{member.points == null ? (page.breakdownReady ? '—' : '準備中') : yen(member.points)}</td>
+                <td className={cn('whitespace-nowrap pl-2 text-right tabular-nums', signClass(member.returnPct))}>{member.returnPct == null ? '—' : pct(member.returnPct)}</td>
+                <td className="hidden pl-3 sm:table-cell"><StageCode stages={member.digits} size="xs" /></td>
               </tr>
             ))}
           </tbody>
