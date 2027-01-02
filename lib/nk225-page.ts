@@ -152,7 +152,7 @@ export function topCodes(members: readonly Nk225Member[], limit: number): { code
   }
 }
 
-export interface MoverSide { sum: number; top: { ticker: string; name: string; points: number; share: number }[] }
+export interface MoverSide { sum: number; top: { ticker: string; name: string; group: string; points: number; share: number }[] }
 export interface Movers { up: number; down: number; flat: number; total: number; upSide: MoverSide; downSide: MoverSide; net: number }
 /** 誰が動かしたか。割合は、その向きの寄与の合計で割る（差し引きで割ると 100% をこえる日があるため） */
 export function buildMovers(members: readonly Nk225Member[], limit = 5): Movers | null {
@@ -162,7 +162,7 @@ export function buildMovers(members: readonly Nk225Member[], limit = 5): Movers 
     const list = priced.filter((member) => member.points! * sign > 0)
     const sum = list.reduce((total, member) => total + member.points!, 0)
     const top = [...list].sort((a, b) => (b.points! - a.points!) * sign || a.ticker.localeCompare(b.ticker)).slice(0, limit)
-      .map((member) => ({ ticker: member.ticker, name: member.name, points: member.points!, share: sum === 0 ? 0 : member.points! / sum }))
+      .map((member) => ({ ticker: member.ticker, name: member.name, group: member.group, points: member.points!, share: sum === 0 ? 0 : member.points! / sum }))
     return { sum, top }
   }
   const upSide = side(1)

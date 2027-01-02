@@ -2,7 +2,6 @@
 // 日経平均の詳しいページ（見本 07b、オーナー 1/3 04:0x の条件つき OK）。上から ② 誰が動かしたか・③ ステージのつながり・④ 多い 6 桁・⑥ 一覧。
 // ① 今日の結論と ⑤ 業種の図は、直した画像をオーナーが見た後に足す。長い説明は「？」の中。画面に残すのは暫定・数えていない銘柄・権利の短い文だけ。
 // 予想や売買のすすめは書かない。色は main の決まり（globals.css の変数）だけ。
-import { CircleHelp } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 import { DataPopover } from '@/components/shared/DataPopover'
 import { StageCode } from '@/components/ui/StageCode'
@@ -18,7 +17,7 @@ import { cn } from '@/lib/util/cn'
 const MUTED = 'text-[11px] text-[var(--color-text-tertiary)]'
 // 区切りの番号（「今日」の箱の番号と同じ形）
 const TodayNo = ({ n }: { n: number }) => (
-  <span className="inline-flex size-[18px] shrink-0 items-center justify-center self-center rounded-full bg-[var(--color-brand-900)] text-[11px] font-bold text-white">{n}</span>
+  <span className="inline-flex size-[22px] shrink-0 items-center justify-center self-center rounded-full bg-[var(--color-brand-900)] text-[12px] font-bold text-white">{n}</span>
 )
 const CARD = 'rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-base)] p-3 sm:p-4'
 const WEEK = ['日', '月', '火', '水', '木', '金', '土']
@@ -30,10 +29,10 @@ const signClass = (value: number | null) => value == null || value === 0 ? 'text
 
 function Help({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <DataPopover trigger={<CircleHelp size={13} aria-hidden />} title={title} align="start" triggerAriaLabel={title} triggerTitle={title}
-      triggerClassName="h-5 w-5 shrink-0 self-center justify-center rounded-full text-[var(--color-text-tertiary)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-200)]"
-      showPatternBadge={false} className="max-w-[calc(100vw-24px)] text-[11px] leading-5">
-      <div className="space-y-1.5 text-[11px] leading-5 text-[var(--color-text-secondary)]">{children}</div>
+    <DataPopover trigger={<span aria-hidden className="text-[12px] font-bold">?</span>} title={title} align="start" triggerAriaLabel={title} triggerTitle={title}
+      triggerClassName="size-[22px] shrink-0 self-center justify-center rounded-full border border-[var(--color-border-default)] bg-[var(--color-surface-subtle)] text-[var(--color-text-secondary)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-200)]"
+      showPatternBadge={false} className="w-[300px] max-w-[calc(100vw-24px)] sm:w-[420px]">
+      <div className="space-y-1.5 text-[12.5px] leading-[1.65] text-[var(--color-text-secondary)]">{children}</div>
     </DataPopover>
   )
 }
@@ -42,22 +41,22 @@ function Head({ n, title, note, help }: { n: number; title: string; note?: React
   return (
     <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
       <TodayNo n={n} />
-      <h2 className="m-0 text-[15px] font-bold text-[var(--color-text-primary)]">{title}</h2>
-      {help && <Help title={`${title}の見方`}>{help}</Help>}
+      <h2 className="m-0 text-[16px] font-bold text-[var(--color-text-primary)]">{title}</h2>
       {note && <span className={MUTED}>{note}</span>}
+      {help && <Help title={`${title}の見方`}>{help}</Help>}
     </div>
   )
 }
 
-/** 白い地に字と下線（12/31 の新しいメニューの形。ヘッダーと同じ） */
+/** 見る桁・絞り込みの切りかえ（見本 07c の形：枠の付いたボタン、選んだ物は紺の地） */
 function Menu<T extends string | number>({ label, items, current, onChange }: { label: string; items: { key: T; label: string }[]; current: T; onChange: (key: T) => void }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5" role="group" aria-label={label}>
+    <div className="mb-2 flex flex-wrap items-center gap-1.5" role="group" aria-label={label}>
       <span className={cn(MUTED, 'mr-1')}>{label}</span>
       {items.map((item) => (
         <button key={String(item.key)} type="button" aria-pressed={item.key === current} onClick={() => onChange(item.key)}
-          className={cn('min-h-9 border-b-2 px-2 text-[12px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-brand-700)]',
-            item.key === current ? 'border-[var(--color-brand-700)] font-bold text-[var(--color-brand-700)]' : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]')}>
+          className={cn('min-h-[34px] rounded-md border px-2.5 text-[12px] transition-colors max-sm:min-h-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--color-brand-700)]',
+            item.key === current ? 'border-[var(--color-brand-800)] bg-[var(--color-brand-800)] font-bold text-[var(--color-text-on-brand)]' : 'border-[var(--color-border-default)] bg-[var(--color-surface-base)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-subtle)]')}>
           {item.label}
         </button>
       ))}
@@ -93,37 +92,36 @@ function Movers({ page }: { page: Nk225Page }) {
         <h3 className={cn('m-0 mb-1 text-[12px] font-bold', signClass(data.sum))}>{title} 上位 {data.top.length}</h3>
         <ul className="m-0 list-none p-0">
           {data.top.map((item) => (
-            <li key={item.ticker} className="grid grid-cols-[minmax(0,1fr)_minmax(40px,30%)_64px] items-center gap-2 border-b border-[var(--color-border-soft)] py-1 text-[12px] sm:grid-cols-[minmax(0,1fr)_minmax(60px,34%)_64px_36px]">
-              <span className="truncate"><span className="tabular-nums text-[var(--color-text-tertiary)]">{item.ticker}</span> {item.name}</span>
-              <span className="h-2 rounded-sm bg-[var(--color-surface-muted)]"><span className={cn('block h-full rounded-sm', tone)} style={{ width: `${(Math.abs(item.points) / max) * 100}%` }} /></span>
+            <li key={item.ticker} className="grid grid-cols-[minmax(0,1fr)_minmax(40px,30%)_64px] items-center gap-2 border-b border-[var(--color-border-soft)] py-1 text-[12.5px] sm:grid-cols-[minmax(0,1fr)_minmax(60px,34%)_64px_36px]">
+              <span className="truncate"><span className="tabular-nums text-[var(--color-text-tertiary)]">{item.ticker}</span> {item.name} <span className={MUTED}>{item.group}</span></span>
+              <span className="h-3 rounded-sm bg-[var(--color-surface-muted)]"><span className={cn('block h-full rounded-sm', tone)} style={{ width: `${(Math.abs(item.points) / max) * 100}%` }} /></span>
               <span className={cn('text-right font-bold tabular-nums', signClass(item.points))}>{yen(item.points)}</span>
               <span className={cn(MUTED, 'hidden text-right tabular-nums sm:inline')}>{share(item.share)}</span>
             </li>
           ))}
         </ul>
-        <p className={cn(MUTED, 'mt-1 hidden sm:block')}>右の % はこの向きの寄与の合計（{yen(data.sum)}）に占める割合</p>
       </div>
     )
   }
   return (
     <section className={CARD}>
-      <Head n={2} title="誰が動かしたか" note="上は銘柄の数、下は動かした金額（円）"
-        help={<><p>銘柄の数は {movers.total} 銘柄で割ります（下の図は数えない銘柄を除いた数）。</p><p>動かした金額は、上げの寄与と下げの寄与の大きさを別々に足し、その和で割ります。2 つの割合の和は 100% です。</p></>} />
+      <Head n={2} title="誰が動かしたか"
+        help={<><p>上の帯は銘柄の数、下の帯は動かした金額（円）です。</p><p>銘柄の数は {movers.total} 銘柄で割ります（流れの図は数えない銘柄を除いた数）。</p><p>動かした金額は、上げの寄与と下げの寄与の大きさを別々に足し、その和で割ります。2 つの割合の和は 100% です。上位 5 の右の % は、その向きの寄与の合計に占める割合です。</p><p>寄与はこのサイトの計算です。</p></>} />
       <div className="grid gap-3 sm:grid-cols-[140px_minmax(0,1fr)]">
-        <p className="m-0 text-[12px] font-bold">銘柄の数</p>
+        <p className="m-0 text-[12px] font-bold">銘柄の数<span className={cn(MUTED, 'block font-normal')}>{movers.total} 銘柄で割る</span></p>
         <div>
-          <div className="flex h-6 overflow-hidden rounded" role="img" aria-label={`上げ ${movers.up}、変わらず ${movers.flat}、下げ ${movers.down}`}>
+          <div className="flex h-[34px] overflow-hidden rounded-[5px]" role="img" aria-label={`上げ ${movers.up}、変わらず ${movers.flat}、下げ ${movers.down}`}>
             {seg(movers.up, movers.total, 'bg-[var(--color-price-up)]', String(movers.up))}
-            {seg(movers.flat + (movers.total - movers.up - movers.down - movers.flat), movers.total, 'bg-[var(--color-price-flat)]', '')}
+            {seg(movers.flat + (movers.total - movers.up - movers.down - movers.flat), movers.total, 'bg-[var(--color-border-strong)]', '')}
             {seg(movers.down, movers.total, 'bg-[var(--color-price-down)]', String(movers.down))}
           </div>
           <p className={cn(MUTED, 'mt-0.5')}>
             <span className="text-[var(--color-price-up)]">上げ {movers.up}</span>　変わらず {movers.flat}　<span className="text-[var(--color-price-down)]">下げ {movers.down}</span>　合計 {movers.total}
           </p>
         </div>
-        <p className="m-0 text-[12px] font-bold">動かした金額</p>
+        <p className="m-0 text-[12px] font-bold">動かした金額<span className={cn(MUTED, 'block font-normal')}>上げ＋下げ {Math.round(moved)}円 で割る</span></p>
         <div>
-          <div className="flex h-6 overflow-hidden rounded" role="img" aria-label={`上げの寄与 ${yen(movers.upSide.sum)}、下げの寄与 ${yen(movers.downSide.sum)}`}>
+          <div className="flex h-[34px] overflow-hidden rounded-[5px]" role="img" aria-label={`上げの寄与 ${yen(movers.upSide.sum)}、下げの寄与 ${yen(movers.downSide.sum)}`}>
             {seg(movers.upSide.sum, moved, 'bg-[var(--color-price-up)]', `${yen(movers.upSide.sum, 0)}（${share(movers.upSide.sum / moved)}）`)}
             {seg(-movers.downSide.sum, moved, 'bg-[var(--color-price-down)]', `${yen(movers.downSide.sum, 0)}（${share(-movers.downSide.sum / moved)}）`)}
           </div>
@@ -163,7 +161,8 @@ function StageFlow({ page, view, setView, filter, setFilter, picks, setPicks }: 
           <p>時間の流れの図ではありません。同じ日の 1 銘柄の桁を、左の桁から右の桁へ 1 本の帯でつないで束ねた図です。</p>
           <p>帯の太さは銘柄の数、帯の色は左の柱のステージです。どの列も上から 1・2・3・4・5・6 の順です。</p>
           <p>柱を押すと、その銘柄だけに色が付きます。別の列の柱も続けて押すと「かつ」で絞ります。同じ列の別の柱を押すと選び直し、もう一度押すと外れます。</p>
-          <p>桁が無い銘柄は、その列のいちばん下の「データなし」（斜線）に入ります。</p>
+          <p>桁が無い銘柄は、その列のいちばん下の「データなし」（斜線）に入ります。柱の合計はどの列も {counted.length} 銘柄です。</p>
+          <p>ステージは 1→2→3→4→5→6 と回り、6 の次は 1 へ戻ります。週・月の桁は、週・月が終わるまで変わりうるので「暫定」です。</p>
         </>} />
       <Menu label="見る桁" current={view} onChange={(key) => { setView(key); setPicks(new Map()) }}
         items={(Object.keys(NK225_VIEWS) as Nk225View[]).map((key) => ({ key, label: NK225_VIEWS[key].label }))} />
@@ -174,10 +173,10 @@ function StageFlow({ page, view, setView, filter, setFilter, picks, setPicks }: 
           <span key={stage} className="inline-flex items-center gap-1 text-[11px] text-[var(--color-text-secondary)]"><StageTag stage={stage} size="xs" />{STAGE_LABELS[stage]}</span>
         ))}
       </div>
-      <p className={cn(MUTED, 'mb-1')}>6 の次は 1 へ戻る。週・月は「暫定」（週・月が終わるまで変わりうる）。選んでいる柱 {pickText || 'なし'}</p>
+      <p className={cn(MUTED, 'mb-2')}>選んでいる柱　{pickText || 'なし'}</p>
       <Nk225Flow members={page.members} digits={digits} isLit={isLit} active={active} picks={picks}
         onPick={(digit, slot) => setPicks(togglePick(picks, digit, slot === 6 ? 0 : slot + 1))} />
-      <p className={cn(MUTED, 'mt-1')}>柱の合計はどの列も {counted.length} 銘柄。{excluded > 0 && `ほかに ${excluded} 銘柄は数えていません（過去の株式分割の補正が済んでいないなど）。`}</p>
+      {excluded > 0 && <p className={cn(MUTED, 'mt-1')}>ほかに {excluded} 銘柄は数えていません（過去の株式分割の補正が済んでいないなど）。</p>}
       <div className="mt-3 grid gap-4 md:grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)]">
         <div>
           <h3 className="m-0 text-[12px] font-bold">色が付いている銘柄</h3>
@@ -218,15 +217,18 @@ function TopCodes({ page }: { page: Nk225Page }) {
   const excluded = page.members.filter((member) => member.excluded).length
   return (
     <section className={CARD}>
-      <Head n={4} title="多い 6 桁" note={`今日の銘柄数の棒と、前の日${page.previousDate ? `（${dayLabel(page.previousDate)}）` : ''}の数の位置（点線）`} />
+      <Head n={4} title="多い 6 桁" help={<>
+        <p>棒は今日の銘柄数、点線は前の日{page.previousDate ? `（${dayLabel(page.previousDate)}）` : ''}の数の位置です。</p>
+        <p>6 桁は 日A・日B｜週A・週B｜月A・月B の順です。6 桁がそろう {result.counted} 銘柄で数えました。</p>
+      </>} />
       <ol className="m-0 list-none p-0">
         {result.codes.map((item, index) => (
           <li key={item.key} className="grid grid-cols-[18px_auto_minmax(0,1fr)] items-center gap-2 py-1 text-[12px] sm:grid-cols-[18px_auto_minmax(0,1fr)_150px]">
             <span className={cn(MUTED, 'tabular-nums')}>{index + 1}</span>
             <StageCode stages={item.key} size="xs" />
-            <span className="relative h-3 rounded-sm bg-[var(--color-surface-muted)]">
-              <span className="block h-full rounded-sm bg-[var(--color-brand-900)]" style={{ width: `${(item.count / max) * 100}%` }} />
-              {item.previous != null && <span aria-hidden className="absolute -top-0.5 h-4 border-l-2 border-dashed border-[var(--color-price-up-mid)]" style={{ left: `${(item.previous / max) * 100}%` }} />}
+            <span className="relative h-4 rounded-sm bg-[var(--color-surface-muted)]">
+              <span className="block h-full rounded-sm bg-[var(--color-text-secondary)]" style={{ width: `${(item.count / max) * 100}%` }} />
+              {item.previous != null && <span aria-hidden className="absolute -top-0.5 h-5 border-l-2 border-dashed border-[var(--color-price-up-mid)]" style={{ left: `${(item.previous / max) * 100}%` }} />}
             </span>
             <span className="col-span-3 text-right tabular-nums sm:col-span-1">
               <b>{item.count}</b> 銘柄 <span className={MUTED}>{item.previous == null ? '前の日なし' : `前の日 ${item.previous}（${item.count - item.previous > 0 ? '+' : item.count === item.previous ? '±' : '−'}${Math.abs(item.count - item.previous)}）`}</span>
@@ -235,7 +237,7 @@ function TopCodes({ page }: { page: Nk225Page }) {
         ))}
       </ol>
       <p className={cn(MUTED, 'mt-1')}>
-        6 桁がそろう {result.counted} 銘柄で数えた。{result.skipped > 0 && `桁が足りない ${result.skipped} 銘柄は入れていない。`}{excluded > 0 && `ほかに ${excluded} 銘柄は数えていません。`}
+        {result.skipped > 0 && `桁が無い ${result.skipped} 銘柄は数えていません。`}{excluded > 0 && `ほかに ${excluded} 銘柄は数えていません（過去の株式分割の補正が済んでいないなど）。`}
       </p>
     </section>
   )
@@ -288,7 +290,7 @@ export function Nk225PageView({ page }: { page: Nk225Page }) {
   const lit = useMemo(() => (member: Nk225Member) => matchesFilter(member, filter, view) && matchesPicks(member, picks), [filter, view, picks])
   const notice = `${page.notice.rights}${page.notice.disclaimer}観測した事実で、予想や売買のすすめではありません。`
   return (
-    <div className="mx-auto flex max-w-[1240px] flex-col gap-3 px-3 py-3 sm:px-4">
+    <div className="mx-auto flex max-w-[1328px] flex-col gap-3 px-3 py-3 sm:gap-3.5 sm:px-6">
       <nav aria-label="パンくず" className={MUTED}>マーケット › 日経平均</nav>
       <header>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">

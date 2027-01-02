@@ -45,12 +45,14 @@ export async function getNk225Page(date: string | null): Promise<Nk225Page> {
       returns.set(row.ticker, row.base_price ? (Number(row.price) / Number(row.base_price) - 1) * 100 : null)
     }
   }
-  const day = breakdown?.date ?? (await execGet<{ d: string | null }>(
-    `SELECT MAX(date) AS d FROM daily_snapshots WHERE ticker IN (${marks(tickers)})${date ? ' AND date <= ?' : ''}`,
-    date ? [...tickers, date] : tickers))?.d ?? null
+  // 取り込みの前は、構成銘柄の半分以上にステージがある、いちばん新しい日（日次の途中の日や、少しの銘柄だけの日を選ばない）
+  const enough = Math.ceil(tickers.length / 2)
+  const dayOf = async (before: string | null, until: string | null) => (await execGet<{ d: string | null }>(
+    `SELECT MAX(date) AS d FROM (SELECT date FROM daily_snapshots WHERE ticker IN (${marks(tickers)})${until ? ' AND date <= ?' : ''}${before ? ' AND date < ?' : ''}
+     GROUP BY date HAVING COUNT(*) >= ?)`, [...tickers, ...(until ? [until] : []), ...(before ? [before] : []), enough]))?.d ?? null
+  const day = breakdown?.date ?? await dayOf(null, date)
   if (!day) return empty
-  const previousDate = (await execGet<{ d: string | null }>(
-    `SELECT MAX(date) AS d FROM daily_snapshots WHERE ticker IN (${marks(tickers)}) AND date < ?`, [...tickers, day]))?.d ?? null
+  const previousDate = await dayOf(day, null)
 
   const info = new Map((await execAll<{ ticker: string; name: string | null; major: string | null; sector33: string | null }>(
     `SELECT u.ticker, u.name, c.major_category AS major, u.sector33_code AS sector33 FROM ticker_universe u

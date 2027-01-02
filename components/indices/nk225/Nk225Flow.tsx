@@ -7,10 +7,13 @@ import {
   NK225_DIGIT_LABELS, NK225_PROVISIONAL_DIGITS, buildFlow, layoutFlow, type FlowBox, type FlowLayout, type Nk225Member, type Nk225Picks,
 } from '@/lib/nk225-page'
 import { STAGE_LABELS } from '@/lib/hex-stage'
+import { STAGE_INK } from '@/lib/stage-colors'
 
-const ARROW = 'size-11 shrink-0 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)] text-lg text-[var(--color-text-secondary)] disabled:opacity-40'
+const ARROW = 'h-11 w-10 shrink-0 rounded-md border border-[var(--color-border-default)] bg-[var(--color-surface-base)] text-lg text-[var(--color-text-secondary)] disabled:opacity-40'
 const stageFill = (slot: number) => (slot === 6 ? 'url(#nk225-none)' : `var(--color-stage-${slot + 1}-bg)`)
-const stageInk = (slot: number) => (slot === 6 ? 'var(--color-text-secondary)' : `var(--color-stage-${slot + 1}-text)`)
+const stageEdge = (slot: number) => (slot === 6 ? 'var(--color-border-strong)' : `var(--stage-${slot + 1})`) // 枠は案 E（字には使わない）
+const stageInk = (slot: number) => (slot === 6 ? 'var(--color-text-secondary)' : STAGE_INK[slot + 1]) // 上の帯の字（STAGE_INK に CSS 変数は無い）
+const BAND_ALPHA = [0.42, 0.7, 0.7, 0.42, 0.8, 0.62, 0.8] // 見本 07c 3-1（1〜6、データなし）
 const slotName = (slot: number) => (slot === 6 ? 'データなし' : `${slot + 1} ${STAGE_LABELS[slot + 1]}`)
 
 function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
@@ -49,14 +52,15 @@ function Diagram({ layout, active, picks, onPick, labels, top }: DrawProps) {
     const inner = (
       <>
         <rect x={item.x} y={item.y} width={barWidth} height={item.head + item.body} rx={2} fill="var(--color-surface-base)"
-          stroke={pressed ? 'var(--color-brand-900)' : 'var(--color-border-default)'} strokeWidth={pressed ? 2 : 1}
+          stroke={pressed ? 'var(--color-text-primary)' : stageEdge(item.slot)} strokeWidth={pressed ? 2.5 : 1}
           strokeDasharray={item.count === 0 ? '3 2' : undefined} />
+        {item.head > 0 && <rect x={item.x + 0.5} y={item.y + 0.5} width={barWidth - 1} height={item.head - 1} fill={stageFill(item.slot)} fillOpacity={0.28} />}
         {item.body > 0 && <rect x={item.x} y={item.y + item.head} width={barWidth} height={item.body} fill={stageFill(item.slot)} opacity={active ? 0.3 : 1} />}
         {active && item.lit > 0 && item.count > 0 && (
           <rect x={item.x} y={item.y + item.head} width={barWidth} height={(item.body * item.lit) / item.count} fill={stageFill(item.slot)} />
         )}
         {labels && (
-          <text y={item.y + item.head - 4} fontSize={11} fontWeight={700} fill="var(--color-text-primary)">
+          <text y={item.y + item.head - 5} fontSize={11} fontWeight={700} fill={stageInk(item.slot)}>
             <tspan x={item.x + 4}>{item.slot === 6 ? 'なし' : item.slot + 1}</tspan>
             <tspan x={item.x + barWidth - 4} textAnchor="end" fontWeight={400}>{active ? `${item.lit}/${item.count}` : item.count}</tspan>
           </text>
@@ -76,8 +80,8 @@ function Diagram({ layout, active, picks, onPick, labels, top }: DrawProps) {
     <g transform={`translate(0,${top})`}>
       {layout.bands.flat().map((b, index) => (
         <g key={index}>
-          <path d={band(b, b.thick)} fill={active ? 'var(--color-border-soft)' : stageFill(b.stage - 1)} opacity={active ? 0.7 : 0.45} />
-          {active && b.litThick > 0 && <path d={band(b, b.litThick)} fill={stageFill(b.stage - 1)} opacity={0.75} />}
+          <path d={band(b, b.thick)} fill={active ? 'var(--color-border-soft)' : stageFill(b.stage - 1)} fillOpacity={active ? 0.55 : BAND_ALPHA[b.stage - 1]} />
+          {active && b.litThick > 0 && <path d={band(b, b.litThick)} fill={stageFill(b.stage - 1)} fillOpacity={BAND_ALPHA[b.stage - 1]} />}
         </g>
       ))}
       {layout.boxes.flat().map(box)}
@@ -85,19 +89,19 @@ function Diagram({ layout, active, picks, onPick, labels, top }: DrawProps) {
   )
 }
 
-function Heads({ layout, digits, y }: { layout: FlowLayout; digits: readonly number[]; y: number }) {
+// 列の上の名前（14）と確定・暫定（11）。暫定は .status-tag の warning の色（決まりの色。CSS 変数が無いので class で読む）
+function Heads({ layout, digits }: { layout: FlowLayout; digits: readonly number[] }) {
   return (
-    <>
-      {layout.boxes.map((column, i) => {
-        const x = (column[0]?.x ?? 0) + layout.barWidth / 2
-        return (
-          <text key={digits[i]} x={x} y={y} textAnchor="middle" fontSize={12} fontWeight={700} fill="var(--color-text-primary)">
-            {NK225_DIGIT_LABELS[digits[i]]}
-            <tspan x={x} dy={13} fontSize={10} fontWeight={400} fill="var(--color-text-tertiary)">{NK225_PROVISIONAL_DIGITS.has(digits[i]) ? '暫定' : '確定'}</tspan>
-          </text>
-        )
-      })}
-    </>
+    <div className="relative h-[38px]" aria-hidden>
+      {layout.boxes.map((column, i) => (
+        <span key={digits[i]} className="absolute top-0 flex -translate-x-1/2 flex-col items-center leading-tight" style={{ left: (column[0]?.x ?? 0) + layout.barWidth / 2 }}>
+          <span className="text-[14px] font-bold text-[var(--color-text-primary)]">{NK225_DIGIT_LABELS[digits[i]]}</span>
+          {NK225_PROVISIONAL_DIGITS.has(digits[i])
+            ? <span className="status-tag !min-h-0 !px-1 !text-[11px]" data-tone="warning">暫定</span>
+            : <span className="text-[11px] text-[var(--color-text-tertiary)]">確定</span>}
+        </span>
+      ))}
+    </div>
   )
 }
 
@@ -121,35 +125,36 @@ export function Nk225Flow({ members, digits, isLit, active, picks, onPick }: {
   const narrow = width > 0 && width < 640
   const twoStep = narrow && digits.length > 3
   const flow = buildFlow(members, digits, isLit)
-  const HEAD = 30
 
   let body: React.ReactNode = null
   if (width > 0 && !twoStep) {
-    const barWidth = narrow ? 72 : 64
-    const layout = layoutFlow(flow, { width, height: 440, barWidth, head: 16, gap: 4 })
+    const barWidth = narrow ? 66 : 76
+    const layout = layoutFlow(flow, { width, height: 460, barWidth, head: 18, gap: 4 })
     body = (
-      <svg width={width} height={layout.height + HEAD + 4} role="group" aria-label="ステージのつながりの図">
+      <>
+      <Heads layout={layout} digits={digits} />
+      <svg width={width} height={layout.height + 4} role="group" aria-label="ステージのつながりの図">
         <Defs />
-        <Heads layout={layout} digits={digits} y={12} />
-        <Diagram layout={layout} active={active} picks={picks} onPick={onPick} labels top={HEAD} />
+        <Diagram layout={layout} active={active} picks={picks} onPick={onPick} labels top={0} />
       </svg>
+      </>
     )
   } else if (twoStep) {
     const at = Math.min(pair, digits.length - 2)
     const mini = layoutFlow({ ...flow, links: [] }, { width, height: 80, barWidth: Math.min(44, width / 8), head: 0, gap: 1 })
     const shown = [digits[at], digits[at + 1]]
-    const big = layoutFlow(buildFlow(members, shown, isLit), { width, height: 440, barWidth: 76, head: 16, gap: 4 })
+    const big = layoutFlow(buildFlow(members, shown, isLit), { width, height: 460, barWidth: 74, head: 18, gap: 4 })
     body = (
       <>
         <p className="mb-1 text-[11px] text-[var(--color-text-tertiary)]">{digits.length} つの桁の全体（押すと下で大きく見る）</p>
-        <svg width={width} height={mini.height + HEAD + 4} role="group" aria-label="大きく見る桁を選ぶ">
+        <Heads layout={mini} digits={digits} />
+        <svg width={width} height={mini.height + 4} role="group" aria-label="大きく見る桁を選ぶ">
           <Defs />
-          <Heads layout={mini} digits={digits} y={12} />
-          <Diagram layout={mini} active={active} picks={picks} labels={false} top={HEAD} />
+          <Diagram layout={mini} active={active} picks={picks} labels={false} top={0} />
           {mini.boxes.map((column, i) => {
             const chosen = i === at || i === at + 1
             return (
-              <rect key={i} x={(column[0]?.x ?? 0) - 3} y={0} width={mini.barWidth + 6} height={mini.height + HEAD + 3} rx={4}
+              <rect key={i} x={(column[0]?.x ?? 0) - 3} y={0} width={mini.barWidth + 6} height={mini.height + 3} rx={4}
                 fill="transparent" stroke={chosen ? 'var(--color-brand-700)' : 'none'} strokeWidth={2} className="cursor-pointer"
                 role="button" tabIndex={0} aria-label={`${NK225_DIGIT_LABELS[digits[i]]} を大きく見る`}
                 onClick={() => setPair(Math.min(i, digits.length - 2))}
@@ -165,10 +170,10 @@ export function Nk225Flow({ members, digits, isLit, active, picks, onPick }: {
           </p>
           <button type="button" aria-label="右の 2 つの桁へ" disabled={at >= digits.length - 2} onClick={() => setPair(at + 1)} className={ARROW}>›</button>
         </div>
-        <svg width={width} height={big.height + HEAD + 4} role="group" aria-label={`${NK225_DIGIT_LABELS[shown[0]]} から ${NK225_DIGIT_LABELS[shown[1]]} へのつながり`}>
+        <Heads layout={big} digits={shown} />
+        <svg width={width} height={big.height + 4} role="group" aria-label={`${NK225_DIGIT_LABELS[shown[0]]} から ${NK225_DIGIT_LABELS[shown[1]]} へのつながり`}>
           <Defs />
-          <Heads layout={big} digits={shown} y={12} />
-          <Diagram layout={big} active={active} picks={picks} onPick={onPick} labels top={HEAD} />
+          <Diagram layout={big} active={active} picks={picks} onPick={onPick} labels top={0} />
         </svg>
       </>
     )

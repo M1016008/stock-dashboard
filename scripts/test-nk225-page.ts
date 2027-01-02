@@ -157,6 +157,9 @@ async function dbChecks(): Promise<void> {
     if (index !== 7) await execRun('INSERT OR REPLACE INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, 1, 1, 1, ?, 1)', [ticker, DAY, 100 + (index % 5)])
   }
 
+  // 少しの銘柄だけにステージがある新しい日（日次の途中など）は選ばない
+  for (const ticker of tickers.slice(0, 3)) await execRun(`INSERT OR REPLACE INTO daily_snapshots (ticker, date, daily_a_stage) VALUES (?, '2026-12-28', 1)`, [ticker])
+
   // 取り込みの前（表が無い・空）：固定の一覧でステージを出す。終値・寄与は無し、前日比は J-Quants の株価
   const before = await getNk225Page(null)
   assert.equal(before.status, 'ok')
@@ -185,7 +188,8 @@ async function dbChecks(): Promise<void> {
   const beforeHtml = renderToStaticMarkup(createElement(Nk225PageView, { page: before }))
   assert.match(beforeHtml, /終値・前日比は準備中/)
   assert.match(beforeHtml, /準備中（日経平均の終値・前日比、寄与/)
-  assert.match(beforeHtml, /柱の合計はどの列も 224 銘柄。ほかに 1 銘柄は数えていません/)
+  assert.match(beforeHtml, /ほかに 1 銘柄は数えていません/)
+  assert.match(beforeHtml, /桁が無い 2 銘柄は数えていません/)
   assert.match(beforeHtml, /日本経済新聞社/)
   assert.equal((await getNk225Page('2026-01-01')).status, 'no_data')
 
