@@ -12,6 +12,7 @@ import { getIndexBreakdownSummary } from '@/lib/server/index-breakdown'
 import { STAGE_DISTRIBUTION_AXES, isStageDistributionExcluded } from '@/lib/stage-distribution'
 
 export const NK225_DATE = /^\d{4}-\d{2}-\d{2}$/
+export const NK225_DAY_LOOKBACK = 30 // 日・前の日を探すのは 30 日前まで
 const COLUMNS = STAGE_DISTRIBUTION_AXES.map((axis) => axis.column).join(', ')
 const marks = (list: readonly string[]) => list.map(() => '?').join(', ')
 const digitsOf = (row: Record<string, unknown> | undefined): StageDigits | null =>
@@ -24,7 +25,7 @@ async function hasRows(table: string): Promise<boolean> {
 }
 
 /** date（過去日の表示）までの、いちばん新しい日。date が null なら最新 */
-export async function getNk225Page(date: string | null): Promise<Nk225Page> {
+export async function getNk225Page(date: string | null, todayJst = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10)): Promise<Nk225Page> {
   const empty: Nk225Page = {
     status: 'no_data', name: INDEX_BREAKDOWN_NAME, date: null, previousDate: null, index: null, breakdownReady: false, cautions: [], members: [],
     sectors: [], sectorDays: 0, sources: { stagesAsOf: null, pricesAsOf: null, breakdownAsOf: null }, notice: INDEX_BREAKDOWN_NOTICE,
@@ -32,10 +33,11 @@ export async function getNk225Page(date: string | null): Promise<Nk225Page> {
   // 日は、構成銘柄の半分以上にステージがある、いちばん新しい日（日次の途中の日や、少しの銘柄だけの日を選ばない）。
   // 寄与はその日の行があるときだけ使う（取り込みが遅れた日は、古い日の寄与を混ぜずに「準備中」）
   const fixed: string[] = [...NIKKEI225_TICKERS]
-  const dayOf = async (list: readonly string[], before: string | null, until: string | null) => (await execGet<{ d: string | null }>(
-    `SELECT MAX(date) AS d FROM (SELECT date FROM daily_snapshots WHERE ticker IN (${marks(list)})${until ? ' AND date <= ?' : ''}${before ? ' AND date < ?' : ''}
-     GROUP BY date HAVING COUNT(*) >= ?)`, [...list, ...(until ? [until] : []), ...(before ? [before] : []), Math.ceil(list.length / 2)]))?.d ?? null
-  const day = await dayOf(fixed, null, date)
+  // 読む日は上の端から 30 日前まで（daily_snapshots は 2010 年からある。端が無いと開くたびに全部の日をまとめる）
+  const dayOf = async (list: readonly string[], edge: string, inclusive: boolean) => (await execGet<{ d: string | null }>(
+    `SELECT MAX(date) AS d FROM (SELECT date FROM daily_snapshots WHERE date ${inclusive ? '<=' : '<'} ? AND date >= date(?, '-${NK225_DAY_LOOKBACK} day')
+     AND ticker IN (${marks(list)}) GROUP BY date HAVING COUNT(*) >= ?)`, [edge, edge, ...list, Math.ceil(list.length / 2)]))?.d ?? null
+  const day = await dayOf(fixed, date ?? todayJst, true)
   if (!day) return empty
   const summary = (await hasRows('index_constituent_daily')) ? await getIndexBreakdownSummary(day) : null
   const breakdown = summary?.status === 'ok' && summary.date === day ? summary : null
@@ -54,7 +56,7 @@ export async function getNk225Page(date: string | null): Promise<Nk225Page> {
       returns.set(row.ticker, row.base_price ? (Number(row.price) / Number(row.base_price) - 1) * 100 : null)
     }
   }
-  const previousDate = await dayOf(tickers, day, null)
+  const previousDate = await dayOf(tickers, day, false)
   // 株価の前の営業日は株価の表から決める（ステージの前の日とは限らない。構成銘柄の半分以上に株価がある日）
   const previousPriceDate = breakdown ? null : (await execGet<{ d: string | null }>(
     `SELECT MAX(date) AS d FROM (SELECT date FROM ohlcv_daily WHERE ticker IN (${marks(tickers)}) AND date < ? AND date >= date(?, '-14 day')

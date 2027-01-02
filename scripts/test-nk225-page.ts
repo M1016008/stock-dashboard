@@ -141,6 +141,7 @@ function pureChecks(): void {
 
 const DAY = '2026-12-25'
 const PREV = '2026-12-24'
+const TODAY = '2027-01-03' // 日を探すのは今日から 30 日前まで（試験は今日を決めて渡す）
 async function dbChecks(): Promise<void> {
   const tickers = [...NIKKEI225_TICKERS]
   for (const [index, ticker] of tickers.entries()) {
@@ -164,7 +165,7 @@ async function dbChecks(): Promise<void> {
   for (const ticker of tickers.slice(0, 3)) await execRun(`INSERT OR REPLACE INTO daily_snapshots (ticker, date, daily_a_stage) VALUES (?, '2026-12-18', 1)`, [ticker])
 
   // 取り込みの前（表が無い・空）：固定の一覧でステージを出す。終値・寄与は無し、前日比は J-Quants の株価
-  const before = await getNk225Page(null)
+  const before = await getNk225Page(null, TODAY)
   assert.equal(before.status, 'ok')
   assert.equal(before.date, DAY)
   assert.equal(before.previousDate, PREV)
@@ -188,14 +189,16 @@ async function dbChecks(): Promise<void> {
   assert.equal(buildFlow(before.members, 'all', () => true).columns[2].counts[6], 2)
   assert.equal(before.sectorDays, 2)
   assert.equal(before.sectors.reduce((sum, item) => sum + item.members, 0), 224)
-  assert.equal((await getNk225Page(PREV)).date, PREV)
+  assert.equal((await getNk225Page(PREV, TODAY)).date, PREV)
   const beforeHtml = renderToStaticMarkup(createElement(Nk225PageView, { page: before }))
   assert.match(beforeHtml, /終値・前日比は準備中/)
   assert.match(beforeHtml, /準備中（日経平均の終値・前日比、寄与/)
   assert.match(beforeHtml, /ほかに 1 銘柄は数えていません/)
   assert.match(beforeHtml, /桁が無い 2 銘柄は数えていません/)
   assert.match(beforeHtml, /日本経済新聞社/)
-  assert.equal((await getNk225Page('2026-01-01')).status, 'no_data')
+  assert.equal((await getNk225Page('2026-01-01', TODAY)).status, 'no_data')
+  assert.equal((await getNk225Page(null, '2027-02-10')).status, 'no_data') // 30 日より前のステージは探さない（「ステージがまだありません」）
+  assert.equal((await getNk225Page(null, '2027-01-24')).date, DAY) // 30 日以内なら見つかる
 
   // 取り込みの後：構成銘柄は表の銘柄、寄与と公式の終値が出る。係数・除数は返さない
   await ensureIndexBreakdownTables()
@@ -204,7 +207,7 @@ async function dbChecks(): Promise<void> {
     await execRun(`INSERT INTO index_constituent_daily (index_id, date, ticker, price, base_price, adj_factor, price_status, factor, contribution_points, divisor, basis)
       VALUES ('nk225', ?, ?, ?, 100, 1, ?, 0.5, ?, 30, ?)`, [DAY, ticker, 101, index === 9 ? 'no_base' : index === 10 ? 'carried' : 'ok', index % 3 === 0 ? -2 : 1.5, INDEX_BREAKDOWN_BASIS])
   }
-  const after = await getNk225Page(null)
+  const after = await getNk225Page(null, TODAY)
   assert.equal(after.breakdownReady, true)
   assert.equal(after.members.length, 220)
   assert.deepEqual(after.index, { close: 50120, change: 120, changePct: (50120 / 50000 - 1) * 100 })
@@ -234,21 +237,21 @@ async function dbChecks(): Promise<void> {
     await execRun(`INSERT OR REPLACE INTO daily_snapshots (ticker, date, daily_a_stage, daily_b_stage, weekly_a_stage, weekly_b_stage, monthly_a_stage, monthly_b_stage)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [ticker, NEXT, stage, stage, stage, stage, stage, stage])
   }
-  const lagging = await getNk225Page(null)
+  const lagging = await getNk225Page(null, TODAY)
   assert.equal(lagging.date, NEXT)
   assert.equal(lagging.breakdownReady, false)
   assert.equal(lagging.index, null)
   assert.equal(lagging.members.length, 225)
   assert.equal(lagging.sources.breakdownAsOf, DAY)
   assert.match(renderToStaticMarkup(createElement(Nk225PageView, { page: lagging })), /取り込んだのは 12\/25（金） まで/)
-  assert.equal((await getNk225Page(DAY)).breakdownReady, true)
+  assert.equal((await getNk225Page(DAY, TODAY)).breakdownReady, true)
   assert.equal(lagging.cautions.length, 0)
 
   // ステージの前の日と株価の前の営業日が違う日：前日比は株価の前の営業日と比べる
   await execRun(`DELETE FROM index_constituent_daily WHERE index_id = 'nk225'`)
   await execRun(`DELETE FROM daily_snapshots WHERE date = ? AND ticker NOT IN (?, ?, ?)`, [DAY, tickers[0], tickers[1], tickers[2]])
   await execRun('INSERT OR REPLACE INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, 1, 1, 1, ?, 1)', [tickers[1], NEXT, 111.1])
-  const shifted = await getNk225Page(null)
+  const shifted = await getNk225Page(null, TODAY)
   assert.equal(shifted.date, NEXT)
   assert.equal(shifted.previousDate, PREV)
   assert.ok(Math.abs(shifted.members[1].returnPct! - 10) < 1e-9) // 12/25 の 101 と比べる（12/24 の 100 ではない）
