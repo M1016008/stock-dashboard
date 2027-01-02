@@ -71,11 +71,14 @@ function Pending({ children }: { children: ReactNode }) {
 // ─── ② 誰が動かしたか ───
 function Movers({ page }: { page: Nk225Page }) {
   const movers = page.breakdownReady ? buildMovers(page.members) : null
+  const lagging = page.sources.breakdownAsOf && page.date && page.sources.breakdownAsOf < page.date ? page.sources.breakdownAsOf : null
   if (!movers) {
     return (
       <section className={CARD}>
         <Head n={2} title="誰が動かしたか" />
-        <Pending>準備中（日経平均の終値・前日比、寄与、値上がり・値下がりの数は、取り込みの後に出ます）。</Pending>
+        <Pending>{lagging
+          ? `準備中（この日の寄与はまだ取り込んでいません。取り込んだのは ${dayLabel(lagging)} まで）。`
+          : '準備中（日経平均の終値・前日比、寄与、値上がり・値下がりの数は、取り込みの後に出ます）。'}</Pending>
       </section>
     )
   }
@@ -112,11 +115,12 @@ function Movers({ page }: { page: Nk225Page }) {
         <div>
           <div className="flex h-[34px] overflow-hidden rounded-[5px]" role="img" aria-label={`上げ ${movers.up}、変わらず ${movers.flat}、下げ ${movers.down}`}>
             {seg(movers.up, movers.total, 'bg-[var(--color-price-up)]', String(movers.up))}
-            {seg(movers.flat + (movers.total - movers.up - movers.down - movers.flat), movers.total, 'bg-[var(--color-border-strong)]', '')}
+            {seg(movers.flat, movers.total, 'bg-[var(--color-border-strong)]', '')}
+            {seg(movers.unpriced, movers.total, 'bg-[var(--color-surface-muted)]', '')}
             {seg(movers.down, movers.total, 'bg-[var(--color-price-down)]', String(movers.down))}
           </div>
           <p className={cn(MUTED, 'mt-0.5')}>
-            <span className="text-[var(--color-price-up)]">上げ {movers.up}</span>　変わらず {movers.flat}　<span className="text-[var(--color-price-down)]">下げ {movers.down}</span>　合計 {movers.total}
+            <span className="text-[var(--color-price-up)]">上げ {movers.up}</span>　変わらず {movers.flat}　<span className="text-[var(--color-price-down)]">下げ {movers.down}</span>{movers.unpriced > 0 && `　寄与を出せない ${movers.unpriced}`}　合計 {movers.total}
           </p>
         </div>
         <p className="m-0 text-[12px] font-bold">動かした金額<span className={cn(MUTED, 'block font-normal')}>上げ＋下げ {Math.round(moved)}円 で割る</span></p>

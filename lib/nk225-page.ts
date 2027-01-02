@@ -153,7 +153,7 @@ export function topCodes(members: readonly Nk225Member[], limit: number): { code
 }
 
 export interface MoverSide { sum: number; top: { ticker: string; name: string; group: string; points: number; share: number }[] }
-export interface Movers { up: number; down: number; flat: number; total: number; upSide: MoverSide; downSide: MoverSide; net: number }
+export interface Movers { up: number; down: number; flat: number; unpriced: number; total: number; upSide: MoverSide; downSide: MoverSide; net: number }
 /** 誰が動かしたか。割合は、その向きの寄与の合計で割る（差し引きで割ると 100% をこえる日があるため） */
 export function buildMovers(members: readonly Nk225Member[], limit = 5): Movers | null {
   const priced = members.filter((member) => member.points != null)
@@ -171,6 +171,7 @@ export function buildMovers(members: readonly Nk225Member[], limit = 5): Movers 
     up: priced.filter((member) => member.points! > 0).length,
     down: priced.filter((member) => member.points! < 0).length,
     flat: priced.filter((member) => member.points === 0).length,
+    unpriced: members.length - priced.length, // 前の値が無く寄与を出せない銘柄（変わらずとは別）
     total: members.length, upSide, downSide, net: upSide.sum + downSide.sum,
   }
 }

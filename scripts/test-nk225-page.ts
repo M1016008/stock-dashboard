@@ -153,12 +153,15 @@ async function dbChecks(): Promise<void> {
       await execRun(`INSERT OR REPLACE INTO daily_snapshots (ticker, date, daily_a_stage, daily_b_stage, weekly_a_stage, weekly_b_stage, monthly_a_stage, monthly_b_stage)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [ticker, date, stage, stage, weekly, stage, stage, stage])
     }
-    await execRun('INSERT OR REPLACE INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, 1, 1, 1, ?, 1)', [ticker, PREV, 100])
+    // 8 番目は前の営業日の株価が無く、その前の日だけある（前日比は出さない）
+    await execRun('INSERT OR REPLACE INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, 1, 1, 1, ?, 1)', [ticker, index === 8 ? '2026-12-21' : PREV, 100])
     if (index !== 7) await execRun('INSERT OR REPLACE INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, 1, 1, 1, ?, 1)', [ticker, DAY, 100 + (index % 5)])
   }
 
   // 少しの銘柄だけにステージがある新しい日（日次の途中など）は選ばない
   for (const ticker of tickers.slice(0, 3)) await execRun(`INSERT OR REPLACE INTO daily_snapshots (ticker, date, daily_a_stage) VALUES (?, '2026-12-28', 1)`, [ticker])
+  // 途中までしか作られていない過去の日も、業種の日数に数えない
+  for (const ticker of tickers.slice(0, 3)) await execRun(`INSERT OR REPLACE INTO daily_snapshots (ticker, date, daily_a_stage) VALUES (?, '2026-12-18', 1)`, [ticker])
 
   // 取り込みの前（表が無い・空）：固定の一覧でステージを出す。終値・寄与は無し、前日比は J-Quants の株価
   const before = await getNk225Page(null)
@@ -174,6 +177,7 @@ async function dbChecks(): Promise<void> {
   assert.equal(before.members[5].digits[2], null)
   assert.ok(Math.abs(before.members[1].returnPct! - 1) < 1e-9)
   assert.equal(before.members[7].returnPct, null) // その日の株価が無い
+  assert.equal(before.members[8].returnPct, null) // 前の営業日の株価が無い
   assert.equal(buildMovers(before.members), null)
   for (const view of ['all', 'a', 'b'] as Nk225View[]) {
     const flow = buildFlow(before.members, view, () => true)
@@ -210,6 +214,7 @@ async function dbChecks(): Promise<void> {
   assert.ok(Math.abs(byTicker(tickers[1]).returnPct! - 1) < 1e-9)
   const movers = buildMovers(after.members)!
   assert.equal(movers.up + movers.down + movers.flat, 219)
+  assert.equal(movers.unpriced, 1)
   const text = JSON.stringify(after)
   for (const key of ['factor', 'divisor', 'adj_factor', 'base_price']) assert.ok(!text.includes(key), `${key} を返さない`)
   for (const view of ['all', 'a', 'b'] as Nk225View[]) columnSumsEqual(buildFlow(after.members, view, () => true))
@@ -217,6 +222,23 @@ async function dbChecks(): Promise<void> {
   assert.match(afterHtml, /50,120\.00/)
   assert.match(afterHtml, /上げた銘柄 上位 5/)
   assert.doesNotMatch(afterHtml, /係数|除数/)
+  assert.match(afterHtml, /寄与を出せない 1/)
+
+  // 取り込みが遅れた日：新しい日のステージはそろうが寄与は前の日まで → 新しい日を出し、寄与は「準備中」（古い日を混ぜない）
+  const NEXT = '2026-12-28'
+  for (const [index, ticker] of tickers.entries()) {
+    const stage = (index % 6) + 1
+    await execRun(`INSERT OR REPLACE INTO daily_snapshots (ticker, date, daily_a_stage, daily_b_stage, weekly_a_stage, weekly_b_stage, monthly_a_stage, monthly_b_stage)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, [ticker, NEXT, stage, stage, stage, stage, stage, stage])
+  }
+  const lagging = await getNk225Page(null)
+  assert.equal(lagging.date, NEXT)
+  assert.equal(lagging.breakdownReady, false)
+  assert.equal(lagging.index, null)
+  assert.equal(lagging.members.length, 225)
+  assert.equal(lagging.sources.breakdownAsOf, DAY)
+  assert.match(renderToStaticMarkup(createElement(Nk225PageView, { page: lagging })), /取り込んだのは 12\/25（金） まで/)
+  assert.equal((await getNk225Page(DAY)).breakdownReady, true)
 }
 
 function sourceChecks(): void {
