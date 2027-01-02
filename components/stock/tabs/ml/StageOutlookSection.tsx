@@ -6,7 +6,8 @@
 
 import { useEffect, useState } from 'react'
 import { StageDigits } from '@/components/stock/StockChartStagePanels'
-import { STAGE_OUTLOOK_END, STAGE_OUTLOOK_START } from '@/lib/stage-outlook'
+import { StageOutlookDistribution } from '@/components/stock/tabs/ml/StageOutlookDistribution'
+import { STAGE_OUTLOOK_END, STAGE_OUTLOOK_START, STAGE_OUTLOOK_V2_DEFINITION } from '@/lib/stage-outlook'
 import {
   buildStageOutlookBaseline,
   buildStageOutlookHorizon,
@@ -35,7 +36,7 @@ export function StageOutlookSection({ code, asOf, analysisDate = null }: { code:
   // 数えた期間（〜2022-12）より前の日を指定した画面では、その日より後の値動きが混ざるので出さない
   const beforeEnd = analysisDate != null && analysisDate <= STAGE_OUTLOOK_END
   const [read, setRead] = useState<Read | null>(null)
-  // 下の表は最初に 20日後。10日後は切り替えで出す（上の 2 つの帯はいつも出す）
+  // 下の図（騰落率の山）と表は最初に 20日後。10日後は山の見出しの右の切り替えで出す（上の 2 つの帯はいつも出す）
   const [tableHorizon, setTableHorizon] = useState<Horizon>(20)
 
   useEffect(() => {
@@ -53,6 +54,8 @@ export function StageOutlookSection({ code, asOf, analysisDate = null }: { code:
   const horizons: Record<Horizon, StageOutlookHorizonView | null> | null = ready
     ? { 10: buildStageOutlookHorizon(ready.summary, ready.next, 10), 20: buildStageOutlookHorizon(ready.summary, ready.next, 20) }
     : null
+  // 売買代金の絞りは v2 だけ（v1 には絞りが無い）。文は表の版から決める
+  const turnoverFiltered = ready?.definition === STAGE_OUTLOOK_V2_DEFINITION
 
   let body: React.ReactNode
   if (!code) body = <Message>今の 6 桁のコードを読み込み中…</Message>
@@ -70,8 +73,15 @@ export function StageOutlookSection({ code, asOf, analysisDate = null }: { code:
           <HorizonBand key={h} horizon={h} view={horizons[h]} isTable={h === tableHorizon} baseline={buildStageOutlookBaseline(ready?.baseline ?? [], horizons[h], h)} />
         ))}
       </div>
-      <NextCodeTables code={code} view={horizons[tableHorizon]} horizon={tableHorizon} onHorizon={setTableHorizon} />
-      <Notes view={horizons[tableHorizon]} />
+      <StageOutlookDistribution
+        horizon={tableHorizon}
+        pending={!ready?.distribution}
+        row={ready?.distribution?.find((row) => row.horizonDays === tableHorizon) ?? null}
+        nFlat={horizons[tableHorizon]?.nFlat ?? 0}
+        toggle={<HorizonToggle horizon={tableHorizon} onHorizon={setTableHorizon} />}
+      />
+      <NextCodeTables code={code} view={horizons[tableHorizon]} horizon={tableHorizon} />
+      <Notes view={horizons[tableHorizon]} horizon={tableHorizon} turnoverFiltered={turnoverFiltered} distribution={Boolean(ready?.distribution)} />
     </>
   )
 
@@ -81,7 +91,7 @@ export function StageOutlookSection({ code, asOf, analysisDate = null }: { code:
         <h3 id="stage-outlook-title" className="m-0 text-[14px] font-bold text-[var(--color-text-primary)]">次の 6 ステージの見通し</h3>
         <Pill>参考・精度検証中</Pill>
         <Pill>探索</Pill>
-        <span className="text-[11px] text-[var(--color-text-tertiary)] md:ml-auto">過去の同じ 6 桁の場面から（日本株・{period}）</span>
+        <span className="text-[11px] text-[var(--color-text-tertiary)] md:ml-auto">過去の同じ 6 桁の場面から（日本株・{period}{turnoverFiltered && '・売買代金 1 億円以上'}）</span>
       </header>
       {code && (
         <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--color-text-tertiary)]">
@@ -109,7 +119,7 @@ function HorizonBand({ horizon, view, isTable, baseline }: { horizon: Horizon; v
     <div className="flex min-w-0 flex-col gap-1" data-stage-outlook-band={horizon}>
       <div className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-[var(--color-text-tertiary)]">
         <span className="text-[14px] font-bold text-[var(--color-text-primary)]">{horizon}日後</span>
-        {isTable && <span className="font-semibold text-[var(--color-text-secondary)]">下の表</span>}
+        {isTable && <span className="font-semibold text-[var(--color-text-secondary)]">下の図と表</span>}
         {view && <span>同じ 6 桁の場面 <b className="num text-[var(--color-text-primary)]">{count(view.nScenes)}</b> 件・場面のある日 {count(view.nDates)} 日</span>}
       </div>
       {!view || view.nScenes === 0 ? (
@@ -154,14 +164,11 @@ function BandSide({ side }: { side: StageOutlookSideView }) {
   )
 }
 
-/** 下の表：上がった場面と下がった場面に分けて、行き先のコードの多い順に 8 つ＋その他 */
-function NextCodeTables({ code, view, horizon, onHorizon }: { code: string; view: StageOutlookHorizonView | null; horizon: Horizon; onHorizon: (h: Horizon) => void }) {
+/** 山の見出しの右の切り替え（1 つ）。山と下の表の両方を切り替える */
+function HorizonToggle({ horizon, onHorizon }: { horizon: Horizon; onHorizon: (h: Horizon) => void }) {
   return (
-    <div className="flex flex-col gap-2 border-t border-[var(--color-border-soft)] pt-3">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h4 className="m-0 text-[13px] font-bold text-[var(--color-text-primary)]">行き先のコード（{horizon}日後）</h4>
-        <span className="text-[11px] text-[var(--color-text-tertiary)]">上がった場面と下がった場面に分けて、多い順に 8 つ＋その他</span>
-        <div role="group" aria-label="下の表の期間" className="ml-auto inline-flex gap-1">
+        <div role="group" aria-label="下の図と表の期間" className="ml-auto inline-flex items-center gap-1">
+          <span className="text-[11px] text-[var(--color-text-tertiary)]">下の図と表</span>
           {([20, 10] as const).map((h) => (
             <button
               key={h}
@@ -174,6 +181,16 @@ function NextCodeTables({ code, view, horizon, onHorizon }: { code: string; view
             </button>
           ))}
         </div>
+  )
+}
+
+/** 下の表：上がった場面と下がった場面に分けて、行き先のコードの多い順に 8 つ＋その他 */
+function NextCodeTables({ code, view, horizon }: { code: string; view: StageOutlookHorizonView | null; horizon: Horizon }) {
+  return (
+    <div className="flex flex-col gap-2 border-t border-[var(--color-border-soft)] pt-3">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h4 className="m-0 text-[13px] font-bold text-[var(--color-text-primary)]">行き先のコード（{horizon}日後）</h4>
+        <span className="text-[11px] text-[var(--color-text-tertiary)]">上がった場面と下がった場面に分けて、多い順に 8 つ＋その他</span>
       </div>
       {!view ? <Message>この期間の場面はありません。</Message> : (
         <div className="grid gap-x-6 gap-y-4 md:grid-cols-2">
@@ -242,7 +259,7 @@ function ShareBar({ share, color, opacity }: { share: number; color: string; opa
   )
 }
 
-function Notes({ view }: { view: StageOutlookHorizonView | null }) {
+function Notes({ view, horizon, turnoverFiltered, distribution }: { view: StageOutlookHorizonView | null; horizon: Horizon; turnoverFiltered: boolean; distribution: boolean }) {
   return (
     <div className="flex flex-col gap-2 text-[11px] text-[var(--color-text-tertiary)]">
       {view && (
@@ -252,7 +269,13 @@ function Notes({ view }: { view: StageOutlookHorizonView | null }) {
       )}
       <p className="m-0 rounded-[4px] bg-[var(--color-surface-muted)] px-2.5 py-1.5 text-[11.5px] text-[var(--color-text-secondary)]">
         <b>断り</b>　探索。過去の参考値で、この銘柄の予測ではない。配当を含まない株価の値動き。{period}、今も上場している銘柄だけ（上場廃止した銘柄をほとんど含まない）。
+        {turnoverFiltered && 'その日の売買代金（その日を含む 20 営業日の平均）が 1 億円以上の場面だけ。'}
       </p>
+      {distribution && (
+        <p className="m-0">
+          騰落率：場面の日の終値から、その銘柄の売買のある日で数えて {horizon} 日後の終値まで。区間は −30% 未満・1% きざみ・+30% 以上（62 本）。変わらず（0%）は 0〜+1% の区間に入る（帯には入れない）。真ん中の値と 25〜75%・10〜90% は区間からでなく元の騰落率から。データ不足＝このコードが {STAGE_OUTLOOK_MIN_SCENES} 件未満か {STAGE_OUTLOOK_MIN_TICKERS} 銘柄未満（上下を分けず全体で数える）。
+        </p>
+      )}
       <p className="m-0">
         数え方：同じ 6 桁が何日も続いた時も 1 日ずつ数える（件数の横に銘柄の数）。N 日後は、その銘柄の売買のある日で数える。変わらず（終値が同じ）は棒に入れない。分割の補正漏れの疑いがある 19 銘柄は除いた。黒い枠＝今のコードと違う桁。データ不足＝その側が {STAGE_OUTLOOK_MIN_SCENES} 件未満か {STAGE_OUTLOOK_MIN_TICKERS} 銘柄未満。
       </p>

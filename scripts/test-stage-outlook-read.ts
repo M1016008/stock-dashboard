@@ -8,7 +8,7 @@ import { NextRequest } from 'next/server'
 import { execRun } from '@/lib/db/client'
 import { assertIsolatedRuntimeEnvironment } from '@/lib/runtime/isolation'
 import { STAGE_OUTLOOK_DDL, STAGE_OUTLOOK_DEFINITION, STAGE_OUTLOOK_V2_DEFINITION, type StageOutlookNextRow, type StageOutlookSummaryRow } from '@/lib/stage-outlook'
-import { buildStageOutlookBaseline, buildStageOutlookHorizon, stageOutlookShortage } from '@/lib/stage-outlook-view'
+import { buildStageOutlookBaseline, buildStageOutlookHistogram, buildStageOutlookHorizon, formatStageOutlookReturn, stageOutlookDistributionShortage, stageOutlookShortage } from '@/lib/stage-outlook-view'
 import { getStageOutlook, isStageOutlookCode } from '@/lib/server/stage-outlook'
 import { GET } from '@/app/api/stage-outlook/route'
 
@@ -67,6 +67,28 @@ function viewChecks(): void {
   // コードの形
   for (const code of ['111111', '654321', '1-1111']) assert.equal(isStageOutlookCode(code), true, code)
   for (const code of ['', '11111', '1111111', '711111', '011111', 'abcdef', '11111 ']) assert.equal(isStageOutlookCode(code), false, code)
+}
+
+function histogramChecks(): void {
+  // 62 本（−30% 未満・1% きざみ 60 本・+30% 以上）。割合はその側の件数で割る
+  const codeBins = [{ bin: -31, n: 1 }, { bin: -1, n: 2 }, { bin: 0, n: 5 }, { bin: 1, n: 1 }, { bin: 30, n: 1 }]
+  const allBins = [{ bin: 0, n: 90 }, { bin: 29, n: 10 }]
+  const wide = buildStageOutlookHistogram(codeBins, allBins, 1)
+  assert.equal(wide.length, 62)
+  assert.deepEqual([wide[0].lo, wide[0].hi, wide[61].lo, wide[61].hi], [null, -30, 30, null])
+  assert.deepEqual([wide[30].lo, wide[30].codeShare, wide[31].lo, wide[31].codeShare, wide[31].allShare], [-1, 0.2, 0, 0.5, 0.9])
+  assert.equal(wide[0].codeShare + wide[61].codeShare, 0.2)
+  // 狭い幅は 2% ずつ 32 本（2 つの区間を足す）。0% と +1% は同じ棒
+  const narrow = buildStageOutlookHistogram(codeBins, allBins, 2)
+  assert.equal(narrow.length, 32)
+  assert.deepEqual([narrow[16].lo, narrow[16].hi, narrow[16].codeShare], [0, 2, 0.6])
+  assert.deepEqual([narrow[15].lo, narrow[15].codeShare, narrow[30].lo, narrow[30].allShare], [-2, 0.2, 28, 0.1])
+  // 件数 0 の側は割合 0
+  assert.ok(buildStageOutlookHistogram([], allBins, 1).every((bar) => bar.codeShare === 0))
+  assert.deepEqual([1.66, -4.04, 0, -0.04, null].map(formatStageOutlookReturn), ['+1.7%', '−4.0%', '±0.0%', '±0.0%', '—'])
+  // 山のデータ不足は上下を分けない全体の件数と銘柄数
+  assert.equal(stageOutlookDistributionShortage({ n: 50, nTickers: 20 }), null)
+  assert.equal(stageOutlookDistributionShortage({ n: 38, nTickers: 14 }), '38 件（50 件未満）・14 銘柄（20 銘柄未満）')
 }
 
 async function readChecks(): Promise<void> {
@@ -159,10 +181,30 @@ function sourceChecks(): void {
   assert.match(section, /場面はすべて変わらずなので/)
   assert.match(tab, /analysisDate=\{analysisDate\}/)
   assert.ok(tab.indexOf('<StageOutlookSection') < tab.indexOf('<KeyPoints'), 'outlook sits above the key points')
+  // 山（1/2 ④の変更）：切り替えは山の見出しの右に 1 つ、売買代金の文は v2 のときだけ、帯の印は「下の図と表」
+  const dist = readFileSync(new URL('../components/stock/tabs/ml/StageOutlookDistribution.tsx', import.meta.url), 'utf8')
+  assert.equal((section.match(/role="group"/g) ?? []).length, 1, '切り替えは 1 つ')
+  assert.ok(section.indexOf('<StageOutlookDistribution') < section.indexOf('<NextCodeTables'), '山は表の上')
+  assert.match(section, /toggle=\{<HorizonToggle/)
+  assert.match(section, /turnoverFiltered = ready\?\.definition === STAGE_OUTLOOK_V2_DEFINITION/)
+  assert.match(section, /\{turnoverFiltered && '・売買代金 1 億円以上'\}/)
+  assert.match(section, /\{turnoverFiltered && 'その日の売買代金/)
+  assert.doesNotMatch(section.replace(/\{turnoverFiltered && '[^']*'\}/g, ''), /1 億円/, '1 億円の文は v2 のときだけ')
+  assert.match(section, /下の図と表<\/span>/)
+  assert.match(section, /pending=\{!ready\?\.distribution\}/)
+  // データ不足：このコードの真ん中の線・ばらつきの帯・凡例の「真ん中の値（このコード）」は出さず、表は「データ不足」
+  assert.match(dist, /\{!shortage && <span><Line color=\{CODE_LINE\} \/>真ん中の値（このコード）<\/span>\}/)
+  assert.match(dist, /\{!shortage && <Spread /)
+  assert.match(dist, /\{!shortage && row\.code\.p50 != null && <line/)
+  assert.match(dist, /colSpan=\{3\}[^>]*>データ不足</)
+  assert.match(dist, /変わらず <span className="num">\{count\(nFlat\)\}<\/span> 件を含む/)
+  assert.match(dist, /<text x=\{zeroX - 3\}[^>]*textAnchor="end"[^>]*>0%<\/text>/, '「0%」は 0 の線の左')
+  assert.doesNotMatch(dist + section, /買い|売り|サイン|作り物/)
 }
 
 async function main(): Promise<void> {
   viewChecks()
+  histogramChecks()
   await readChecks()
   sourceChecks()
   console.log('stage outlook read tests passed')

@@ -145,3 +145,48 @@ export function buildStageOutlookHorizon(
     down: buildSide('down', row.nDown, row.nTickersDown, total, rows),
   }
 }
+
+// ─── 騰落率の山（見本 06、v2 のときだけ） ───
+
+/** 山のデータ不足（このコードの場面を上下に分けず全体で数える。帯と同じ 50 件・20 銘柄） */
+export function stageOutlookDistributionShortage(row: { n: number; nTickers: number }): string | null {
+  return stageOutlookShortage(row.n, row.nTickers)
+}
+
+export interface StageOutlookHistogramBar {
+  /** 区間の下の端（%）。−30% 未満は null */
+  lo: number | null
+  /** 区間の上の端（%）。+30% 以上は null */
+  hi: number | null
+  /** その側の件数で割った割合（件数が違う 2 つを重ねるため） */
+  codeShare: number
+  allShare: number
+}
+
+/**
+ * 区間（bin −31..30）を図の棒にする。step 1 は 62 本、step 2（狭い画面）は −30% 未満・2% きざみ 30 本・+30% 以上の 32 本
+ * （2 つの区間の割合を足す）。件数が 0 の側は割合 0。
+ */
+export function buildStageOutlookHistogram(
+  codeBins: readonly { bin: number; n: number }[],
+  allBins: readonly { bin: number; n: number }[],
+  step: 1 | 2,
+): StageOutlookHistogramBar[] {
+  const total = (bins: readonly { n: number }[]) => bins.reduce((sum, row) => sum + row.n, 0)
+  const codeTotal = total(codeBins)
+  const allTotal = total(allBins)
+  const slot = (bin: number) => (bin < -30 ? 0 : bin >= 30 ? 1 + 60 / step : 1 + Math.floor((bin + 30) / step))
+  const bars: StageOutlookHistogramBar[] = [{ lo: null, hi: -30, codeShare: 0, allShare: 0 }]
+  for (let lo = -30; lo < 30; lo += step) bars.push({ lo, hi: lo + step, codeShare: 0, allShare: 0 })
+  bars.push({ lo: 30, hi: null, codeShare: 0, allShare: 0 })
+  for (const row of codeBins) if (codeTotal > 0) bars[slot(row.bin)].codeShare += row.n / codeTotal
+  for (const row of allBins) if (allTotal > 0) bars[slot(row.bin)].allShare += row.n / allTotal
+  return bars
+}
+
+/** 騰落率（%）の書き方。+1.7%・−4.0%・±0.0% */
+export function formatStageOutlookReturn(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  const rounded = Math.round(value * 10) / 10
+  return `${rounded > 0 ? '+' : rounded < 0 ? '−' : '±'}${Math.abs(rounded).toFixed(1)}%`
+}

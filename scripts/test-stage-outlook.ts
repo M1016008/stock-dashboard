@@ -92,6 +92,10 @@ function pureV2Checks(): void {
   // 出来高の無い行は平均に入れない（0 として数えない）。平均できる行が無い日は外す
   const withNull = [{ close: 100, volume: null }, { close: 100, volume: 1_000_000 }, { close: 100, volume: null }]
   assert.deepEqual(stageOutlookTurnoverEligible(withNull), [false, true, true])
+  // 先に直近 20 行を取り、その中で出来高の無い行だけ外す（21 行目まで遡らない）。20 行が全部無ければ外す
+  const far = [{ close: 100, volume: 10_000_000 }, ...Array.from({ length: 20 }, () => ({ close: 100, volume: null }))]
+  const farOk = stageOutlookTurnoverEligible(far)
+  assert.deepEqual([farOk[0], farOk[19], farOk[20]], [true, true, false])
   // 2 行目までの平均: (1.5 億 + 0.4 億) / 2 = 0.95 億 → 外れる、3 行目 (1.5+0.4+1.3)/3 ≒ 1.07 億 → 入る
   assert.deepEqual(stageOutlookTurnoverEligible([{ close: 100, volume: 1_500_000 }, { close: 100, volume: 400_000 }, { close: 100, volume: 1_300_000 }]), [true, false, true])
   assert.equal(stageOutlookTurnoverEligible(flat.map((day) => ({ ...day, volume: 999_999 }))).some(Boolean), false)
