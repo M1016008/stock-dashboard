@@ -83,8 +83,9 @@ export async function getNk225Page(date: string | null): Promise<Nk225Page> {
     const byTicker = new Map<string, { date: string; close: number }[]>()
     for (const row of closes) byTicker.set(row.ticker, [...(byTicker.get(row.ticker) ?? []), row])
     for (const [ticker, list] of byTicker) {
-      if (list[0]?.date !== day || !previousPriceDate || list[1]?.date !== previousPriceDate || !(Number(list[1].close) > 0)) continue // 前の営業日の株価が無ければ出さない
-      returns.set(ticker, (Number(list[0].close) / Number(list[1].close) - 1) * 100)
+      const base = list.find((row) => row.date === previousPriceDate)
+      if (list[0]?.date !== day || !base || !(Number(base.close) > 0)) continue // 前の営業日の株価が無ければ出さない
+      returns.set(ticker, (Number(list[0].close) / Number(base.close) - 1) * 100)
       pricesAsOf = day
     }
   }

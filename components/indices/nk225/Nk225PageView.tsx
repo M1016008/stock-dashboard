@@ -78,7 +78,10 @@ function Movers({ page }: { page: Nk225Page }) {
         <Head n={2} title="誰が動かしたか" />
         <Pending>{lagging
           ? `準備中（この日の寄与はまだ取り込んでいません。取り込んだのは ${dayLabel(lagging)} まで）。`
-          : '準備中（日経平均の終値・前日比、寄与、値上がり・値下がりの数は、取り込みの後に出ます）。'}</Pending>
+          : page.breakdownReady
+            ? '寄与を出せる銘柄がありません（株価が無いなど）。'
+            : '準備中（日経平均の終値・前日比、寄与、値上がり・値下がりの数は、取り込みの後に出ます）。'}</Pending>
+        {page.cautions.map((text) => <p key={text} className="status-tag mt-2 !min-h-0 !whitespace-normal !py-1 !font-normal" data-tone="warning">{text}</p>)}
       </section>
     )
   }
