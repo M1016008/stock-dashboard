@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ArrowRightLeft, ListChecks, TrendingUp } from 'lucide-react'
+import { ArrowRightLeft, Columns2, ListChecks, TrendingUp } from 'lucide-react'
 import { ErrorBlock, LoadingBlock, PanelSection, Segmented, UnavailableNote } from '@/components/stock/fundamentals/primitives'
 import { useFundamentalReadModel } from '@/components/stock/fundamentals/useFundamentalReadModel'
 import { MoneyFlowSankey } from '@/components/stock/money-flow/MoneyFlowSankey'
 import { DiagramNotes, SelectedFlowItem } from '@/components/stock/money-flow/MoneyFlowNotes'
 import { MoneyFlowChecks, MoneyFlowIndicators } from '@/components/stock/money-flow/MoneyFlowTables'
+import { MoneyFlowCompare } from '@/components/stock/money-flow/MoneyFlowCompare'
 import { MoneyFlowTrend } from '@/components/stock/money-flow/MoneyFlowTrend'
 import type { TablePeriod } from '@/lib/money-flow-tables'
 import type { FlowDiagram, FlowPeriod } from '@/lib/money-flow-diagrams'
@@ -101,6 +102,10 @@ export function MoneyFlowView({ ticker, analysisDate }: { ticker: string; analys
       )}
       <PanelSection id="money-flow-trend" icon={TrendingUp} title={model.periods.length > 1 ? '5 期の推移' : '主な指標'}>
         <MoneyFlowTrend periods={model.periods.map((one) => ({ periodEnd: one.periodEnd, flow: one.flow.current, months: one.months.current, scope: one.scope }))} />
+      </PanelSection>
+      <PanelSection id="money-flow-compare" icon={Columns2} title="2 期・2 社を比べる"
+        lead="選んだ期を、前の期か、会社四季報の比較会社・同じ業種の会社と比べる。割合は売上高（B/S は総資産）に対する割合。">
+        <MoneyFlowCompare key={period.periodEnd} model={model} period={period} analysisDate={analysisDate} />
       </PanelSection>
     </div>
   )

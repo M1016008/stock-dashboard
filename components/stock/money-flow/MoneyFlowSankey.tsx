@@ -3,7 +3,7 @@
 import { useId, useLayoutEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import { layoutNamed, type Box, type DrawnDiagram, type PlacedNode } from '@/lib/money-flow-layout'
 import {
-  bandLook, formatYen, labelLines, MONEY_FLOW_LOOK, nameWidth, nodeLooks, screenOrder, type AmountFormat, type FlowMeaning, type NodeLook,
+  bandLook, drawnWidth, formatYen, labelLines, MONEY_FLOW_LOOK, nameWidth, nodeLooks, screenOrder, type AmountFormat, type FlowMeaning, type NodeLook,
 } from '@/lib/money-flow-view'
 
 // Every color and size comes from MONEY_FLOW_LOOK (lib/money-flow-view.ts, ⑤'s finishing mock), the one place to change them.
@@ -30,9 +30,11 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
   const [boxWidth, setBoxWidth] = useState<number>(minWidth ?? 860)
   useLayoutEffect(() => {
     if (!box) return
-    setBoxWidth(Math.floor(box.clientWidth))
+    // A box not shown (width 0) keeps the width it had: laid out at 0 the bars fall outside (1/1 390 shots: blank).
+    const take = () => setBoxWidth((previous) => drawnWidth(box.clientWidth, previous))
+    take()
     if (typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver(() => setBoxWidth(Math.floor(box.clientWidth)))
+    const observer = new ResizeObserver(take)
     observer.observe(box)
     return () => observer.disconnect()
   }, [box])
@@ -198,21 +200,24 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
         </div>
       )}
       {diagram.aside.length > 0 && (
-        <p className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.small }}>
-          図に帯で描かない項目（押すと説明）：
-          {diagram.aside.map((node, index) => {
-            const [name, amount] = labelLines(node, base, format)
-            return (
-              <span key={node.id}>{index > 0 ? '、' : ''}
-                <button type="button" aria-pressed={selected === node.id} onClick={() => choose(node.id)}
-                  className="underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2"
-                  style={selected === node.id ? { color: INK.selected } : undefined}>
-                  <span style={{ color: selected === node.id ? INK.selected : INK.name }}>{name}</span> <span className="tabular-nums" style={{ color: INK.amount }}>{amount}</span>
-                </button>
-              </span>
-            )
-          })}
-        </p>
+        <div className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.small }}>
+          <p>図に帯で描かない項目（押すと説明）：</p>
+          {/* One item each, left-aligned: a long name that wraps stays left and no line holds only a separator. */}
+          <ul className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5">
+            {diagram.aside.map((node) => {
+              const [name, amount] = labelLines(node, base, format)
+              return (
+                <li key={node.id}>
+                  <button type="button" aria-pressed={selected === node.id} onClick={() => choose(node.id)}
+                    className="text-left underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2"
+                    style={selected === node.id ? { color: INK.selected } : undefined}>
+                    <span style={{ color: selected === node.id ? INK.selected : INK.name }}>{name}</span> <span className="tabular-nums" style={{ color: INK.amount }}>{amount}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
     </div>
   )
