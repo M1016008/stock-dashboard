@@ -13,7 +13,7 @@ import { assertIsolatedTestDatabase } from './lib/isolated-test-guard'
 // @/lib/db/client make), and so imports the guard first. A new one: add it here.
 const APPLIED = ['company-information', 'detailed-financial-foundation', 'financial-detail', 'financial-foundation-derived-rewrite',
   'financial-import-fixes', 'financial-overview-read-model', 'financial-performance-detail', 'financial-performance-timeline', 'historical-sector-universe',
-  'integrated-screener', 'integrated-screener-past-date', 'integrated-screener-reasons', 'isolated-test-guard', 'market-dates',
+  'integrated-screener', 'integrated-screener-past-date', 'integrated-screener-reasons', 'isolated-test-guard', 'market-dates', 'nk225-page',
   'period-explorer', 'release-fix-2', 'saved-screening-evaluations', 'saved-trigger-api', 'saved-trigger-definitions',
   'saved-trigger-search-equivalence', 'sector-constituent-filters', 'sector-structure-universe', 'shareholder-returns',
   'similarity-comparison', 'stage-distribution-read', 'stage-outlook', 'stock-sector-context', 'trigger-daily-evaluations',
