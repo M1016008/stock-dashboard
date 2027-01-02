@@ -6,6 +6,7 @@ import { fetchTiingoSupportedTickers } from '@/lib/tiingo'
 import { isUsInvestableSymbol, usInvestableSymbolSql } from '@/lib/us-symbol-quality'
 import {
   isUsUniverseActive,
+  newestUsUniverseRows,
   shouldReconcileUsUniverse,
   usUniverseActivityCutoff,
 } from '@/lib/us-universe-activity'
@@ -49,13 +50,16 @@ async function main() {
   let failed = 0
   try {
     const allRows = await fetchTiingoSupportedTickers()
-    const rows = allRows
+    const listed = allRows
       .filter((row) => !TICKERS?.length || TICKERS.includes(row.ticker))
       .filter((row) => EXCHANGES.length === 0 || EXCHANGES.includes((row.exchange ?? '').toUpperCase()))
       .filter((row) => INCLUDE_ETF || (row.assetType ?? '').toLowerCase() !== 'etf')
       .filter((row) => row.ticker && !row.ticker.includes('/'))
       .filter((row) => looksLikeTradableSymbol(row.ticker))
       .filter((row) => !REQUIRE_DATE_RANGE || Boolean(row.startDate || row.endDate))
+    const unique = newestUsUniverseRows(listed)
+    console.log(`US universe: ${listed.length - unique.length} older rows of reused tickers left out`)
+    const rows = unique
       .sort((a, b) => a.ticker.localeCompare(b.ticker))
       .slice(0, LIMIT > 0 ? LIMIT : undefined)
 
