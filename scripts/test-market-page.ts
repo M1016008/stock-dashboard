@@ -10,7 +10,7 @@ import { MarketPending } from '@/components/market/MarketSection'
 import { MarketHero, MarketPendingLine, type MarketHeroData } from '@/components/market/MarketHero'
 import { MarketStageBand } from '@/components/market/MarketStageAxes'
 import { formatTurnoverRatio, MarketMovers } from '@/components/market/MarketMovers'
-import { isNeutralSpread, MarketSectors, sectorCellStyle } from '@/components/market/MarketSectors'
+import { contrastRatio, isNeutralSpread, MarketSectors, SECTOR_FULL_POINTS, sectorCellRgb, sectorCellStyle, sectorTextRgb } from '@/components/market/MarketSectors'
 import {
   countStagesByAxis, JP_MARKET_PENDING, MARKET_HERO_AXES, US_MARKET_PENDING, marketHeroAxisRows, marketIndexTile, sparklinePath, type MarketHeroStageAxis,
 } from '@/lib/market-hero'
@@ -214,9 +214,28 @@ assert.match(html(createElement(MarketMovers, { body: { ...usBody, moverPool: []
   assert.equal(isNeutralSpread(0.0004), true)
   assert.equal(isNeutralSpread(null), true)
   assert.deepEqual(sectorCellStyle(0), { background: 'var(--color-surface-subtle)', color: 'var(--color-text-secondary)' })
-  assert.match(sectorCellStyle(0.05).background, /^rgba\(194,74,66,0\.37\)$/)
-  assert.match(sectorCellStyle(-0.3).background, /^rgba\(47,109,176,0\.90\)$/)
-  assert.equal(sectorCellStyle(-0.3).color, '#fff')
+  // 濃さの目盛りは固定の ±60pt（④ 1/2）。+18 と +79、−20 と −80 は違う濃さ、60pt から上は同じ一番濃い色
+  assert.equal(SECTOR_FULL_POINTS, 60)
+  assert.notEqual(sectorCellStyle(0.18).background, sectorCellStyle(0.79).background)
+  assert.notEqual(sectorCellStyle(-0.2).background, sectorCellStyle(-0.8).background)
+  assert.equal(sectorCellStyle(0.79).background, 'rgb(194,74,66)')
+  assert.equal(sectorCellStyle(-0.8).background, 'rgb(47,109,176)')
+  assert.equal(sectorCellStyle(0.6).background, sectorCellStyle(0.79).background)
+  assert.ok(sectorCellRgb(0.18)[1] > sectorCellRgb(0.4)[1] && sectorCellRgb(0.4)[1] > sectorCellRgb(0.6)[1], '差が大きいほど濃い')
+  // 式そのものは、よく知られた値と比べる（白と黒は 21:1、#767676 と白は 4.54:1。Codex 1/2）
+  assert.equal(contrastRatio([255, 255, 255], [0, 0, 0]).toFixed(2), '21.00')
+  assert.equal(contrastRatio([118, 118, 118], [255, 255, 255]).toFixed(2), '4.54')
+  // 字の色は、0.1pt きざみのどの濃さでも 4.5:1 以上（白地の上のチップ。赤・青とも）
+  for (let tenth = 1; tenth <= 1000; tenth += 1) {
+    for (const sign of [1, -1]) {
+      const background = sectorCellRgb((sign * tenth) / 1000)
+      const ratio = contrastRatio(sectorTextRgb(background), background)
+      assert.ok(ratio >= 4.5, `${sign * tenth / 10}pt の字のコントラスト ${ratio.toFixed(2)}`)
+    }
+  }
+  assert.equal(sectorCellStyle(0.05).color, 'rgb(28,36,48)')
+  assert.equal(sectorCellStyle(-0.8).color, 'rgb(255,255,255)')
+  assert.ok(contrastRatio([74, 85, 101], [246, 248, 250]) >= 4.5, '±0 の中立の字（text-secondary と surface-subtle）')
   const sectorsHtml = html(createElement(MarketSectors, { sectors: sectorRows }))
   assert.equal((sectorsHtml.match(/data-market-sector-heat/g) ?? []).length, 1)
   assert.match(sectorsHtml, /7 業種を全部見る/)
