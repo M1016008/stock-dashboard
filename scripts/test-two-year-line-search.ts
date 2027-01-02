@@ -229,6 +229,74 @@ async function main(): Promise<void> {
   const registry = await registryResponse.json() as { candles: Array<{ close: number }> }
   assert.equal(registry.candles.at(-1)?.close, 100, 'chart and registry must share the same analysis-date price basis')
 
+  // 確定ラインとの距離の絞り込み（日米）。値は丸める前の latestConfirmed.distancePct、境目は含める
+  const { applyTwoYearLineScreenerFilter, parseTwoYearLineScreenerQuery } = await import('../lib/server/two-year-line-screener-filter')
+  const { GET: getUsHistory } = await import('../app/api/us/history/[ticker]/route')
+  const numberOrNull = (params: URLSearchParams, key: string) => {
+    const raw = params.get(key)?.trim()
+    return raw ? Number(raw) : null
+  }
+  for (const market of ['JP', 'US'] as const) {
+    const ticker = market === 'JP' ? 'JP-LINE' : 'US-LINE'
+    const screen = async (params: string) => {
+      const parsed = parseTwoYearLineScreenerQuery(new URLSearchParams(params), numberOrNull)
+      if ('error' in parsed) throw new Error(parsed.error)
+      const result = await applyTwoYearLineScreenerFilter([{ ticker }], parsed.query, {
+        market, asOfDate: '2027-12-30', ticker: (row) => row.ticker, entryKey: (value) => value,
+      })
+      return result.rows as Array<{ ticker: string; twoYearLineConfirmedDistancePct: number | null; twoYearLineStatus: string | null }>
+    }
+    const base = await screen('twoYearLine=confirmed')
+    assert.equal(base.length, 1)
+    const distance = base[0].twoYearLineConfirmedDistancePct
+    assert(distance !== null && Number.isFinite(distance), `${market} fixture must have a confirmed distance`)
+
+    // 一覧の値と、個別銘柄の画面（チャートが読む 2 年足の登録）の値が同じ
+    const historyGet = market === 'JP' ? getJpHistory : getUsHistory
+    const stockResponse = await historyGet(
+      new NextRequest(`http://localhost/api/${market === 'JP' ? '' : 'us/'}history/${ticker}?twoYearRegistry=1&asOfDate=2027-12-30`),
+      { params: Promise.resolve({ ticker }) },
+    )
+    assert.equal(stockResponse.status, 200, `${market} stock page registry must load`)
+    const stockRegistry = await stockResponse.json() as { latestConfirmed: { distancePct: number | null } | null }
+    assert.equal(stockRegistry.latestConfirmed?.distancePct, distance, `${market} list distance must equal the stock page value`)
+
+    // 境目ちょうどは含み、少しでも外れれば出ない。片方だけでも使える
+    assert.equal((await screen(`twoYearLine=confirmed&twoYearDistMin=${distance}&twoYearDistMax=${distance}`)).length, 1)
+    assert.equal((await screen(`twoYearLine=confirmed&twoYearDistMin=${distance + 0.001}`)).length, 0)
+    assert.equal((await screen(`twoYearLine=confirmed&twoYearDistMax=${distance - 0.001}`)).length, 0)
+    assert.equal((await screen(`twoYearLine=confirmed&twoYearDistMax=${distance}`)).length, 1)
+    // 「いずれか」で出る線が暫定でも、距離は確定ラインの値で絞る
+    const either = await screen(`twoYearLine=either&twoYearDistMin=${distance}&twoYearDistMax=${distance}`)
+    assert.equal(either.length, 1)
+    assert.equal(either[0].twoYearLineStatus, 'provisional')
+    assert.equal(either[0].twoYearLineConfirmedDistancePct, distance)
+    assert.equal((await screen(`twoYearLine=either&twoYearDistMin=${distance + 0.001}`)).length, 0)
+    // 「暫定ラインあり」では残った距離は効かない
+    assert.equal((await screen(`twoYearLine=provisional&twoYearDistMin=${distance + 0.001}`)).length, 1)
+    // 何も入れなければ今と同じ結果
+    assert.deepEqual(await screen('twoYearLine=confirmed&twoYearDistMin=&twoYearDistMax='), base)
+    // 角度・パターンと一緒に使える
+    assert.equal((await screen(`twoYearLine=confirmed&twoYearPattern=three&twoYearDistMin=${distance}`)).length, 1)
+    assert.equal((await screen(`twoYearLine=confirmed&twoYearPattern=four&twoYearDistMin=${distance}`)).length, 0)
+  }
+  assert.deepEqual(
+    parseTwoYearLineScreenerQuery(new URLSearchParams('twoYearLine=confirmed&twoYearDistMin=3&twoYearDistMax=-5'), numberOrNull),
+    { error: 'Invalid 24-month line distance range' },
+  )
+  assert.deepEqual(
+    parseTwoYearLineScreenerQuery(new URLSearchParams('twoYearLine=confirmed&twoYearDistMin=abc'), numberOrNull),
+    { error: 'Invalid 24-month line distance' },
+  )
+  // 下限＞上限・字は、角度と同じく 400 で返す（日米の route が parse の error をそのまま 400 にする）
+  for (const file of ['app/api/screener/route.ts', 'lib/server/screener/us.ts']) {
+    const source = await readFile(path.join(process.cwd(), file), 'utf8')
+    assert.match(source, /parseTwoYearLineScreenerQuery\(searchParams, \w+\)\n\s+if \('error' in twoYear\) return NextResponse\.json\(\{ error: twoYear\.error \}, \{ status: 400 \}\)/, file)
+  }
+  const noneQuery = parseTwoYearLineScreenerQuery(new URLSearchParams('twoYearDistMin=3&twoYearDistMax=-5'), numberOrNull)
+  assert(!('error' in noneQuery))
+  assert.equal(noneQuery.query.minDistancePct, null, '「指定なし」では距離を読まない')
+
   const missing = await loadTwoYearLineSearchEntries({ market: 'JP', tickers: ['MISSING'], asOfDate: '2027-12-30' })
   assert.equal(missing.entries.get('MISSING')?.availability, 'history_unavailable')
 

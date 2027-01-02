@@ -28,6 +28,7 @@ import { Sparkline } from '@/components/ui/Sparkline'
 import { MlProbabilityNote, probabilityColumn, type MlProbabilityDay, type ProbKey } from '@/components/screener/MlProbability'
 import { changeToneClass, formatChangePct, formatLargeJp, formatPrice, NO_VALUE, sortRowsNullsLast } from '@/lib/table-format'
 import { parseTwoYearLineFilter, parseTwoYearLinePatternFilter, type TwoYearLineFilter, type TwoYearLinePatternFilter } from '@/lib/two-year-line-registry'
+import { TWO_YEAR_DISTANCE_PARAMS, TWO_YEAR_SAVED_VIEW_NOTE, twoYearDistanceApiParams, twoYearDistanceEnabled, twoYearDistanceInitialValue, twoYearDistanceLabel } from '@/lib/two-year-line-distance'
 import {
   earningsTimeBucketLabel,
   type EarningsTimeBucket,
@@ -280,6 +281,9 @@ interface JpScreenerView {
   selectedTwoYearPattern?: TwoYearLinePatternFilter
   twoYearAngleMin?: string
   twoYearAngleMax?: string
+  /** 古い保存には無い */
+  twoYearDistMin?: string
+  twoYearDistMax?: string
   sort: SortState | null
 }
 
@@ -522,6 +526,8 @@ function LegacyScreenerPage() {
   ))
   const [twoYearAngleMin, setTwoYearAngleMin] = useState(() => searchParams.get('twoYearAngleMin') ?? '')
   const [twoYearAngleMax, setTwoYearAngleMax] = useState(() => searchParams.get('twoYearAngleMax') ?? '')
+  const [twoYearDistMin, setTwoYearDistMin] = useState(() => twoYearDistanceInitialValue(parseTwoYearLineFilter(searchParams.get('twoYearLine')), searchParams.get(TWO_YEAR_DISTANCE_PARAMS.min)))
+  const [twoYearDistMax, setTwoYearDistMax] = useState(() => twoYearDistanceInitialValue(parseTwoYearLineFilter(searchParams.get('twoYearLine')), searchParams.get(TWO_YEAR_DISTANCE_PARAMS.max)))
   const [filtersExpanded, setFiltersExpanded] = useState(true)
   const [tableView, setTableView] = useState<TableView>('core')
   const referenceDate = snapshotDate ?? selectedDate
@@ -563,6 +569,8 @@ function LegacyScreenerPage() {
       twoYearPattern: selectedTwoYearLine === 'none' || selectedTwoYearPattern === 'either' ? null : selectedTwoYearPattern,
       twoYearAngleMin: selectedTwoYearLine === 'none' ? null : twoYearAngleMin.trim(),
       twoYearAngleMax: selectedTwoYearLine === 'none' ? null : twoYearAngleMax.trim(),
+      twoYearDistMin: twoYearDistanceEnabled(selectedTwoYearLine) ? twoYearDistMin.trim() : null,
+      twoYearDistMax: twoYearDistanceEnabled(selectedTwoYearLine) ? twoYearDistMax.trim() : null,
       sort: sort?.key,
       dir: sort?.dir,
     })
@@ -584,6 +592,8 @@ function LegacyScreenerPage() {
     selectedTwoYearPattern,
     twoYearAngleMin,
     twoYearAngleMax,
+    twoYearDistMin,
+    twoYearDistMax,
     selectedPhysicalStatus,
     selectedMcapBins,
     pmsMin,
@@ -626,6 +636,7 @@ function LegacyScreenerPage() {
       if (selectedTwoYearPattern !== 'either') params.set('twoYearPattern', selectedTwoYearPattern)
       if (twoYearAngleMin.trim()) params.set('twoYearAngleMin', twoYearAngleMin.trim())
       if (twoYearAngleMax.trim()) params.set('twoYearAngleMax', twoYearAngleMax.trim())
+      for (const [key, value] of twoYearDistanceApiParams(selectedTwoYearLine, twoYearDistMin, twoYearDistMax)) params.set(key, value)
       if (sort?.key.startsWith('twoYearLine')) {
         params.set('sort', sort.key)
         params.set('dir', sort.dir)
@@ -657,7 +668,7 @@ function LegacyScreenerPage() {
         }
       })
     return () => { cancelled = true }
-  }, [stages, selectedDate, activeUniverse, pmsMin, pfsMin, pesMin, accelerationPositive, forcePositive, stage23Candidate, pmsTrend, selectedPhysicalStatusHorizon, selectedTwoYearLine, selectedTwoYearPattern, twoYearAngleMin, twoYearAngleMax, sort, requestedLimit])
+  }, [stages, selectedDate, activeUniverse, pmsMin, pfsMin, pesMin, accelerationPositive, forcePositive, stage23Candidate, pmsTrend, selectedPhysicalStatusHorizon, selectedTwoYearLine, selectedTwoYearPattern, twoYearAngleMin, twoYearAngleMax, twoYearDistMin, twoYearDistMax, sort, requestedLimit])
 
   const filterText = useMemo(() => {
     const parts: string[] = []
@@ -890,7 +901,8 @@ function LegacyScreenerPage() {
       const angleLabel = twoYearAngleMin.trim() || twoYearAngleMax.trim()
         ? `${twoYearAngleMin.trim() || '0'}°〜${twoYearAngleMax.trim() || '90'}°`
         : ''
-      const value = [statusLabel, patternLabel, angleLabel].filter(Boolean).join(' / ')
+      const distanceLabel = twoYearDistanceLabel(selectedTwoYearLine, twoYearDistMin, twoYearDistMax)
+      const value = [statusLabel, patternLabel, angleLabel, distanceLabel].filter(Boolean).join(' / ')
       chips.push({ key: 'twoYearLine', label: '24か月足', value, tone: selectedTwoYearLine === 'provisional' ? 'amber' : 'green' })
     }
     if (selectedPhysicalStatus) chips.push({ key: 'physicalStatus', label: '物理状態', value: selectedPhysicalStatus, tone: selectedPhysicalStatus.includes('下落') || selectedPhysicalStatus.includes('失速') ? 'blue' : 'red' })
@@ -938,6 +950,8 @@ function LegacyScreenerPage() {
     stages,
     twoYearAngleMin,
     twoYearAngleMax,
+    twoYearDistMin,
+    twoYearDistMax,
   ])
   const resultSummaryMetrics = useMemo<SummaryMetric[]>(() => {
     const count = filteredResults.length
@@ -1057,6 +1071,8 @@ function LegacyScreenerPage() {
     setSelectedTwoYearPattern('either')
     setTwoYearAngleMin('')
     setTwoYearAngleMax('')
+    setTwoYearDistMin('')
+    setTwoYearDistMax('')
     setSort({ key: 'marketCap', dir: 'desc' })
     router.replace('/explore')
   }
@@ -1169,7 +1185,9 @@ function LegacyScreenerPage() {
         setSelectedTwoYearPattern('either')
         setTwoYearAngleMin('')
         setTwoYearAngleMax('')
-        removeUrlParams('twoYearLine', 'twoYearPattern', 'twoYearAngleMin', 'twoYearAngleMax')
+        setTwoYearDistMin('')
+        setTwoYearDistMax('')
+        removeUrlParams('twoYearLine', 'twoYearPattern', 'twoYearAngleMin', 'twoYearAngleMax', TWO_YEAR_DISTANCE_PARAMS.min, TWO_YEAR_DISTANCE_PARAMS.max)
         break
       default:
         if (STAGE_AXES.some((axis) => axis.key === key)) {
@@ -1212,6 +1230,8 @@ function LegacyScreenerPage() {
     selectedTwoYearPattern,
     twoYearAngleMin,
     twoYearAngleMax,
+    twoYearDistMin,
+    twoYearDistMax,
     sort,
   } satisfies JpScreenerView
 
@@ -1247,6 +1267,8 @@ function LegacyScreenerPage() {
     setSelectedTwoYearPattern(parseTwoYearLinePatternFilter(view.selectedTwoYearPattern))
     setTwoYearAngleMin(view.twoYearAngleMin ?? '')
     setTwoYearAngleMax(view.twoYearAngleMax ?? '')
+    setTwoYearDistMin(twoYearDistanceInitialValue(parseTwoYearLineFilter(view.selectedTwoYearLine), view.twoYearDistMin))
+    setTwoYearDistMax(twoYearDistanceInitialValue(parseTwoYearLineFilter(view.selectedTwoYearLine), view.twoYearDistMax))
     setSort(view.sort && isSortKey(view.sort.key)
       ? { key: view.sort.key, dir: view.sort.dir === 'asc' ? 'asc' : 'desc' }
       : { key: 'marketCap', dir: 'desc' })
@@ -1260,6 +1282,7 @@ function LegacyScreenerPage() {
           storageKey={SCREENER_VIEW_STORAGE_KEYS.jp}
           value={savedView}
           onApply={applySavedView}
+          note={selectedTwoYearLine !== 'none' ? TWO_YEAR_SAVED_VIEW_NOTE : undefined}
         />
         <div className="flex items-center gap-1.5">
           <button
@@ -1570,6 +1593,11 @@ function LegacyScreenerPage() {
           onChange={(value) => {
             setSelectedTwoYearLine(value)
             if (value === 'none' && sort?.key.startsWith('twoYearLine')) setSort({ key: 'marketCap', dir: 'desc' })
+            // 「指定なし」「暫定ラインあり」では距離は使えないので、残さない
+            if (!twoYearDistanceEnabled(value)) {
+              setTwoYearDistMin('')
+              setTwoYearDistMax('')
+            }
           }}
           pattern={selectedTwoYearPattern}
           onPatternChange={setSelectedTwoYearPattern}
@@ -1577,6 +1605,12 @@ function LegacyScreenerPage() {
           angleMax={twoYearAngleMax}
           onAngleMinChange={setTwoYearAngleMin}
           onAngleMaxChange={setTwoYearAngleMax}
+          distMin={twoYearDistMin}
+          distMax={twoYearDistMax}
+          onDistanceChange={(min, max) => {
+            setTwoYearDistMin(min)
+            setTwoYearDistMax(max)
+          }}
         />
       </FilterSection>
 

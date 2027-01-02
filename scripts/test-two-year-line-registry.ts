@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
   buildTwoYearLineRegistry,
@@ -13,6 +14,16 @@ import {
 } from '../lib/two-year-line-registry'
 import { projectRisingCloseLineToBars } from '../lib/two-year-line-chart-points'
 import type { OHLCV } from '../types/stock'
+import {
+  TWO_YEAR_DISTANCE_PRESETS,
+  TWO_YEAR_SAVED_VIEW_NOTE,
+  matchesTwoYearDistance,
+  parseTwoYearDistanceRange,
+  twoYearDistanceApiParams,
+  twoYearDistanceEnabled,
+  twoYearDistanceInitialValue,
+  twoYearDistanceLabel,
+} from '../lib/two-year-line-distance'
 import { intervalToSpec, resampleOhlcv, type ChartIntervalCode } from '../lib/timeframes'
 
 function row(date: string, open: number, close: number): OHLCV {
@@ -149,5 +160,68 @@ const noCalendar = buildTwoYearLineRegistry({
 })
 assert.equal(noCalendar.availability, 'calendar_unavailable')
 assert.equal(matchesTwoYearLineFilter(noCalendar, 'either'), false)
+
+// 確定ラインとの距離: 境目は含む・丸める前の値で絞る・確定ラインが無ければ出さない
+const range = (min: string, max: string) => {
+  const parsed = parseTwoYearDistanceRange(min, max)
+  assert(!('error' in parsed))
+  return parsed
+}
+assert.equal(matchesTwoYearDistance(-5, range('-5', '3')), true, 'ちょうど −5% は入る')
+assert.equal(matchesTwoYearDistance(3, range('-5', '3')), true, 'ちょうど +3% は入る')
+assert.equal(matchesTwoYearDistance(-5.04, range('-5', '3')), false, '一覧で −5.0 と見えても、丸める前の −5.04 は外れる')
+assert.equal(matchesTwoYearDistance(3.04, range('-5', '3')), false)
+assert.equal(matchesTwoYearDistance(-4.96, range('-5', '3')), true)
+assert.equal(matchesTwoYearDistance(-50, range('', '3')), true, '上限だけ')
+assert.equal(matchesTwoYearDistance(50, range('-5', '')), true, '下限だけ')
+assert.equal(matchesTwoYearDistance(null, range('-5', '3')), false, '確定ラインの無い銘柄は出さない')
+assert.equal(matchesTwoYearDistance(null, range('', '')), true, '何も入れなければ今と同じ')
+assert.deepEqual(parseTwoYearDistanceRange('3', '-5'), { error: 'range' }, '下限が上限より大きい')
+assert.deepEqual(parseTwoYearDistanceRange('abc', ''), { error: 'invalid' })
+assert.deepEqual(parseTwoYearDistanceRange(' -5 ', '-5'), { minDistancePct: -5, maxDistancePct: -5 })
+// 全角・マイナスの記号・空白は読み、字や 16 進・指数の形は誤りにする
+assert.deepEqual(parseTwoYearDistanceRange('−５', '＋３'), { minDistancePct: -5, maxDistancePct: 3 })
+assert.deepEqual(parseTwoYearDistanceRange('－2．5', ' 3 '), { minDistancePct: -2.5, maxDistancePct: 3 })
+assert.deepEqual(parseTwoYearDistanceRange('- 5', '　'), { minDistancePct: -5, maxDistancePct: null })
+for (const bad of ['abc', '5%', '0x10', '1e3', '--5', '5-', 'Infinity', '.']) {
+  assert.deepEqual(parseTwoYearDistanceRange(bad, ''), { error: 'invalid' }, bad)
+}
+assert.deepEqual(twoYearDistanceApiParams('confirmed', '−５', '３'), [['twoYearDistMin', '-5'], ['twoYearDistMax', '3']], '全角は半角の数にして渡す')
+assert.deepEqual(twoYearDistanceApiParams('confirmed', 'abc', '3'), [], '字のときは渡さない（画面で知らせる）')
+assert.deepEqual(twoYearDistanceApiParams('confirmed', '0.0000001', ''), [['twoYearDistMin', '0.0000001']], '小さな小数も指数の形にせず渡す')
+assert.deepEqual(parseTwoYearDistanceRange(twoYearDistanceApiParams('confirmed', '0.0000001', '')[0][1], ''), { minDistancePct: 0.0000001, maxDistancePct: null }, '渡した値をサーバーが読める')
+// URL・保存から「暫定」「指定なし」と距離を一緒に読んだときは距離を捨てる（後で「確定」に替えても効かない）
+assert.equal(twoYearDistanceInitialValue('provisional', '5'), '')
+assert.equal(twoYearDistanceInitialValue('none', '5'), '')
+assert.equal(twoYearDistanceInitialValue('confirmed', '5'), '5')
+assert.equal(twoYearDistanceInitialValue('either', undefined), '', '古い保存には項目が無い')
+const presetRange = (label: string) => {
+  const preset = TWO_YEAR_DISTANCE_PRESETS.find((item) => item.label === label)
+  assert(preset, label)
+  return range(preset.min, preset.max)
+}
+assert.equal(matchesTwoYearDistance(0, presetRange('線の下 5% 以内')), true, '線ちょうどは「線の下」に入る')
+assert.equal(matchesTwoYearDistance(0, presetRange('線の上 5% 以内')), true, '線ちょうどは「線の上」にも入る')
+assert.equal(matchesTwoYearDistance(0.1, presetRange('線の下 5% 以内')), false)
+assert.equal(matchesTwoYearDistance(-0.1, presetRange('線の上 5% 以内')), false)
+assert.equal(matchesTwoYearDistance(-3, presetRange('線の上下 3% 以内')), true)
+assert.equal(matchesTwoYearDistance(5.01, presetRange('線の上下 5% 以内')), false)
+assert.deepEqual(TWO_YEAR_DISTANCE_PRESETS.map((item) => item.label), ['線の下 5% 以内', '線の上下 3% 以内', '線の上下 5% 以内', '線の上 5% 以内'])
+assert.deepEqual(['none', 'confirmed', 'provisional', 'either'].map((status) => twoYearDistanceEnabled(status as 'none')), [false, true, false, true])
+assert.deepEqual(twoYearDistanceApiParams('confirmed', '-5', '3'), [['twoYearDistMin', '-5'], ['twoYearDistMax', '3']])
+assert.deepEqual(twoYearDistanceApiParams('either', '', '3'), [['twoYearDistMax', '3']])
+assert.deepEqual(twoYearDistanceApiParams('provisional', '-5', '3'), [], '「暫定ラインあり」では渡さない')
+assert.deepEqual(twoYearDistanceApiParams('none', '-5', '3'), [], '「指定なし」では渡さない')
+assert.deepEqual(twoYearDistanceApiParams('confirmed', '3', '-5'), [], '下限が上限より大きいときは渡さない（画面で知らせる）')
+assert.equal(twoYearDistanceLabel('confirmed', '-5', '3'), '確定ライン −5%〜+3%')
+assert.equal(twoYearDistanceLabel('either', '', '3'), '確定ライン +3% 以下')
+assert.equal(twoYearDistanceLabel('confirmed', '-5', ''), '確定ライン −5% 以上')
+assert.equal(twoYearDistanceLabel('provisional', '-5', '3'), '')
+// 2 年足の条件を付けて保存するときの一言は、日米の画面で「指定なし」でないときだけ出す
+assert.equal(TWO_YEAR_SAVED_VIEW_NOTE, '保存はこのブラウザの中だけです。2 年足の条件は、毎日の当てはめには入りません。')
+{
+  assert.match(readFileSync('components/screener/JpScreenerClient.tsx', 'utf8'), /note=\{selectedTwoYearLine !== 'none' \? TWO_YEAR_SAVED_VIEW_NOTE : undefined\}/)
+  assert.match(readFileSync('components/us/UsScreenerClient.tsx', 'utf8'), /note=\{twoYearLine !== 'none' \? TWO_YEAR_SAVED_VIEW_NOTE : undefined\}/)
+}
 
 console.log('24-month line registry tests passed')
