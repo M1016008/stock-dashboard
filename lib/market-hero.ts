@@ -135,11 +135,10 @@ export function jpHeroMaRows(body: Pick<MarketTodayBody, 'aboveMa'>): MarketHero
 
 /**
  * 日本株の準備中の物（画面の一番下の 1 行）。画面に出す字なので開発の言葉は使わない。
- * TOPIX・グロース250 は indices_daily から出すので入れない（オーナー 1/1）。業種の色の表と推移の図は、作るまでここに残す
+ * TOPIX・グロース250 は indices_daily から出すので入れない（オーナー 1/1）。業種の色の表は M6 で出した。推移の図は、作るまでここに残す
  */
 export const JP_MARKET_PENDING: readonly MarketPendingItem[] = [
   { label: '日経平均', reason: '公式データの取り込み待ち' },
-  { label: '業種ごとの 6 ステージ', reason: '準備中' },
   { label: '割合・騰落ライン・6 ステージの推移の図', reason: '推移には毎日の記録が要る。記録はまだ無い' },
 ]
 

@@ -10,10 +10,11 @@ import { MarketPending } from '@/components/market/MarketSection'
 import { MarketHero, MarketPendingLine, type MarketHeroData } from '@/components/market/MarketHero'
 import { MarketStageBand } from '@/components/market/MarketStageAxes'
 import { formatTurnoverRatio, MarketMovers } from '@/components/market/MarketMovers'
+import { contrastRatio, isNeutralSpread, MarketSectors, SECTOR_FULL_POINTS, sectorCellRgb, sectorCellStyle, sectorTextRgb } from '@/components/market/MarketSectors'
 import {
   countStagesByAxis, JP_MARKET_PENDING, MARKET_HERO_AXES, US_MARKET_PENDING, marketHeroAxisRows, marketIndexTile, sparklinePath, type MarketHeroStageAxis,
 } from '@/lib/market-hero'
-import { formatPoint, formatShare, marketHref, parseMarketArea, parseMarketFloor, stageShares } from '@/lib/market-page'
+import { formatPoint, formatShare, marketHref, marketSectorsNote, parseMarketArea, parseMarketFloor, stageShares } from '@/lib/market-page'
 import { marketMovers, turnoverRatio, type MarketTodayBody, type MarketTodayMover } from '@/lib/market-today'
 import type { StageDistributionCounts } from '@/lib/server/stage-distribution'
 
@@ -89,6 +90,19 @@ assert.equal((heroHtml.match(/data-market-index=/g) ?? []).length, 2)
 assert.match(heroHtml, /\+10\.00%/)
 assert.match(heroHtml, /12\/26（土） の値/) // 株の日と違う指数は指数の日を書く
 assert.match(heroHtml, /<path d="M/)
+// 指数の箱は字を上ぞろえ、小さな線だけ真ん中（④ 1/2）
+assert.match(heroHtml, /class="[^"]*items-start[^"]*"[^>]*data-market-index="0000"/)
+assert.doesNotMatch(heroHtml, /class="[^"]*items-center[^"]*"[^>]*data-market-index=/)
+// 1440 の ③ は行を箱いっぱいに広げ、説明は一番下（390 は詰めたまま）
+assert.match(heroHtml, /data-market-hero="above-ma"[^>]*lg:flex-1|class="[^"]*lg:flex-1[^"]*" data-market-hero="above-ma"/)
+assert.match(heroHtml, /lg:justify-evenly/)
+// 業種の見出しは表に出る業種の数。無い日は「日足A」だけ（固定の 33 にしない）
+assert.equal(marketSectorsNote(10), '10 業種、日足A')
+assert.equal(marketSectorsNote(33), '33 業種、日足A')
+assert.equal(marketSectorsNote(0), '日足A')
+assert.doesNotMatch(readFileSync('app/market/page.tsx', 'utf8'), /note="33 業種/)
+// 見出しの数は表に渡すのと同じ body.sectors から取る（Codex 直し 1〜3）
+assert.match(readFileSync('app/market/page.tsx', 'utf8'), /note=\{marketSectorsNote\(body\?\.sectors\.length \?\? 0\)\}[\s\S]{0,80}<MarketSectors sectors=\{body\.sectors\}/)
 assert.match(heroHtml, /data-market-fact="advances"[\s\S]*?60\.0%/)
 assert.match(heroHtml, /data-market-fact="ma25"[\s\S]*?58\.0%[\s\S]*?−1\.0pt/)
 assert.match(heroHtml, /48 \/ 12/)
@@ -111,12 +125,30 @@ const heroEmpty = html(createElement(MarketHero, { data: { ...heroData, indices:
 assert.match(heroEmpty, /前の日の値が無い/)
 assert.match(heroEmpty, /ステージが決まった銘柄が無い/)
 assert.doesNotMatch(heroEmpty, /data-market-index=/)
+// 値が無い「—」にも、わけを出す（④ 1/2：52 週・25 日線・線の行・指数）
+assert.match(heroEmpty, /data-market-fact="highs-lows"[\s\S]*?前の 52 週の取引が 200 日以上ある銘柄が無い/)
+assert.doesNotMatch(heroHtml, /前の 52 週の取引が 200 日以上ある銘柄が無い/)
+{
+  const lineGap = html(createElement(MarketHero, { data: { ...heroData, aboveMa: [{ label: '5 日線', today: 0.64, previousDay: 0.6, base: 0.51 }, { label: '25 日線', today: null, previousDay: null, base: null }] } }))
+  assert.match(lineGap, /data-market-fact="ma25"[\s\S]*?その日の 25 日線の値が無い/)
+  assert.match(lineGap, /「—」の線は、その日の値が無い/)
+  assert.doesNotMatch(heroHtml, /「—」の線は|その日の 25 日線の値が無い/)
+  const prevGap = html(createElement(MarketHero, { data: { ...heroData, aboveMa: [{ label: '5 日線', today: 0.64, previousDay: 0.6, base: 0.51 }, { label: '25 日線', today: 0.58, previousDay: null, base: 0.49 }] } }))
+  assert.match(prevGap, /data-market-fact="ma25"[\s\S]*?前の日の 25 日線の値が無い/)
+  assert.match(prevGap, /右だけ「—」の線は、前の日のその線の値が無い/)
+  assert.doesNotMatch(heroHtml, /右だけ「—」の線は|前の日の 25 日線の値が無い/)
+  const noIndex = html(createElement(MarketHero, { data: { ...heroData, indices: [marketIndexTile('0070', 'グロース250', [])] } }))
+  const tileHtml = noIndex.slice(noIndex.indexOf('data-market-index='), noIndex.indexOf('data-market-fact='))
+  assert.equal((tileHtml.match(/—/g) ?? []).length, 1)
+  assert.match(tileHtml, /まだ値が無い/)
+}
 // 帯の全部が 0 なら描かない
 assert.equal(html(createElement(MarketStageBand, { stages: [0, 0, 0, 0, 0, 0], label: '日足A' })), '')
 
 // 準備中は 1 行にまとめる。日経平均だけが指数の準備中（TOPIX・グロース250 は出す。オーナー 1/1）
 const pendingLine = html(createElement(MarketPendingLine, { items: JP_MARKET_PENDING }))
-assert.match(pendingLine, /準備中 3 件/)
+assert.match(pendingLine, /準備中 2 件/) // 業種の表は M6 で出した
+assert.doesNotMatch(pendingLine, /業種/)
 assert.match(pendingLine, /<details/)
 assert.doesNotMatch(pendingLine, /TOPIX|グロース/)
 assert.equal(html(createElement(MarketPendingLine, { items: [] })), '')
@@ -173,8 +205,54 @@ assert.match(html(createElement(MarketMovers, { body: { ...usBody, breadth: { ad
 assert.match(html(createElement(MarketMovers, { body: { ...usBody, previousDate: null, missingPreviousDate: '2026-12-30' }, area: 'US', floor: parseMarketFloor('US', undefined) })), /前の営業日（12\/30（水））の値が無い/)
 assert.match(html(createElement(MarketMovers, { body: { ...usBody, moverPool: [] }, area: 'US', floor: parseMarketFloor('US', undefined) })), /下限を満たして値上がりした銘柄が無い/)
 
+// 業種の6ステージ（M6）：上昇（1）−下降（4）、差の大きい順。±0 と値の無い業種は中立の色（薄い赤にしない。オーナー 1/1）
+{
+  const sectorRows = [
+    ...Array.from({ length: 6 }, (_, index) => ({ code: `10${index}`, name: `業種${index}`, decided: 10, spread: 0.3 - index * 0.1 })),
+    { code: '200', name: 'とても長い名前の業種（1 行に収める）', decided: 0, spread: null },
+  ]
+  assert.equal(isNeutralSpread(0.0004), true)
+  assert.equal(isNeutralSpread(null), true)
+  assert.deepEqual(sectorCellStyle(0), { background: 'var(--color-surface-subtle)', color: 'var(--color-text-secondary)' })
+  // 濃さの目盛りは固定の ±60pt（④ 1/2）。+18 と +79、−20 と −80 は違う濃さ、60pt から上は同じ一番濃い色
+  assert.equal(SECTOR_FULL_POINTS, 60)
+  assert.notEqual(sectorCellStyle(0.18).background, sectorCellStyle(0.79).background)
+  assert.notEqual(sectorCellStyle(-0.2).background, sectorCellStyle(-0.8).background)
+  assert.equal(sectorCellStyle(0.79).background, 'rgb(194,74,66)')
+  assert.equal(sectorCellStyle(-0.8).background, 'rgb(47,109,176)')
+  assert.equal(sectorCellStyle(0.6).background, sectorCellStyle(0.79).background)
+  assert.ok(sectorCellRgb(0.18)[1] > sectorCellRgb(0.4)[1] && sectorCellRgb(0.4)[1] > sectorCellRgb(0.6)[1], '差が大きいほど濃い')
+  // 式そのものは、よく知られた値と比べる（白と黒は 21:1、#767676 と白は 4.54:1。Codex 1/2）
+  assert.equal(contrastRatio([255, 255, 255], [0, 0, 0]).toFixed(2), '21.00')
+  assert.equal(contrastRatio([118, 118, 118], [255, 255, 255]).toFixed(2), '4.54')
+  // 字の色は、0.1pt きざみのどの濃さでも 4.5:1 以上（白地の上のチップ。赤・青とも）
+  for (let tenth = 1; tenth <= 1000; tenth += 1) {
+    for (const sign of [1, -1]) {
+      const background = sectorCellRgb((sign * tenth) / 1000)
+      const ratio = contrastRatio(sectorTextRgb(background), background)
+      assert.ok(ratio >= 4.5, `${sign * tenth / 10}pt の字のコントラスト ${ratio.toFixed(2)}`)
+    }
+  }
+  assert.equal(sectorCellStyle(0.05).color, 'rgb(28,36,48)')
+  assert.equal(sectorCellStyle(-0.8).color, 'rgb(255,255,255)')
+  assert.ok(contrastRatio([74, 85, 101], [246, 248, 250]) >= 4.5, '±0 の中立の字（text-secondary と surface-subtle）')
+  const sectorsHtml = html(createElement(MarketSectors, { sectors: sectorRows }))
+  assert.equal((sectorsHtml.match(/data-market-sector-heat/g) ?? []).length, 1)
+  assert.match(sectorsHtml, /7 業種を全部見る/)
+  assert.match(sectorsHtml, /\+30\.0pt/)
+  assert.match(sectorsHtml, /−20\.0pt/)
+  // ±0 の業種は中立の色
+  assert.match(sectorsHtml, /background:var\(--color-surface-subtle\)[^"]*"[^>]*title="業種3 0\.0pt/)
+  assert.match(html(createElement(MarketSectors, { sectors: [] })), /業種の分かる銘柄が無い/)
+  // 390 の上・下：重ならない、値の無い業種は下に入らない（6 つの値のある業種 → 上 5・下 1）
+  const mobile = sectorsHtml.slice(sectorsHtml.indexOf('lg:hidden'), sectorsHtml.indexOf('<details'))
+  assert.equal((mobile.match(/data-market-sector="/g) ?? []).length, 6)
+  assert.doesNotMatch(mobile, /data-market-sector="200"/)
+  assert.equal((mobile.match(/data-market-sector="105"/g) ?? []).length, 1)
+}
+
 // /market はスクリーナー（作り直しのある API）を呼ばない（オーナー 1/1）
-for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketMovers.tsx', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/server/market-us-today.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
+for (const file of ['app/market/page.tsx', 'components/market/MarketSection.tsx', 'components/market/MarketStageAxes.tsx', 'components/market/MarketMovers.tsx', 'components/market/MarketSectors.tsx', 'components/market/MarketJpToday.tsx', 'components/market/MarketHero.tsx', 'lib/market-hero.ts', 'lib/server/market-indices.ts', 'lib/server/market-us-today.ts', 'lib/market-today.ts', 'lib/server/market-today.ts', 'app/api/market/today/route.ts']) {
   assert.doesNotMatch(readFileSync(file, 'utf8'), /api\/screener/, file)
 }
 console.log('test-market-page: ok')

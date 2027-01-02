@@ -42,11 +42,16 @@ function stageCode(row: SnapshotRow): string | null {
   return digits.every((value) => value != null && Number.isInteger(value) && value >= 1 && value <= 6) ? digits.join('') : null
 }
 
-async function loadClassifications(): Promise<{ classes: Map<string, TickerClassification>; names: Map<string, string | null> }> {
+async function loadClassifications(): Promise<{
+  classes: Map<string, TickerClassification>
+  names: Map<string, string | null>
+  sectors: Map<string, { code: string; name: string }>
+}> {
   // 6 ステージの分布の作り方（scripts/batch-stage-distribution.ts）と同じ：ticker_universe を先に、無い銘柄は historical_universe
-  const rows = await execAll<{ ticker: string; sector33: string | null; name: string | null }>(`
+  const rows = await execAll<{ ticker: string; sector33: string | null; sector33_name: string | null; name: string | null }>(`
     WITH tickers AS (SELECT ticker FROM ticker_universe UNION SELECT ticker FROM historical_universe)
-    SELECT t.ticker AS ticker, COALESCE(tu.sector33_code, hu.sector33_code) AS sector33, COALESCE(tu.name, hu.name) AS name
+    SELECT t.ticker AS ticker, COALESCE(tu.sector33_code, hu.sector33_code) AS sector33,
+      COALESCE(NULLIF(tu.sector33_name, ''), NULLIF(hu.sector33_name, '')) AS sector33_name, COALESCE(tu.name, hu.name) AS name
     FROM tickers AS t
     LEFT JOIN ticker_universe AS tu ON tu.ticker = t.ticker
     LEFT JOIN historical_universe AS hu ON hu.ticker = t.ticker
@@ -54,6 +59,8 @@ async function loadClassifications(): Promise<{ classes: Map<string, TickerClass
   return {
     classes: new Map(rows.map((row) => [row.ticker, { sector33: row.sector33, class60: null }])),
     names: new Map(rows.map((row) => [row.ticker, row.name])),
+    // 業種の表（M6）：33 業種のコードと名前。名前が無い行はコードを名前にする（除く銘柄はもう今日の行に入らない）
+    sectors: new Map(rows.flatMap((row) => row.sector33 ? [[row.ticker, { code: row.sector33, name: row.sector33_name ?? row.sector33 }] as const] : [])),
   }
 }
 
@@ -131,7 +138,7 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
     target, dates, getPreviousJpTradingDate, { week: MARKET_TODAY_WEEK_OFFSET, base: MARKET_TODAY_BASE_OFFSET },
   )
 
-  const { classes: classifications, names } = await loadClassifications()
+  const { classes: classifications, names, sectors } = await loadClassifications()
   const keep = (rows: SnapshotRow[]) => rows.filter((row) => !isStageDistributionExcluded(row.ticker, classifications.get(row.ticker)))
   const [todayRaw, previousRaw, baseRaw, weekRaw] = await Promise.all([
     loadDay(target),
@@ -167,6 +174,7 @@ export async function getMarketToday({ date }: { date: string | null }): Promise
     extremes,
     previousCloses: new Map(previousCloses.map((row) => [row.ticker, row.close == null ? null : Number(row.close)])),
     names,
+    sectors,
     turnovers: new Map(turnovers.map((row) => [row.ticker, { turnover: num(row.turnover), avgTurnover: num(row.avg_turnover) }])),
   })
 }

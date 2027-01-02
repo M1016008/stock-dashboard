@@ -69,6 +69,17 @@ export type MarketTodayBody = {
    * API では返さない（app/api/market/today/route.ts が既定の下限の上位だけにする）
    */
   moverPool: MarketTodayMover[]
+  /** 33 業種ごとの日足A の上昇（1）−下降（4）（日本株だけ、M6）。米国株は空（業種の分け方を決めてから） */
+  sectors: MarketSectorStage[]
+}
+
+export type MarketSectorStage = {
+  code: string
+  name: string
+  /** 日足A のステージが決まった銘柄の数 */
+  decided: number
+  /** 上昇（1）の割合 − 下降（4）の割合（0〜1 の単位）。決まった銘柄が 0 なら null */
+  spread: number | null
 }
 
 export type MarketTodayMover = {
@@ -221,6 +232,29 @@ export function turnoverRatio(row: Pick<MarketTodayMover, 'turnover' | 'avgTurno
   return row.turnover != null && row.avgTurnover != null && row.avgTurnover > 0 ? row.turnover / row.avgTurnover : null
 }
 
+/**
+ * 33 業種ごとの日足A の上昇（1）−下降（4）。業種は ticker → { code, name }。業種の無い銘柄は数えない。
+ * 並びは差の大きい順（無い業種は最後）、同じ差は業種コードの順
+ */
+export function sectorStagesOf(today: readonly MarketTodayRow[], sectors: ReadonlyMap<string, { code: string; name: string }>): MarketSectorStage[] {
+  const tally = new Map<string, { name: string; decided: number; up: number; down: number }>()
+  for (const row of today) {
+    const sector = sectors.get(row.ticker)
+    if (!sector) continue
+    const entry = tally.get(sector.code) ?? { name: sector.name, decided: 0, up: 0, down: 0 }
+    tally.set(sector.code, entry)
+    // 日足A だけを見る（ほかの線が決まらない銘柄も数える。6 ステージの分布と同じ）
+    const stage = row.stages[0]
+    if (stage == null || !Number.isInteger(stage) || stage < 1 || stage > 6) continue
+    entry.decided += 1
+    if (stage === 1) entry.up += 1
+    if (stage === 4) entry.down += 1
+  }
+  return [...tally.entries()]
+    .map(([code, entry]) => ({ code, name: entry.name, decided: entry.decided, spread: entry.decided > 0 ? (entry.up - entry.down) / entry.decided : null }))
+    .sort((a, b) => (b.spread ?? -Infinity) - (a.spread ?? -Infinity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0))
+}
+
 export type MarketComparisonDates = {
   previousDate: string | null
   weekDate: string | null
@@ -304,6 +338,8 @@ export function buildMarketToday(input: {
   names?: ReadonlyMap<string, string | null>
   /** 売買代金（上位の下限と列に使う）。無い銘柄は下限を満たさない */
   turnovers?: ReadonlyMap<string, MarketTodayTurnover>
+  /** 33 業種（日本株だけ）。無ければ業種の表は空 */
+  sectors?: ReadonlyMap<string, { code: string; name: string }>
 }): MarketTodayBody {
   // 行が 1 つも無い日（その日の 6 ステージが丸ごと欠けた）は、無い日として扱う。0 や増減にしない（Codex M3〜M6 1 周目）
   const previous = input.previous?.length ? input.previous : null
@@ -335,6 +371,7 @@ export function buildMarketToday(input: {
     stageChanges: previousCoded ? countStageChanges(input.today, previousMap) : null,
     topCodes: topStageCodes(input.today, previousCoded),
     stageAxes: stageAxesOf(input.today, input.week?.length ? input.week : null),
+    sectors: input.sectors ? sectorStagesOf(input.today, input.sectors) : [],
     moverPool: input.previousDate ? moverPoolOf(input.today, previousCloses, input.names ?? new Map(), input.turnovers ?? new Map()) : [],
   }
 }

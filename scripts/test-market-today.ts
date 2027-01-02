@@ -11,7 +11,7 @@ import { MarketMovers } from '@/components/market/MarketMovers'
 import { parseMarketFloor } from '@/lib/market-page'
 import { execRun } from '@/lib/db/client'
 import {
-  buildMarketToday, classifyStageChange, stageAxesOf, marketComparisonDates, marketCompareReasons, previousMissingText, moverPoolOf, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
+  buildMarketToday, classifyStageChange, stageAxesOf, marketComparisonDates, marketCompareReasons, previousMissingText, moverPoolOf, sectorStagesOf, countBreadth, countHighsLows, maShare, topStageCodes, type MarketTodayBody, type MarketTodayRow,
 } from '@/lib/market-today'
 import { jpHeroMaRows } from '@/lib/market-hero'
 import { getJpTradingDates, getPreviousJpTradingDate } from '@/lib/server/jp-market-calendar'
@@ -64,6 +64,15 @@ const body: MarketTodayBody = buildMarketToday({
 })
 assert.deepEqual(body.stageChanges, { improved: 1, worsened: 1, mixed: 0, unchanged: 0, uncounted: 0 })
 const countsHtml = renderToStaticMarkup(createElement(MarketStageChanges, { body }))
+
+// 業種（M6）：業種の無い銘柄は数えない、ステージの決まらない銘柄は分母に入れない、差の大きい順
+assert.deepEqual(sectorStagesOf(
+  [row('A', 1, '111111'), row('B', 1, '444444'), row('C', 1, '111111'), row('D', 1, null), row('E', 1, '111111'),
+    // 月足B だけ決まらない銘柄も日足A で数える（Codex M3〜M6 1 周目）
+    { ticker: 'F', close: 1, code: null, stages: [1, 1, 1, 1, 1, null], ma: ma(100) }],
+  new Map([['A', { code: '3050', name: '食料品' }], ['B', { code: '3050', name: '食料品' }], ['C', { code: '3650', name: '電気機器' }], ['D', { code: '3650', name: '電気機器' }], ['F', { code: '3650', name: '電気機器' }]]),
+), [{ code: '3650', name: '電気機器', decided: 2, spread: 1 }, { code: '3050', name: '食料品', decided: 2, spread: 0 }])
+assert.deepEqual(body.sectors, [])
 
 // 上位の元：前の日と比べられる銘柄すべて（下限は画面で絞る）。売買代金が無い銘柄は null
 assert.deepEqual(body.moverPool.map((item) => [item.ticker, item.code, item.turnover]), [['A', '111111', null], ['B', '444444', null]])
@@ -207,6 +216,8 @@ async function main() {
   assert.deepEqual(ok.body.stageChanges, { improved: 1, worsened: 0, mixed: 0, unchanged: 0, uncounted: 0 })
   assert.deepEqual(ok.body.highsLows, { newHighs: 0, newLows: 0, counted: 0 }) // 前の 52 週が 1 日だけ
   assert.deepEqual((ok.body.aboveMa as MarketTodayBody['aboveMa']).ma_25.today, { above: 1, counted: 1, share: 1 })
+  // 業種の表：ticker_universe の 33 業種（名前が無ければコード）。除く銘柄（9999）は入らない
+  assert.deepEqual((ok.body.sectors as MarketTodayBody['sectors']).map((item) => [item.code, item.decided, item.spread]), [['3050', 1, 1]])
   assert.equal((await json(await request('?date=2026-12-01'))).body.status, 'no_data')
 
   // 前の日の snapshot が無くても、前の日の終値があれば値上がり・値下がりに数える（Codex M2 1 周目）
@@ -332,6 +343,7 @@ async function main() {
   assert.equal(usGapTiles[0].changePercent, null)
   assert.equal(usGapTiles[0].missingPreviousDate, '2026-12-30')
   assert.equal(usTiles[1].last, null) // QQQ の行は無い
+  assert.deepEqual(usBody.sectors, []) // 米国株は業種の分け方を決めてから
   // 米国株の売買代金は補正後の終値×出来高（出来高 1）
   assert.ok(usBody.moverPool.some((item) => item.ticker === 'AAPL' && item.turnover === 105))
   // 売買代金の平均の最初の日：20 営業日目、足りなければいちばん古い日
