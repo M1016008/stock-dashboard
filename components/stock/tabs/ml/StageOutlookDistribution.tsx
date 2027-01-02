@@ -78,7 +78,7 @@ function Ready({ horizon, row, nFlat }: { horizon: number; row: StageOutlookDist
       </div>
       {shortage && <p className="m-0 text-[11.5px] font-bold text-[#92400e]">データ不足：{shortage}。このコードの棒を薄くし、真ん中の値とばらつきは出しません。</p>}
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:gap-[18px]">
-        <div ref={box} className="min-w-0 md:basis-[62%] md:flex-none">
+        <div ref={box} className="min-w-0 md:basis-[60%] md:flex-none">
           {width > 0 && (
             <>
               <Histogram width={width} narrow={narrow} horizon={horizon} row={row} shortage={shortage != null} />
@@ -206,29 +206,29 @@ function Stats({ code, all, shortage }: { code: StageOutlookReturnSummaryRow; al
       <table className="w-full border-collapse text-[12px] max-sm:hidden">
         <thead>
           <tr className="text-[11px] text-[var(--color-text-tertiary)]">
-            <th className="px-1.5 py-0.5 text-left font-normal" />
-            <th className="whitespace-nowrap px-1.5 py-0.5 text-right font-normal">真ん中の値</th>
-            <th className="whitespace-nowrap px-1.5 py-0.5 text-right font-normal">25〜75%</th>
-            <th className="whitespace-nowrap px-1.5 py-0.5 text-right font-normal">10〜90%</th>
-            <th className="whitespace-nowrap px-1.5 py-0.5 text-right font-normal">件数</th>
-            <th className="whitespace-nowrap px-1.5 py-0.5 text-right font-normal">銘柄</th>
+            <th className="px-1 py-0.5 text-left font-normal" />
+            <th className="whitespace-nowrap px-1 py-0.5 text-right font-normal">真ん中の値</th>
+            <th className="whitespace-nowrap px-1 py-0.5 text-right font-normal">25〜75%</th>
+            <th className="whitespace-nowrap px-1 py-0.5 text-right font-normal">10〜90%</th>
+            <th className="whitespace-nowrap px-1 py-0.5 text-right font-normal">件数</th>
+            <th className="whitespace-nowrap px-1 py-0.5 text-right font-normal">銘柄</th>
           </tr>
         </thead>
         <tbody>
           {rows.map(({ key, label, row, short }) => (
             <tr key={key} className="border-t border-[var(--color-border-soft)]" data-stage-outlook-stats={key}>
-              <td className="whitespace-nowrap px-1.5 py-[3px]">{label}</td>
+              <td className="whitespace-nowrap px-1 py-[3px]">{label}</td>
               {short ? (
-                <td colSpan={3} className="whitespace-nowrap px-1.5 py-[3px] text-center font-bold text-[#92400e]">データ不足</td>
+                <td colSpan={3} className="whitespace-nowrap px-1 py-[3px] text-center font-bold text-[#92400e]">データ不足</td>
               ) : (
                 <>
-                  <td className="num whitespace-nowrap px-1.5 py-[3px] text-right">{r(row.p50)}</td>
-                  <td className="num whitespace-nowrap px-1.5 py-[3px] text-right">{r(row.p25)}〜{r(row.p75)}</td>
-                  <td className="num whitespace-nowrap px-1.5 py-[3px] text-right">{r(row.p10)}〜{r(row.p90)}</td>
+                  <td className="num whitespace-nowrap px-1 py-[3px] text-right">{r(row.p50)}</td>
+                  <td className="num whitespace-nowrap px-1 py-[3px] text-right">{r(row.p25)}〜{r(row.p75)}</td>
+                  <td className="num whitespace-nowrap px-1 py-[3px] text-right">{r(row.p10)}〜{r(row.p90)}</td>
                 </>
               )}
-              <td className="num whitespace-nowrap px-1.5 py-[3px] text-right">{count(row.n)}</td>
-              <td className="num whitespace-nowrap px-1.5 py-[3px] text-right">{count(row.nTickers)}</td>
+              <td className="num whitespace-nowrap px-1 py-[3px] text-right">{count(row.n)}</td>
+              <td className="num whitespace-nowrap px-1 py-[3px] text-right">{count(row.nTickers)}</td>
             </tr>
           ))}
         </tbody>
