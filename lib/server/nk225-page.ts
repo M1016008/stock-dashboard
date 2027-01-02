@@ -6,24 +6,10 @@ import { execAll, execGet } from '@/lib/db/client'
 import { INDEX_BREAKDOWN_BASIS, INDEX_BREAKDOWN_INDEX_ID as ID } from '@/lib/index-breakdown/ddl'
 import { INDEX_BREAKDOWN_NAME, INDEX_BREAKDOWN_NOTICE } from '@/lib/index-breakdown/notice'
 import { NIKKEI225_TICKERS } from '@/lib/market-universe'
-import { buildSectorStrength, stageOf, type Nk225Member, type SectorStrength, type StageDigits } from '@/lib/nk225-page'
+import { buildSectorStrength, stageOf, type Nk225Member, type Nk225Page, type StageDigits } from '@/lib/nk225-page'
+export type { Nk225Page }
 import { getIndexBreakdownSummary } from '@/lib/server/index-breakdown'
 import { STAGE_DISTRIBUTION_AXES, isStageDistributionExcluded } from '@/lib/stage-distribution'
-
-export interface Nk225Page {
-  status: 'ok' | 'no_data'
-  name: string
-  date: string | null
-  previousDate: string | null
-  /** 取り込みの後だけ。前は null（画面は「準備中」） */
-  index: { close: number; change: number; changePct: number } | null
-  breakdownReady: boolean
-  members: Nk225Member[]
-  sectors: SectorStrength[]
-  sectorDays: number
-  sources: { stagesAsOf: string | null; pricesAsOf: string | null; breakdownAsOf: string | null }
-  notice: typeof INDEX_BREAKDOWN_NOTICE
-}
 
 export const NK225_DATE = /^\d{4}-\d{2}-\d{2}$/
 const COLUMNS = STAGE_DISTRIBUTION_AXES.map((axis) => axis.column).join(', ')

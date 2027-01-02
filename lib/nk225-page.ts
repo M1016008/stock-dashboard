@@ -14,6 +14,22 @@ export interface Nk225Member {
   returnPct: number | null
 }
 
+// 画面に渡す 1 日ぶん（lib/server/nk225-page.ts が作る）。係数・除数・日経のファイルの中身は入れない
+export interface Nk225Page {
+  status: 'ok' | 'no_data'
+  name: string
+  date: string | null
+  previousDate: string | null
+  /** 取り込みの後だけ。前は null（画面は「準備中」） */
+  index: { close: number; change: number; changePct: number } | null
+  breakdownReady: boolean
+  members: Nk225Member[]
+  sectors: SectorStrength[]
+  sectorDays: number
+  sources: { stagesAsOf: string | null; pricesAsOf: string | null; breakdownAsOf: string | null }
+  notice: { rights: string; disclaimer: string }
+}
+
 export const NK225_DIGIT_LABELS = ['日A', '日B', '週A', '週B', '月A', '月B'] as const
 export const NK225_PROVISIONAL_DIGITS = new Set([2, 3, 4, 5]) // 週・月は「暫定」
 export type Nk225View = 'all' | 'a' | 'b'

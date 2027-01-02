@@ -7,17 +7,19 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { DataPopover } from '@/components/shared/DataPopover'
 import { StageCode } from '@/components/ui/StageCode'
 import { StageTag } from '@/components/ui/StageTag'
-import { TodayNo } from '@/components/today/TodayStageBox'
 import { Nk225Flow } from '@/components/indices/nk225/Nk225Flow'
 import { STAGE_LABELS } from '@/lib/hex-stage'
 import {
   NK225_VIEWS, buildMovers, filterLabel, matchesFilter, matchesPicks, togglePick, topCodes, topGroups, topPatterns,
-  type Nk225FilterIndex, type Nk225Member, type Nk225View,
+  type Nk225FilterIndex, type Nk225Member, type Nk225Page, type Nk225View,
 } from '@/lib/nk225-page'
-import type { Nk225Page } from '@/lib/server/nk225-page'
 import { cn } from '@/lib/util/cn'
 
 const MUTED = 'text-[11px] text-[var(--color-text-tertiary)]'
+// 区切りの番号（「今日」の箱の番号と同じ形）
+const TodayNo = ({ n }: { n: number }) => (
+  <span className="inline-flex size-[18px] shrink-0 items-center justify-center self-center rounded-full bg-[var(--color-brand-900)] text-[11px] font-bold text-white">{n}</span>
+)
 const CARD = 'rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-base)] p-3 sm:p-4'
 const WEEK = ['日', '月', '火', '水', '木', '金', '土']
 export const dayLabel = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}（${WEEK[new Date(`${date}T00:00:00Z`).getUTCDay()]}）`
