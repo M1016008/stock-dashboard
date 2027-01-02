@@ -73,6 +73,9 @@ assert.match(header, /tseSession\(now\)/)
 assert.match(header, /nyseSession\(now\)/)
 assert.doesNotMatch(header, /getDay\(\)/)
 assert.match(header, /state === 'holiday' \|\| marketStatus\?\.state === 'break'\n\s+\? 'var\(--color-text-tertiary\)'/, '昼休みは休場と同じ色')
+// 狭い幅では状態の札の略号（JP・US・COM）を見せず読み上げに残す。日付の札の略号は変えない（1/2 の幅 390 の撮影で「開場 短縮」がはみ出した）
+assert.match(header, /className="header-market-short-label max-sm:sr-only">\{isCommodityArea \? 'COM'/)
+assert.match(header, /className="header-market-short-label">\{clocks\.shortDate/)
 for (const name of readdirSync('lib/server')) {
   if (!name.endsWith('.ts')) continue
   assert.doesNotMatch(readFileSync(join('lib/server', name), 'utf8'), /@\/lib\/market-session/, `${name} は market-session を使わない`)

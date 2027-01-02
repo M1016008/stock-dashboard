@@ -851,7 +851,8 @@ export function Header() {
           <div ref={clockRef} className="header-market-context relative shrink-0 items-center gap-1.5">
             <span className="inline-flex h-6 items-center gap-1 rounded-[3px] border border-[var(--color-border-default)] bg-white px-1.5 text-[10px] font-bold text-[var(--color-text-secondary)] sm:gap-1.5 sm:px-2 sm:text-[11px]">
               <Activity size={12} className="header-market-status-icon" />
-              <span className="header-market-short-label">{isCommodityArea ? 'COM' : isUsArea ? 'US' : 'JP'}</span>
+              {/* 幅が sm より狭いときは、すぐ左の JP・US・COM の切り替えで市場が分かるので略号は見せず、読み上げだけに残す（「開場 短縮」が 390 に収まるように） */}
+              <span className="header-market-short-label max-sm:sr-only">{isCommodityArea ? 'COM' : isUsArea ? 'US' : 'JP'}</span>
               <span className="header-market-long-label">{isCommodityArea ? '商品ETF' : isUsArea ? 'NYSE' : '東証'}</span>
               <span
                 className="whitespace-nowrap"
