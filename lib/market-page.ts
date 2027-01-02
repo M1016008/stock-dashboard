@@ -30,6 +30,11 @@ export function parseMarketFloor(area: MarketArea, raw: string | string[] | unde
   return parseTurnoverFloor(area, value != null && /^\d{1,15}$/.test(value) ? value : String(MARKET_DEFAULT_FLOOR[area]))
 }
 
+/** 「業種の6ステージ」の見出しの右。表に出る業種の数（固定の 33 にしない。④ 1/2）。業種が無い日は「日足A」だけ */
+export function marketSectorsNote(count: number): string {
+  return count > 0 ? `${count} 業種、日足A` : '日足A'
+}
+
 export function parseMarketArea(value: string | string[] | undefined): MarketArea {
   const raw = Array.isArray(value) ? value[0] : value
   return raw === 'us' ? 'US' : 'JP'

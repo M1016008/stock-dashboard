@@ -58,7 +58,8 @@ function Sparkline({ tile }: { tile: MarketIndexTile }) {
 
 function IndexTile({ tile, stockDate }: { tile: MarketIndexTile; stockDate: string }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 border-l-2 border-[var(--color-border-default)] pl-2.5" data-market-index={tile.code}>
+    // 字は 4 つとも上ぞろえ（小さな線のある箱だけ字が下がらないように。④ 1/2）
+    <div className="flex min-w-0 items-start gap-3 border-l-2 border-[var(--color-border-default)] pl-2.5" data-market-index={tile.code}>
       <div className="flex min-w-0 flex-col">
         <span className="text-[12px] text-[var(--color-text-secondary)]">{tile.label}</span>
         <span className="flex items-baseline gap-2 whitespace-nowrap">
@@ -71,7 +72,7 @@ function IndexTile({ tile, stockDate }: { tile: MarketIndexTile; stockDate: stri
         {tile.last && tile.last.date !== stockDate && <span className={MUTED}>{formatTodayDate(tile.last.date)} の値</span>}
         {tile.missingPreviousDate && <span className={MUTED}>前日比は「—」：前の営業日（{formatTodayDate(tile.missingPreviousDate)}）の値が無い</span>}
       </div>
-      {tile.last && <Sparkline tile={tile} />}
+      {tile.last && <span className="self-center"><Sparkline tile={tile} /></span>}
     </div>
   )
 }
@@ -118,16 +119,18 @@ function AboveMaBars({ rows, baseDate, previousReason }: { rows: MarketHeroMaRow
   const anyMissing = rows.some((row) => row.today == null)
   const anyPreviousMissing = !previousReason && rows.some((row) => row.today != null && row.previousDay == null)
   return (
-    <div className="flex flex-col gap-1.5" data-market-hero="above-ma">
+    // 1440 は ② と同じ高さの箱なので、5 本の行を箱いっぱいに均等に広げ、説明は一番下に置く（④ 1/2）。390 は詰めたまま
+    <div className="flex flex-col gap-1.5 lg:flex-1" data-market-hero="above-ma">
+      <div className="flex flex-col gap-1.5 lg:flex-1 lg:justify-evenly">
       {rows.map((row) => {
         const dayChange = diff(row.today, row.previousDay)
         return (
           <div key={row.label} className="grid grid-cols-[52px_minmax(0,1fr)_46px_58px] items-center gap-2 text-[12.5px]">
             <span className="whitespace-nowrap text-[var(--color-text-primary)]">{row.label}</span>
-            <div className="relative h-[12px] rounded-[2px] bg-[var(--color-surface-subtle)]">
+            <div className="relative h-[12px] rounded-[2px] bg-[var(--color-surface-subtle)] lg:h-[16px]">
               {row.today != null && <div className="h-full rounded-[2px] bg-[var(--color-stage-3-bg)]" style={{ width: `${row.today * 100}%` }} />}
               {row.base != null && (
-                <div className="absolute -top-[3px] h-[18px] w-[2px] bg-[var(--color-text-primary)]" style={{ left: `calc(${row.base * 100}% - 1px)` }} title={`21 営業日前 ${formatShare(row.base)}`} />
+                <div className="absolute -top-[3px] h-[18px] w-[2px] bg-[var(--color-text-primary)] lg:h-[22px]" style={{ left: `calc(${row.base * 100}% - 1px)` }} title={`21 営業日前 ${formatShare(row.base)}`} />
               )}
             </div>
             <span className="text-right tabular-nums">{formatShare(row.today)}</span>
@@ -135,6 +138,7 @@ function AboveMaBars({ rows, baseDate, previousReason }: { rows: MarketHeroMaRow
           </div>
         )
       })}
+      </div>
       <span className={MUTED}>
         {/* 比べられない所は「—」と理由（オーナー 1/1） */}
         {previousReason ? `右の前の日からの差は「—」：${previousReason}` : '右は前の日から'}。

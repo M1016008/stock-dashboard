@@ -14,7 +14,7 @@ import { isNeutralSpread, MarketSectors, sectorCellStyle } from '@/components/ma
 import {
   countStagesByAxis, JP_MARKET_PENDING, MARKET_HERO_AXES, US_MARKET_PENDING, marketHeroAxisRows, marketIndexTile, sparklinePath, type MarketHeroStageAxis,
 } from '@/lib/market-hero'
-import { formatPoint, formatShare, marketHref, parseMarketArea, parseMarketFloor, stageShares } from '@/lib/market-page'
+import { formatPoint, formatShare, marketHref, marketSectorsNote, parseMarketArea, parseMarketFloor, stageShares } from '@/lib/market-page'
 import { marketMovers, turnoverRatio, type MarketTodayBody, type MarketTodayMover } from '@/lib/market-today'
 import type { StageDistributionCounts } from '@/lib/server/stage-distribution'
 
@@ -90,6 +90,19 @@ assert.equal((heroHtml.match(/data-market-index=/g) ?? []).length, 2)
 assert.match(heroHtml, /\+10\.00%/)
 assert.match(heroHtml, /12\/26（土） の値/) // 株の日と違う指数は指数の日を書く
 assert.match(heroHtml, /<path d="M/)
+// 指数の箱は字を上ぞろえ、小さな線だけ真ん中（④ 1/2）
+assert.match(heroHtml, /class="[^"]*items-start[^"]*"[^>]*data-market-index="0000"/)
+assert.doesNotMatch(heroHtml, /class="[^"]*items-center[^"]*"[^>]*data-market-index=/)
+// 1440 の ③ は行を箱いっぱいに広げ、説明は一番下（390 は詰めたまま）
+assert.match(heroHtml, /data-market-hero="above-ma"[^>]*lg:flex-1|class="[^"]*lg:flex-1[^"]*" data-market-hero="above-ma"/)
+assert.match(heroHtml, /lg:justify-evenly/)
+// 業種の見出しは表に出る業種の数。無い日は「日足A」だけ（固定の 33 にしない）
+assert.equal(marketSectorsNote(10), '10 業種、日足A')
+assert.equal(marketSectorsNote(33), '33 業種、日足A')
+assert.equal(marketSectorsNote(0), '日足A')
+assert.doesNotMatch(readFileSync('app/market/page.tsx', 'utf8'), /note="33 業種/)
+// 見出しの数は表に渡すのと同じ body.sectors から取る（Codex 直し 1〜3）
+assert.match(readFileSync('app/market/page.tsx', 'utf8'), /note=\{marketSectorsNote\(body\?\.sectors\.length \?\? 0\)\}[\s\S]{0,80}<MarketSectors sectors=\{body\.sectors\}/)
 assert.match(heroHtml, /data-market-fact="advances"[\s\S]*?60\.0%/)
 assert.match(heroHtml, /data-market-fact="ma25"[\s\S]*?58\.0%[\s\S]*?−1\.0pt/)
 assert.match(heroHtml, /48 \/ 12/)
