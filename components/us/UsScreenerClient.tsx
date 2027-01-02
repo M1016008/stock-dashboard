@@ -16,7 +16,7 @@ import { STAGE_AXES, type StageSelection } from '@/lib/explore/screener-fields'
 import { replaceCurrentUrlFilters } from '@/lib/client/url-filter-state'
 import { formatShortTermStrength } from '@/lib/short-term-check'
 import { parseTwoYearLineFilter, parseTwoYearLinePatternFilter, type TwoYearLineFilter, type TwoYearLinePatternFilter } from '@/lib/two-year-line-registry'
-import { TWO_YEAR_DISTANCE_PARAMS, twoYearDistanceApiParams, twoYearDistanceEnabled, twoYearDistanceInitialValue, twoYearDistanceLabel } from '@/lib/two-year-line-distance'
+import { TWO_YEAR_DISTANCE_PARAMS, TWO_YEAR_SAVED_VIEW_NOTE, twoYearDistanceApiParams, twoYearDistanceEnabled, twoYearDistanceInitialValue, twoYearDistanceLabel } from '@/lib/two-year-line-distance'
 import {
   normalizeUsClassificationFilters,
   supportsUsSicClassification,
@@ -997,6 +997,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
             storageKey={SCREENER_VIEW_STORAGE_KEYS.us}
             value={view}
             onApply={applyView}
+            note={twoYearLine !== 'none' ? TWO_YEAR_SAVED_VIEW_NOTE : undefined}
           />
           <button
             type="button"

@@ -28,7 +28,7 @@ import { Sparkline } from '@/components/ui/Sparkline'
 import { MlProbabilityNote, probabilityColumn, type MlProbabilityDay, type ProbKey } from '@/components/screener/MlProbability'
 import { changeToneClass, formatChangePct, formatLargeJp, formatPrice, NO_VALUE, sortRowsNullsLast } from '@/lib/table-format'
 import { parseTwoYearLineFilter, parseTwoYearLinePatternFilter, type TwoYearLineFilter, type TwoYearLinePatternFilter } from '@/lib/two-year-line-registry'
-import { TWO_YEAR_DISTANCE_PARAMS, twoYearDistanceApiParams, twoYearDistanceEnabled, twoYearDistanceInitialValue, twoYearDistanceLabel } from '@/lib/two-year-line-distance'
+import { TWO_YEAR_DISTANCE_PARAMS, TWO_YEAR_SAVED_VIEW_NOTE, twoYearDistanceApiParams, twoYearDistanceEnabled, twoYearDistanceInitialValue, twoYearDistanceLabel } from '@/lib/two-year-line-distance'
 import {
   earningsTimeBucketLabel,
   type EarningsTimeBucket,
@@ -1282,6 +1282,7 @@ function LegacyScreenerPage() {
           storageKey={SCREENER_VIEW_STORAGE_KEYS.jp}
           value={savedView}
           onApply={applySavedView}
+          note={selectedTwoYearLine !== 'none' ? TWO_YEAR_SAVED_VIEW_NOTE : undefined}
         />
         <div className="flex items-center gap-1.5">
           <button

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import {
   buildTwoYearLineRegistry,
@@ -15,6 +16,7 @@ import { projectRisingCloseLineToBars } from '../lib/two-year-line-chart-points'
 import type { OHLCV } from '../types/stock'
 import {
   TWO_YEAR_DISTANCE_PRESETS,
+  TWO_YEAR_SAVED_VIEW_NOTE,
   matchesTwoYearDistance,
   parseTwoYearDistanceRange,
   twoYearDistanceApiParams,
@@ -215,5 +217,11 @@ assert.equal(twoYearDistanceLabel('confirmed', '-5', '3'), '確定ライン −5
 assert.equal(twoYearDistanceLabel('either', '', '3'), '確定ライン +3% 以下')
 assert.equal(twoYearDistanceLabel('confirmed', '-5', ''), '確定ライン −5% 以上')
 assert.equal(twoYearDistanceLabel('provisional', '-5', '3'), '')
+// 2 年足の条件を付けて保存するときの一言は、日米の画面で「指定なし」でないときだけ出す
+assert.equal(TWO_YEAR_SAVED_VIEW_NOTE, '保存はこのブラウザの中だけです。2 年足の条件は、毎日の当てはめには入りません。')
+{
+  assert.match(readFileSync('components/screener/JpScreenerClient.tsx', 'utf8'), /note=\{selectedTwoYearLine !== 'none' \? TWO_YEAR_SAVED_VIEW_NOTE : undefined\}/)
+  assert.match(readFileSync('components/us/UsScreenerClient.tsx', 'utf8'), /note=\{twoYearLine !== 'none' \? TWO_YEAR_SAVED_VIEW_NOTE : undefined\}/)
+}
 
 console.log('24-month line registry tests passed')

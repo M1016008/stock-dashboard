@@ -19,6 +19,9 @@ export function twoYearDistanceEnabled(status: TwoYearLineFilter): boolean {
   return status === 'confirmed' || status === 'either'
 }
 
+/** 2 年足の条件を付けて保存するときの一言（日米で共有）。毎日の当てはめ（統合スクリーナーの保存した条件）は 2 年足の条件を持たない */
+export const TWO_YEAR_SAVED_VIEW_NOTE = '保存はこのブラウザの中だけです。2 年足の条件は、毎日の当てはめには入りません。'
+
 export type TwoYearDistanceRange = { minDistancePct: number | null; maxDistancePct: number | null }
 
 /** 全角の数字・記号と、マイナスの記号（−・－）を半角にし、空白を除く */
