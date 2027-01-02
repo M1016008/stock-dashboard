@@ -49,6 +49,8 @@ export const US_ISOLATED_UPDATE_JOB_TYPES = [
   'us_adjusted_foundation',
   'us_adjusted_source_snapshots',
   'calendar_stage_backfill_us',
+  // 手で流すマーケットの推移の表（過去分）と米国株の日次が互いに待つ（calendar_stage_backfill_us と同じ。過去分は日次の時間を避けて流す）
+  'market_breadth',
 ] as const
 
 export type UpdateLockSnapshot = {

@@ -16,8 +16,9 @@ import {
 } from '@/lib/market-breadth'
 import type { MarketTodayResult } from '@/lib/market-today'
 import { getMarketToday } from '@/lib/server/market-today'
+import { getUsMarketToday } from '@/lib/server/market-us-today'
 
-export type MarketBreadthMarket = 'JP'
+export type MarketBreadthMarket = 'JP' | 'US'
 type Loader = (input: { date: string | null }) => Promise<MarketTodayResult>
 
 const LOADERS: Record<MarketBreadthMarket, { load: Loader; dates: (limit: number) => Promise<string[]> }> = {
@@ -26,6 +27,12 @@ const LOADERS: Record<MarketBreadthMarket, { load: Loader; dates: (limit: number
     // 数える日は daily_snapshots にある日（画面と同じ）
     dates: async (limit) => (await execAll<{ date: string }>(
       `SELECT DISTINCT date FROM daily_snapshots ORDER BY date DESC LIMIT ?`, [limit])).map((row) => row.date),
+  },
+  US: {
+    load: getUsMarketToday,
+    // 数える日は market_daily_snapshots にある日（画面の「その日」と同じ。索引 market_date を使う）
+    dates: async (limit) => (await execAll<{ date: string }>(
+      `SELECT DISTINCT date FROM market_daily_snapshots WHERE market = 'US' ORDER BY date DESC LIMIT ?`, [limit])).map((row) => row.date),
   },
 }
 

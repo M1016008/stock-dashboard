@@ -407,6 +407,8 @@
     "batch:sector-structure": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-sector-structure.ts",
     "batch:stage-distribution": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-stage-distribution.ts",
     "batch:stage-distribution:backfill": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-stage-distribution.ts --backfill",
+    "batch:market-breadth": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-market-breadth.ts",
+    "batch:market-breadth:us": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/batch-market-breadth.ts --market US",
     "test:sector-structure": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-sector-structure.ts",
     "test:sector-structure-universe": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-sector-structure-universe.ts",
     "test:sector-stage-distribution": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-sector-stage-distribution.ts",
