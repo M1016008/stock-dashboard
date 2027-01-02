@@ -7,6 +7,7 @@
 import { STAGE_OUTLOOK_DDL } from '../stage-outlook'
 import type { Client } from '@libsql/client'
 import { STAGE_DISTRIBUTION_DDL } from '../stage-distribution'
+import { MARKET_BREADTH_DDL } from '../market-breadth-ddl'
 import { INDEX_BREAKDOWN_DDL } from '../index-breakdown/ddl'
 import { ML_PROBABILITY_DDL } from '../ml/probability-record'
 
@@ -878,6 +879,8 @@ const STATEMENTS = [
     ON sector_structure_daily(date, momentum_10d)`,
   // ─── その日の6ステージの分布（計画書 (a)。本番の定期処理は SKIP_SCHEMA_ENSURE=1 なので、作る処理も同じ文で表を作る） ───
   ...STAGE_DISTRIBUTION_DDL,
+  // ─── マーケットの推移の図（設計 05-market-trend-design.md。本番は作る処理の過去分が同じ文で表を作る） ───
+  ...MARKET_BREADTH_DDL,
   // ─── 日経平均の内訳（設計書 5 章。本番は道具が同じ文で表を作る） ───
   ...INDEX_BREAKDOWN_DDL,
   // ─── Phase 4: 主要指数 OHLC (J-Quants /indices/bars/daily) ───
