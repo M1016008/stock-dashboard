@@ -120,7 +120,7 @@ function Movers({ page }: { page: Nk225Page }) {
             {seg(movers.down, movers.total, 'bg-[var(--color-price-down)]', String(movers.down))}
           </div>
           <p className={cn(MUTED, 'mt-0.5')}>
-            <span className="text-[var(--color-price-up)]">上げ {movers.up}</span>　変わらず {movers.flat}　<span className="text-[var(--color-price-down)]">下げ {movers.down}</span>{movers.unpriced > 0 && `　寄与を出せない ${movers.unpriced}`}　合計 {movers.total}
+            <span className="text-[var(--color-price-up)]">上げ {movers.up}</span>　変わらず {movers.flat}　<span className="text-[var(--color-price-down)]">下げ {movers.down}</span>{movers.unpriced > 0 && `　寄与を出せない ${movers.unpriced}（株価が無いなど）`}　合計 {movers.total}
           </p>
         </div>
         <p className="m-0 text-[12px] font-bold">動かした金額<span className={cn(MUTED, 'block font-normal')}>上げ＋下げ {Math.round(moved)}円 で割る</span></p>
@@ -136,6 +136,7 @@ function Movers({ page }: { page: Nk225Page }) {
           </p>
         </div>
       </div>
+      {page.cautions.map((text) => <p key={text} className="status-tag mt-2 !min-h-0 !whitespace-normal !py-1 !font-normal" data-tone="warning">{text}</p>)}
       <div className="mt-3 grid gap-4 md:grid-cols-2">
         {side('上げた銘柄', movers.upSide, 'bg-[var(--color-price-up)]')}
         {side('下げた銘柄', movers.downSide, 'bg-[var(--color-price-down)]')}

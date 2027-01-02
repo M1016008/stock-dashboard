@@ -26,7 +26,7 @@ async function hasRows(table: string): Promise<boolean> {
 /** date（過去日の表示）までの、いちばん新しい日。date が null なら最新 */
 export async function getNk225Page(date: string | null): Promise<Nk225Page> {
   const empty: Nk225Page = {
-    status: 'no_data', name: INDEX_BREAKDOWN_NAME, date: null, previousDate: null, index: null, breakdownReady: false, members: [],
+    status: 'no_data', name: INDEX_BREAKDOWN_NAME, date: null, previousDate: null, index: null, breakdownReady: false, cautions: [], members: [],
     sectors: [], sectorDays: 0, sources: { stagesAsOf: null, pricesAsOf: null, breakdownAsOf: null }, notice: INDEX_BREAKDOWN_NOTICE,
   }
   // 日は、構成銘柄の半分以上にステージがある、いちばん新しい日（日次の途中の日や、少しの銘柄だけの日を選ばない）。
@@ -48,12 +48,22 @@ export async function getNk225Page(date: string | null): Promise<Nk225Page> {
       [ID, day, INDEX_BREAKDOWN_BASIS])
     tickers = rows.map((row) => row.ticker)
     for (const row of rows) {
-      if (row.price_status === 'no_base') continue
+      // 前の値が無い（no_base）・その日の株価が無く前の値のまま（carried）は、寄与を出せない銘柄にする（変わらずに数えない）
+      if (row.price_status === 'no_base' || row.price_status === 'carried') continue
       points.set(row.ticker, Number(row.contribution_points ?? 0))
       returns.set(row.ticker, row.base_price ? (Number(row.price) / Number(row.base_price) - 1) * 100 : null)
     }
   }
   const previousDate = await dayOf(tickers, day, null)
+  // 株価の前の営業日は株価の表から決める（ステージの前の日とは限らない。構成銘柄の半分以上に株価がある日）
+  const previousPriceDate = breakdown ? null : (await execGet<{ d: string | null }>(
+    `SELECT MAX(date) AS d FROM (SELECT date FROM ohlcv_daily WHERE ticker IN (${marks(tickers)}) AND date < ? AND date >= date(?, '-14 day')
+     GROUP BY date HAVING COUNT(*) >= ?)`, [...tickers, day, day, Math.ceil(tickers.length / 2)]))?.d ?? null
+  const cautions = breakdown ? [
+    breakdown.sources.stale ? `係数が古い見込みです（係数 ${breakdown.sources.factorsAsOf ?? 'なし'}）。` : null,
+    breakdown.quality.rebuildPendingFrom ? `${breakdown.quality.rebuildPendingFrom} からの作り直しが残っています。` : null,
+    breakdown.quality.pendingReview !== null ? '係数の一覧が定期見直しの日でもないのに変わりました（要確認、まだ反映していません）。' : null,
+  ].filter((text): text is string => text !== null) : []
 
   const info = new Map((await execAll<{ ticker: string; name: string | null; major: string | null; sector33: string | null }>(
     `SELECT u.ticker, u.name, c.major_category AS major, u.sector33_code AS sector33 FROM ticker_universe u
@@ -73,7 +83,7 @@ export async function getNk225Page(date: string | null): Promise<Nk225Page> {
     const byTicker = new Map<string, { date: string; close: number }[]>()
     for (const row of closes) byTicker.set(row.ticker, [...(byTicker.get(row.ticker) ?? []), row])
     for (const [ticker, list] of byTicker) {
-      if (list[0]?.date !== day || list[1]?.date !== previousDate || !(Number(list[1].close) > 0)) continue // 前の営業日の株価が無ければ出さない
+      if (list[0]?.date !== day || !previousPriceDate || list[1]?.date !== previousPriceDate || !(Number(list[1].close) > 0)) continue // 前の営業日の株価が無ければ出さない
       returns.set(ticker, (Number(list[0].close) / Number(list[1].close) - 1) * 100)
       pricesAsOf = day
     }
@@ -106,7 +116,7 @@ export async function getNk225Page(date: string | null): Promise<Nk225Page> {
 
   return {
     status: 'ok', name: INDEX_BREAKDOWN_NAME, date: day, previousDate,
-    index: breakdown?.official ?? null, breakdownReady: Boolean(breakdown), members,
+    index: breakdown?.official ?? null, breakdownReady: Boolean(breakdown), cautions, members,
     sectors: strength.sectors, sectorDays: strength.days,
     sources: { stagesAsOf: today.size ? day : null, pricesAsOf, breakdownAsOf: summary?.status === 'ok' ? summary.date : null },
     notice: INDEX_BREAKDOWN_NOTICE,

@@ -23,6 +23,8 @@ export interface Nk225Page {
   /** 取り込みの後だけ。前は null（画面は「準備中」） */
   index: { close: number; change: number; changePct: number } | null
   breakdownReady: boolean
+  /** 寄与の読み方に要る注意（ホームの区切りと同じ文）。係数が古い・作り直しが残る・係数の一覧が要確認 */
+  cautions: string[]
   members: Nk225Member[]
   sectors: SectorStrength[]
   sectorDays: number

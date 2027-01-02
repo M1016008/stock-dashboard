@@ -202,7 +202,7 @@ async function dbChecks(): Promise<void> {
   await execRun(`INSERT INTO index_official_daily (index_id, date, close) VALUES ('nk225', ?, 50000), ('nk225', ?, 50120)`, [PREV, DAY])
   for (const [index, ticker] of tickers.slice(0, 220).entries()) {
     await execRun(`INSERT INTO index_constituent_daily (index_id, date, ticker, price, base_price, adj_factor, price_status, factor, contribution_points, divisor, basis)
-      VALUES ('nk225', ?, ?, ?, 100, 1, ?, 0.5, ?, 30, ?)`, [DAY, ticker, 101, index === 9 ? 'no_base' : 'ok', index % 3 === 0 ? -2 : 1.5, INDEX_BREAKDOWN_BASIS])
+      VALUES ('nk225', ?, ?, ?, 100, 1, ?, 0.5, ?, 30, ?)`, [DAY, ticker, 101, index === 9 ? 'no_base' : index === 10 ? 'carried' : 'ok', index % 3 === 0 ? -2 : 1.5, INDEX_BREAKDOWN_BASIS])
   }
   const after = await getNk225Page(null)
   assert.equal(after.breakdownReady, true)
@@ -213,16 +213,19 @@ async function dbChecks(): Promise<void> {
   assert.equal(byTicker(tickers[0]).points, -2)
   assert.ok(Math.abs(byTicker(tickers[1]).returnPct! - 1) < 1e-9)
   const movers = buildMovers(after.members)!
-  assert.equal(movers.up + movers.down + movers.flat, 219)
-  assert.equal(movers.unpriced, 1)
+  assert.equal(movers.up + movers.down + movers.flat, 218)
+  assert.equal(movers.unpriced, 2) // 前の値が無い 1・その日の株価が無く前の値のまま 1（変わらずに数えない）
+  assert.equal(byTicker(tickers[10]).points, null)
+  assert.ok(after.cautions.some((text) => text.startsWith('係数が古い見込み'))) // 係数の取り込みの記録が無い
   const text = JSON.stringify(after)
   for (const key of ['factor', 'divisor', 'adj_factor', 'base_price']) assert.ok(!text.includes(key), `${key} を返さない`)
   for (const view of ['all', 'a', 'b'] as Nk225View[]) columnSumsEqual(buildFlow(after.members, view, () => true))
   const afterHtml = renderToStaticMarkup(createElement(Nk225PageView, { page: after }))
   assert.match(afterHtml, /50,120\.00/)
   assert.match(afterHtml, /上げた銘柄 上位 5/)
-  assert.doesNotMatch(afterHtml, /係数|除数/)
-  assert.match(afterHtml, /寄与を出せない 1/)
+  assert.doesNotMatch(afterHtml, /除数|株価換算係数/) // 係数・除数の値は出さない（「係数が古い」の注意だけ）
+  assert.match(afterHtml, /寄与を出せない 2/)
+  assert.match(afterHtml, /係数が古い見込み/)
 
   // 取り込みが遅れた日：新しい日のステージはそろうが寄与は前の日まで → 新しい日を出し、寄与は「準備中」（古い日を混ぜない）
   const NEXT = '2026-12-28'
@@ -239,6 +242,16 @@ async function dbChecks(): Promise<void> {
   assert.equal(lagging.sources.breakdownAsOf, DAY)
   assert.match(renderToStaticMarkup(createElement(Nk225PageView, { page: lagging })), /取り込んだのは 12\/25（金） まで/)
   assert.equal((await getNk225Page(DAY)).breakdownReady, true)
+  assert.equal(lagging.cautions.length, 0)
+
+  // ステージの前の日と株価の前の営業日が違う日：前日比は株価の前の営業日と比べる
+  await execRun(`DELETE FROM index_constituent_daily WHERE index_id = 'nk225'`)
+  await execRun(`DELETE FROM daily_snapshots WHERE date = ? AND ticker NOT IN (?, ?, ?)`, [DAY, tickers[0], tickers[1], tickers[2]])
+  await execRun('INSERT OR REPLACE INTO ohlcv_daily (ticker, date, open, high, low, close, volume) VALUES (?, ?, 1, 1, 1, ?, 1)', [tickers[1], NEXT, 111.1])
+  const shifted = await getNk225Page(null)
+  assert.equal(shifted.date, NEXT)
+  assert.equal(shifted.previousDate, PREV)
+  assert.ok(Math.abs(shifted.members[1].returnPct! - 10) < 1e-9) // 12/25 の 101 と比べる（12/24 の 100 ではない）
 }
 
 function sourceChecks(): void {
