@@ -200,21 +200,24 @@ export function MoneyFlowSankey({ diagram, title, base, selected, onSelect, rela
         </div>
       )}
       {diagram.aside.length > 0 && (
-        <p className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.small }}>
-          図に帯で描かない項目（押すと説明）：
-          {diagram.aside.map((node, index) => {
-            const [name, amount] = labelLines(node, base, format)
-            return (
-              <span key={node.id}>{index > 0 ? '、' : ''}
-                <button type="button" aria-pressed={selected === node.id} onClick={() => choose(node.id)}
-                  className="underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2"
-                  style={selected === node.id ? { color: INK.selected } : undefined}>
-                  <span style={{ color: selected === node.id ? INK.selected : INK.name }}>{name}</span> <span className="tabular-nums" style={{ color: INK.amount }}>{amount}</span>
-                </button>
-              </span>
-            )
-          })}
-        </p>
+        <div className="sticky left-0 mt-1 text-[12px]" style={{ color: INK.small }}>
+          <p>図に帯で描かない項目（押すと説明）：</p>
+          {/* One item each, left-aligned: a long name that wraps stays left and no line holds only a separator. */}
+          <ul className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5">
+            {diagram.aside.map((node) => {
+              const [name, amount] = labelLines(node, base, format)
+              return (
+                <li key={node.id}>
+                  <button type="button" aria-pressed={selected === node.id} onClick={() => choose(node.id)}
+                    className="text-left underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2"
+                    style={selected === node.id ? { color: INK.selected } : undefined}>
+                    <span style={{ color: selected === node.id ? INK.selected : INK.name }}>{name}</span> <span className="tabular-nums" style={{ color: INK.amount }}>{amount}</span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
     </div>
   )
