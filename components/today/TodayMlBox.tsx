@@ -34,10 +34,13 @@ function Empty({ children }: { children: ReactNode }) {
 function StockRow({ stock, both }: { stock: TodayMlStock; both: boolean }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto_52px] items-center gap-2 border-b border-[var(--color-border-soft)] py-1 text-[12.5px] last:border-b-0 max-md:gap-1.5 max-md:text-xs" data-ml-both={both || undefined}>
-      <span className="min-w-0 truncate">
-        <span className="font-mono text-[11.5px] text-[var(--color-text-secondary)]">{stock.ticker}</span>{' '}
-        <Link href={`/stock/${encodeURIComponent(stock.ticker)}`} prefetch={false}>{stock.name}</Link>
-        {both && <span className="ml-1 rounded border border-[var(--color-border-default)] px-1 text-[10px] text-[var(--color-text-secondary)]" title={BOTH_NOTE}>両方</span>}
+      {/* 名前だけを切り、「両方」の印はスマホの幅でも切らない */}
+      <span className="flex min-w-0 items-center">
+        <span className="min-w-0 truncate">
+          <span className="font-mono text-[11.5px] text-[var(--color-text-secondary)]">{stock.ticker}</span>{' '}
+          <Link href={`/stock/${encodeURIComponent(stock.ticker)}`} prefetch={false}>{stock.name}</Link>
+        </span>
+        {both && <span className="ml-1 shrink-0 rounded border border-[var(--color-border-default)] px-1 text-[10px] text-[var(--color-text-secondary)]" title={BOTH_NOTE}>両方</span>}
       </span>
       <StageCode stages={stock.code} />
       <span className="text-right font-semibold tabular-nums">{formatTodayMlProbability(stock.probability)}</span>

@@ -177,6 +177,8 @@ function renderChecks(data: TodayMl, item: ReturnType<typeof todayStatusItems>[n
   // 両方の列に入った銘柄には印（上がる側・下がる側の 2 行とも）
   assert.equal(html.match(/data-ml-both="true"/g)?.length, 6)
   assert.match(html, /title="上がる側にも下がる側にも入っている[^"]*">両方<\/span>/)
+  // 印は名前の「…」の切りの外（スマホの幅で名前が切れても印は残る、1/2 の幅 390 の撮影で見つけた）
+  assert.match(html, /<\/a><\/span><span class="[^"]*shrink-0[^"]*" title="上がる側にも下がる側にも入っている/)
   // 除いた数・スクリーナーへの入口・切り替え
   assert.match(html, /下限で上位から <span class="tabular-nums">3<\/span> 銘柄を除いた/)
   assert.match(html, /href="\/explore\?sort=probUp20&amp;dir=desc"/)
