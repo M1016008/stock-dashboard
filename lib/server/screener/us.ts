@@ -382,6 +382,9 @@ export async function usScreenerResponse(searchParams: URLSearchParams): Promise
       twoYearPattern: twoYearQuery.pattern,
       twoYearAngleMin: twoYearQuery.minAngleDeg,
       twoYearAngleMax: twoYearQuery.maxAngleDeg,
+      // 距離はこの鍵で返す結果を分けるので、足し忘れると違う条件で同じ結果が返る
+      twoYearDistMin: twoYearQuery.minDistancePct,
+      twoYearDistMax: twoYearQuery.maxDistancePct,
       earningsWindowDays,
       earningsTimeBucket,
       earningsAnchorDate,

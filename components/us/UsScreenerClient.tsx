@@ -16,6 +16,7 @@ import { STAGE_AXES, type StageSelection } from '@/lib/explore/screener-fields'
 import { replaceCurrentUrlFilters } from '@/lib/client/url-filter-state'
 import { formatShortTermStrength } from '@/lib/short-term-check'
 import { parseTwoYearLineFilter, parseTwoYearLinePatternFilter, type TwoYearLineFilter, type TwoYearLinePatternFilter } from '@/lib/two-year-line-registry'
+import { TWO_YEAR_DISTANCE_PARAMS, twoYearDistanceApiParams, twoYearDistanceEnabled, twoYearDistanceLabel } from '@/lib/two-year-line-distance'
 import {
   normalizeUsClassificationFilters,
   supportsUsSicClassification,
@@ -113,6 +114,9 @@ type UsScreenerView = {
   twoYearPattern: TwoYearLinePatternFilter
   twoYearAngleMin: string
   twoYearAngleMax: string
+  /** 古い保存には無い */
+  twoYearDistMin?: string
+  twoYearDistMax?: string
   sort: string
   dir: 'asc' | 'desc'
 }
@@ -376,6 +380,8 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
   const [twoYearPattern, setTwoYearPattern] = useState<TwoYearLinePatternFilter>(() => parseTwoYearLinePatternFilter(searchParams.get('twoYearPattern')))
   const [twoYearAngleMin, setTwoYearAngleMin] = useState(() => searchParams.get('twoYearAngleMin') ?? '')
   const [twoYearAngleMax, setTwoYearAngleMax] = useState(() => searchParams.get('twoYearAngleMax') ?? '')
+  const [twoYearDistMin, setTwoYearDistMin] = useState(() => searchParams.get(TWO_YEAR_DISTANCE_PARAMS.min) ?? '')
+  const [twoYearDistMax, setTwoYearDistMax] = useState(() => searchParams.get(TWO_YEAR_DISTANCE_PARAMS.max) ?? '')
   const [sort, setSort] = useState(initialSort)
   const [dir, setDir] = useState<'asc' | 'desc'>(initialDir)
   const [loading, setLoading] = useState(false)
@@ -458,12 +464,13 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
       if (twoYearPattern !== 'either') sp.set('twoYearPattern', twoYearPattern)
       if (twoYearAngleMin.trim()) sp.set('twoYearAngleMin', twoYearAngleMin.trim())
       if (twoYearAngleMax.trim()) sp.set('twoYearAngleMax', twoYearAngleMax.trim())
+      for (const [key, value] of twoYearDistanceApiParams(twoYearLine, twoYearDistMin, twoYearDistMax)) sp.set(key, value)
     }
     const capBin = historicalLocked ? null : MCAP_BINS.find((bin) => bin.key === marketCapBin)
     if (capBin?.min != null) sp.set('marketCapMin', String(capBin.min))
     if (capBin?.max != null) sp.set('marketCapMax', String(capBin.max))
     return sp.toString()
-  }, [requestedDate, historicalLocked, earningsLocked, query, exchange, sector, industryGroup, industry, stageCode, stages, avgVolumeMin, priceMin, priceMax, assetType, sicClassificationEnabled, quality, ma200Trend, ma200Direction, pmsMin, pfsMin, pesMin, accelerationPositive, forcePositive, stage23Candidate, shortTermCheck, physicalStatus, marketCapBin, earningsWindowDays, earningsTimeBucket, twoYearLine, twoYearPattern, twoYearAngleMin, twoYearAngleMax, effectiveSort, dir, resultLimit])
+  }, [requestedDate, historicalLocked, earningsLocked, query, exchange, sector, industryGroup, industry, stageCode, stages, avgVolumeMin, priceMin, priceMax, assetType, sicClassificationEnabled, quality, ma200Trend, ma200Direction, pmsMin, pfsMin, pesMin, accelerationPositive, forcePositive, stage23Candidate, shortTermCheck, physicalStatus, marketCapBin, earningsWindowDays, earningsTimeBucket, twoYearLine, twoYearPattern, twoYearAngleMin, twoYearAngleMax, twoYearDistMin, twoYearDistMax, effectiveSort, dir, resultLimit])
 
   // 過去日では使えない条件は、送らないだけでなく画面の状態からも外し、外したことを表示する
   useEffect(() => {
@@ -547,6 +554,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
       'pmsMin', 'pfsMin', 'pesMin', 'accelerationPositive', 'forcePositive', 'stage23Candidate',
       'shortTermCheck', 'physicalStatus', 'earningsWindowDays', 'earningsTimeBucket',
       'marketCapMin', 'marketCapMax', 'twoYearLine', 'twoYearPattern', 'twoYearAngleMin', 'twoYearAngleMax',
+      TWO_YEAR_DISTANCE_PARAMS.min, TWO_YEAR_DISTANCE_PARAMS.max,
     ]
     for (const key of ownedKeys) updates[key] = apiParams.get(key)
     updates.marketCapBin = marketCapBin || null
@@ -678,9 +686,11 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
     twoYearPattern,
     twoYearAngleMin,
     twoYearAngleMax,
+    twoYearDistMin,
+    twoYearDistMax,
     sort,
     dir,
-  }), [query, exchange, sector, industryGroup, industry, stageCode, stages, avgVolumeMin, priceMin, priceMax, assetType, quality, ma200Trend, ma200Direction, pmsMin, pfsMin, pesMin, accelerationPositive, forcePositive, stage23Candidate, shortTermCheck, physicalStatus, marketCapBin, earningsWindowDays, earningsTimeBucket, twoYearLine, twoYearPattern, twoYearAngleMin, twoYearAngleMax, sort, dir])
+  }), [query, exchange, sector, industryGroup, industry, stageCode, stages, avgVolumeMin, priceMin, priceMax, assetType, quality, ma200Trend, ma200Direction, pmsMin, pfsMin, pesMin, accelerationPositive, forcePositive, stage23Candidate, shortTermCheck, physicalStatus, marketCapBin, earningsWindowDays, earningsTimeBucket, twoYearLine, twoYearPattern, twoYearAngleMin, twoYearAngleMax, twoYearDistMin, twoYearDistMax, sort, dir])
 
   const applyView = (next: UsScreenerView) => {
     setClearedForEarnings([])
@@ -719,6 +729,8 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
     setTwoYearPattern(parseTwoYearLinePatternFilter(next.twoYearPattern))
     setTwoYearAngleMin(next.twoYearAngleMin ?? '')
     setTwoYearAngleMax(next.twoYearAngleMax ?? '')
+    setTwoYearDistMin(next.twoYearDistMin ?? '')
+    setTwoYearDistMax(next.twoYearDistMax ?? '')
     setSort(SORT_VALUES.has(next.sort) ? next.sort : 'ticker')
     setDir(next.dir === 'desc' ? 'desc' : 'asc')
   }
@@ -754,6 +766,8 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
     setTwoYearPattern('either')
     setTwoYearAngleMin('')
     setTwoYearAngleMax('')
+    setTwoYearDistMin('')
+    setTwoYearDistMax('')
     setSort('ticker')
     setDir('asc')
     setResultLimit(200)
@@ -797,7 +811,7 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
     forcePositive ? 'Force > 0' : '',
     stage23Candidate ? 'Stage2→3候補' : '',
     twoYearLine !== 'none'
-      ? `24か月足: ${twoYearLine === 'confirmed' ? '確定ラインあり' : twoYearLine === 'provisional' ? '暫定ラインあり' : '確定・暫定'} / ${twoYearPattern === 'three' ? '3本型' : twoYearPattern === 'four' ? '4本型' : '両型'}${twoYearAngleMin.trim() || twoYearAngleMax.trim() ? ` / ${twoYearAngleMin.trim() || '0'}°〜${twoYearAngleMax.trim() || '90'}°` : ''}`
+      ? `24か月足: ${twoYearLine === 'confirmed' ? '確定ラインあり' : twoYearLine === 'provisional' ? '暫定ラインあり' : '確定・暫定'} / ${twoYearPattern === 'three' ? '3本型' : twoYearPattern === 'four' ? '4本型' : '両型'}${twoYearAngleMin.trim() || twoYearAngleMax.trim() ? ` / ${twoYearAngleMin.trim() || '0'}°〜${twoYearAngleMax.trim() || '90'}°` : ''}${twoYearDistanceLabel(twoYearLine, twoYearDistMin, twoYearDistMax) ? ` / ${twoYearDistanceLabel(twoYearLine, twoYearDistMin, twoYearDistMax)}` : ''}`
       : '',
   ].filter(Boolean)
   const hasScreeningConditions = activeFilters.some((filter) => !filter.startsWith('データ品質:'))
@@ -1320,6 +1334,11 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
                   setSort('ticker')
                   setDir('asc')
                 }
+                // 「指定なし」「暫定ラインあり」では距離は使えないので、残さない
+                if (!twoYearDistanceEnabled(value)) {
+                  setTwoYearDistMin('')
+                  setTwoYearDistMax('')
+                }
               }}
               pattern={twoYearPattern}
               onPatternChange={setTwoYearPattern}
@@ -1327,6 +1346,12 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
               angleMax={twoYearAngleMax}
               onAngleMinChange={setTwoYearAngleMin}
               onAngleMaxChange={setTwoYearAngleMax}
+              distMin={twoYearDistMin}
+              distMax={twoYearDistMax}
+              onDistanceChange={(min, max) => {
+                setTwoYearDistMin(min)
+                setTwoYearDistMax(max)
+              }}
             />
           </FilterSection>
 

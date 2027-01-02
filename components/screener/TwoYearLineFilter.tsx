@@ -1,6 +1,7 @@
 'use client'
 
 import type { TwoYearLineFilter, TwoYearLinePatternFilter } from '@/lib/two-year-line-registry'
+import { TWO_YEAR_DISTANCE_PRESETS, parseTwoYearDistanceRange, twoYearDistanceEnabled } from '@/lib/two-year-line-distance'
 
 const OPTIONS: Array<{ value: TwoYearLineFilter; label: string }> = [
   { value: 'none', label: '指定なし' },
@@ -24,6 +25,9 @@ export function TwoYearLineFilterControl({
   angleMax = '',
   onAngleMinChange,
   onAngleMaxChange,
+  distMin = '',
+  distMax = '',
+  onDistanceChange,
 }: {
   value: TwoYearLineFilter
   onChange: (value: TwoYearLineFilter) => void
@@ -33,9 +37,14 @@ export function TwoYearLineFilterControl({
   angleMax?: string
   onAngleMinChange?: (value: string) => void
   onAngleMaxChange?: (value: string) => void
+  distMin?: string
+  distMax?: string
+  /** 無いときは距離の欄を出さない（開発用の見本など） */
+  onDistanceChange?: (min: string, max: string) => void
 }) {
   const disabled = value === 'none'
   return (
+    <div className="grid min-w-0 gap-3">
     <div className="grid min-w-0 gap-2 text-[11px] font-bold text-[var(--color-text-secondary)] sm:grid-cols-[minmax(180px,1.2fr)_minmax(130px,0.8fr)_minmax(92px,0.6fr)_minmax(92px,0.6fr)]">
       <label className="flex min-w-0 flex-col gap-1">
         ライン状態
@@ -65,6 +74,101 @@ export function TwoYearLineFilterControl({
         条件判定はページ分割前に全適格銘柄へ適用します。標準化角度は年20%上昇で45°です。
       </span>
     </div>
+    {onDistanceChange && (
+      <DistanceInputs status={value} min={distMin} max={distMax} onChange={onDistanceChange} />
+    )}
+    </div>
+  )
+}
+
+function DistanceInputs({
+  status,
+  min,
+  max,
+  onChange,
+}: {
+  status: TwoYearLineFilter
+  min: string
+  max: string
+  onChange: (min: string, max: string) => void
+}) {
+  const enabled = twoYearDistanceEnabled(status)
+  const parsed = parseTwoYearDistanceRange(min, max)
+  const rangeError = enabled && 'error' in parsed && parsed.error === 'range'
+  return (
+    <fieldset
+      data-testid="two-year-distance"
+      disabled={!enabled}
+      className="grid min-w-0 gap-2 rounded-[6px] border border-[var(--color-border-soft)] px-2 pb-2 pt-1 text-[11px] font-bold text-[var(--color-text-secondary)] disabled:opacity-70"
+    >
+      <legend className="px-1">確定ラインとの距離（終値が線から何 % 離れているか）</legend>
+      <p className="font-normal leading-4 text-[var(--color-text-tertiary)]">
+        <span className="font-bold text-[var(--color-price-down)]">− は線の下</span>、<span className="font-bold text-[var(--color-price-up)]">＋ は線の上</span>。下限・上限ちょうどの値も含みます。片方だけでも使えます。
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {TWO_YEAR_DISTANCE_PRESETS.map((preset) => {
+          const active = !('error' in parsed)
+            && parsed.minDistancePct === Number(preset.min)
+            && parsed.maxDistancePct === Number(preset.max)
+          return (
+            <button
+              key={preset.label}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(preset.min, preset.max)}
+              className={`min-h-11 rounded-[6px] border px-2 text-xs font-semibold sm:min-h-8 ${active
+                ? 'border-[var(--color-text-primary)] bg-[var(--color-text-primary)] text-white'
+                : 'border-[var(--color-border-default)] bg-white text-[var(--color-text-primary)]'} disabled:bg-[var(--color-surface-subtle)] disabled:text-[var(--color-text-tertiary)]`}
+            >
+              {preset.label}
+              <span className="ml-1 font-normal opacity-80">{preset.min === '0' ? '0' : preset.min.replace('-', '−')}〜{preset.max === '0' ? '0' : `+${preset.max}`}%</span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:max-w-[360px]">
+        <DistanceInput label="下限（−＝線の下）" value={min} onChange={(next) => onChange(next, max)} />
+        <DistanceInput label="上限（＋＝線の上）" value={max} onChange={(next) => onChange(min, next)} />
+      </div>
+      {!enabled && (
+        <span className="font-normal leading-4 text-[var(--color-text-tertiary)]">
+          ライン状態が「確定ラインあり」か「確定・暫定のいずれか」のときに使えます（確定ラインの値を使うため）。
+        </span>
+      )}
+      {enabled && (min.trim() || max.trim()) && !rangeError && (
+        <span className="font-normal leading-4 text-[var(--color-text-tertiary)]">確定ラインの無い銘柄は結果に出ません。</span>
+      )}
+      {enabled && 'error' in parsed && parsed.error === 'invalid' && (
+        <span role="alert" className="font-semibold leading-4 text-red-700">
+          数で入れてください（例: −5、3、2.5）。この値のままでは距離の条件は使っていません。
+        </span>
+      )}
+      {rangeError && (
+        <span role="alert" className="font-semibold leading-4 text-red-700">
+          下限が上限より大きいので、距離の条件は使っていません。下限は上限以下にしてください。
+        </span>
+      )}
+    </fieldset>
+  )
+}
+
+function DistanceInput({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <label className="flex min-w-0 flex-col gap-1">
+      {label}
+      <div className="relative">
+        <input
+          type="text"
+          inputMode="decimal"
+          aria-invalid={value.trim() !== '' && 'error' in parseTwoYearDistanceRange(value, '')}
+          placeholder="指定なし"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="min-h-11 w-full rounded-[6px] border border-[var(--color-border-default)] bg-white px-2 pr-7 text-xs font-semibold text-[var(--color-text-primary)] disabled:bg-[var(--color-surface-subtle)] disabled:text-[var(--color-text-tertiary)] sm:min-h-9"
+        />
+        <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 font-normal text-[var(--color-text-tertiary)]">%</span>
+      </div>
+    </label>
   )
 }
 
