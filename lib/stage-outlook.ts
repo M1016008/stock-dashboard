@@ -27,6 +27,55 @@ export const STAGE_OUTLOOK_STAGE_COLUMNS = [
 
 export type StageOutlookDirection = 'up' | 'down'
 
+// ─── v2: 売買代金 1 億円以上の場面だけ・騰落率の分布（計画書 2、1/2 sixstage-plan の「共通」「2」） ───
+// v1 の数え方と行は変えない。v2 は別の definition で、上下・次の 6 桁を v1 と同じ表に、分布を新しい 2 つの表に入れる。
+export const STAGE_OUTLOOK_V2_DEFINITION = 'v2-2016-11..2022-12-turnover1e8'
+export const STAGE_OUTLOOK_DEFINITIONS = [STAGE_OUTLOOK_DEFINITION, STAGE_OUTLOOK_V2_DEFINITION] as const
+export type StageOutlookDefinition = (typeof STAGE_OUTLOOK_DEFINITIONS)[number]
+/** 6 桁を足した「全部の場面」。分布の 2 つの表にだけ入れる（summary に入れると全コードの SUM が二重になる） */
+export const STAGE_OUTLOOK_ALL_CODE = 'ALL'
+export const STAGE_OUTLOOK_TURNOVER_MIN_YEN = 100_000_000
+export const STAGE_OUTLOOK_TURNOVER_WINDOW = 20
+/** 20 本の平均のために、場面の始まりより前から読む日（2016-11-01 の前の 20 本が入るよう、約 3 か月前から） */
+export const STAGE_OUTLOOK_V2_READ_START = '2016-08-01'
+/** 騰落率の区間。bin は −31（−30% 未満）、−30..29（[k%, k+1%)）、30（+30% 以上）。0% ちょうどは bin 0（[0%, 1%)） */
+export const STAGE_OUTLOOK_RETURN_BIN_MIN = -31
+export const STAGE_OUTLOOK_RETURN_BIN_MAX = 30
+export const STAGE_OUTLOOK_QUANTILES = [0.1, 0.25, 0.5, 0.75, 0.9] as const
+
+/**
+ * その日の終わりに分かる売買代金の決まり（1 か所）。その銘柄の、その日を含む直近 20 本の行の終値×出来高の平均が 1 億円以上。
+ * 20 本に足りない日は数えない。ohlcv_daily の終値と出来高は分割の調整を同じ向きにかけている（lib/jquants.ts の AdjC・AdjVo、
+ * scripts/batch-ohlcv.ts の後からの調整は終値×係数・出来高÷係数）ので、掛けた値は調整前の売買代金と同じになる。
+ * 売買代金の定義は②の確かめで替わりうる。替えるときはここだけを直し、definition の版を上げる。
+ */
+export function stageOutlookTurnoverEligible(days: readonly Pick<StageOutlookDay, 'close' | 'volume'>[]): boolean[] {
+  const eligible = new Array<boolean>(days.length).fill(false)
+  let sum = 0
+  for (let i = 0; i < days.length; i += 1) {
+    sum += days[i].close * (days[i].volume ?? 0)
+    if (i >= STAGE_OUTLOOK_TURNOVER_WINDOW) sum -= days[i - STAGE_OUTLOOK_TURNOVER_WINDOW].close * (days[i - STAGE_OUTLOOK_TURNOVER_WINDOW].volume ?? 0)
+    if (i >= STAGE_OUTLOOK_TURNOVER_WINDOW - 1) eligible[i] = sum / STAGE_OUTLOOK_TURNOVER_WINDOW >= STAGE_OUTLOOK_TURNOVER_MIN_YEN
+  }
+  return eligible
+}
+
+/** 騰落率（%）の区間。割り算の小さな誤差で 1% ちょうどが 0.99999 になるのを避けるため、1e-9 だけ足してから切り下げる */
+export function stageOutlookReturnBin(returnPct: number): number {
+  if (returnPct < -30) return STAGE_OUTLOOK_RETURN_BIN_MIN
+  if (returnPct >= 30) return STAGE_OUTLOOK_RETURN_BIN_MAX
+  return Math.max(-30, Math.min(29, Math.floor(returnPct + 1e-9)))
+}
+
+/** 並べた値の分位（線形補間。研究の quantile・numpy の既定と同じ） */
+export function stageOutlookQuantile(sorted: ArrayLike<number>, p: number): number | null {
+  if (sorted.length === 0) return null
+  const h = (sorted.length - 1) * p
+  const lo = Math.floor(h)
+  const hi = Math.min(sorted.length - 1, lo + 1)
+  return sorted[lo] + (h - lo) * (sorted[hi] - sorted[lo])
+}
+
 // 本番の定期処理は SKIP_SCHEMA_ENSURE=1 で migrate が動かないので、作る道具も同じ文で表を作る。
 export const STAGE_OUTLOOK_DDL = [
   `CREATE TABLE IF NOT EXISTS stage_code_outlook_summary (
@@ -53,6 +102,26 @@ export const STAGE_OUTLOOK_DDL = [
     n_tickers INTEGER NOT NULL,
     PRIMARY KEY (definition, code, horizon_days, direction, next_code)
   )`,
+  // v2 から: 騰落率の区間の件数（code は 6 桁か 'ALL'）
+  `CREATE TABLE IF NOT EXISTS stage_code_outlook_return_bins (
+    definition TEXT NOT NULL,
+    code TEXT NOT NULL,
+    horizon_days INTEGER NOT NULL,
+    bin INTEGER NOT NULL,
+    n INTEGER NOT NULL,
+    PRIMARY KEY (definition, code, horizon_days, bin)
+  )`,
+  // v2 から: 6 桁×期間ごとの件数・銘柄数（重なりなし）・分位（%、線形補間）
+  `CREATE TABLE IF NOT EXISTS stage_code_outlook_return_summary (
+    definition TEXT NOT NULL,
+    code TEXT NOT NULL,
+    horizon_days INTEGER NOT NULL,
+    n INTEGER NOT NULL,
+    n_tickers INTEGER NOT NULL,
+    p10 REAL, p25 REAL, p50 REAL, p75 REAL, p90 REAL,
+    built_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (definition, code, horizon_days)
+  )`,
 ] as const
 
 /** 6 本のステージから 6 桁のコード。1〜6 でない値（NULL を含む）の桁は '-'。 */
@@ -61,7 +130,7 @@ export function stageOutlookCode(stages: readonly (number | null | undefined)[])
 }
 
 /** 銘柄の 1 日。dayIndex は営業日の通し番号（ohlcv_daily にある日を順に数えたもの）。code は daily_snapshots が無い日は null。 */
-export type StageOutlookDay = { dayIndex: number; date: string; close: number; code: string | null }
+export type StageOutlookDay = { dayIndex: number; date: string; close: number; code: string | null; volume?: number }
 
 export type StageOutlookSummaryRow = {
   code: string; horizonDays: number
@@ -77,6 +146,20 @@ type SummaryCell = {
 }
 type NextCell = { n: number; nTickers: number; lastTicker: string | null }
 
+export type StageOutlookReturnBinRow = { code: string; horizonDays: number; bin: number; n: number }
+export type StageOutlookReturnSummaryRow = {
+  code: string; horizonDays: number; n: number; nTickers: number
+  p10: number | null; p25: number | null; p50: number | null; p75: number | null; p90: number | null
+}
+type ReturnCell = { values: Float32Array; n: number; bins: Map<number, number>; nTickers: number; lastTicker: string | null }
+
+export type StageOutlookAccumulatorOptions = Readonly<{
+  /** v2: 売買代金の決まりに当てはまる場面だけを数え、騰落率の分布も持つ */
+  definition?: StageOutlookDefinition
+  /** この日より前の行は、平均や N 本先のためだけに読み、場面にしない */
+  sceneFrom?: string
+}>
+
 /**
  * 銘柄ごとに addTicker を呼ぶ（同じ銘柄を 2 回渡さない）。銘柄の数は、銘柄が替わったときに 1 足して数えるので、
  * 銘柄ごとの集まりを持たない。日の数は営業日の通し番号の印（1 日 1 ビット）で数える。
@@ -85,9 +168,22 @@ export class StageOutlookAccumulator {
   private readonly summary = new Map<string, SummaryCell>()
   private readonly next = new Map<string, NextCell>()
   private readonly seenTickers = new Set<string>()
+  private readonly returns = new Map<string, ReturnCell>()
+  private readonly v2: boolean
+  private readonly sceneFrom: string | null
   scenes = 0
 
-  constructor(private readonly calendarSize: number) {}
+  constructor(private readonly calendarSize: number, options: StageOutlookAccumulatorOptions = {}) {
+    this.v2 = options.definition === STAGE_OUTLOOK_V2_DEFINITION
+    this.sceneFrom = options.sceneFrom ?? null
+  }
+
+  /** 分布のために持っている騰落率の数（メモリの見張り用。1 つ 4 バイト） */
+  get returnValueCount(): number {
+    let count = 0
+    for (const cell of this.returns.values()) count += cell.n
+    return count
+  }
 
   addTicker(ticker: string, days: readonly StageOutlookDay[]): void {
     if (this.seenTickers.has(ticker)) throw new Error(`stage outlook: ${ticker} was added twice`)
@@ -97,9 +193,12 @@ export class StageOutlookAccumulator {
     }
     // gapBefore[k]: k 本目の前の日から k 本目までの間で、売買の無かった営業日の数
     const gapBefore = days.map((day, k) => (k === 0 ? 0 : day.dayIndex - days[k - 1].dayIndex - 1))
+    const turnoverOk = this.v2 ? stageOutlookTurnoverEligible(days) : null
     for (let i = 0; i < days.length; i += 1) {
       const scene = days[i]
       if (scene.code == null || scene.code.includes('-')) continue
+      if (this.sceneFrom !== null && scene.date < this.sceneFrom) continue
+      if (turnoverOk && !turnoverOk[i]) continue
       this.scenes += 1
       for (const horizon of STAGE_OUTLOOK_HORIZONS) {
         const j = i + horizon
@@ -113,6 +212,12 @@ export class StageOutlookAccumulator {
           continue
         }
         cell.dates[scene.dayIndex >> 3] |= 1 << (scene.dayIndex & 7)
+        if (this.v2) {
+          // 「変わらず」も分布に入れる（0% は bin 0）
+          const returnPct = (target.close / scene.close - 1) * 100
+          this.addReturn(scene.code, horizon, returnPct, ticker)
+          this.addReturn(STAGE_OUTLOOK_ALL_CODE, horizon, returnPct, ticker)
+        }
         if (target.close === scene.close) {
           cell.nFlat += 1
           continue
@@ -132,6 +237,44 @@ export class StageOutlookAccumulator {
         if (nextCell.lastTicker !== ticker) { nextCell.nTickers += 1; nextCell.lastTicker = ticker }
       }
     }
+  }
+
+  private addReturn(code: string, horizon: number, returnPct: number, ticker: string): void {
+    const key = `${code}|${horizon}`
+    let cell = this.returns.get(key)
+    if (!cell) {
+      cell = { values: new Float32Array(16), n: 0, bins: new Map(), nTickers: 0, lastTicker: null }
+      this.returns.set(key, cell)
+    }
+    if (cell.n === cell.values.length) {
+      const grown = new Float32Array(cell.values.length * 2)
+      grown.set(cell.values)
+      cell.values = grown
+    }
+    cell.values[cell.n] = returnPct
+    cell.n += 1
+    const bin = stageOutlookReturnBin(returnPct)
+    cell.bins.set(bin, (cell.bins.get(bin) ?? 0) + 1)
+    // 銘柄ごとに続けて渡すので、銘柄が替わったときに 1 足せば重なりなしの数になる（ALL も同じ）
+    if (cell.lastTicker !== ticker) { cell.nTickers += 1; cell.lastTicker = ticker }
+  }
+
+  returnBinRows(): StageOutlookReturnBinRow[] {
+    const rows: StageOutlookReturnBinRow[] = []
+    for (const [key, cell] of this.returns) {
+      const [code, horizon] = key.split('|')
+      for (const [bin, n] of cell.bins) rows.push({ code, horizonDays: Number(horizon), bin, n })
+    }
+    return rows.sort((a, b) => a.code.localeCompare(b.code) || a.horizonDays - b.horizonDays || a.bin - b.bin)
+  }
+
+  returnSummaryRows(): StageOutlookReturnSummaryRow[] {
+    return [...this.returns].map(([key, cell]) => {
+      const [code, horizon] = key.split('|')
+      const sorted = cell.values.subarray(0, cell.n).sort()
+      const [p10, p25, p50, p75, p90] = STAGE_OUTLOOK_QUANTILES.map((p) => stageOutlookQuantile(sorted, p))
+      return { code, horizonDays: Number(horizon), n: cell.n, nTickers: cell.nTickers, p10, p25, p50, p75, p90 }
+    }).sort((a, b) => a.code.localeCompare(b.code) || a.horizonDays - b.horizonDays)
   }
 
   private summaryCell(code: string, horizon: number): SummaryCell {
