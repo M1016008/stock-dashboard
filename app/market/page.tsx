@@ -14,7 +14,7 @@ import { MarketLinkLine, MarketPending, MarketSection } from '@/components/marke
 import { formatCount } from '@/components/today/today-format'
 import { ViewTabs } from '@/components/ui/ViewTabs'
 import { JP_MARKET_PENDING, jpHeroMaRows, marketIndexTile, US_MARKET_PENDING, type MarketIndexTile } from '@/lib/market-hero'
-import { MARKET_FLOOR_PARAM, marketHref, parseMarketArea, parseMarketFloor, type MarketArea } from '@/lib/market-page'
+import { MARKET_FLOOR_PARAM, marketHref, marketSectorsNote, parseMarketArea, parseMarketFloor, type MarketArea } from '@/lib/market-page'
 import { marketCompareReasons, type MarketTodayBody, type MarketTodayResult } from '@/lib/market-today'
 import { loadJpIndexTiles, loadUsIndexTiles, MARKET_JP_INDICES, MARKET_US_INDICES } from '@/lib/server/market-indices'
 import { getMarketTodayCached } from '@/lib/server/market-today'
@@ -82,7 +82,7 @@ function JpMarket({ today, indices, floor }: { today: TodayLoad; indices: Market
         {body ? <MarketMovers body={body} area="JP" floor={floor} /> : <MarketPending label="値上がり率・値下がり率の上位" reason={todayMissing} />}
         <MarketLinkLine href="/mtf-close-calendar">MTF 終値カレンダー</MarketLinkLine>
       </MarketSection>
-      <MarketSection id="market-industries" title="業種の6ステージ" note="33 業種、日足A">
+      <MarketSection id="market-industries" title="業種の6ステージ" note={marketSectorsNote(body?.sectors.length ?? 0)}>
         {body ? <MarketSectors sectors={body.sectors} /> : <MarketPending label="業種の6ステージ" reason={todayMissing} />}
         <MarketLinkLine href="/sectors?view=structure">業種の構造の画面で見る</MarketLinkLine>
       </MarketSection>
