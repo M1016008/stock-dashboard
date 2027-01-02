@@ -12,7 +12,8 @@ import { INDEX_BREAKDOWN_BASIS } from '@/lib/index-breakdown/ddl'
 import { NIKKEI225_TICKERS } from '@/lib/market-universe'
 import {
   buildFlow, buildMovers, buildSectorStrength, filterLabel, matchesFilter, matchesPicks, togglePick, topCodes, topGroups, topPatterns,
-  type Nk225Member, type Nk225View,
+  nk225Headline, nk225HeadlineInput, nk225ShareText,
+  type Nk225HeadlineInput, type Nk225Member, type Nk225View,
 } from '@/lib/nk225-page'
 import { getNk225Page } from '@/lib/server/nk225-page'
 import { layoutFlow } from '@/lib/nk225-page'
@@ -33,7 +34,54 @@ function columnSumsEqual(flow: ReturnType<typeof buildFlow>): void {
   for (const links of flow.links) assert.equal(links.reduce((sum, link) => sum + link.count, 0), flow.total)
 }
 
+// ① 今日の結論：見本 07c の計画 1-2 の表の全部の行（4 つの日と例・境目）。pos・neg・top5 は表の数、表に無い所は見本の EXAMPLES と同じ
+function headlineChecks(): void {
+  const day = (pct: number, up: number, down: number, flat: number, pos: number, neg: number, top5: number): Nk225HeadlineInput =>
+    ({ ready: true, pct, change: pct * 400, up, down, flat, pos, neg, top5 })
+  const rows: [string, Nk225HeadlineInput, number, string][] = [
+    ['12/24 上げの日', day(1.02, 167, 49, 9, 477, -49, 42), 6, '広く上がった日'],
+    ['12/25 下げの日', day(-0.94, 50, 162, 13, 60, -458, 35), 6, '広く下がった日'],
+    ['12/28 打ち消し合う日', day(0.06, 45, 170, 10, 396, -370, 0), 2, '上げと下げが打ち消し合った日'],
+    ['12/29 データ不足の日', { ...day(0, 0, 0, 0, 0, 0, 0), ready: false }, 1, '日経平均の値は準備中'],
+    ['例 横ばいで金額が偏る', day(0.2, 80, 135, 10, 200, -115, 0), 3, '指数の動きが小さかった日'],
+    ['境目 金額ちょうど 40%', day(0.24, 100, 115, 10, 300, -200, 0), 2, '上げと下げが打ち消し合った日'],
+    ['全部が変わらず', day(0, 0, 0, 225, 0, 0, 0), 3, '指数の動きが小さかった日'],
+    ['例 5・220（オーナーの例）', day(0.4, 5, 220, 0, 330, -160, 85), 4, '指数は上がったが、上げた銘柄は半分より少ない日'],
+    ['例 105・105（ちょうど半々）', day(-0.5, 105, 105, 15, 150, -360, 30), 7, '半分ほどの銘柄が下がった日'],
+    ['例 ウ', day(0.6, 120, 100, 5, 450, -200, 55), 5, '上位 5 銘柄が上げの半分以上を動かした日'],
+    ['境目 0.25% ちょうど', day(0.25, 150, 70, 5, 250, -145, 30), 6, '広く上がった日'],
+    ['境目 60% ちょうど', day(0.5, 129, 86, 10, 350, -140, 30), 6, '広く上がった日'],
+    ['境目 上位 5 が 50%', day(-0.8, 60, 160, 5, 120, -455, 50), 5, '上位 5 銘柄が下げの半分以上を動かした日'],
+  ]
+  for (const [label, input, order, text] of rows) {
+    const result = nk225Headline(input)
+    assert.equal(result.order, order, label)
+    assert.equal(result.text, text, label)
+  }
+  // 丸める前の値で比べる：0.2499% は横ばい、49.99% は 4、59.99% は 7
+  assert.equal(nk225Headline(day(0.2499, 150, 70, 5, 250, -145, 30)).order, 3)
+  assert.equal(nk225Headline(day(0.5, 4999, 5001, 0, 350, -140, 30)).order, 4)
+  assert.equal(nk225Headline(day(0.5, 5999, 4001, 0, 350, -140, 30)).order, 7)
+  assert.equal(nk225Headline(day(-0.3, 0, 0, 225, 0, 0, 0)).order, 7) // 寄与が全部 0 でも向きがある日は 4〜7 のどれか（上げ＋下げ 0 は半々）
+  assert.equal(nk225ShareText(50), '50.0%')
+  assert.equal(nk225ShareText(49.6), '49.6%')
+  assert.equal(nk225ShareText(77.4), '77%')
+  assert.equal(nk225ShareText(40), '40.0%')
+  // ページからの値：寄与を出せない銘柄は割合に入れない。前日比が無い日は「準備中」
+  const member = (ticker: string, points: number | null): Nk225Member =>
+    ({ ticker, name: ticker, group: 'g', digits: [1, 1, 1, 1, 1, 1], previousDigits: null, excluded: false, points, returnPct: null })
+  const members = [member('1', 3), member('2', 2), member('3', -1), member('4', 0), member('5', null), member('6', null)]
+  const input = nk225HeadlineInput({ breakdownReady: true, index: { close: 100, change: 4, changePct: 1.0 }, members })
+  assert.deepEqual([input.ready, input.up, input.down, input.flat, input.pos, input.neg, input.top5], [true, 2, 1, 1, 5, -1, 100])
+  assert.equal(nk225Headline(input).order, 5)
+  assert.equal(nk225HeadlineInput({ breakdownReady: true, index: null, members }).ready, false)
+  assert.equal(nk225HeadlineInput({ breakdownReady: true, index: { close: 100, change: Number.NaN, changePct: Number.NaN }, members }).ready, false)
+  assert.equal(nk225HeadlineInput({ breakdownReady: false, index: { close: 100, change: 4, changePct: 1 }, members }).ready, false)
+  assert.equal(nk225HeadlineInput({ breakdownReady: true, index: { close: 100, change: 4, changePct: 1 }, members: [member('5', null)] }).ready, false)
+}
+
 function pureChecks(): void {
+  headlineChecks()
   const list = [
     member('1', [1, 1, 1, 1, 1, 1]),
     member('2', [2, 1, 1, 1, 1, 1]),
@@ -196,6 +244,9 @@ async function dbChecks(): Promise<void> {
   assert.match(beforeHtml, /ほかに 1 銘柄は数えていません/)
   assert.match(beforeHtml, /桁が無い 2 銘柄は数えていません/)
   assert.match(beforeHtml, /日本経済新聞社/)
+  assert.match(beforeHtml, /日経平均の値は準備中/) // ① 取り込みの前は 1
+  assert.match(beforeHtml, /日A はステージ \d（[^）]+）が <b[^>]*>\d+<\/b> 銘柄で最も多い（223 のうち、前の日から/) // 日A の桁が無い 1 銘柄は入れない
+  assert.match(beforeHtml, /業種の表（全 \d+ 業種。今日の強さの順）/)
   assert.equal((await getNk225Page('2026-01-01', TODAY)).status, 'no_data')
   assert.equal((await getNk225Page(null, '2027-02-10')).status, 'no_data') // 30 日より前のステージは探さない（「ステージがまだありません」）
   assert.equal((await getNk225Page(null, '2027-01-24')).date, DAY) // 30 日以内なら見つかる
@@ -226,6 +277,9 @@ async function dbChecks(): Promise<void> {
   const afterHtml = renderToStaticMarkup(createElement(Nk225PageView, { page: after }))
   assert.match(afterHtml, /50,120\.00/)
   assert.match(afterHtml, /上げた銘柄 上位 5/)
+  const lead = nk225Headline(nk225HeadlineInput(after))
+  assert.ok(lead.order >= 2)
+  assert.ok(afterHtml.includes(lead.text)) // ① 取り込みの後は、ページの値から決めた見出し
   assert.doesNotMatch(afterHtml, /除数|株価換算係数/) // 係数・除数の値は出さない（「係数が古い」の注意だけ）
   assert.match(afterHtml, /寄与を出せない 2/)
   assert.match(afterHtml, /係数が古い見込み/)

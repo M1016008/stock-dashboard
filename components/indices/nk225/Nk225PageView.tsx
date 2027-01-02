@@ -1,15 +1,16 @@
 'use client'
-// 日経平均の詳しいページ（見本 07b、オーナー 1/3 04:0x の条件つき OK）。上から ② 誰が動かしたか・③ ステージのつながり・④ 多い 6 桁・⑥ 一覧。
-// ① 今日の結論と ⑤ 業種の図は、直した画像をオーナーが見た後に足す。長い説明は「？」の中。画面に残すのは暫定・数えていない銘柄・権利の短い文だけ。
+// 日経平均の詳しいページ（見本 07c、オーナー 1/3 の OK）。上から ① 今日の結論・② 誰が動かしたか・③ ステージのつながり・④ 多い 6 桁・⑤ 業種・⑥ 一覧。
+// 長い説明は「？」の中。画面に残すのは暫定・数えていない銘柄・データの状態・権利の短い文だけ。
 // 予想や売買のすすめは書かない。色は main の決まり（globals.css の変数）だけ。
 import { useMemo, useState, type ReactNode } from 'react'
 import { DataPopover } from '@/components/shared/DataPopover'
 import { StageCode } from '@/components/ui/StageCode'
 import { StageTag } from '@/components/ui/StageTag'
 import { Nk225Flow } from '@/components/indices/nk225/Nk225Flow'
+import { Nk225Sectors } from '@/components/indices/nk225/Nk225Sectors'
 import { STAGE_LABELS } from '@/lib/hex-stage'
 import {
-  NK225_VIEWS, buildMovers, filterLabel, matchesFilter, matchesPicks, togglePick, topCodes, topGroups, topPatterns,
+  NK225_RULE, NK225_VIEWS, buildMovers, nk225Headline, nk225HeadlineInput, nk225ShareText, stageOf, filterLabel, matchesFilter, matchesPicks, togglePick, topCodes, topGroups, topPatterns,
   type Nk225FilterIndex, type Nk225Member, type Nk225Page, type Nk225View,
 } from '@/lib/nk225-page'
 import { cn } from '@/lib/util/cn'
@@ -71,6 +72,67 @@ function Pending({ children }: { children: ReactNode }) {
 }
 
 // ─── ② 誰が動かしたか ───
+function Lead({ page }: { page: Nk225Page }) {
+  const v = nk225HeadlineInput(page)
+  const headline = nk225Headline(v)
+  const parts: ReactNode[] = []
+  if (!v.ready) {
+    // 取り込みの前（や前日比が無い日）は、ステージの数だけ：日A でいちばん多いステージと、前の日からの差
+    const counted = page.members.filter((member) => !member.excluded)
+    const now = [0, 0, 0, 0, 0, 0, 0], before = [0, 0, 0, 0, 0, 0, 0]
+    for (const member of counted) {
+      now[stageOf(member.digits[0]) ?? 0] += 1
+      if (member.previousDigits) before[stageOf(member.previousDigits[0]) ?? 0] += 1
+    }
+    let best = 1
+    for (let stage = 2; stage <= 6; stage += 1) if (now[stage] > now[best]) best = stage
+    const total = now.slice(1).reduce((a, b) => a + b, 0)
+    const diff = now[best] - before[best]
+    parts.push(<>日A はステージ {best}（{STAGE_LABELS[best]}）が <b className="tabular-nums">{now[best]}</b> 銘柄で最も多い（{total} のうち、前の日から {diff === 0 ? '±0' : `${diff > 0 ? '+' : '−'}${Math.abs(diff)}`}）</>)
+  } else {
+    const counted = v.up + v.down
+    const near = Math.abs(v.pct) < NK225_RULE.near
+    const upSide = near ? v.up >= v.down : v.pct > 0
+    parts.push(<>前日比 <b className={cn('tabular-nums', signClass(v.change))}>{yen(v.change, 2)}（{pct(v.pct)}）</b></>)
+    parts.push(<>上げ <b className="tabular-nums text-[var(--color-price-up)]">{v.up}</b>・下げ <b className="tabular-nums text-[var(--color-price-down)]">{v.down}</b>・変わらず {v.flat}（{v.up + v.down + v.flat} 銘柄）</>)
+    parts.push(<>{upSide ? '上げた' : '下げた'}銘柄 <b className="tabular-nums">{nk225ShareText(counted > 0 ? ((upSide ? v.up : v.down) / counted) * 100 : 50)}</b>（上げ＋下げ {counted} のうち）</>)
+    parts.push(near
+      ? <>上げの寄与 <b className="tabular-nums text-[var(--color-price-up)]">{yen(v.pos, 0)}</b> と下げの寄与 <b className="tabular-nums text-[var(--color-price-down)]">{yen(v.neg, 0)}</b></>
+      : <>上位 5 銘柄が{v.pct > 0 ? '上げ' : '下げ'}の寄与の <b className="tabular-nums">{nk225ShareText(v.top5)}</b></>)
+  }
+  return (
+    <section className={CARD} aria-label="今日の結論">
+      <Head n={1} title="今日の結論" help={<>
+        <p className="m-0"><b>見出しの決め方</b>（上から順に見て、最初に当てはまった 1 つ）</p>
+        <ol className="m-0 list-decimal pl-5">
+          <li>取り込みの前・前日比が無い日 →「日経平均の値は準備中」</li>
+          <li>前日比の率の大きさが {NK225_RULE.near}% 未満（横ばい）は金額で分ける：小さい側の寄与が上げ＋下げの寄与の {NK225_RULE.offset}% 以上 →「上げと下げが打ち消し合った日」、ほか →「指数の動きが小さかった日」</li>
+          <li>上げの日（下げの日も同じ境目）：上げた銘柄が {NK225_RULE.minority}% 未満 → 上位 5 銘柄が {NK225_RULE.top5}% 以上 → 上げた銘柄が {NK225_RULE.broad}% 以上 → それ以外（「半分ほどの銘柄が…」）</li>
+        </ol>
+        <p className="m-0">銘柄の割合は「上げ＋下げ」の銘柄数で割る（変わらずと、寄与を出せない銘柄は入れない）。金額は上げ＋下げの寄与の大きさの和で割る。上位 5 銘柄の割合は、その向きの寄与の合計で割る。比べるのは丸める前の値。前日比は日経平均の終値の前日比。</p>
+      </>} />
+      <p className="m-0 text-[19px] font-bold leading-[1.4] text-[var(--color-text-primary)] sm:text-[24px]">{headline.text}</p>
+      <p className="m-0 mt-1 text-[12.5px] leading-[1.8] text-[var(--color-text-secondary)]">
+        {parts.map((part, index) => <span key={index}>{index > 0 && <span aria-hidden className="mx-1.5 text-[var(--color-text-tertiary)]">｜</span>}{part}</span>)}
+      </p>
+    </section>
+  )
+}
+
+function Sectors({ page }: { page: Nk225Page }) {
+  return (
+    <section className={CARD} aria-label="構成銘柄の業種">
+      <Head n={5} title="構成銘柄の業種" help={<>
+        <p className="m-0">強さ ＝ 日A がステージ 1 の銘柄の割合 − ステージ 4 の割合（pt）。縦は今日、横はその日までの 1 年の平均。</p>
+        <p className="m-0">四隅の名前は、横と縦の正負で決まる。ちょうど 0 の点（横か縦が 0）はどの名前にも入れない。</p>
+        <p className="m-0">初めは 5 銘柄以上の業種だけ。「全部出す」で残りも薄い点で出す。点か表の行を押すと、その業種の 1 か月前（20 営業日前）の点から今日の点へ矢印を引く。</p>
+        <p className="m-0">今の構成銘柄・今の業種（60 分類）で計算している。1〜2 銘柄の業種は強さが −100・−50・0・+50・+100 に寄る。</p>
+      </>} />
+      <Nk225Sectors sectors={page.sectors} days={page.sectorDays} />
+    </section>
+  )
+}
+
 function Movers({ page }: { page: Nk225Page }) {
   const movers = page.breakdownReady ? buildMovers(page.members) : null
   const lagging = page.sources.breakdownAsOf && page.date && page.sources.breakdownAsOf < page.date ? page.sources.breakdownAsOf : null
@@ -321,9 +383,11 @@ export function Nk225PageView({ page }: { page: Nk225Page }) {
       </header>
       {page.status === 'no_data' ? <Pending>この日のステージがまだありません。</Pending> : (
         <>
+          <Lead page={page} />
           <Movers page={page} />
           <StageFlow page={page} view={view} setView={setView} filter={filter} setFilter={setFilter} picks={picks} setPicks={setPicks} />
           <TopCodes page={page} />
+          <Sectors page={page} />
           <List page={page} lit={lit} active={filter !== 0 || picks.size > 0} />
         </>
       )}

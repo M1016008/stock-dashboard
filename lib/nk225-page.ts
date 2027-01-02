@@ -279,3 +279,55 @@ export function layoutFlow(flow: Flow, size: { width: number; height: number; ba
   const height = Math.max(0, ...boxes.flat().map((box) => box.y + box.head + box.body))
   return { boxes, bands, barWidth: size.barWidth, height }
 }
+
+// ─── ① 今日の結論（見本 07c の 1 章、オーナー 1/3 朝の OK）。上から順に見て、最初に当てはまった 1 つ。比べるのは丸める前の値 ───
+export const NK225_RULE = { near: 0.25, minority: 50, broad: 60, top5: 50, offset: 40 } as const
+/** 見出しに入れる値。pct は公式の終値の前日比（%）。up・down・flat は寄与を出せた銘柄の数（出せない銘柄は入れない）。
+ *  pos・neg は上げ・下げの寄与の合計（円、neg は負）。top5 は上位 5 銘柄がその向きの寄与の合計に占める %。 */
+export interface Nk225HeadlineInput { ready: boolean; pct: number; change: number; up: number; down: number; flat: number; pos: number; neg: number; top5: number }
+export interface Nk225Headline { order: 1 | 2 | 3 | 4 | 5 | 6 | 7; side: 'up' | 'down' | null; text: string }
+
+/** 横ばいの日の金額：小さい側の寄与 ÷ 上げ＋下げの寄与の大きさの和（%）。寄与が無ければ null */
+export const minorMoneyShare = (v: Pick<Nk225HeadlineInput, 'pos' | 'neg'>) => {
+  const gross = v.pos - v.neg
+  return gross > 0 ? (Math.min(v.pos, -v.neg) / gross) * 100 : null
+}
+
+export function nk225Headline(v: Nk225HeadlineInput): Nk225Headline {
+  if (!v.ready) return { order: 1, side: null, text: '日経平均の値は準備中' }
+  if (Math.abs(v.pct) < NK225_RULE.near) { // 横ばいの日は金額で分ける（銘柄の数の偏りは下の小さな字で出す）
+    const minor = minorMoneyShare(v)
+    return minor != null && minor >= NK225_RULE.offset
+      ? { order: 2, side: null, text: '上げと下げが打ち消し合った日' }
+      : { order: 3, side: null, text: '指数の動きが小さかった日' }
+  }
+  const upDay = v.pct > 0
+  const counted = v.up + v.down // 変わらずは入れない
+  const sideShare = counted > 0 ? ((upDay ? v.up : v.down) / counted) * 100 : 50
+  const w = upDay ? '上' : '下'
+  const side = upDay ? 'up' : 'down'
+  if (sideShare < NK225_RULE.minority) return { order: 4, side, text: `指数は${w}がったが、${w}げた銘柄は半分より少ない日` }
+  if (v.top5 >= NK225_RULE.top5) return { order: 5, side, text: `上位 5 銘柄が${w}げの半分以上を動かした日` }
+  if (sideShare >= NK225_RULE.broad) return { order: 6, side, text: `広く${w}がった日` }
+  return { order: 7, side, text: `半分ほどの銘柄が${w}がった日` }
+}
+
+/** 1 日ぶんのページから見出しの値を作る（日を渡して getNk225Page で読めば、どの日でも同じ形で数えられる）。
+ *  寄与が無い・公式の終値の前日比が無い日は ready=false（「準備中」） */
+export function nk225HeadlineInput(page: Pick<Nk225Page, 'breakdownReady' | 'index' | 'members'>): Nk225HeadlineInput {
+  const movers = page.breakdownReady ? buildMovers(page.members) : null
+  const pct = page.index?.changePct
+  if (!movers || pct == null || !Number.isFinite(pct) || !Number.isFinite(page.index!.change)) {
+    return { ready: false, pct: 0, change: 0, up: 0, down: 0, flat: 0, pos: 0, neg: 0, top5: 0 }
+  }
+  const sideOf = pct > 0 ? movers.upSide : movers.downSide
+  const top = sideOf.top.reduce((total, item) => total + item.points, 0)
+  return {
+    ready: true, pct, change: page.index!.change, up: movers.up, down: movers.down, flat: movers.flat,
+    pos: movers.upSide.sum, neg: movers.downSide.sum, top5: sideOf.sum !== 0 ? (top / sideOf.sum) * 100 : 0,
+  }
+}
+
+/** 割合の字：整数。境目（40・50・60）の ±0.5 未満だけ小数 1 桁（50.0% と 49.6% を見分ける） */
+export const nk225ShareText = (value: number) =>
+  `${[NK225_RULE.minority, NK225_RULE.broad, NK225_RULE.offset].some((edge) => Math.abs(value - edge) < 0.5) ? value.toFixed(1) : String(Math.round(value))}%`

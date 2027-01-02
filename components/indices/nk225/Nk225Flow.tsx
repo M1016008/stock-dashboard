@@ -16,7 +16,7 @@ const stageInk = (slot: number) => (slot === 6 ? 'var(--color-text-secondary)' :
 const BAND_ALPHA = [0.42, 0.7, 0.7, 0.42, 0.8, 0.62, 0.8] // 見本 07c 3-1（1〜6、データなし）
 const slotName = (slot: number) => (slot === 6 ? 'データなし' : `${slot + 1} ${STAGE_LABELS[slot + 1]}`)
 
-function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
+export function useWidth<T extends HTMLElement>(): [React.RefObject<T | null>, number] {
   const ref = useRef<T | null>(null)
   const [width, setWidth] = useState(0)
   useEffect(() => {
