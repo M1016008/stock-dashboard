@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
 import {
   deriveHistoricalScanEvents,
   getTriggerHistoricalScan,
@@ -16,6 +18,15 @@ import type {
 
 export const RESEARCH_LONG_SCAN_VERSION = 2
 export const DEFAULT_RESEARCH_CHUNK_SESSIONS = 180
+
+/** The frozen scan conditions, from a reference dataset manifest whose bytes must match the pinned sha256. */
+export async function pinnedResearchSourceRequest(file: string, sha256: string): Promise<TriggerHistoricalScanRequest> {
+  const content = await readFile(file)
+  if (createHash('sha256').update(content).digest('hex') !== sha256) throw new Error('research_source_manifest_changed')
+  const request = JSON.parse(content.toString('utf8'))?.sourceFilters?.sourceTriggerConfig
+  if (!request || typeof request !== 'object') throw new Error('research_source_manifest_invalid')
+  return request as TriggerHistoricalScanRequest
+}
 
 type Scan = typeof getTriggerHistoricalScan
 

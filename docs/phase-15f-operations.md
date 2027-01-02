@@ -40,7 +40,7 @@ records `NO_NEW_MATURE_DATA` and does **not** start historical jobs.
 
 If the mature event date advances, the scheduler uses the existing
 `run-trigger-research-long-scan.ts` twice (Monthly 20/25 NEAR and BELOW_ZONE,
-with each cohort's baseline source job), then existing
+with each cohort's conditions read from its baseline manifest, pinned by sha256), then existing
 `run-trigger-15d-dataset.ts` (Outcome, Path, ML Dataset) with the original
 selector and split boundaries. The normal Period Scan UI limits remain intact.
 Before frozen append it compares both complete dataset manifests to their

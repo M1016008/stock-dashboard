@@ -3,15 +3,14 @@ import { createWriteStream } from 'node:fs'
 import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import path from 'node:path'
-import { execAll, execGet, execRun } from '@/lib/db/client'
+import { execAll, execRun } from '@/lib/db/client'
 import { TRIGGER_ENGINE_VERSION } from '@/lib/trigger-discovery-engine'
 import {
   historicalScanResultPaths,
   historicalScanResultSignature,
   historicalScanSourceFingerprint,
 } from '@/lib/server/trigger-discovery-historical-scan-jobs'
-import { runResearchLongScan, RESEARCH_LONG_SCAN_VERSION } from '@/lib/server/trigger-research-long-scan'
-import type { TriggerHistoricalScanRequest } from '@/lib/trigger-discovery-historical-scan-contract'
+import { pinnedResearchSourceRequest, runResearchLongScan, RESEARCH_LONG_SCAN_VERSION } from '@/lib/server/trigger-research-long-scan'
 
 function option(name: string, fallback?: string): string {
   const index = process.argv.indexOf(name)
@@ -25,20 +24,17 @@ function option(name: string, fallback?: string): string {
 }
 
 async function main() {
-  const sourceId = option('--source-job-id')
+  const sourceManifest = option('--source-manifest')
+  const sourceManifestSha256 = option('--source-manifest-sha256')
   const startDate = option('--start-date')
   const endDate = option('--end-date')
   const chunkSessions = Number(option('--chunk-sessions', '180'))
   const enableBelowZone = process.argv.includes('--enable-below-zone')
-  if (!/^[0-9a-f-]{36}$/i.test(sourceId)
-    || !/^\d{4}-\d{2}-\d{2}$/.test(startDate)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate)
     || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) {
-    throw new Error('invalid_research_source_or_dates')
+    throw new Error('invalid_research_dates')
   }
-  const source = await execGet<{ request_json: string }>(
-    'SELECT request_json FROM historical_trigger_scan_jobs WHERE id=?', [sourceId])
-  if (!source) throw new Error('research_source_job_not_found')
-  const sourceRequest = JSON.parse(source.request_json) as TriggerHistoricalScanRequest
+  const sourceRequest = await pinnedResearchSourceRequest(sourceManifest, sourceManifestSha256)
   const request = { ...sourceRequest, startDate, endDate,
     ...(enableBelowZone ? { belowZoneToleranceEnabled: true, maxBelowZonePct: 3 } : {}) }
   delete request.eventOffset

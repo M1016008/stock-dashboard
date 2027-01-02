@@ -100,6 +100,7 @@
     "test:trigger-lifecycle-real": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-trigger-lifecycle-real-integration.ts",
     "test:trigger-daily-evaluations": "tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-trigger-daily-evaluations.ts",
     "trigger:daily-evaluate": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/run-trigger-daily-evaluations.ts",
+    "test:trigger-ml-baseline-pin": "PYTHONDONTWRITEBYTECODE=1 python3 scripts/test_trigger_ml_phase15f_baseline_pin.py && tsx scripts/run-isolated-runtime.ts test -- tsx scripts/test-trigger-research-long-scan.ts",
     "trigger:ml-monitor-status": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/run-trigger-ml-monitor.ts status",
     "trigger:ml-monitor-weekly": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/run-trigger-ml-monitor.ts weekly",
     "trigger:ml-monitor-monthly": "USE_LOCAL_DB=1 tsx --env-file=.env.local scripts/run-trigger-ml-monitor.ts monthly",

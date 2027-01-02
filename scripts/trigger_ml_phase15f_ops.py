@@ -240,8 +240,10 @@ class ExistingPipeline:
 
     def scan(self, key: str, baseline: dict, end: str, below: bool):
         config = baseline["sourceFilters"]["sourceTriggerConfig"]
+        source, sha256 = (BELOW_BASELINE, prospective.BELOW_BASELINE_SHA256) if below else \
+            (NEAR_BASELINE, prospective.NEAR_BASELINE_SHA256)
         args = ["./node_modules/.bin/tsx", "scripts/run-trigger-research-long-scan.ts",
-                "--source-job-id", baseline["sourceHistoricalScanJobId"],
+                "--source-manifest", str(source), "--source-manifest-sha256", sha256,
                 "--start-date", config["startDate"], "--end-date", end]
         if below:
             args.append("--enable-below-zone")
