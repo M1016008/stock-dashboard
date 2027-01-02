@@ -39,6 +39,28 @@ const emptyDay = (date: string, status: ScreenerProbabilityDay['status']): Loade
   byTicker: new Map(),
 })
 
+// 20 営業日が過ぎた日 = 一番新しい株価の日から数えて 21 番目に新しい日（/api/screener の pd.d20 と同じ決め方）以前。
+// 使える行の決まりは ML_PROBABILITY_ACCURACY_SELECT（r.status = 'complete' AND d.late_record = 0）と同じ。
+// 日を数えるだけなので、行を全部読まずに EXISTS で 1 行見つけたら止める（同じになることは試験で確かめる）。
+// 「今日」③（lib/server/today-ml.ts）も同じ数を出す
+export async function countResolvedDays(): Promise<number> {
+  const rows = await execAll<{ n: number }>(
+    `SELECT COUNT(*) AS n FROM ml_probability_runs r
+     WHERE r.model_family = ? AND r.horizon_days = 20 AND r.status = 'complete'
+       AND EXISTS (
+         SELECT 1 FROM ml_probability_daily d
+         WHERE d.as_of_date = r.as_of_date AND d.model_family = r.model_family AND d.horizon_days = r.horizon_days
+           AND d.late_record = 0
+       )
+       AND r.as_of_date <= (
+         SELECT CASE WHEN COUNT(*) = 21 THEN MIN(date) END
+         FROM (SELECT DISTINCT date FROM ohlcv_daily ORDER BY date DESC LIMIT 21)
+       )`,
+    [CLASSIC],
+  )
+  return Number(rows[0]?.n ?? 0)
+}
+
 // tickers を渡すと、その銘柄の確率だけ読む（統合スクリーナーの出す行だけ。日の状態・モデル・解決した日の数は同じ）
 export async function loadScreenerProbabilities(date: string, tickers?: string[]): Promise<Loaded> {
   const tables = await execAll<{ name: string }>(
@@ -58,23 +80,7 @@ export async function loadScreenerProbabilities(date: string, tickers?: string[]
       `SELECT ticker, horizon_days, up_prob_pm, down_prob_pm FROM ml_probability_daily WHERE as_of_date = ? AND model_family = ?${tickers ? ` AND ticker IN (${tickers.map(() => '?').join(',')})` : ''}`,
       [date, CLASSIC, ...(tickers ?? [])],
     ),
-    // 20 営業日が過ぎた日 = 一番新しい株価の日から数えて 21 番目に新しい日（/api/screener の pd.d20 と同じ決め方）以前。
-    // 使える行の決まりは ML_PROBABILITY_ACCURACY_SELECT（r.status = 'complete' AND d.late_record = 0）と同じ。
-    // 日を数えるだけなので、行を全部読まずに EXISTS で 1 行見つけたら止める（同じになることは試験で確かめる）
-    execAll<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM ml_probability_runs r
-       WHERE r.model_family = ? AND r.horizon_days = 20 AND r.status = 'complete'
-         AND EXISTS (
-           SELECT 1 FROM ml_probability_daily d
-           WHERE d.as_of_date = r.as_of_date AND d.model_family = r.model_family AND d.horizon_days = r.horizon_days
-             AND d.late_record = 0
-         )
-         AND r.as_of_date <= (
-           SELECT CASE WHEN COUNT(*) = 21 THEN MIN(date) END
-           FROM (SELECT DISTINCT date FROM ohlcv_daily ORDER BY date DESC LIMIT 21)
-         )`,
-      [CLASSIC],
-    ),
+    countResolvedDays(),
   ])
 
   const written = runs.filter((run) => run.status !== 'no_model' && Number(run.written_rows) > 0)
@@ -101,7 +107,7 @@ export async function loadScreenerProbabilities(date: string, tickers?: string[]
         // 学習日は日本の日付（UTC の日付では、日本時間 0:00〜8:59 に学習したモデルが 1 日前に出る）
         trainedAt: epochDateInTokyo(run.trained_at),
       })),
-      resolvedDays: Number(resolved[0]?.n ?? 0),
+      resolvedDays: resolved,
     },
     byTicker,
   }

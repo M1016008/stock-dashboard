@@ -3,6 +3,7 @@
 import { shortDate, todayStatusItem, type TodayStatusItem, type TodayStatusMarket } from '@/lib/today-status'
 import type { TodayStageChanges } from '@/lib/today-stage-changes'
 import type { TodayConditionsBandInput } from '@/lib/today-conditions'
+import type { TodayMlBandInput } from '@/lib/today-ml'
 
 export const MINUS = '−'
 
@@ -30,14 +31,14 @@ export function boxStatusText(item: TodayStatusItem): string {
 export type TodayLoad = { changes: TodayStageChanges | null; failed: boolean; failedReason?: string }
 
 // ML・日経は中身ができるまで「— 準備中」だけ（オーナー 12/30：開発の言葉は出さない。米国株は見本 us の字）。
-// 日本株の条件は ② の読み出し（conditions）を渡せば本当の値（オーナー 1/1）。渡さなければ「— 準備中」のまま
+// 日本株の条件は ② の読み出し（conditions）、ML は ③ の読み出し（ml）を渡せば本当の値（オーナー 1/1）。渡さなければ「— 準備中」のまま
 const NONE_REASONS = {
   JP: { conditions: '準備中', ml: '準備中', nikkei: '準備中' },
   US: { conditions: '毎日の当てはめが無い', ml: '米国株は無し' },
 } as const
 
 /** 更新の帯（P5）の項目。株価・6 ステージは ① の読み出しの日、日経平均は日本株だけ */
-export function todayStatusItems(market: TodayStatusMarket, load: TodayLoad, now: Date, conditions: TodayConditionsBandInput | null = null): TodayStatusItem[] {
+export function todayStatusItems(market: TodayStatusMarket, load: TodayLoad, now: Date, conditions: TodayConditionsBandInput | null = null, ml: TodayMlBandInput | null = null): TodayStatusItem[] {
   const { changes, failed } = load
   const unread = load.failedReason ?? (market === 'US' ? '分析用の DB が読めない' : '読めなかった')
   const reasons = NONE_REASONS[market]
@@ -49,7 +50,7 @@ export function todayStatusItems(market: TodayStatusMarket, load: TodayLoad, now
     todayStatusItem(market, { key: 'price', valueDate: changes?.priceDate ?? null, finishedAt: null, noneReason: failed ? unread : '株価がまだ無い', counts: jpCounts(changes?.priceCount, changes?.previousPriceCount) }, now),
     todayStatusItem(market, { key: 'stage', valueDate: changes?.date ?? null, finishedAt: changes?.computedAt ?? null, noneReason: failed ? unread : '6 ステージがまだ無い', counts: jpCounts(changes?.universeCount, changes?.previousUniverseCount) }, now),
     todayStatusItem(market, market === 'JP' && conditions ? { key: 'conditions', ...conditions } : { key: 'conditions', valueDate: null, finishedAt: null, noneReason: reasons.conditions }, now),
-    todayStatusItem(market, { key: 'ml', valueDate: null, finishedAt: null, noneReason: reasons.ml }, now),
+    todayStatusItem(market, market === 'JP' && ml ? { key: 'ml', ...ml } : { key: 'ml', valueDate: null, finishedAt: null, noneReason: reasons.ml }, now),
   ]
   if ('nikkei' in reasons) items.push(todayStatusItem(market, { key: 'nikkei', valueDate: null, finishedAt: null, noneReason: reasons.nikkei }, now))
   return items
