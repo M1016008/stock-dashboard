@@ -15,13 +15,54 @@ export function isNeutralSpread(spread: number | null): boolean {
   return spread == null || formatPoint(spread) === '0.0pt'
 }
 
-/** 色の表の地と字。赤・青はステージ 1・4 のチップの色（globals.css の --color-stage-1-bg・--color-stage-4-bg）を薄めて使う */
+/**
+ * 一番濃くなる差（pt）。日によって変えない固定の目盛り（日をまたいで色を比べられるように）。
+ * 1 年分の業種の広がりは開発用の DB に無く測れないので、④ 1/2 の決まりどおり ±60pt で一番濃く
+ */
+export const SECTOR_FULL_POINTS = 60
+
+type Rgb = readonly [number, number, number]
+const UP_RGB: Rgb = [194, 74, 66]
+const DOWN_RGB: Rgb = [47, 109, 176]
+const WHITE: Rgb = [255, 255, 255]
+const TEXT_PRIMARY: Rgb = [28, 36, 48] // --color-text-primary #1c2430
+const BLACK: Rgb = [0, 0, 0]
+
+function luminance([r, g, b]: Rgb): number {
+  const lin = (c: number) => {
+    const s = c / 255
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+}
+
+/** WCAG のコントラスト比 */
+export function contrastRatio(a: Rgb, b: Rgb): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+/** 地の色（白の上に重ねた不透明の色）。赤・青はステージ 1・4 のチップの色（globals.css の --color-stage-1-bg・--color-stage-4-bg） */
+export function sectorCellRgb(spread: number): Rgb {
+  const points = Math.min(Math.abs(spread * 100), SECTOR_FULL_POINTS)
+  const alpha = 0.12 + 0.88 * (points / SECTOR_FULL_POINTS)
+  const base = spread > 0 ? UP_RGB : DOWN_RGB
+  return base.map((c, i) => Math.round(WHITE[i] * (1 - alpha) + c * alpha)) as unknown as Rgb
+}
+
+/** 字の色は 4.5:1 以上になるもの。いつもの字の色 → 白 → 黒 の順に選ぶ（中ほどの濃さでは白もいつもの字も 4.5 に届かない） */
+export function sectorTextRgb(background: Rgb): Rgb {
+  for (const text of [TEXT_PRIMARY, WHITE]) if (contrastRatio(text, background) >= 4.5) return text
+  return BLACK
+}
+
+const css = ([r, g, b]: Rgb) => `rgb(${r},${g},${b})`
+
+/** 色の表の地と字 */
 export function sectorCellStyle(spread: number | null): { background: string; color: string } {
   if (isNeutralSpread(spread)) return { background: 'var(--color-surface-subtle)', color: 'var(--color-text-secondary)' }
-  const points = Math.abs(spread! * 100)
-  const alpha = Math.min(0.9, 0.12 + points / 20)
-  const rgb = spread! > 0 ? '194,74,66' : '47,109,176'
-  return { background: `rgba(${rgb},${alpha.toFixed(2)})`, color: alpha >= 0.6 ? '#fff' : 'var(--color-text-primary)' }
+  const background = sectorCellRgb(spread!)
+  return { background: css(background), color: css(sectorTextRgb(background)) }
 }
 
 function spreadClass(spread: number | null): string {
