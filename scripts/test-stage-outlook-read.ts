@@ -200,7 +200,10 @@ function sourceChecks(): void {
   assert.match(dist, /\{!shortage && <Spread /)
   assert.match(dist, /\{!shortage && row\.code\.p50 != null && <line/)
   assert.match(dist, /colSpan=\{3\}[^>]*>データ不足</)
-  assert.match(dist, /変わらず <span className="num">\{count\(nFlat\)\}<\/span> 件を含む/)
+  assert.match(dist, /変わらず <Nowrap>\{count\(nFlat\)\} 件<\/Nowrap>を含む/)
+  // 件数・銘柄は途中で折れない。表は入る幅のときだけ図の横（入らなければ下）
+  assert.match(dist, /<Nowrap>\{count\(row\.all\.nTickers\)\} 銘柄<\/Nowrap>/)
+  assert.match(dist, /const sideBySide = outer >= SIDE_BY_SIDE_MIN/)
   assert.match(dist, /<text x=\{zeroX - 3\}[^>]*textAnchor="end"[^>]*>0%<\/text>/, '「0%」は 0 の線の左')
   assert.doesNotMatch(dist + section, /買い|売り|サイン|作り物/)
   // 山とばらつきの帯は同じ横の目盛り（狭い幅の 2% きざみでもずれない）

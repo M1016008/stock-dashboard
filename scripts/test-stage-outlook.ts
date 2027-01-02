@@ -96,6 +96,10 @@ function pureV2Checks(): void {
   const far = [{ close: 100, volume: 10_000_000 }, ...Array.from({ length: 20 }, () => ({ close: 100, volume: null }))]
   const farOk = stageOutlookTurnoverEligible(far)
   assert.deepEqual([farOk[0], farOk[19], farOk[20]], [true, true, false])
+  // 大きな売買代金の後に、ちょうど 1 億円の 20 行が続く（足して引く形だと誤差で 1 億円を割りうる）。20 行が全部 1 億円の日から入る
+  const exact = [...Array.from({ length: 30 }, (_, k) => ({ close: 1234.567 + k * 0.001, volume: 98_765_432_1 })), ...Array.from({ length: 25 }, () => ({ close: 0.1, volume: 1_000_000_000 }))]
+  const exactOk = stageOutlookTurnoverEligible(exact)
+  assert.deepEqual([exactOk[49], exactOk[50], exactOk[54]], [true, true, true])
   // 2 行目までの平均: (1.5 億 + 0.4 億) / 2 = 0.95 億 → 外れる、3 行目 (1.5+0.4+1.3)/3 ≒ 1.07 億 → 入る
   assert.deepEqual(stageOutlookTurnoverEligible([{ close: 100, volume: 1_500_000 }, { close: 100, volume: 400_000 }, { close: 100, volume: 1_300_000 }]), [true, false, true])
   assert.equal(stageOutlookTurnoverEligible(flat.map((day) => ({ ...day, volume: 999_999 }))).some(Boolean), false)
@@ -106,6 +110,8 @@ function pureV2Checks(): void {
 
   // 区間の端。0% ちょうどは bin 0、1% ちょうどは bin 1（割り算の誤差で 0.99999 でも 1）、−30% ちょうどは bin −30
   assert.deepEqual([-30.0001, -30, -0.5, 0, (101 / 100 - 1) * 100, 1, 29.99, 30, 250].map(stageOutlookReturnBin), [-31, -30, -1, 0, 1, 1, 29, 30, 30])
+  // 両端ちょうどが割り算の誤差で少しずれても、同じ区間（+30% は「+30% 以上」、−30% は −30 の区間）
+  assert.deepEqual([30 - 1e-12, -30 - 4e-15, (130 / 100 - 1) * 100, (70 / 100 - 1) * 100, (99 / 100 - 1) * 100].map(stageOutlookReturnBin), [30, -30, 30, -30, -1])
   // 分位は線形補間
   assert.equal(stageOutlookQuantile([1, 2, 3, 4], 0.5), 2.5)
   assert.ok(Math.abs(stageOutlookQuantile([1, 2, 3, 4], 0.1)! - 1.3) < 1e-12)

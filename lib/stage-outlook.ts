@@ -46,7 +46,7 @@ export const STAGE_OUTLOOK_QUANTILES = [0.1, 0.25, 0.5, 0.75, 0.9] as const
  * （ちょうどは入る）。サイトのステージの移り変わり（lib/queries/stage-transition-scanner.ts の avg_turnover）と同じ形で、
  * 20 行に足りない日はある行だけで平均し、出来高の無い行は平均に入れない（SQL の AVG と同じ）。平均できる行が無い日は外す。ohlcv_daily の終値と出来高は分割の調整を同じ向きにかけている（lib/jquants.ts の AdjC・AdjVo、
  * scripts/batch-ohlcv.ts の後からの調整は終値×係数・出来高÷係数）ので、掛けた値は調整前の売買代金と同じになる。
- * 売買代金の定義は②の確かめで替わりうる。替えるときはここだけを直し、definition の版を上げる。
+ * 定義を替えるときはここだけを直し、definition の版を上げる。毎日 20 行を足し直す（足して引く形の誤差をためない）。
  */
 export function stageOutlookTurnoverEligible(days: readonly Pick<StageOutlookDay, 'close' | 'volume'>[]): boolean[] {
   const value = (k: number) => {
@@ -54,26 +54,27 @@ export function stageOutlookTurnoverEligible(days: readonly Pick<StageOutlookDay
     const traded = volume == null ? Number.NaN : days[k].close * volume
     return Number.isFinite(traded) ? traded : null
   }
-  const eligible = new Array<boolean>(days.length).fill(false)
-  let sum = 0
-  let count = 0
-  for (let i = 0; i < days.length; i += 1) {
-    const added = value(i)
-    if (added != null) { sum += added; count += 1 }
-    if (i >= STAGE_OUTLOOK_TURNOVER_WINDOW) {
-      const dropped = value(i - STAGE_OUTLOOK_TURNOVER_WINDOW)
-      if (dropped != null) { sum -= dropped; count -= 1 }
+  const traded = days.map((_, k) => value(k))
+  return traded.map((_, i) => {
+    let sum = 0
+    let count = 0
+    for (let k = Math.max(0, i - STAGE_OUTLOOK_TURNOVER_WINDOW + 1); k <= i; k += 1) {
+      const item = traded[k]
+      if (item != null) { sum += item; count += 1 }
     }
-    eligible[i] = count > 0 && sum / count >= STAGE_OUTLOOK_TURNOVER_MIN_YEN
-  }
-  return eligible
+    return count > 0 && sum / count >= STAGE_OUTLOOK_TURNOVER_MIN_YEN
+  })
 }
 
-/** 騰落率（%）の区間。割り算の小さな誤差で 1% ちょうどが 0.99999 になるのを避けるため、1e-9 だけ足してから切り下げる */
+/**
+ * 騰落率（%）の区間。割り算の小さな誤差で 1% ちょうどが 0.99999… になるのを避けるため、先に 1e-9 だけ足してから
+ * 3 つ（−30% 未満・1% きざみ・+30% 以上）に分ける（両端ちょうども同じ扱い）
+ */
 export function stageOutlookReturnBin(returnPct: number): number {
-  if (returnPct < -30) return STAGE_OUTLOOK_RETURN_BIN_MIN
-  if (returnPct >= 30) return STAGE_OUTLOOK_RETURN_BIN_MAX
-  return Math.max(-30, Math.min(29, Math.floor(returnPct + 1e-9)))
+  const value = returnPct + 1e-9
+  if (value < -30) return STAGE_OUTLOOK_RETURN_BIN_MIN
+  if (value >= 30) return STAGE_OUTLOOK_RETURN_BIN_MAX
+  return Math.floor(value)
 }
 
 /** 並べた値の分位（線形補間。研究の quantile・numpy の既定と同じ） */

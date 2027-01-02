@@ -16,6 +16,9 @@ const BAR = { up: '#d9898a', down: '#7fa7d6' } as const
 const CODE_LINE = '#a31515'
 const ALL_LINE = '#334155'
 const count = (value: number) => value.toLocaleString('ja-JP')
+/** 数の表の幅。全体がこの幅＋図の最小の幅より狭いときは、表を図の下に置く（md〜1,280 の画面は下） */
+const STATS_WIDTH = 540
+const SIDE_BY_SIDE_MIN = 1240
 
 export function StageOutlookDistribution({
   horizon,
@@ -55,30 +58,33 @@ export function StageOutlookDistribution({
 function Ready({ horizon, row, nFlat }: { horizon: number; row: StageOutlookDistributionRow; nFlat: number }) {
   const shortage = stageOutlookDistributionShortage(row.code)
   const box = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
+  const [outer, setOuter] = useState(0)
   useEffect(() => {
     const element = box.current
     if (!element) return
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)))
+    const observer = new ResizeObserver(([entry]) => setOuter(Math.floor(entry.contentRect.width)))
     observer.observe(element)
     return () => observer.disconnect()
   }, [])
+  // 図と表を横に並べるのは、表（STATS_WIDTH）が入る幅のときだけ。並べないときは図が全部の幅
+  const sideBySide = outer >= SIDE_BY_SIDE_MIN
+  const width = sideBySide ? outer - STATS_WIDTH - 18 : outer
   const narrow = width > 0 && width < 480
   return (
     <>
       <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[11.5px] text-[var(--color-text-secondary)]">
         <span>
           <Swatch color={BAR.up} /><Swatch color={BAR.down} className="-ml-[3px]" />
-          このコードの場面（<span className="num">{count(row.code.n)}</span> 件・<span className="num">{count(row.code.nTickers)}</span> 銘柄
-          {nFlat > 0 && <>、変わらず <span className="num">{count(nFlat)}</span> 件を含む</>}）
+          このコードの場面（<Nowrap>{count(row.code.n)} 件</Nowrap>・<Nowrap>{count(row.code.nTickers)} 銘柄</Nowrap>
+          {nFlat > 0 && <>、変わらず <Nowrap>{count(nFlat)} 件</Nowrap>を含む</>}）
         </span>
-        <span><Line color={ALL_LINE} />全部の場面（同じ定義・同じ期間、<span className="num">{count(row.all.n)}</span> 件・<span className="num">{count(row.all.nTickers)}</span> 銘柄）</span>
+        <span><Line color={ALL_LINE} />全部の場面（同じ定義・同じ期間、<Nowrap>{count(row.all.n)} 件</Nowrap>・<Nowrap>{count(row.all.nTickers)} 銘柄</Nowrap>）</span>
         {!shortage && <span><Line color={CODE_LINE} />真ん中の値（このコード）</span>}
         <span><Line color={ALL_LINE} dashed />真ん中の値（全部）</span>
       </div>
       {shortage && <p className="m-0 text-[11.5px] font-bold text-[#92400e]">データ不足：{shortage}。このコードの棒を薄くし、真ん中の値とばらつきは出しません。</p>}
-      <div className="flex flex-col gap-3 md:flex-row md:items-start md:gap-[18px]">
-        <div ref={box} className="min-w-0 md:basis-[60%] md:flex-none">
+      <div ref={box} className={`flex gap-3 ${sideBySide ? 'flex-row items-start gap-[18px]' : 'flex-col'}`} data-stage-outlook-layout={sideBySide ? 'side' : 'stack'}>
+        <div className="min-w-0 flex-none" style={{ width: width || undefined }}>
           {width > 0 && (
             <>
               <Histogram width={width} narrow={narrow} horizon={horizon} row={row} shortage={shortage != null} />
@@ -87,7 +93,7 @@ function Ready({ horizon, row, nFlat }: { horizon: number; row: StageOutlookDist
             </>
           )}
         </div>
-        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-col gap-1.5" style={sideBySide ? { width: STATS_WIDTH } : undefined}>
           <Stats code={row.code} all={row.all} shortage={shortage != null} />
           <p className="m-0 text-[11px] text-[var(--color-text-tertiary)]">
             縦は割合（その側の件数で割る。件数が違う 2 つを重ねるため）。{narrow && '狭い幅では 2% ずつにまとめる（割合は足す）。'}
@@ -96,6 +102,10 @@ function Ready({ horizon, row, nFlat }: { horizon: number; row: StageOutlookDist
       </div>
     </>
   )
+}
+
+function Nowrap({ children }: { children: React.ReactNode }) {
+  return <span className="num whitespace-nowrap">{children}</span>
 }
 
 function Swatch({ color, className = '' }: { color: string; className?: string }) {
@@ -244,7 +254,7 @@ function Stats({ code, all, shortage }: { code: StageOutlookReturnSummaryRow; al
             {short ? <span className="font-bold text-[#92400e]">真ん中の値・ばらつき：データ不足</span> : (
               <>真ん中の値 <b className="num">{r(row.p50)}</b>・25〜75% <span className="num">{r(row.p25)}〜{r(row.p75)}</span><br />10〜90% <span className="num">{r(row.p10)}〜{r(row.p90)}</span></>
             )}
-            ・<span className="num">{count(row.n)}</span> 件・<span className="num">{count(row.nTickers)}</span> 銘柄
+            ・<Nowrap>{count(row.n)} 件</Nowrap>・<Nowrap>{count(row.nTickers)} 銘柄</Nowrap>
           </div>
         ))}
       </div>
