@@ -16,7 +16,7 @@ import { STAGE_AXES, type StageSelection } from '@/lib/explore/screener-fields'
 import { replaceCurrentUrlFilters } from '@/lib/client/url-filter-state'
 import { formatShortTermStrength } from '@/lib/short-term-check'
 import { parseTwoYearLineFilter, parseTwoYearLinePatternFilter, type TwoYearLineFilter, type TwoYearLinePatternFilter } from '@/lib/two-year-line-registry'
-import { TWO_YEAR_DISTANCE_PARAMS, twoYearDistanceApiParams, twoYearDistanceEnabled, twoYearDistanceLabel } from '@/lib/two-year-line-distance'
+import { TWO_YEAR_DISTANCE_PARAMS, twoYearDistanceApiParams, twoYearDistanceEnabled, twoYearDistanceInitialValue, twoYearDistanceLabel } from '@/lib/two-year-line-distance'
 import {
   normalizeUsClassificationFilters,
   supportsUsSicClassification,
@@ -380,8 +380,8 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
   const [twoYearPattern, setTwoYearPattern] = useState<TwoYearLinePatternFilter>(() => parseTwoYearLinePatternFilter(searchParams.get('twoYearPattern')))
   const [twoYearAngleMin, setTwoYearAngleMin] = useState(() => searchParams.get('twoYearAngleMin') ?? '')
   const [twoYearAngleMax, setTwoYearAngleMax] = useState(() => searchParams.get('twoYearAngleMax') ?? '')
-  const [twoYearDistMin, setTwoYearDistMin] = useState(() => searchParams.get(TWO_YEAR_DISTANCE_PARAMS.min) ?? '')
-  const [twoYearDistMax, setTwoYearDistMax] = useState(() => searchParams.get(TWO_YEAR_DISTANCE_PARAMS.max) ?? '')
+  const [twoYearDistMin, setTwoYearDistMin] = useState(() => twoYearDistanceInitialValue(parseTwoYearLineFilter(searchParams.get('twoYearLine')), searchParams.get(TWO_YEAR_DISTANCE_PARAMS.min)))
+  const [twoYearDistMax, setTwoYearDistMax] = useState(() => twoYearDistanceInitialValue(parseTwoYearLineFilter(searchParams.get('twoYearLine')), searchParams.get(TWO_YEAR_DISTANCE_PARAMS.max)))
   const [sort, setSort] = useState(initialSort)
   const [dir, setDir] = useState<'asc' | 'desc'>(initialDir)
   const [loading, setLoading] = useState(false)
@@ -729,8 +729,8 @@ export function UsScreenerClient({ initialAsOf }: { initialAsOf: InitialScreener
     setTwoYearPattern(parseTwoYearLinePatternFilter(next.twoYearPattern))
     setTwoYearAngleMin(next.twoYearAngleMin ?? '')
     setTwoYearAngleMax(next.twoYearAngleMax ?? '')
-    setTwoYearDistMin(next.twoYearDistMin ?? '')
-    setTwoYearDistMax(next.twoYearDistMax ?? '')
+    setTwoYearDistMin(twoYearDistanceInitialValue(parseTwoYearLineFilter(next.twoYearLine), next.twoYearDistMin))
+    setTwoYearDistMax(twoYearDistanceInitialValue(parseTwoYearLineFilter(next.twoYearLine), next.twoYearDistMax))
     setSort(SORT_VALUES.has(next.sort) ? next.sort : 'ticker')
     setDir(next.dir === 'desc' ? 'desc' : 'asc')
   }

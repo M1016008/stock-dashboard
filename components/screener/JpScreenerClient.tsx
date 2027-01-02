@@ -28,7 +28,7 @@ import { Sparkline } from '@/components/ui/Sparkline'
 import { MlProbabilityNote, probabilityColumn, type MlProbabilityDay, type ProbKey } from '@/components/screener/MlProbability'
 import { changeToneClass, formatChangePct, formatLargeJp, formatPrice, NO_VALUE, sortRowsNullsLast } from '@/lib/table-format'
 import { parseTwoYearLineFilter, parseTwoYearLinePatternFilter, type TwoYearLineFilter, type TwoYearLinePatternFilter } from '@/lib/two-year-line-registry'
-import { TWO_YEAR_DISTANCE_PARAMS, twoYearDistanceApiParams, twoYearDistanceEnabled, twoYearDistanceLabel } from '@/lib/two-year-line-distance'
+import { TWO_YEAR_DISTANCE_PARAMS, twoYearDistanceApiParams, twoYearDistanceEnabled, twoYearDistanceInitialValue, twoYearDistanceLabel } from '@/lib/two-year-line-distance'
 import {
   earningsTimeBucketLabel,
   type EarningsTimeBucket,
@@ -526,8 +526,8 @@ function LegacyScreenerPage() {
   ))
   const [twoYearAngleMin, setTwoYearAngleMin] = useState(() => searchParams.get('twoYearAngleMin') ?? '')
   const [twoYearAngleMax, setTwoYearAngleMax] = useState(() => searchParams.get('twoYearAngleMax') ?? '')
-  const [twoYearDistMin, setTwoYearDistMin] = useState(() => searchParams.get(TWO_YEAR_DISTANCE_PARAMS.min) ?? '')
-  const [twoYearDistMax, setTwoYearDistMax] = useState(() => searchParams.get(TWO_YEAR_DISTANCE_PARAMS.max) ?? '')
+  const [twoYearDistMin, setTwoYearDistMin] = useState(() => twoYearDistanceInitialValue(parseTwoYearLineFilter(searchParams.get('twoYearLine')), searchParams.get(TWO_YEAR_DISTANCE_PARAMS.min)))
+  const [twoYearDistMax, setTwoYearDistMax] = useState(() => twoYearDistanceInitialValue(parseTwoYearLineFilter(searchParams.get('twoYearLine')), searchParams.get(TWO_YEAR_DISTANCE_PARAMS.max)))
   const [filtersExpanded, setFiltersExpanded] = useState(true)
   const [tableView, setTableView] = useState<TableView>('core')
   const referenceDate = snapshotDate ?? selectedDate
@@ -1267,8 +1267,8 @@ function LegacyScreenerPage() {
     setSelectedTwoYearPattern(parseTwoYearLinePatternFilter(view.selectedTwoYearPattern))
     setTwoYearAngleMin(view.twoYearAngleMin ?? '')
     setTwoYearAngleMax(view.twoYearAngleMax ?? '')
-    setTwoYearDistMin(view.twoYearDistMin ?? '')
-    setTwoYearDistMax(view.twoYearDistMax ?? '')
+    setTwoYearDistMin(twoYearDistanceInitialValue(parseTwoYearLineFilter(view.selectedTwoYearLine), view.twoYearDistMin))
+    setTwoYearDistMax(twoYearDistanceInitialValue(parseTwoYearLineFilter(view.selectedTwoYearLine), view.twoYearDistMax))
     setSort(view.sort && isSortKey(view.sort.key)
       ? { key: view.sort.key, dir: view.sort.dir === 'asc' ? 'asc' : 'desc' }
       : { key: 'marketCap', dir: 'desc' })

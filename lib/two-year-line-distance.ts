@@ -64,6 +64,11 @@ function signed(value: number): string {
   return value > 0 ? `+${value}` : value < 0 ? `−${Math.abs(value)}` : '0'
 }
 
+/** URL・保存から読むとき、使えない状態なら距離を捨てる（後で状態を替えても、入れていない距離が効かないように） */
+export function twoYearDistanceInitialValue(status: TwoYearLineFilter, raw: string | null | undefined): string {
+  return twoYearDistanceEnabled(status) ? raw ?? '' : ''
+}
+
 /** 条件の札の文。使えない状態・指定なし・誤りのときは空 */
 export function twoYearDistanceLabel(status: TwoYearLineFilter, rawMin: string, rawMax: string): string {
   if (!twoYearDistanceEnabled(status)) return ''
@@ -81,7 +86,8 @@ export function twoYearDistanceApiParams(status: TwoYearLineFilter, rawMin: stri
   const range = parseTwoYearDistanceRange(rawMin, rawMax)
   if ('error' in range) return []
   const params: Array<[string, string]> = []
-  if (range.minDistancePct !== null) params.push([TWO_YEAR_DISTANCE_PARAMS.min, String(range.minDistancePct)])
-  if (range.maxDistancePct !== null) params.push([TWO_YEAR_DISTANCE_PARAMS.max, String(range.maxDistancePct)])
+  // 数にしてから文字に戻すと 0.0000001 が 1e-7 になりサーバーで誤りになるので、半角にした入力の形のまま渡す
+  if (range.minDistancePct !== null) params.push([TWO_YEAR_DISTANCE_PARAMS.min, normalizeTwoYearDistanceInput(rawMin)])
+  if (range.maxDistancePct !== null) params.push([TWO_YEAR_DISTANCE_PARAMS.max, normalizeTwoYearDistanceInput(rawMax)])
   return params
 }

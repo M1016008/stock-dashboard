@@ -19,6 +19,7 @@ import {
   parseTwoYearDistanceRange,
   twoYearDistanceApiParams,
   twoYearDistanceEnabled,
+  twoYearDistanceInitialValue,
   twoYearDistanceLabel,
 } from '../lib/two-year-line-distance'
 import { intervalToSpec, resampleOhlcv, type ChartIntervalCode } from '../lib/timeframes'
@@ -185,6 +186,13 @@ for (const bad of ['abc', '5%', '0x10', '1e3', '--5', '5-', 'Infinity', '.']) {
 }
 assert.deepEqual(twoYearDistanceApiParams('confirmed', '−５', '３'), [['twoYearDistMin', '-5'], ['twoYearDistMax', '3']], '全角は半角の数にして渡す')
 assert.deepEqual(twoYearDistanceApiParams('confirmed', 'abc', '3'), [], '字のときは渡さない（画面で知らせる）')
+assert.deepEqual(twoYearDistanceApiParams('confirmed', '0.0000001', ''), [['twoYearDistMin', '0.0000001']], '小さな小数も指数の形にせず渡す')
+assert.deepEqual(parseTwoYearDistanceRange(twoYearDistanceApiParams('confirmed', '0.0000001', '')[0][1], ''), { minDistancePct: 0.0000001, maxDistancePct: null }, '渡した値をサーバーが読める')
+// URL・保存から「暫定」「指定なし」と距離を一緒に読んだときは距離を捨てる（後で「確定」に替えても効かない）
+assert.equal(twoYearDistanceInitialValue('provisional', '5'), '')
+assert.equal(twoYearDistanceInitialValue('none', '5'), '')
+assert.equal(twoYearDistanceInitialValue('confirmed', '5'), '5')
+assert.equal(twoYearDistanceInitialValue('either', undefined), '', '古い保存には項目が無い')
 const presetRange = (label: string) => {
   const preset = TWO_YEAR_DISTANCE_PRESETS.find((item) => item.label === label)
   assert(preset, label)
