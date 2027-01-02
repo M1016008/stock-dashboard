@@ -15,6 +15,10 @@ import {
   type Nk225Member, type Nk225View,
 } from '@/lib/nk225-page'
 import { getNk225Page } from '@/lib/server/nk225-page'
+import { layoutFlow } from '@/lib/nk225-page'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { createElement } from 'react'
+import { Nk225PageView } from '@/components/indices/nk225/Nk225PageView'
 
 if (assertIsolatedRuntimeEnvironment() !== 'test' || !process.env.STOCKBOARD_DB_PATH?.includes('stockboard-test-')) {
   throw new Error('run this test through `npm run test:nk225-page` (isolated test runtime)')
@@ -115,6 +119,24 @@ function pureChecks(): void {
   assert.equal(h.today, null) // 桁が無い銘柄だけの業種
   assert.equal(h.days, 0)
   assert.equal(buildSectorStrength(history, new Map([['x', 'G']]), dates[15]).sectors[0].monthAgo, null) // 20 日に足りない
+
+  // 置き場所：本体の高さは数に比例、列の中で重ならない、0 銘柄の柱も場所を残す、帯は柱の中に収まる
+  const layout = layoutFlow(all, { width: 600, height: 300, barWidth: 60, head: 16, gap: 4 })
+  const unit = layout.boxes[0][0].body / layout.boxes[0][0].count
+  for (const column of layout.boxes) {
+    assert.equal(column.length, column.some((box) => box.slot === 6) ? 7 : 6)
+    column.forEach((box, i) => {
+      assert.ok(Math.abs(box.body - box.count * unit) < 1e-9)
+      if (i > 0) assert.ok(box.y >= column[i - 1].y + column[i - 1].head + column[i - 1].body)
+    })
+  }
+  assert.equal(layout.boxes[1][2].count, 0)
+  assert.equal(layout.boxes[1][2].body, 0)
+  assert.ok(layout.height <= 300 + 1e-9)
+  for (const bands of layout.bands) for (const band of bands) {
+    assert.ok(band.y0 >= band.from.y + band.from.head - 1e-9 && band.y0 + band.thick <= band.from.y + band.from.head + band.from.body + 1e-9)
+    assert.ok(band.y1 >= band.to.y + band.to.head - 1e-9 && band.y1 + band.thick <= band.to.y + band.to.head + band.to.body + 1e-9)
+  }
 }
 
 const DAY = '2026-12-25'
@@ -160,6 +182,11 @@ async function dbChecks(): Promise<void> {
   assert.equal(before.sectorDays, 2)
   assert.equal(before.sectors.reduce((sum, item) => sum + item.members, 0), 224)
   assert.equal((await getNk225Page(PREV)).date, PREV)
+  const beforeHtml = renderToStaticMarkup(createElement(Nk225PageView, { page: before }))
+  assert.match(beforeHtml, /終値・前日比は準備中/)
+  assert.match(beforeHtml, /準備中（日経平均の終値・前日比、寄与/)
+  assert.match(beforeHtml, /柱の合計はどの列も 224 銘柄。ほかに 1 銘柄は数えていません/)
+  assert.match(beforeHtml, /日本経済新聞社/)
   assert.equal((await getNk225Page('2026-01-01')).status, 'no_data')
 
   // 取り込みの後：構成銘柄は表の銘柄、寄与と公式の終値が出る。係数・除数は返さない
@@ -182,6 +209,10 @@ async function dbChecks(): Promise<void> {
   const text = JSON.stringify(after)
   for (const key of ['factor', 'divisor', 'adj_factor', 'base_price']) assert.ok(!text.includes(key), `${key} を返さない`)
   for (const view of ['all', 'a', 'b'] as Nk225View[]) columnSumsEqual(buildFlow(after.members, view, () => true))
+  const afterHtml = renderToStaticMarkup(createElement(Nk225PageView, { page: after }))
+  assert.match(afterHtml, /50,120\.00/)
+  assert.match(afterHtml, /上げた銘柄 上位 5/)
+  assert.doesNotMatch(afterHtml, /係数|除数/)
 }
 
 function sourceChecks(): void {

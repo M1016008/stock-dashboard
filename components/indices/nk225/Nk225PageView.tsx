@@ -1,0 +1,315 @@
+'use client'
+// 日経平均の詳しいページ（見本 07b、オーナー 1/3 04:0x の条件つき OK）。上から ② 誰が動かしたか・③ ステージのつながり・④ 多い 6 桁・⑥ 一覧。
+// ① 今日の結論と ⑤ 業種の図は、直した画像をオーナーが見た後に足す。長い説明は「？」の中。画面に残すのは暫定・数えていない銘柄・権利の短い文だけ。
+// 予想や売買のすすめは書かない。色は main の決まり（globals.css の変数）だけ。
+import { CircleHelp } from 'lucide-react'
+import { useMemo, useState, type ReactNode } from 'react'
+import { DataPopover } from '@/components/shared/DataPopover'
+import { StageCode } from '@/components/ui/StageCode'
+import { StageTag } from '@/components/ui/StageTag'
+import { TodayNo } from '@/components/today/TodayStageBox'
+import { Nk225Flow } from '@/components/indices/nk225/Nk225Flow'
+import { STAGE_LABELS } from '@/lib/hex-stage'
+import {
+  NK225_VIEWS, buildMovers, filterLabel, matchesFilter, matchesPicks, togglePick, topCodes, topGroups, topPatterns,
+  type Nk225FilterIndex, type Nk225Member, type Nk225View,
+} from '@/lib/nk225-page'
+import type { Nk225Page } from '@/lib/server/nk225-page'
+import { cn } from '@/lib/util/cn'
+
+const MUTED = 'text-[11px] text-[var(--color-text-tertiary)]'
+const CARD = 'rounded-lg border border-[var(--color-border-default)] bg-[var(--color-surface-base)] p-3 sm:p-4'
+const WEEK = ['日', '月', '火', '水', '木', '金', '土']
+export const dayLabel = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}（${WEEK[new Date(`${date}T00:00:00Z`).getUTCDay()]}）`
+const yen = (value: number, digits = 1) => `${value > 0 ? '+' : value < 0 ? '−' : '±'}${Math.abs(value).toFixed(digits)}円`
+const pct = (value: number) => `${value > 0 ? '+' : value < 0 ? '−' : '±'}${Math.abs(value).toFixed(2)}%`
+const share = (value: number) => `${Math.round(value * 100)}%`
+const signClass = (value: number | null) => value == null || value === 0 ? 'text-[var(--color-price-flat)]' : value > 0 ? 'text-[var(--color-price-up)]' : 'text-[var(--color-price-down)]'
+
+function Help({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <DataPopover trigger={<CircleHelp size={13} aria-hidden />} title={title} align="start" triggerAriaLabel={title} triggerTitle={title}
+      triggerClassName="h-5 w-5 shrink-0 self-center justify-center rounded-full text-[var(--color-text-tertiary)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-brand-200)]"
+      showPatternBadge={false} className="max-w-[calc(100vw-24px)] text-[11px] leading-5">
+      <div className="space-y-1.5 text-[11px] leading-5 text-[var(--color-text-secondary)]">{children}</div>
+    </DataPopover>
+  )
+}
+
+function Head({ n, title, note, help }: { n: number; title: string; note?: ReactNode; help?: ReactNode }) {
+  return (
+    <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <TodayNo n={n} />
+      <h2 className="m-0 text-[15px] font-bold text-[var(--color-text-primary)]">{title}</h2>
+      {help && <Help title={`${title}の見方`}>{help}</Help>}
+      {note && <span className={MUTED}>{note}</span>}
+    </div>
+  )
+}
+
+/** 白い地に字と下線（12/31 の新しいメニューの形。ヘッダーと同じ） */
+function Menu<T extends string | number>({ label, items, current, onChange }: { label: string; items: { key: T; label: string }[]; current: T; onChange: (key: T) => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-1 gap-y-0.5" role="group" aria-label={label}>
+      <span className={cn(MUTED, 'mr-1')}>{label}</span>
+      {items.map((item) => (
+        <button key={String(item.key)} type="button" aria-pressed={item.key === current} onClick={() => onChange(item.key)}
+          className={cn('min-h-9 border-b-2 px-2 text-[12px] transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-brand-700)]',
+            item.key === current ? 'border-[var(--color-brand-700)] font-bold text-[var(--color-brand-700)]' : 'border-transparent text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]')}>
+          {item.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function Pending({ children }: { children: ReactNode }) {
+  return <p className="m-0 rounded-md bg-[var(--color-surface-subtle)] px-3 py-2 text-[12px] text-[var(--color-text-secondary)]">{children}</p>
+}
+
+// ─── ② 誰が動かしたか ───
+function Movers({ page }: { page: Nk225Page }) {
+  const movers = page.breakdownReady ? buildMovers(page.members) : null
+  if (!movers) {
+    return (
+      <section className={CARD}>
+        <Head n={2} title="誰が動かしたか" />
+        <Pending>準備中（日経平均の終値・前日比、寄与、値上がり・値下がりの数は、取り込みの後に出ます）。</Pending>
+      </section>
+    )
+  }
+  const moved = movers.upSide.sum - movers.downSide.sum
+  const seg = (value: number, total: number, tone: string, text: string) => value > 0 && (
+    <span className={cn('flex h-full items-center justify-center overflow-hidden whitespace-nowrap text-[11px] font-bold text-white', tone)} style={{ width: `${(value / total) * 100}%` }}>
+      {value / total >= 0.25 ? text : ''}
+    </span>
+  )
+  const side = (title: string, data: typeof movers.upSide, tone: string) => {
+    const max = Math.max(...data.top.map((item) => Math.abs(item.points)), 1)
+    return (
+      <div className="min-w-0">
+        <h3 className={cn('m-0 mb-1 text-[12px] font-bold', signClass(data.sum))}>{title} 上位 {data.top.length}</h3>
+        <ul className="m-0 list-none p-0">
+          {data.top.map((item) => (
+            <li key={item.ticker} className="grid grid-cols-[minmax(0,1fr)_minmax(40px,30%)_64px] items-center gap-2 border-b border-[var(--color-border-soft)] py-1 text-[12px] sm:grid-cols-[minmax(0,1fr)_minmax(60px,34%)_64px_36px]">
+              <span className="truncate"><span className="tabular-nums text-[var(--color-text-tertiary)]">{item.ticker}</span> {item.name}</span>
+              <span className="h-2 rounded-sm bg-[var(--color-surface-muted)]"><span className={cn('block h-full rounded-sm', tone)} style={{ width: `${(Math.abs(item.points) / max) * 100}%` }} /></span>
+              <span className={cn('text-right font-bold tabular-nums', signClass(item.points))}>{yen(item.points)}</span>
+              <span className={cn(MUTED, 'hidden text-right tabular-nums sm:inline')}>{share(item.share)}</span>
+            </li>
+          ))}
+        </ul>
+        <p className={cn(MUTED, 'mt-1 hidden sm:block')}>右の % はこの向きの寄与の合計（{yen(data.sum)}）に占める割合</p>
+      </div>
+    )
+  }
+  return (
+    <section className={CARD}>
+      <Head n={2} title="誰が動かしたか" note="上は銘柄の数、下は動かした金額（円）"
+        help={<><p>銘柄の数は {movers.total} 銘柄で割ります（下の図は数えない銘柄を除いた数）。</p><p>動かした金額は、上げの寄与と下げの寄与の大きさを別々に足し、その和で割ります。2 つの割合の和は 100% です。</p></>} />
+      <div className="grid gap-3 sm:grid-cols-[140px_minmax(0,1fr)]">
+        <p className="m-0 text-[12px] font-bold">銘柄の数</p>
+        <div>
+          <div className="flex h-6 overflow-hidden rounded" role="img" aria-label={`上げ ${movers.up}、変わらず ${movers.flat}、下げ ${movers.down}`}>
+            {seg(movers.up, movers.total, 'bg-[var(--color-price-up)]', String(movers.up))}
+            {seg(movers.flat + (movers.total - movers.up - movers.down - movers.flat), movers.total, 'bg-[var(--color-price-flat)]', '')}
+            {seg(movers.down, movers.total, 'bg-[var(--color-price-down)]', String(movers.down))}
+          </div>
+          <p className={cn(MUTED, 'mt-0.5')}>
+            <span className="text-[var(--color-price-up)]">上げ {movers.up}</span>　変わらず {movers.flat}　<span className="text-[var(--color-price-down)]">下げ {movers.down}</span>　合計 {movers.total}
+          </p>
+        </div>
+        <p className="m-0 text-[12px] font-bold">動かした金額</p>
+        <div>
+          <div className="flex h-6 overflow-hidden rounded" role="img" aria-label={`上げの寄与 ${yen(movers.upSide.sum)}、下げの寄与 ${yen(movers.downSide.sum)}`}>
+            {seg(movers.upSide.sum, moved, 'bg-[var(--color-price-up)]', `${yen(movers.upSide.sum, 0)}（${share(movers.upSide.sum / moved)}）`)}
+            {seg(-movers.downSide.sum, moved, 'bg-[var(--color-price-down)]', `${yen(movers.downSide.sum, 0)}（${share(-movers.downSide.sum / moved)}）`)}
+          </div>
+          <p className={cn(MUTED, 'mt-0.5')}>
+            <span className="text-[var(--color-price-up)]">上げの寄与 {yen(movers.upSide.sum)}（{share(movers.upSide.sum / (moved || 1))}）</span>
+            <span className="text-[var(--color-price-down)]">下げの寄与 {yen(movers.downSide.sum)}（{share(-movers.downSide.sum / (moved || 1))}）</span>
+            <span className="block">差し引き {yen(movers.net, 2)}（このサイトの計算）</span>
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 grid gap-4 md:grid-cols-2">
+        {side('上げた銘柄', movers.upSide, 'bg-[var(--color-price-up)]')}
+        {side('下げた銘柄', movers.downSide, 'bg-[var(--color-price-down)]')}
+      </div>
+    </section>
+  )
+}
+
+// ─── ③ ステージのつながり ───
+function StageFlow({ page, view, setView, filter, setFilter, picks, setPicks }: {
+  page: Nk225Page; view: Nk225View; setView: (view: Nk225View) => void; filter: Nk225FilterIndex; setFilter: (filter: Nk225FilterIndex) => void
+  picks: Map<number, number>; setPicks: (picks: Map<number, number>) => void
+}) {
+  const digits = NK225_VIEWS[view].digits
+  const isLit = (member: Nk225Member) => matchesFilter(member, filter, view) && matchesPicks(member, picks)
+  const counted = page.members.filter((member) => !member.excluded)
+  const excluded = page.members.length - counted.length
+  const active = filter !== 0 || picks.size > 0
+  const litCount = counted.filter(isLit).length
+  const patterns = topPatterns(counted.filter(isLit), digits, 5)
+  const groups = topGroups(page.members, isLit, 5)
+  const pickText = [...picks].sort((a, b) => a[0] - b[0]).map(([digit, stage]) => `${['日A', '日B', '週A', '週B', '月A', '月B'][digit]} ${stage === 0 ? 'データなし' : stage}`).join(' かつ ')
+  return (
+    <section className={CARD}>
+      <Head n={3} title="構成銘柄のステージのつながり" note={page.date ? `${dayLabel(page.date)} の 1 日ぶん` : undefined}
+        help={<>
+          <p>時間の流れの図ではありません。同じ日の 1 銘柄の桁を、左の桁から右の桁へ 1 本の帯でつないで束ねた図です。</p>
+          <p>帯の太さは銘柄の数、帯の色は左の柱のステージです。どの列も上から 1・2・3・4・5・6 の順です。</p>
+          <p>柱を押すと、その銘柄だけに色が付きます。別の列の柱も続けて押すと「かつ」で絞ります。同じ列の別の柱を押すと選び直し、もう一度押すと外れます。</p>
+          <p>桁が無い銘柄は、その列のいちばん下の「データなし」（斜線）に入ります。</p>
+        </>} />
+      <Menu label="見る桁" current={view} onChange={(key) => { setView(key); setPicks(new Map()) }}
+        items={(Object.keys(NK225_VIEWS) as Nk225View[]).map((key) => ({ key, label: NK225_VIEWS[key].label }))} />
+      <Menu label="絞り込み" current={filter} onChange={setFilter}
+        items={([0, 1, 2, 3, 4] as Nk225FilterIndex[]).map((key) => ({ key, label: filterLabel(key, view) }))} />
+      <div className="my-2 flex flex-wrap gap-x-3 gap-y-1" aria-label="ステージの色">
+        {[1, 2, 3, 4, 5, 6].map((stage) => (
+          <span key={stage} className="inline-flex items-center gap-1 text-[11px] text-[var(--color-text-secondary)]"><StageTag stage={stage} size="xs" />{STAGE_LABELS[stage]}</span>
+        ))}
+      </div>
+      <p className={cn(MUTED, 'mb-1')}>6 の次は 1 へ戻る。週・月は「暫定」（週・月が終わるまで変わりうる）。選んでいる柱 {pickText || 'なし'}</p>
+      <Nk225Flow members={page.members} digits={digits} isLit={isLit} active={active} picks={picks}
+        onPick={(digit, slot) => setPicks(togglePick(picks, digit, slot === 6 ? 0 : slot + 1))} />
+      <p className={cn(MUTED, 'mt-1')}>柱の合計はどの列も {counted.length} 銘柄。{excluded > 0 && `ほかに ${excluded} 銘柄は数えていません（過去の株式分割の補正が済んでいないなど）。`}</p>
+      <div className="mt-3 grid gap-4 md:grid-cols-[160px_minmax(0,1fr)_minmax(0,1fr)]">
+        <div>
+          <h3 className="m-0 text-[12px] font-bold">色が付いている銘柄</h3>
+          <p className="m-0 text-[22px] font-bold tabular-nums">{litCount}<span className={cn(MUTED, 'ml-1')}>/ {counted.length} 銘柄</span></p>
+        </div>
+        <div>
+          <h3 className="m-0 mb-1 text-[12px] font-bold">多い桁の並び（{digits.map((digit) => ['日A', '日B', '週A', '週B', '月A', '月B'][digit]).join('・')}）</h3>
+          <ul className="m-0 list-none p-0">
+            {patterns.map((item) => (
+              <li key={item.key} className="flex items-center justify-between border-b border-[var(--color-border-soft)] py-1 text-[12px]">
+                <span className="inline-flex gap-0.5">{[...item.key].map((stage, i) => <StageTag key={i} stage={Number(stage)} size="xs" />)}</span>
+                <span className="tabular-nums">{item.count} 銘柄</span>
+              </li>
+            ))}
+            {patterns.length === 0 && <li className={MUTED}>色が付いている銘柄はありません</li>}
+          </ul>
+        </div>
+        <div>
+          <h3 className="m-0 mb-1 text-[12px] font-bold">多い業種</h3>
+          <ul className="m-0 list-none p-0">
+            {groups.map((item) => (
+              <li key={item.group} className="flex items-center justify-between gap-2 border-b border-[var(--color-border-soft)] py-1 text-[12px]">
+                <span className="truncate">{item.group} <span className={MUTED}>業種の {item.size} 銘柄のうち</span></span>
+                <span className="shrink-0 tabular-nums">{item.count} 銘柄</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// ─── ④ 多い 6 桁 ───
+function TopCodes({ page }: { page: Nk225Page }) {
+  const result = topCodes(page.members, 10)
+  const max = Math.max(1, ...result.codes.map((item) => Math.max(item.count, item.previous ?? 0)))
+  const excluded = page.members.filter((member) => member.excluded).length
+  return (
+    <section className={CARD}>
+      <Head n={4} title="多い 6 桁" note={`今日の銘柄数の棒と、前の日${page.previousDate ? `（${dayLabel(page.previousDate)}）` : ''}の数の位置（点線）`} />
+      <ol className="m-0 list-none p-0">
+        {result.codes.map((item, index) => (
+          <li key={item.key} className="grid grid-cols-[18px_auto_minmax(0,1fr)] items-center gap-2 py-1 text-[12px] sm:grid-cols-[18px_auto_minmax(0,1fr)_150px]">
+            <span className={cn(MUTED, 'tabular-nums')}>{index + 1}</span>
+            <StageCode stages={item.key} size="xs" />
+            <span className="relative h-3 rounded-sm bg-[var(--color-surface-muted)]">
+              <span className="block h-full rounded-sm bg-[var(--color-brand-900)]" style={{ width: `${(item.count / max) * 100}%` }} />
+              {item.previous != null && <span aria-hidden className="absolute -top-0.5 h-4 border-l-2 border-dashed border-[var(--color-price-up-mid)]" style={{ left: `${(item.previous / max) * 100}%` }} />}
+            </span>
+            <span className="col-span-3 text-right tabular-nums sm:col-span-1">
+              <b>{item.count}</b> 銘柄 <span className={MUTED}>{item.previous == null ? '前の日なし' : `前の日 ${item.previous}（${item.count - item.previous > 0 ? '+' : item.count === item.previous ? '±' : '−'}${Math.abs(item.count - item.previous)}）`}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <p className={cn(MUTED, 'mt-1')}>
+        6 桁がそろう {result.counted} 銘柄で数えた。{result.skipped > 0 && `桁が足りない ${result.skipped} 銘柄は入れていない。`}{excluded > 0 && `ほかに ${excluded} 銘柄は数えていません。`}
+      </p>
+    </section>
+  )
+}
+
+// ─── ⑥ 銘柄の一覧 ───
+function List({ page, lit, active }: { page: Nk225Page; lit: (member: Nk225Member) => boolean; active: boolean }) {
+  const rows = useMemo(() => {
+    const list = active ? page.members.filter((member) => !member.excluded && lit(member)) : [...page.members]
+    return page.breakdownReady
+      ? list.sort((a, b) => (b.points ?? -Infinity) - (a.points ?? -Infinity) || a.ticker.localeCompare(b.ticker))
+      : list.sort((a, b) => Math.abs(b.returnPct ?? -1) - Math.abs(a.returnPct ?? -1) || a.ticker.localeCompare(b.ticker))
+  }, [page, lit, active])
+  return (
+    <details className={CARD}>
+      <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-2 text-[15px] font-bold">
+        <TodayNo n={6} /> 銘柄の一覧
+        <span className={MUTED}>{rows.length} 銘柄・{page.breakdownReady ? '寄与の大きい順' : '前日比の大きさの順'}{active ? '・流れの図で選んだ銘柄' : ''}・押すと開く</span>
+      </summary>
+      <div className="mt-2 overflow-x-auto">
+        <table className="w-full min-w-[560px] border-collapse text-[12px]">
+          <thead>
+            <tr className="border-b border-[var(--color-border-default)] text-left text-[11px] text-[var(--color-text-tertiary)]">
+              <th className="py-1 font-normal">コード・名前</th><th className="font-normal">業種</th>
+              <th className="text-right font-normal">寄与</th><th className="text-right font-normal">前日比</th><th className="pl-3 font-normal">6 桁</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((member) => (
+              <tr key={member.ticker} className="border-b border-[var(--color-border-soft)]">
+                <td className="py-1"><a href={`/stock/${member.ticker}`} className="text-[var(--color-brand-700)] hover:underline"><span className="tabular-nums">{member.ticker}</span> {member.name}</a>
+                  {member.excluded && <span className={cn(MUTED, 'ml-1')}>数えない</span>}</td>
+                <td>{member.group}</td>
+                <td className={cn('text-right tabular-nums', signClass(member.points))}>{member.points == null ? (page.breakdownReady ? '—' : '準備中') : yen(member.points)}</td>
+                <td className={cn('text-right tabular-nums', signClass(member.returnPct))}>{member.returnPct == null ? '—' : pct(member.returnPct)}</td>
+                <td className="pl-3"><StageCode stages={member.digits} size="xs" /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  )
+}
+
+export function Nk225PageView({ page }: { page: Nk225Page }) {
+  const [view, setView] = useState<Nk225View>('all')
+  const [filter, setFilter] = useState<Nk225FilterIndex>(0)
+  const [picks, setPicks] = useState<Map<number, number>>(new Map())
+  const lit = useMemo(() => (member: Nk225Member) => matchesFilter(member, filter, view) && matchesPicks(member, picks), [filter, view, picks])
+  const notice = `${page.notice.rights}${page.notice.disclaimer}観測した事実で、予想や売買のすすめではありません。`
+  return (
+    <div className="mx-auto flex max-w-[1240px] flex-col gap-3 px-3 py-3 sm:px-4">
+      <nav aria-label="パンくず" className={MUTED}>マーケット › 日経平均</nav>
+      <header>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="m-0 text-[20px] font-bold">日経平均</h1>
+          {page.index ? (
+            <>
+              <span className="text-[22px] font-bold tabular-nums">{page.index.close.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              <span className={cn('text-[13px] font-bold tabular-nums', signClass(page.index.change))}>{yen(page.index.change, 2)}（{pct(page.index.changePct)}）</span>
+            </>
+          ) : <span className="text-[13px] text-[var(--color-text-secondary)]">終値・前日比は準備中</span>}
+          {page.date && <span className={MUTED}>{dayLabel(page.date)} の値{page.breakdownReady ? '' : '（ステージと株価だけ）'}</span>}
+        </div>
+        <p className={cn(MUTED, 'mt-1')}>{notice}</p>
+      </header>
+      {page.status === 'no_data' ? <Pending>この日のステージがまだありません。</Pending> : (
+        <>
+          <Movers page={page} />
+          <StageFlow page={page} view={view} setView={setView} filter={filter} setFilter={setFilter} picks={picks} setPicks={setPicks} />
+          <TopCodes page={page} />
+          <List page={page} lit={lit} active={filter !== 0 || picks.size > 0} />
+        </>
+      )}
+      <p className={MUTED}>{notice}構成銘柄・業種は今の一覧で数えています。</p>
+    </div>
+  )
+}

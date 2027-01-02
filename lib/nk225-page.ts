@@ -66,8 +66,8 @@ export interface Flow { total: number; lit: number; columns: FlowColumn[]; links
 const slot = (stage: number | null) => (stage == null ? 6 : stage - 1)
 
 /** 流れの図の数。数えない銘柄は入れない。lit は絞り込みと柱の選びに合う銘柄 */
-export function buildFlow(members: readonly Nk225Member[], view: Nk225View, isLit: (member: Nk225Member) => boolean): Flow {
-  const digits = NK225_VIEWS[view].digits
+export function buildFlow(members: readonly Nk225Member[], view: Nk225View | readonly number[], isLit: (member: Nk225Member) => boolean): Flow {
+  const digits = typeof view === 'string' ? NK225_VIEWS[view].digits : view
   const counted = members.filter((member) => !member.excluded)
   const columns: FlowColumn[] = digits.map((digit) => ({ digit, counts: Array(7).fill(0), lit: Array(7).fill(0) }))
   const maps = digits.slice(1).map(() => new Map<number, FlowLink>())
@@ -211,4 +211,51 @@ export function buildSectorStrength(
   }).sort((a, b) => (b.today ?? -Infinity) - (a.today ?? -Infinity) || a.group.localeCompare(b.group))
   const from = yearAgo(day)
   return { sectors, days: dates.filter((date) => date > from).length }
+}
+
+// ─── 流れの図の置き場所。どの列も上から 1〜6（＋データなし）。柱は上の細い帯（数に比例しない）と下の本体（数に比例） ───
+export interface FlowBox { digit: number; slot: number; x: number; y: number; head: number; body: number; count: number; lit: number }
+export interface FlowBand { from: FlowBox; to: FlowBox; y0: number; y1: number; thick: number; litThick: number; stage: number }
+export interface FlowLayout { boxes: FlowBox[][]; bands: FlowBand[][]; barWidth: number; height: number }
+
+export function layoutFlow(flow: Flow, size: { width: number; height: number; barWidth: number; head: number; gap: number }): FlowLayout {
+  const n = flow.columns.length
+  const step = n > 1 ? (size.width - size.barWidth) / (n - 1) : 0
+  const slotsShown = (column: FlowColumn) => column.counts[6] > 0 ? 7 : 6
+  const most = Math.max(...flow.columns.map(slotsShown))
+  const extraGap = size.gap * 2 // 「データなし」は 6 から離す
+  const scale = flow.total > 0 ? Math.max(0, size.height - most * (size.head + size.gap) - extraGap) / flow.total : 0
+  const boxes = flow.columns.map((column, i) => {
+    let y = 0
+    return Array.from({ length: slotsShown(column) }, (_, slot) => {
+      if (slot === 6) y += extraGap
+      const box = { digit: column.digit, slot, x: i * step, y, head: size.head, body: column.counts[slot] * scale, count: column.counts[slot], lit: column.lit[slot] }
+      y += size.head + box.body + size.gap
+      return box
+    })
+  })
+  const bands = flow.links.map((links, i) => {
+    const outUsed = new Map<number, number>()
+    const inUsed = new Map<number, number>()
+    // 出ていく帯は行き先の順、入る帯は元の順に重ねる
+    const byTo = [...links].sort((a, b) => a.from - b.from || a.to - b.to)
+    const out = new Map<FlowLink, number>()
+    for (const link of byTo) {
+      const used = outUsed.get(link.from) ?? 0
+      out.set(link, used)
+      outUsed.set(link.from, used + link.count * scale)
+    }
+    return [...links].sort((a, b) => a.to - b.to || a.from - b.from).map((link) => {
+      const from = boxes[i][link.from - 1]
+      const to = boxes[i + 1][link.to - 1]
+      const used = inUsed.get(link.to) ?? 0
+      inUsed.set(link.to, used + link.count * scale)
+      return {
+        from, to, y0: from.y + from.head + out.get(link)!, y1: to.y + to.head + used,
+        thick: link.count * scale, litThick: link.lit * scale, stage: link.from,
+      }
+    })
+  })
+  const height = Math.max(0, ...boxes.flat().map((box) => box.y + box.head + box.body))
+  return { boxes, bands, barWidth: size.barWidth, height }
 }
