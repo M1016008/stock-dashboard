@@ -237,9 +237,10 @@ export interface FlowBox { digit: number; slot: number; x: number; y: number; he
 export interface FlowBand { from: FlowBox; to: FlowBox; y0: number; y1: number; thick: number; litThick: number; stage: number }
 export interface FlowLayout { boxes: FlowBox[][]; bands: FlowBand[][]; barWidth: number; height: number }
 
-export function layoutFlow(flow: Flow, size: { width: number; height: number; barWidth: number; head: number; gap: number }): FlowLayout {
+export function layoutFlow(flow: Flow, size: { width: number; height: number; barWidth: number; head: number; gap: number; pad?: number }): FlowLayout {
   const n = flow.columns.length
-  const step = n > 1 ? (size.width - size.barWidth) / (n - 1) : 0
+  const pad = size.pad ?? 3 // 左右の端の柱の枠が切れないように
+  const step = n > 1 ? (size.width - 2 * pad - size.barWidth) / (n - 1) : 0
   const slotsShown = (column: FlowColumn) => column.counts[6] > 0 ? 7 : 6
   const most = Math.max(...flow.columns.map(slotsShown))
   const extraGap = size.gap * 2 // 「データなし」は 6 から離す
@@ -248,7 +249,7 @@ export function layoutFlow(flow: Flow, size: { width: number; height: number; ba
     let y = 0
     return Array.from({ length: slotsShown(column) }, (_, slot) => {
       if (slot === 6) y += extraGap
-      const box = { digit: column.digit, slot, x: i * step, y, head: size.head, body: column.counts[slot] * scale, count: column.counts[slot], lit: column.lit[slot] }
+      const box = { digit: column.digit, slot, x: pad + i * step, y, head: size.head, body: column.counts[slot] * scale, count: column.counts[slot], lit: column.lit[slot] }
       y += size.head + box.body + size.gap
       return box
     })

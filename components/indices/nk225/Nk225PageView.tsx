@@ -14,6 +14,8 @@ import {
 } from '@/lib/nk225-page'
 import { cn } from '@/lib/util/cn'
 
+// 帯の字が入るかどうか（24px ごとの幅。Tailwind が読めるように決まった名前で並べる）
+const FITS = ['@min-[24px]:inline', '@min-[48px]:inline', '@min-[72px]:inline', '@min-[96px]:inline', '@min-[120px]:inline', '@min-[144px]:inline', '@min-[168px]:inline']
 const MUTED = 'text-[11px] text-[var(--color-text-tertiary)]'
 // 区切りの番号（「今日」の箱の番号と同じ形）
 const TodayNo = ({ n }: { n: number }) => (
@@ -87,8 +89,9 @@ function Movers({ page }: { page: Nk225Page }) {
   }
   const moved = movers.upSide.sum - movers.downSide.sum
   const seg = (value: number, total: number, tone: string, text: string) => value > 0 && (
-    <span className={cn('flex h-full items-center justify-center overflow-hidden whitespace-nowrap text-[11px] font-bold text-white', tone)} style={{ width: `${(value / total) * 100}%` }}>
-      {value / total >= 0.25 ? text : ''}
+    <span className={cn('@container flex h-full items-center justify-center overflow-hidden whitespace-nowrap text-[11px] font-bold text-white', tone)} style={{ width: `${(value / total) * 100}%` }}>
+      {/* 字は入る幅のときだけ（同じ数は帯の下に書いてある） */}
+      <span className={cn('hidden', FITS[Math.min(FITS.length - 1, Math.ceil((text.length * 7 + 8) / 24) - 1)])}>{text}</span>
     </span>
   )
   const side = (title: string, data: typeof movers.upSide, tone: string) => {
@@ -236,7 +239,7 @@ function TopCodes({ page }: { page: Nk225Page }) {
             <StageCode stages={item.key} size="xs" />
             <span className="relative h-4 rounded-sm bg-[var(--color-surface-muted)]">
               <span className="block h-full rounded-sm bg-[var(--color-text-secondary)]" style={{ width: `${(item.count / max) * 100}%` }} />
-              {item.previous != null && <span aria-hidden className="absolute -top-0.5 h-5 border-l-2 border-dashed border-[var(--color-price-up-mid)]" style={{ left: `${(item.previous / max) * 100}%` }} />}
+              {item.previous != null && <span aria-hidden className="absolute -top-0.5 h-5 border-l-2 border-dashed border-[var(--color-border-strong)]" style={{ left: `${(item.previous / max) * 100}%` }} />}
             </span>
             <span className="col-span-3 text-right tabular-nums sm:col-span-1">
               <b>{item.count}</b> 銘柄 <span className={MUTED}>{item.previous == null ? '前の日なし' : `前の日 ${item.previous}（${item.count - item.previous > 0 ? '+' : item.count === item.previous ? '±' : '−'}${Math.abs(item.count - item.previous)}）`}</span>
@@ -260,8 +263,9 @@ function List({ page, lit, active }: { page: Nk225Page; lit: (member: Nk225Membe
       : list.sort((a, b) => Math.abs(b.returnPct ?? -1) - Math.abs(a.returnPct ?? -1) || a.ticker.localeCompare(b.ticker))
   }, [page, lit, active])
   return (
-    <details className={CARD}>
-      <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-2 text-[15px] font-bold">
+    <details className={cn(CARD, 'group')}>
+      <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-2 text-[15px] font-bold [&::-webkit-details-marker]:hidden">
+        <span aria-hidden className="inline-block w-3 text-[11px] text-[var(--color-text-tertiary)] transition-transform group-open:rotate-90">▶</span>
         <TodayNo n={6} /> 銘柄の一覧
         <span className={MUTED}>{rows.length} 銘柄・{page.breakdownReady ? '寄与の大きい順' : '前日比の大きさの順'}{active ? '・流れの図で選んだ銘柄' : ''}・押すと開く</span>
       </summary>

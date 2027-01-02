@@ -141,7 +141,7 @@ export function Nk225Flow({ members, digits, isLit, active, picks, onPick }: {
     )
   } else if (twoStep) {
     const at = Math.min(pair, digits.length - 2)
-    const mini = layoutFlow({ ...flow, links: [] }, { width, height: 80, barWidth: Math.min(44, width / 8), head: 0, gap: 1 })
+    const mini = layoutFlow({ ...flow, links: [] }, { width, height: 80, barWidth: Math.min(44, width / 8), head: 0, gap: 1, pad: 4 })
     const shown = [digits[at], digits[at + 1]]
     const big = layoutFlow(buildFlow(members, shown, isLit), { width, height: 460, barWidth: 74, head: 18, gap: 4 })
     body = (
