@@ -22,6 +22,21 @@ export function isUsUniverseActive(
   return Boolean(endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate) && endDate >= cutoff)
 }
 
+/**
+ * One row per ticker. Tiingo's list keeps a row for every company that ever used the symbol (PATH: NYSE 2021- and NASDAQ
+ * 2010-2014) in an order that is not promised, and the last one written would win. Keeps the newest endDate, then the
+ * newest startDate, then the earlier row of the list.
+ */
+export function newestUsUniverseRows<T extends { ticker: string; startDate?: string | null; endDate?: string | null }>(rows: readonly T[]): T[] {
+  const kept = new Map<string, T>()
+  for (const row of rows) {
+    const old = kept.get(row.ticker)
+    const newer = old && ((row.endDate ?? '').localeCompare(old.endDate ?? '') || (row.startDate ?? '').localeCompare(old.startDate ?? ''))
+    if (!old || newer! > 0) kept.set(row.ticker, row)
+  }
+  return [...kept.values()]
+}
+
 export function shouldReconcileUsUniverse(options: {
   targeted: boolean
   limit: number

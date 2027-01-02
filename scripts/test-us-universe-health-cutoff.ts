@@ -11,6 +11,7 @@
 // 7. 取り直しの道具（scripts/batch-us-universe.ts）を一時の DB で本当に動かす（Tiingo の一覧は作った zip、通信はしない）。
 //    「US universe complete: … reconciled=true, activityCutoff=…」の行は、market_data_runs の成功の記録を書けた後にだけ出る。
 //    記録を書けなかったときは、行が出ず、記録は failed になり、週次の確かめは時計の切りの日を使う。
+//    同じ記号の行が 2 つ以上あるとき（昔の別の会社の行）は、今の会社の 1 行だけを残す。一覧の順が逆でも同じ。
 // 8. 60 分（取り直しの最中とみなす長さ）は、日次の取り直しの打ち切り（US_UNIVERSE_TIMEOUT_MINUTES、既定 30 分）より長い。
 // 表の形は lib/db/migrate.ts の写し（market_universe :200 は使う列と NOT NULL の列、market_data_runs :372・索引 :386）。
 // 記録の payload の形は scripts/batch-us-universe.ts の始めの insert と終わりの更新の写し。銘柄・日付・値は作ったもの。
@@ -358,11 +359,19 @@ async function syncToolWritesTheLineOnlyAfterTheRecord(): Promise<void> {
   const fetchLog = path.join(workDir, 'fetch.log')
   const stubPath = path.join(workDir, 'tiingo-list-stub.mjs')
   // The columns of Tiingo's supported_tickers.csv that lib/tiingo.ts reads. AAA trades today, OLD stopped in 2000.
+  // A reused ticker has a row per company (PATH as in the real list, 2027-01-02): the current company's row stays, whichever
+  // comes last. TIE: same endDate, the newer startDate. SAME: same dates, the earlier row. OTC: its newer row is on an
+  // exchange that is not taken, so only the older one is left and it is not active.
   const today = new Date().toISOString().slice(0, 10)
   const csv = [
     'ticker,exchange,assetType,priceCurrency,startDate,endDate',
     `AAA,NYSE,Stock,USD,2000-01-03,${today}`,
     'OLD,NASDAQ,Stock,USD,1999-01-04,2000-01-03',
+    `PATH,NYSE,Stock,USD,2021-04-21,${today}`, 'PATH,NASDAQ,Stock,USD,2010-08-06,2014-03-03',
+    'BACK,NASDAQ,ETF,USD,2010-08-06,2014-03-03', `BACK,NYSE,Stock,USD,2021-04-21,${today}`,
+    'TIE,NYSE,Stock,USD,1995-01-03,2025-10-30', 'TIE,NASDAQ,Stock,USD,2025-10-30,2025-10-30', 'TIE,AMEX,Stock,USD,,2025-10-30',
+    'SAME,NYSE,Stock,USD,2001-01-03,2002-01-03', 'SAME,NASDAQ,Stock,USD,2001-01-03,2002-01-03',
+    'OTC,NYSE,Stock,USD,2001-01-03,2009-01-05', `OTC,PINK,Stock,USD,2009-01-06,${today}`,
   ].join('\n') + '\n'
   fs.writeFileSync(zipPath, storedZip('supported_tickers.csv', Buffer.from(csv)))
   fs.writeFileSync(stubPath, `import fs from 'node:fs'
@@ -394,7 +403,7 @@ globalThis.fetch = async (input) => {
     cutoffsNow.push(usUniverseActivityCutoff(new Date()))
     assert.equal(ok.status, 0, `${ok.stdout}\n${ok.stderr}`)
     assert.equal(fs.readFileSync(fetchLog, 'utf8').trim().split('\n').length, 1, 'the made-up list was used')
-    const line = ok.stdout.match(/US universe complete: fetched=2, saved=2, failed=0, reconciled=true, activityCutoff=(\d{4}-\d{2}-\d{2}), run=(\d+)/)
+    const line = ok.stdout.match(/US universe complete: fetched=13, saved=7, failed=0, reconciled=true, activityCutoff=(\d{4}-\d{2}-\d{2}), run=(\d+)/)
     assert.ok(line, ok.stdout)
     assert.ok(cutoffsNow.includes(line[1]), `the cutoff of the run: ${line[1]}`)
     assert.ok(ok.stdout.indexOf('US universe activity reconciled:') < ok.stdout.indexOf('US universe complete:'))
@@ -403,8 +412,12 @@ globalThis.fetch = async (input) => {
       args: [Number(line[2])],
     })).rows[0]
     assert.deepEqual([recorded.status, Number(recorded.reconciled), recorded.activityCutoff], ['success', 1, line[1]])
-    const active = (await syncDb.execute("SELECT ticker, active FROM market_universe WHERE market = 'US' ORDER BY ticker")).rows
-    assert.deepEqual(active.map((row) => [row.ticker, Number(row.active)]), [['AAA', 1], ['OLD', 0]])
+    assert.match(ok.stdout, /US universe: 5 older rows of reused tickers left out/)
+    const listed = (await syncDb.execute("SELECT ticker, active, exchange, asset_type, start_date FROM market_universe WHERE market = 'US' ORDER BY ticker")).rows
+    assert.deepEqual(listed.map((row) => [row.ticker, Number(row.active), row.exchange, row.asset_type, row.start_date]), [
+      ['AAA', 1, 'NYSE', 'Stock', '2000-01-03'], ['BACK', 1, 'NYSE', 'Stock', '2021-04-21'], ['OLD', 0, 'NASDAQ', 'Stock', '1999-01-04'],
+      ['OTC', 0, 'NYSE', 'Stock', '2001-01-03'], ['PATH', 1, 'NYSE', 'Stock', '2021-04-21'], ['SAME', 0, 'NYSE', 'Stock', '2001-01-03'], ['TIE', 0, 'NASDAQ', 'Stock', '2025-10-30'],
+    ])
     const used = await latestSync()
     const weekly = usUniverseHealthCutoff({
       fromLastRefresh: true,
