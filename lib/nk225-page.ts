@@ -324,6 +324,8 @@ export function nk225HeadlineInput(page: Pick<Nk225Page, 'breakdownReady' | 'ind
   }
   // 終値から割った率は 0.25% ちょうどでも 0.2499999… になるので、小数 9 桁で丸めてから比べる（画面の字の丸めとは別）
   const rate = Math.round(pct * 1e9) / 1e9
+  // 指数は動いたのに上げも下げも 0 銘柄は、数が合わないので準備中（割合の字も出さない）
+  if (movers.up + movers.down === 0 && Math.abs(rate) >= NK225_RULE.near) return { ready: false, pct: 0, change: 0, up: 0, down: 0, flat: 0, pos: 0, neg: 0, top5: 0 }
   const sideOf = rate > 0 ? movers.upSide : movers.downSide
   const top = sideOf.top.reduce((total, item) => total + item.points, 0)
   return {

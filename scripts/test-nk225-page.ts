@@ -79,6 +79,9 @@ function headlineChecks(): void {
   assert.equal(edge.pct, 0.25)
   assert.ok(nk225Headline(edge).order >= 4)
   assert.equal(nk225HeadlineInput({ breakdownReady: true, index: null, members }).ready, false)
+  const flatOnly = [member('1', 0), member('2', 0)]
+  assert.equal(nk225HeadlineInput({ breakdownReady: true, index: { close: 100, change: 0.3, changePct: 0.3 }, members: flatOnly }).ready, false)
+  assert.equal(nk225Headline(nk225HeadlineInput({ breakdownReady: true, index: { close: 100, change: 0.1, changePct: 0.1 }, members: flatOnly })).order, 3) // 横ばいで全部が変わらずは 3
   assert.equal(nk225HeadlineInput({ breakdownReady: true, index: { close: 100, change: Number.NaN, changePct: Number.NaN }, members }).ready, false)
   assert.equal(nk225HeadlineInput({ breakdownReady: false, index: { close: 100, change: 4, changePct: 1 }, members }).ready, false)
   assert.equal(nk225HeadlineInput({ breakdownReady: true, index: { close: 100, change: 4, changePct: 1 }, members: [member('5', null)] }).ready, false)

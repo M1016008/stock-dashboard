@@ -95,7 +95,7 @@ function Lead({ page }: { page: Nk225Page }) {
     const upSide = near ? v.up >= v.down : v.pct > 0
     parts.push(<>前日比 <b className={cn('tabular-nums', signClass(v.change))}>{yen(v.change, 2)}（{pct(v.pct)}）</b></>)
     parts.push(<>上げ <b className="tabular-nums text-[var(--color-price-up)]">{v.up}</b>・下げ <b className="tabular-nums text-[var(--color-price-down)]">{v.down}</b>・変わらず {v.flat}（{v.up + v.down + v.flat} 銘柄）</>)
-    parts.push(<>{upSide ? '上げた' : '下げた'}銘柄 <b className="tabular-nums">{nk225ShareText(counted > 0 ? ((upSide ? v.up : v.down) / counted) * 100 : 50)}</b>（上げ＋下げ {counted} のうち）</>)
+    if (counted > 0) parts.push(<>{upSide ? '上げた' : '下げた'}銘柄 <b className="tabular-nums">{nk225ShareText(((upSide ? v.up : v.down) / counted) * 100)}</b>（上げ＋下げ {counted} のうち）</>)
     parts.push(near
       ? <>上げの寄与 <b className="tabular-nums text-[var(--color-price-up)]">{yen(v.pos, 0)}</b> と下げの寄与 <b className="tabular-nums text-[var(--color-price-down)]">{yen(v.neg, 0)}</b></>
       : <>上位 5 銘柄が{v.pct > 0 ? '上げ' : '下げ'}の寄与の <b className="tabular-nums">{nk225ShareText(v.top5)}</b></>)
